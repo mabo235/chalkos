@@ -202,6 +202,9 @@ type Engine struct {
 	Lease Lease
 	// Executor names the run on the nodes, as "chalkctl/alice@x1".
 	Executor string
+	// RequireAllFences requires a confirmed fence on every node before
+	// starting or resuming, including nodes with no changes to apply.
+	RequireAllFences bool
 	// Say prints a line of progress; Warn a warning. The engine serialises them, and calls neither
 	// while it holds the record.
 	Say, Warn func(format string, args ...any)
@@ -673,14 +676,21 @@ func (e *Engine) planWaves() error {
 	return nil
 }
 
+func (e *Engine) take(ctx context.Context, cluster string) (context.Context, Taken, error) {
+	return Take(ctx, e.store(), e.Nodes, TakeRequest{
+		Cluster: cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All,
+		Lease: e.lease(), RequireAll: e.RequireAllFences,
+		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust,
+	})
+}
+
 // Start takes the run's fence over every node of the cluster, through Take, names the run and
 // saves its record. It returns the context every call of the run carries the token with.
 func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken, error) {
 	if err := e.allowed(ctx); err != nil {
 		return ctx, Taken{}, err
 	}
-	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: rec.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease(),
-		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust})
+	ctx, taken, err := e.take(ctx, rec.Cluster)
 	if err != nil {
 		return ctx, taken, err
 	}
