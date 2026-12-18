@@ -348,7 +348,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	case unfinished(st.GetConfigActivation(), d.Version):
 		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
 	case described:
-		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		return e.finishInstalled(ctx, n, false)
 	default:
 		return nil
 	}
@@ -378,9 +378,16 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	}
 	e.say("%s runs config %s", n.name, d.Version)
 	if described {
-		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		return e.finishInstalled(ctx, n, true)
 	}
 	return nil
+}
+
+func (e *Engine) finishInstalled(ctx context.Context, n *node, changed bool) error {
+	if err := e.waitDelivered(ctx, n.name, e.deliveredUntil(n)); err != nil {
+		return err
+	}
+	return e.deliveryActions(ctx, n, changed)
 }
 
 // pendingOutcome says what the upgrade did with the node's pending config p, as the node answers:
@@ -668,6 +675,10 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if err := e.gates(ctx, n, p, spec); err != nil {
 		return err
 	}
+	return e.phaseActions(ctx, n, p, spec, step)
+}
+
+func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseSpec, step string) error {
 	dispatched := false
 	for _, h := range spec.Actions {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {

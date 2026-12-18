@@ -1011,6 +1011,9 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 			default:
 				err = e.upgradeNode(ctx, n)
 			}
+			if err == nil && deliveries && !e.req.NoConfirm && e.req.Until != UntilDeliver {
+				err = e.deliveryActions(ctx, n, delivered[i])
+			}
 			// The certificate follows the node's steps, so a node that gets its first config gets it
 			// before chalkd takes a certificate alone.
 			if err == nil {

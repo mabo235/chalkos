@@ -54,7 +54,7 @@ run as a whole. Element by element:
 | `changes` | evaluates the fields per node, in the order they read each other |
 | `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the cluster files' declared roles counts too |
 | `order` | makes the waves, entry by entry; an entry of `maxParallel: 1` puts a delivery's nodes on trial one at a time |
-| `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good |
+| `beforeDelivery`, `delivered` | Run the delivered gates before confirming the trial, or until `timeout` for a delivery for good. Run delivered actions only once the config is kept. An interrupted action can run again on resume, so make it idempotent. |
 | `phases.<phase>` | runs the gates, then the actions, then the gates again once an action ran; `DENIED` retries a gate until `timeout` and fails an action |
 | `done` | counts a `DENIED` with one of its reasons as `OK` |
 | `completion` | runs the action also after a stop, or after a hold that failed once its first action started |
