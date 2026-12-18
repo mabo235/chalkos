@@ -105,6 +105,31 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 	return nil
 }
 
+const finishDelivery = "finish-delivery"
+
+// deliveryActions releases resources acquired before a live delivery only
+// after its gates and any trial confirmation. A resume may find the config
+// already running after a lost response or an interrupted release.
+func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) error {
+	if n.policy == nil {
+		return nil
+	}
+	spec := n.policy.Phase(Delivered)
+	if len(spec.Actions) == 0 {
+		return nil
+	}
+	if !changed {
+		if e.req.Resume == nil {
+			return nil
+		}
+		old := resumedNode(e.req.Resume, n.name)
+		if old == nil || old.State == Done || (old.Step != finishDelivery && runTrial(old) == "") {
+			return nil
+		}
+	}
+	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
+}
+
 // deliveredUntil is how long the delivered gates of a node without a trial are retried: their
 // phase's timeout, else the run's GateWait.
 func (e *Engine) deliveredUntil(n *node) time.Time {

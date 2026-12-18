@@ -23,8 +23,8 @@ const (
 	AfterReboot Phase = "afterReboot"
 	// BeforeDelivery holds a coordinator before an ordered delivery changes what it runs.
 	BeforeDelivery Phase = "beforeDelivery"
-	// Delivered checks a node serves its cluster with the config on trial: gates, retried until
-	// the trial's deadline.
+	// Delivered checks that a node serves its cluster with the new config.
+	// Gates run before trial confirmation and actions after it succeeds.
 	Delivered Phase = "delivered"
 )
 
