@@ -872,3 +872,30 @@ func TestPlanGetsTheRunsFlags(t *testing.T) {
 		}
 	})
 }
+
+func TestStagesRecoverHeldNodeBeforeAnotherReboot(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "db")
+		c, e, _, req := stagesLab(t, d, coordinatorsStage+", "+workersStage,
+			stagesNode(t, "cp1", 1, d), stagesNode(t, "cp2", 1, d), stagesNode(t, "w1", 1, d))
+		req.RecoverFirst = "cp2"
+		if _, err := runAll(t, e, req); err != nil {
+			t.Fatal(err)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"cp2", "cp1", "w1"}) {
+			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+func TestStagesRefuseRecoveryAcrossStages(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "db")
+		c, e, _, req := stagesLab(t, d, coordinatorsStage+", "+workersStage,
+			stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d))
+		req.RecoverFirst = "w1"
+		if _, err := runAll(t, e, req); err == nil || len(reboots(c)) != 0 {
+			t.Fatalf("cross-stage recovery: %v, reboots %q", err, reboots(c))
+		}
+	})
+}

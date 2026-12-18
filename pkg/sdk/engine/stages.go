@@ -73,7 +73,13 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 		}
 	}
 	if planners == nil {
-		return nil
+		if e.req.RecoverFirst == "" {
+			return nil
+		}
+		if err := e.orderRecovery(e.rec.Plan); err != nil {
+			return err
+		}
+		return e.save(ctx)
 	}
 	var rest []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -83,6 +89,9 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	}
 	if len(rest) > 0 {
 		stages, planners = append(stages, e.restStage(rest)), append(planners, nil)
+	}
+	if err := e.orderRecovery(stages); err != nil {
+		return err
 	}
 	e.mu.Lock()
 	e.rec.Plan = stages
@@ -97,6 +106,30 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	e.mu.Unlock()
 	e.planners = planners
 	return e.save(ctx)
+}
+
+// The plan hook can replace all the waves returned by Plan. Prioritize a
+// held node only within the first serial reboot stage of the effective plan.
+func (e *Engine) orderRecovery(plan []Stage) error {
+	name := e.req.RecoverFirst
+	if name == "" {
+		return nil
+	}
+	if len(plan) == 0 || plan[0].Delivery != DeliveryReboot || plan[0].Done != "" {
+		return fmt.Errorf("cannot recover %s before the first stage", name)
+	}
+	waves := plan[0].Waves
+	for i, wave := range waves {
+		if len(wave) != 1 {
+			return fmt.Errorf("recovering %s requires serial waves", name)
+		}
+		if wave[0] == name {
+			copy(waves[1:i+1], waves[:i])
+			waves[0] = wave
+			return nil
+		}
+	}
+	return fmt.Errorf("held node %s is outside the first stage", name)
 }
 
 // finishes reports whether the stage gives its nodes what the run gives them: an upgrade's the
