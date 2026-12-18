@@ -38,6 +38,10 @@ type TakeRequest struct {
 	// RequireAll refuses an incomplete read or confirmation. A successful
 	// run can then rely on the same recorded generation on every raised node.
 	RequireAll bool
+	// RequireCurrent refuses to supersede a newer fence or another holder
+	// of the recorded generation. A node behind a partially raised fence
+	// can still catch up on the next attempt.
+	RequireCurrent bool
 	// Lease, when set, is the executor's lease, which Take checks before it raises the nodes.
 	Lease Lease
 	// TrustGeneration is the trust generation of the secrets file the command delivers from, and
@@ -118,6 +122,10 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	}
 	for _, o := range t.Read {
 		g := o.Fence.GetGeneration()
+		if req.RequireCurrent && (g > rec.Fence.Generation ||
+			g == rec.Fence.Generation && g != 0 && o.Fence.GetExecutor() != rec.Fence.Executor) {
+			return ctx, Taken{}, fmt.Errorf("%s holds a fence outside the saved run: %w", o.Node, ErrFenced)
+		}
 		if g > rec.Fence.Generation {
 			t.Newer = append(t.Newer, o)
 		}
