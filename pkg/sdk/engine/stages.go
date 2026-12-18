@@ -313,7 +313,28 @@ func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 			"status":  nv["status"].(map[string]any)[p.flavor],
 		}
 	}
-	return map[string]any{"nodes": nodes, "flags": p.flags}
+	args := map[string]any{"nodes": nodes, "flags": p.flags}
+	if e.req.Resume == nil {
+		return args
+	}
+	// A hook may need its original choice of stages after an earlier
+	// wave changed the observed versions. Keep older hook schemas intact.
+	_, schema, _ := p.c.Bundle.Hooks.Hook(p.d.Plan.Hook)
+	props := schema.GetArgs().GetFields()["properties"].GetStructValue().GetFields()
+	if props["previousStages"] == nil {
+		return args
+	}
+	previous := map[string]string{}
+	for _, st := range planned(e.req.Resume.Plan) {
+		for name := range st.Nodes {
+			if nodes[name] != nil {
+				previous[st.Stage] = st.Image
+				break
+			}
+		}
+	}
+	args["previousStages"] = previous
+	return args
 }
 
 // placeStage is the record's stage of s, a stage p's plan hook answered: its expressions compiled,
