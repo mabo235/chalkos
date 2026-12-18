@@ -742,6 +742,13 @@ values `--set` gave them or else their defaults, as the descriptor's expressions
 "flags": {"allowDowngrade": false}}
 ```
 
+On resume, a hook that declares the optional argument `previousStages`
+receives a map from the names of its earlier stages with selected nodes to
+their image choices (`running` or `desired`). A hook can use this to retain
+the original order when the first wave has already changed the versions
+reported by the nodes. It still checks current facts and returns a fresh
+plan. The engine rejects a plan that changes earlier stage definitions.
+
 The desired documents come from the cluster files chalkctl reads. The running config is its
 version alone, from the node's status, unless an expression of the descriptor reads the running
 documents: reading them takes the admin role, and the run then gives them to the hook too.

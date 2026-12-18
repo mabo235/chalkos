@@ -22,8 +22,9 @@ import (
 // The plan hook's arguments and facts, as a flavor's hook program declares them.
 type (
 	planArgs struct {
-		Nodes map[string]any `json:"nodes"`
-		Flags map[string]any `json:"flags"`
+		Nodes          map[string]any    `json:"nodes"`
+		Flags          map[string]any    `json:"flags"`
+		PreviousStages map[string]string `json:"previousStages,omitempty"`
 	}
 	planFacts struct {
 		Stages []any `json:"stages"`
@@ -564,6 +565,11 @@ func TestResumeReplans(t *testing.T) {
 				}
 				if rec.Plans != 2 || rec.State != Succeeded {
 					t.Errorf("plans %d, state %s", rec.Plans, rec.State)
+				}
+				plans := callsOf(c, "plan")
+				if len(plans) != 2 || strings.Contains(plans[0], "previousStages") ||
+					!strings.Contains(plans[1], `"previousStages":{"coordinators":"desired","workers":"desired"}`) {
+					t.Errorf("plan calls %q", plans)
 				}
 				if got := reboots(c); !slices.Equal(got, []string{"cp1", "w1"}) {
 					t.Errorf("reboots %q", got)
