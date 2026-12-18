@@ -205,6 +205,8 @@ type Engine struct {
 	// RequireAllFences requires a confirmed fence on every node before
 	// starting or resuming, including nodes with no changes to apply.
 	RequireAllFences bool
+	// RequireCurrentFence refuses to take over from a writer ahead of the store.
+	RequireCurrentFence bool
 	// Say prints a line of progress; Warn a warning. The engine serialises them, and calls neither
 	// while it holds the record.
 	Say, Warn func(format string, args ...any)
@@ -679,7 +681,7 @@ func (e *Engine) planWaves() error {
 func (e *Engine) take(ctx context.Context, cluster string) (context.Context, Taken, error) {
 	return Take(ctx, e.store(), e.Nodes, TakeRequest{
 		Cluster: cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All,
-		Lease: e.lease(), RequireAll: e.RequireAllFences,
+		Lease: e.lease(), RequireAll: e.RequireAllFences, RequireCurrent: e.RequireCurrentFence,
 		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust,
 	})
 }

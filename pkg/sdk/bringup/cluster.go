@@ -27,6 +27,10 @@ type Cluster struct {
 	// executor that takes the token. Its Output.Say hears the bring-up when Say is nil; its
 	// ClearPending is not used.
 	Setup *runsetup.Setup
+	// RequireAllFences requires every node to acknowledge the fence before bring-up.
+	RequireAllFences bool
+	// RequireCurrentFence refuses to take over from a writer ahead of the store.
+	RequireCurrentFence bool
 	// Record records the cluster's bootstrap with the ID in the secrets store; Run refuses a nil
 	// Record. ctx is the run's, which carries its token and may be cancelled once the bootstrap
 	// ran: Record should write regardless, as with context.WithoutCancel, or the next bring-up
@@ -84,7 +88,10 @@ func (c Cluster) Run(ctx context.Context, store engine.Store) error {
 		c.Say = s.Output.Say
 	}
 	all := s.Cluster.NodeNames()
-	ctx, _, err = engine.Take(ctx, store, s.Nodes, s.TakeRequest(all, all))
+	req := s.TakeRequest(all, all)
+	req.RequireAll = c.RequireAllFences
+	req.RequireCurrent = c.RequireCurrentFence
+	ctx, _, err = engine.Take(ctx, store, s.Nodes, req)
 	if err != nil {
 		return err
 	}

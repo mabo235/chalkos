@@ -393,3 +393,44 @@ func TestClusterAwaitsAfterDelivering(t *testing.T) {
 		}
 	})
 }
+
+func TestClusterRefusesTakeoverBeforeJoining(t *testing.T) {
+	l := newLab(t, "")
+	store := &engine.MemoryStore{}
+	l.RequireAllFences, l.RequireCurrentFence = true, true
+	if err := l.Run(t.Context(), store); err != nil {
+		t.Fatal(err)
+	}
+	_, version, err := store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second operator acquired the cluster from a different store.
+	other := l.Cluster
+	other.RequireCurrentFence = false
+	setup := *l.Setup
+	setup.Executor = "other"
+	other.Setup = &setup
+	if err := other.Run(t.Context(), &engine.MemoryStore{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Run(t.Context(), store); !errors.Is(err, engine.ErrFenced) {
+		t.Fatalf("bring-up from stale state: %v", err)
+	}
+	if _, got, err := store.Load(t.Context()); err != nil || got != version {
+		t.Fatalf("store version %q, want %q: %v", got, version, err)
+	}
+}
+
+func TestClusterRequiresEveryFenceBeforeBootstrap(t *testing.T) {
+	l := newLab(t, "")
+	l.RequireAllFences = true
+	l.sim.Nodes["w1"].Down = true
+	store := &engine.MemoryStore{}
+	if err := l.Run(t.Context(), store); err == nil {
+		t.Fatal("started with an unreachable worker")
+	}
+	if rec, _, err := store.Load(t.Context()); err != nil || rec != nil {
+		t.Fatalf("unexpected fence acquisition: record present %t, error %v", rec != nil, err)
+	}
+}
