@@ -8,8 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -81,6 +85,42 @@ func TestFindGroupsNodesByTheirPoolsImage(t *testing.T) {
 	}
 	if u.Images()["n2"].Name() != "test-metal" || len(o.said) != 0 {
 		t.Errorf("images %v, said %q", u.Images(), o.said)
+	}
+}
+
+func TestFindResumesAnUpgradeWithItsOwnLiveTrial(t *testing.T) {
+	const node = "n1"
+	u, _ := upgradeOf(t, func(context.Context, string, string) (deliver.Image, error) {
+		return fakeImage{name: "test-metal"}, nil
+	}, node)
+	defer u.Close()
+	ctx := client.WithFence(t.Context(), client.Fence{Cluster: u.Cluster.Name(), Generation: 1})
+	err := u.Nodes.Call(ctx, node, func(conn *client.Conn) error {
+		_, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: "next", Try: durationpb.New(time.Minute)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func() error {
+		_, _, err := u.Find(t.Context(), nil, []string{node})
+		return err
+	}
+	if find() == nil {
+		t.Fatal("fresh upgrade accepted an open trial")
+	}
+	sent := &engine.NodeRecord{State: engine.Delivering, Step: "ensure-delivered", Expect: &engine.Expect{Version: "next"}}
+	u.Resume = &engine.Record{ID: "previous", Kind: engine.KindUpgrade, Cluster: u.Cluster.Name(), State: engine.Running,
+		Plan: []engine.Stage{
+			{State: engine.Running, Nodes: map[string]*engine.NodeRecord{node: sent}},
+			{Nodes: map[string]*engine.NodeRecord{node: {State: engine.Pending}}},
+		}}
+	if err := find(); err != nil {
+		t.Fatal(err)
+	}
+	sent.Expect.Version = "other"
+	if find() == nil {
+		t.Fatal("resume accepted another trial")
 	}
 }
 

@@ -182,15 +182,24 @@ func imagesByNode(in Inputs) map[string]nodeImage {
 // short is a root hash in hex, cut to the 12 digits messages name it by.
 func short(root string) string { return root[:min(len(root), 12)] }
 
-// trialOpen is TrialOpen, but leaves alone, in a resume, the trial the resumed run left open on
-// the node, which Resume settles.
-func (e *Engine) trialOpen(name string, st *nodev1.StatusResponse) error {
-	if tr, _ := TrialHold(st); tr != nil && e.req.Resume != nil {
-		if nr := resumedNode(e.req.Resume, name); nr != nil && runTrial(nr) == tr.Version {
+// CheckTrial rejects an open trial unless Resume can settle it from this
+// run's record. A nil record starts a new run and accepts no open trial.
+func (rec *Record) CheckTrial(name string, st *nodev1.StatusResponse) error {
+	if tr, _ := TrialHold(st); tr != nil && rec.Unfinished() {
+		if nr := trialNode(rec, name, tr); nr != nil && nr.State != Done {
 			return nil
 		}
 	}
 	return TrialOpen(name, st)
+}
+
+// Node returns the record Resume would use for name, or nil if absent.
+// In a staged rollout a later stage may not have started yet.
+func (rec *Record) Node(name string) *NodeRecord {
+	if rec == nil {
+		return nil
+	}
+	return resumedNode(rec, name)
 }
 
 // resumedNode is the record of the node in rec's plan, as planNodes picks it; nil without one.
