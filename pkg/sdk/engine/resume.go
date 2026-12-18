@@ -40,8 +40,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	if err := e.allowed(ctx); err != nil {
 		return ctx, Taken{}, err
 	}
-	ctx, taken, err := Take(ctx, e.store(), e.Nodes, TakeRequest{Cluster: old.Cluster, Executor: e.Executor, Read: e.req.All, Raise: e.req.All, Lease: e.lease(),
-		TrustGeneration: e.TrustGeneration, Secrets: e.Secrets, Trust: e.Trust})
+	ctx, taken, err := e.take(ctx, old.Cluster)
 	if err != nil {
 		return ctx, taken, err
 	}

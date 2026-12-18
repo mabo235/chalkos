@@ -35,6 +35,9 @@ type TakeRequest struct {
 	// NodeService.Fence, so their older executors stop: a run's, none for a one-off, whose own
 	// calls raise the nodes they change.
 	Read, Raise []string
+	// RequireAll refuses an incomplete read or confirmation. A successful
+	// run can then rely on the same recorded generation on every raised node.
+	RequireAll bool
 	// Lease, when set, is the executor's lease, which Take checks before it raises the nodes.
 	Lease Lease
 	// TrustGeneration is the trust generation of the secrets file the command delivers from, and
@@ -76,8 +79,8 @@ type Taken struct {
 // Take takes the next fencing token of a cluster's command: one above the record's fence and every
 // fence the nodes of req.Read hold. It saves it as the record's fence, raises the nodes of
 // req.Raise to it, and returns ctx carrying it, so every call the command makes sends it. Nodes
-// that do not answer are left out, and those of req.Read that did not answer are not raised: their
-// first call raises or refuses the token. A node that holds a newer fence by the time Take raises
+// that do not answer are left out unless req.RequireAll is set. A skipped node's first write
+// raises or refuses the token. A node that holds a newer fence by the time Take raises
 // it, or the same generation from another executor, fails Take with its STALE_FENCE refusal: of
 // two executors that read the same fences, the first to raise a node proceeds. A node that answers
 // but cannot take the token fails Take with its error.
@@ -98,6 +101,9 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	t.Read, down, t.Unread, trust = readFences(ctx, nodes, req.Read)
 	if err := CheckTrust(req.TrustGeneration, req.Secrets, trust); err != nil {
 		return ctx, Taken{}, err
+	}
+	if req.RequireAll && len(down) != 0 {
+		return ctx, Taken{}, flavor.Named(slices.Sorted(maps.Keys(down))[0], errors.New("could not read the node's fence"))
 	}
 	if req.Cluster != "" {
 		var other []Observed
@@ -226,8 +232,8 @@ func (e *TakenOverError) Is(target error) bool { return target == ErrFenced }
 // confirmFences reads the fence of each node of names back after Take raised it, so a Fence call
 // that timed out is never taken as raised: such a call may or may not have reached the node. A
 // node that still holds an older fence, or none, is raised once more and read again; one that
-// holds a newer fence ends Take with a TakenOverError. Nodes that do not answer are left out, as
-// readFences leaves them out: their first call raises or refuses the token. The trust generations
+// holds a newer fence ends Take with a TakenOverError. Nodes that do not answer are left out
+// unless the caller requires confirmation from all of them. The trust generations
 // read back are checked against req's store as Take's first read is: a trust update may have
 // landed between that read and the raise.
 func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, token client.Fence, req TakeRequest) error {
@@ -267,6 +273,9 @@ func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token c
 	}
 	var behind []Observed
 	for _, name := range list {
+		if req.RequireAll && down[name] {
+			return nil, flavor.Named(name, errors.New("could not confirm the node's fence"))
+		}
 		if !down[name] && !slices.ContainsFunc(read, func(o Observed) bool { return o.Node == name }) {
 			behind = append(behind, Observed{Node: name})
 		}

@@ -218,6 +218,33 @@ func TestTake(t *testing.T) {
 	}
 }
 
+// A caller that records the token for every node cannot rely on its first
+// write to catch up a missed raise. A delivery can be a no-op on that node.
+func TestTakeRequiresAll(t *testing.T) {
+	all := []string{"cp1", "cp2"}
+	n := serveFenceNodes(t, all, "cp2")
+	_, _, err := Take(t.Context(), &MemoryStore{}, n, TakeRequest{
+		Cluster: "lab", Executor: "operator", Read: all, Raise: all, RequireAll: true,
+	})
+	if e, ok := errors.AsType[*flavor.NodeError](err); !ok || e.Node != "cp2" {
+		t.Errorf("incomplete read returned %v, want the missing node", err)
+	}
+	if n.nodes["cp1"].fence != nil {
+		t.Error("raised a fence after an incomplete read")
+	}
+}
+
+func TestTakeRequiresConfirmation(t *testing.T) {
+	all := []string{"cp1"}
+	n := serveFenceNodes(t, all, "cp1")
+	_, _, err := Take(t.Context(), &MemoryStore{}, n, TakeRequest{
+		Cluster: "lab", Executor: "operator", Raise: all, RequireAll: true,
+	})
+	if e, ok := errors.AsType[*flavor.NodeError](err); !ok || e.Node != "cp1" {
+		t.Errorf("incomplete confirmation returned %v, want the missing node", err)
+	}
+}
+
 // countingNodes counts the calls of each node.
 type countingNodes struct {
 	*fenceNodes
