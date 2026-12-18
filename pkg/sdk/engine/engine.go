@@ -66,6 +66,10 @@ type Request struct {
 	Recover bool
 	// RetryFailed installs an image again, once, on nodes that fell back from it.
 	RetryFailed bool
+	// RecoverFirst names a node still held by an earlier upgrade. The
+	// replacement must reboot it first, without crossing a stage boundary.
+	// Supply the same name when resuming the replacement.
+	RecoverFirst string
 	// NoHold reboots without the policies' holds, as node reboot --no-drain.
 	NoHold bool
 	// HandOver, for a disruption, is called once the node is held: it lets the infrastructure
