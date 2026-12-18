@@ -425,6 +425,9 @@ func TestFailedHoldCompletes(t *testing.T) {
 		if nr := rec.Plan[0].Nodes["db-1"]; nr.State != NodeFailed || nr.Step != "hold" || nr.Held {
 			t.Errorf("db-1 %+v", nr)
 		}
+		if !rec.FailedAtReleasedHold() {
+			t.Error("the failed drain left no hold outstanding")
+		}
 	})
 }
 

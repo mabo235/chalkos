@@ -135,6 +135,35 @@ func (r *Record) Unfinished() bool {
 	return r != nil && r.ID != "" && r.State != Succeeded && r.State != RolledBack
 }
 
+// FailedAtReleasedHold reports whether an upgrade failed at a single pre-reboot
+// hold and left no node held, on trial or partway through another step. A caller
+// considering a new plan must still check the live nodes and the run's fence.
+func (r *Record) FailedAtReleasedHold() bool {
+	if r == nil || r.Kind != KindUpgrade || r.State != Failed {
+		return false
+	}
+	found := false
+	for _, stage := range r.Plan {
+		for _, node := range stage.Nodes {
+			if node.Held || node.Trial != nil {
+				return false
+			}
+			switch node.State {
+			case Pending, Done:
+				continue
+			case NodeFailed:
+				if found || node.Step != "hold" {
+					return false
+				}
+				found = true
+			default:
+				return false
+			}
+		}
+	}
+	return found
+}
+
 // Until is how far a run takes its nodes.
 type Until string
 
