@@ -687,11 +687,14 @@ func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseS
 			}
 			continue
 		}
-		// The record says the node held from before its first action, which a resume continues.
 		if !dispatched {
+			state := Holding
+			if p == Delivered {
+				state = Releasing
+			}
 			held := n.held
 			n.held = n.held || p == BeforeReboot
-			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
+			if err := e.dispatch(ctx, n, state, step, nil); err != nil {
 				n.held = held
 				return err
 			}

@@ -300,6 +300,45 @@ func TestResumeAdoptsTheTrialItDelivered(t *testing.T) {
 	}
 }
 
+// A lost answer to a delivery for good must not strand its reservation.
+func TestResumeAfterPermanentDelivery(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var named []string
+	l.constraints = []Constraint{changeConstraint{named: &named}}
+	store := &MemoryStore{}
+	var out lines
+	req := Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names(), Until: UntilConfirm}
+	rec, err := l.run(t.Context(), l.engineOf(&out), store, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nr := rec.Plan[0].Nodes["w1"]
+	nr.State, nr.Step, nr.Expect = Delivering, "ensure-delivered", &Expect{Version: "v2"}
+	rec.State, rec.Plan[0].State = Running, Running
+	released := 0
+	l.deliveredActions = []Hook{{Name: "release", Run: func(context.Context, Exec, string) error {
+		released++
+		return nil
+	}}}
+	// Interrupt the first resume after reconciling the node but before
+	// running the wave. The next resume still owes the release.
+	e := l.engineOf(&out)
+	e.Store, req.Resume = store, rec
+	planned, err := e.Plan(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Resume(t.Context(), planned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.resume(store, &out, e.Record(), req); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if n := l.nodes["w1"]; released != 1 || n.called("ConfirmConfig") != 0 || n.called("ApplyConfig") != 1 {
+		t.Errorf("releases %d, calls %v\n%s", released, n.calls, &out)
+	}
+}
+
 // A resume of a delivery that had started rolling a trial back finishes the rollback rather than
 // confirm the trial, or records the node rolled back when it is; the trial's failure stands, and
 // the run ends RolledBack.
