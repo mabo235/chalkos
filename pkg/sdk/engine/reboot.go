@@ -437,6 +437,27 @@ func (e *Engine) reactivate(ctx context.Context, n *node) error {
 // uncountedRollback says why a rollback's entry carries no tries.
 const uncountedRollback = "without boot counting: the boot the node runs was not found healthy, so the image before, found healthy once, is its known-good image again and is not fallen back from"
 
+// FallbackObserved reports a fallback the run recorded or one observed on a held
+// node after the run dispatched a reboot into target (the expected root hash in
+// hex). A retry can still see the previous failed image until the boot ID changes.
+// The caller supplies the target of this run and may pass nil for an unavailable boot.
+func (n *NodeRecord) FallbackObserved(target string, boot *nodev1.BootStatus) bool {
+	if n == nil {
+		return false
+	}
+	if n.State == FellBack {
+		return true
+	}
+	if !n.Held || n.Expect == nil || target == "" || n.Expect.RootHash != target {
+		return false
+	}
+	before, now := n.Expect.NotBootID, boot.GetBootId()
+	if before == "" || now == "" || now == before || boot.GetError() != "" {
+		return false
+	}
+	return hex.EncodeToString(boot.GetFailed().GetRootHash()) == target
+}
+
 // rolledBack is the error of a node that fell back from the image an upgrade or a rollback
 // booted, with what its boots logged. A node that serves a cluster stays held there, for an
 // operator to look at.

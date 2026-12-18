@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -111,5 +112,26 @@ func TestEndTrial(t *testing.T) {
 		if EndTrial(tc.rec, tc.name, &nodev1.ConfigTrial{Version: tc.version, PreviousVersion: tc.of}, true) {
 			t.Errorf("EndTrial(%s, %s from %s) changed a record of another trial", tc.name, tc.version, tc.of)
 		}
+	}
+}
+
+func TestFallbackAfterInterruptedRetry(t *testing.T) {
+	target := hex.EncodeToString(root(2))
+	n := &NodeRecord{State: Rebooting, Held: true, Expect: &Expect{RootHash: target, NotBootID: "first"}}
+	boot := &nodev1.BootStatus{BootId: "first", Failed: &nodev1.BootImage{RootHash: root(2)}}
+	if n.FallbackObserved(target, boot) {
+		t.Fatal("the previous failed slot counted as a second fallback before reboot")
+	}
+	boot.BootId = "second"
+	if !n.FallbackObserved(target, boot) {
+		t.Fatal("missed the fallback before the run could record it")
+	}
+	boot.Failed.RootHash = root(3)
+	if n.FallbackObserved(target, boot) {
+		t.Fatal("counted the failure of a different image")
+	}
+	n.State = FellBack
+	if !n.FallbackObserved(target, nil) {
+		t.Fatal("lost the recorded fallback when the node became unavailable")
 	}
 }
