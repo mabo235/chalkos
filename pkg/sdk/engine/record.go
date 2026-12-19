@@ -145,7 +145,7 @@ func (r *Record) FailedAtReleasedHold() bool {
 	found := false
 	for _, stage := range r.Plan {
 		for _, node := range stage.Nodes {
-			if node.Held || node.Trial != nil {
+			if node.Held || (node.Trial != nil && node.State != Done) {
 				return false
 			}
 			switch node.State {

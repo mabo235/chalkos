@@ -113,3 +113,35 @@ func TestEndTrial(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedAtReleasedHoldAfterCompletedLiveStage(t *testing.T) {
+	rec := &Record{
+		ID:    "lab-1",
+		Kind:  KindUpgrade,
+		State: Failed,
+		Plan: []Stage{
+			{
+				Stage: "control-plane",
+				State: Succeeded,
+				Nodes: map[string]*NodeRecord{
+					"cp1": {State: Done, Trial: &TrialRecord{Version: "v2", Previous: "v1"}},
+				},
+			},
+			{
+				Stage: "kubelets",
+				State: Failed,
+				Nodes: map[string]*NodeRecord{
+					"cp1": {State: NodeFailed, Step: "hold"},
+					"w1":  {State: Pending},
+				},
+			},
+		},
+	}
+	if !rec.FailedAtReleasedHold() {
+		t.Fatal("historical Trial on a Done live-stage node must not block FailedAtReleasedHold")
+	}
+	rec.Plan[0].Nodes["cp1"].State = Pending
+	if rec.FailedAtReleasedHold() {
+		t.Fatal("a Trial on a node that is not Done must block FailedAtReleasedHold")
+	}
+}
