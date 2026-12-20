@@ -54,7 +54,6 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Choices, rec.Trail, rec.Degraded, rec.Settling = old.Choices, old.Trail, old.Degraded, old.Settling
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
 	rec.Plans = old.Plans
-	keepNodes(rec, old)
 	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which
 	// must start with them, replaces them; a refused one leaves them for the next resume.
 	if slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
@@ -63,6 +62,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 			return ctx, taken, err
 		}
 	}
+	keepNodes(rec, old)
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
 	e.mu.Unlock()
@@ -241,6 +241,11 @@ func keepNodes(rec, old *Record) {
 			if was != nil {
 				kept := *was
 				kept.Role = nr.Role
+				// A released hold has no work to resume. A failure before
+				// the next hold must not be attributed to the old one.
+				if kept.Step == "hold" && !kept.Held {
+					kept.Step = ""
+				}
 				st.Nodes[name] = &kept
 			}
 		}
