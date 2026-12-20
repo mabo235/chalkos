@@ -384,7 +384,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 }
 
 func (e *Engine) finishInstalled(ctx context.Context, n *node, changed bool) error {
-	if err := e.waitDelivered(ctx, n.name, e.deliveredUntil(n)); err != nil {
+	if err := e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil); err != nil {
 		return err
 	}
 	return e.deliveryActions(ctx, n, changed)

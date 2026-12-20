@@ -217,6 +217,11 @@ type Engine struct {
 	FrontEnd  FrontEnd
 	// Dial connects to node anew, as a trial's confirmation needs, and as a delivery uses.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
+	// VerifyTrial optionally checks a trial after the flavor's delivered gates
+	// and before dispatching its confirmation. It may read the node but must
+	// not change it. A failure is retried up to the trial deadline unless it
+	// is a poll.Permanent. Supply the same check when resuming an open trial.
+	VerifyTrial func(ctx context.Context, conn *client.Conn, node string) error
 	// Renewer issues node certificates the run renews before a node's other steps; nil renews
 	// none, as for a cluster whose flavor renews them.
 	Renewer Renewer
