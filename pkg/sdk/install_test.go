@@ -421,11 +421,22 @@ func TestInstallOntoTheInstallersDisk(t *testing.T) {
 	if got.GetInPlace() != nil || got.GetDisk().GetSerial() != "chalk-target" {
 		t.Errorf("target = %v, want the disk of serial chalk-target", got.GetTarget())
 	}
+	if got.GetWipeDisk() {
+		t.Fatal("install onto a disk requested a wipe without permission")
+	}
 	if got.GetImage().GetBootLoader().GetSize() != uint64(len("boot loader")) {
 		t.Errorf("image header = %v, want the boot loader", got.GetImage())
 	}
 	if got.GetSource().GetOci().GetReference() != ref {
 		t.Errorf("source = %v, want %s", got.GetSource(), ref)
+	}
+
+	r.WipeDisk = true
+	if err := sdk.Install(t.Context(), conn, r); err != nil {
+		t.Fatal(err)
+	}
+	if !got.GetWipeDisk() || got.GetDisk().GetSerial() != "chalk-target" {
+		t.Fatal("install did not request replacement of the selected disk")
 	}
 }
 

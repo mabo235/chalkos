@@ -95,6 +95,9 @@ type InstallRequest struct {
 	// loader, as a node that runs the installer does; Info's Installer tells such a node. It
 	// needs Image. Without it the node installs in place.
 	OntoDisk bool
+	// WipeDisk permits the installer to replace the contents of the selected system disk,
+	// including an installed node. It requires OntoDisk. This is not a secure erase.
+	WipeDisk bool
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
@@ -157,8 +160,12 @@ func fallbackSecret(r InstallRequest, fallback string) (string, error) {
 // Install installs the node in maintenance mode that conn reaches: in place with the image it runs
 // or with r.Image, or with r.OntoDisk onto its system disk with r.Image. A config the image
 // refuses, as Install checks it first or as the node checks it, is Refused. An install that failed
-// continues when it is run again.
+// continues when it is run again unless WipeDisk is set. Each install with WipeDisk starts the
+// disk layout anew. Check the target after a lost response before authorizing a replacement.
 func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
+	if r.WipeDisk && !r.OntoDisk {
+		return fmt.Errorf("install %s: WipeDisk requires OntoDisk", r.Node)
+	}
 	if r.OntoDisk && r.Image == "" {
 		return fmt.Errorf("install %s onto its disk: OntoDisk needs an Image; the installer installs an image from a registry", r.Node)
 	}
@@ -201,6 +208,7 @@ func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 	}
 	if r.OntoDisk {
 		header.Target = DiskTarget(d)
+		header.WipeDisk = r.WipeDisk
 	} else {
 		header.Target = &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}
 	}
