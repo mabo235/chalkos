@@ -348,7 +348,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	case unfinished(st.GetConfigActivation(), d.Version):
 		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
 	case described:
-		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 	default:
 		return nil
 	}
@@ -378,7 +378,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	}
 	e.say("%s runs config %s", n.name, d.Version)
 	if described {
-		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 	}
 	return nil
 }

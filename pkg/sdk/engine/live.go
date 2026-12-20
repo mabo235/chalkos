@@ -89,7 +89,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		return true, err
 	}
 	// A trial's confirmation waits for the delivered gates; a delivery for good runs them now.
-	return true, e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+	return true, e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 }
 
 // waitRunning waits for the delivered gates of a node that runs the config for good: until the
@@ -98,9 +98,9 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, described bool) error {
 	switch {
 	case described:
-		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 	case coordinator:
-		return e.waitDelivered(ctx, n.name, time.Now().Add(RolloutTrial))
+		return e.waitDelivered(ctx, n.name, time.Now().Add(RolloutTrial), nil)
 	}
 	return nil
 }
@@ -259,7 +259,7 @@ func (e *Engine) ConfirmTrial(ctx context.Context, name, version, previous strin
 	// The flavors find first that the node serves their clusters with the config, as a control
 	// plane's components run the images it names. A config they do not find so is rolled back now,
 	// as the node would roll it back at the deadline.
-	if err := e.waitDelivered(ctx, name, until); err != nil {
+	if err := e.waitDelivered(ctx, name, until, e.VerifyTrial); err != nil {
 		failure := &flavor.NodeError{Node: name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, flavor.Unnamed(name, err))}
 		switch {
 		case ctx.Err() != nil:
@@ -463,7 +463,9 @@ func (e *TrialRolledBackError) Unwrap() error { return e.Err }
 // waitDelivered waits until until for the delivered gates of the node's flavor to find it serving
 // its cluster with its config, reading the node's flavor again over a new connection on each
 // attempt, so a node whose config restarts its network is asked again.
-func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time) error {
+// An extra trial check belongs here, before dispatch checks the lease. Once the node
+// may have confirmed, retrying ConfirmConfig must not require a still-open trial.
+func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time, check func(context.Context, *client.Conn, string) error) error {
 	if e.policies == nil {
 		e.buildPolicies()
 	}
@@ -489,6 +491,11 @@ func (e *Engine) waitDelivered(ctx context.Context, name string, until time.Time
 		}
 		if err == nil {
 			err = e.delivered(ctx, n, &said)
+		}
+		if err == nil && check != nil {
+			err = e.call(ctx, name, func(conn *client.Conn) error {
+				return check(ctx, conn, name)
+			})
 		}
 		if err != nil && (last == nil || !cutShort(err)) {
 			last = err
