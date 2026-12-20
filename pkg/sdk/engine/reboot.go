@@ -661,6 +661,12 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		e.mu.Lock()
 		// A hold whose release started is over, also when the release did not finish.
 		if r := e.nodeRecord(n.name); r != nil && (!r.Held || r.Step == "release") {
+			// A gate can fail before the first hold action. Only advance
+			// from staging or a fresh start: on resume a release or a
+			// reboot may still be outstanding.
+			if r.Step == "" || r.Step == "ensure-staged" {
+				r.Step = step
+			}
 			r.Holds++
 		}
 		e.mu.Unlock()

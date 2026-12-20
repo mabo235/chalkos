@@ -59,8 +59,10 @@ func TestGateTimeoutFails(t *testing.T) {
 		nodes := acmeNodes(3, "")
 		nodes[1].Script = map[string][]string{"quorum": {"DENIED LAGGING behind"}}
 		c, e, out := acmeLab(t, d, nodes...)
+		e.Store = &MemoryStore{}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
 		start := time.Now()
-		rec, err := runAll(t, e, acmeUpgrade(c, acmeImage(t, d), "db-1"))
+		rec, err := runAll(t, e, req)
 		if err == nil || !strings.Contains(err.Error(), "quorum on db-2 denied it: acmedb/LAGGING: behind") {
 			t.Fatalf("err = %v\n%s", err, out)
 		}
@@ -70,8 +72,54 @@ func TestGateTimeoutFails(t *testing.T) {
 		if nr := rec.Plan[0].Nodes["db-1"]; rec.State != Failed || nr.State != NodeFailed || !strings.Contains(nr.Error, "quorum") {
 			t.Errorf("record %s, db-1 %+v", rec.State, nr)
 		}
+		if !rec.FailedAtReleasedHold() {
+			t.Error("a pre-reboot gate failed before the hold took effect")
+		}
 		if got := reboots(c); len(got) != 0 {
 			t.Errorf("reboots %q", got)
+		}
+
+		// If the node disappears on resume, the old gate failure no longer
+		// describes where this attempt stopped.
+		_, next, _ := acmeLab(t, d)
+		next.Nodes, next.Dial, next.Store = c, c.Dial, e.Store
+		req.Resume = rec
+		plan, err := next.Plan(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, _, err := next.Resume(t.Context(), plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nodes[0].Down = true
+		if err := next.Run(ctx); err == nil || next.Record().FailedAtReleasedHold() {
+			t.Error("an unreachable node was mistaken for another gate failure")
+		}
+	})
+}
+
+// A gate failing on resume must not mask a release that never completed.
+func TestGateFailureAfterUnfinishedRelease(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"timeout": "1m", "gates": [`+quorumGate+`], "actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"drain": {"FAILED blocked"}, "uncordon": {"FAILED busy"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		e.Store = &MemoryStore{}
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		rec, err := runAll(t, e, req)
+		if err == nil || !rec.Plan[0].Nodes["db-1"].Held {
+			t.Fatalf("expected a failed release: %v\n%s", err, out)
+		}
+		nodes[1].Script = map[string][]string{"quorum": {"DENIED LAGGING behind"}}
+		_, next, _ := acmeLab(t, d)
+		next.Nodes, next.Dial, next.Store = c, c.Dial, e.Store
+		req.Resume = rec
+		rec, err = resumeIn(t.Context(), next, req)
+		if err == nil || rec == nil || rec.State != Failed || rec.FailedAtReleasedHold() {
+			t.Errorf("expected the incomplete release to block a new plan: %v", err)
 		}
 	})
 }
