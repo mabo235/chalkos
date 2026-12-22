@@ -21,9 +21,9 @@ import (
 
 var _ secretsource.Resolver = (*kube.Resolver)(nil)
 
-// reader holds the Secret bgp in the namespace fleet and the Secret other in another namespace,
-// the Clusters site and lab of the namespace fleet with their secrets stores and bootstrap
-// clients, and counts the Gets it serves.
+// reader returns a client with the Secret bgp in the namespace fleet and the Secret other in
+// another namespace. The namespace fleet also has the Clusters site and lab with their secrets
+// stores and bootstrap clients. The client counts its Gets.
 func reader(t *testing.T, gets *int) client.Reader {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -46,17 +46,17 @@ func reader(t *testing.T, gets *int) client.Reader {
 			ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "elsewhere"},
 			Data:       map[string][]byte{"password": []byte("no")},
 		},
-		// The Cluster site keeps its store in a Secret it names, and a bootstrap client.
+		// The Cluster site refers to the Secret of its store and has a bootstrap client.
 		&v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "site", Namespace: "fleet"}, Spec: v1.ClusterSpec{
 			Secrets:          &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: "site-store"}},
 			BootstrapClients: []v1.BootstrapClient{{SecretRef: &v1.LocalRef{Name: "site-bootstrap"}}},
 		}},
 		secret("site-store", corev1.SecretTypeOpaque),
 		secret("site-bootstrap", corev1.SecretTypeTLS),
-		// The Cluster lab's store is the one the controller creates for it.
+		// The Cluster lab uses the store that the controller creates.
 		&v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab", Namespace: "fleet"}},
 		secret("lab-secrets", kube.StoreType),
-		// A store of no Cluster that exists yet.
+		// This store belongs to a Cluster that does not exist yet.
 		secret("copied", kube.StoreType),
 	).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -66,8 +66,8 @@ func reader(t *testing.T, gets *int) client.Reader {
 	}).Build()
 }
 
-// TestValueReadsTheKey reads a key of a Secret of the fleet's namespace, and reads the Secret
-// once for every key of it.
+// TestValueReadsTheKey reads keys of a Secret in the fleet's namespace. The Secret itself is read
+// only once.
 func TestValueReadsTheKey(t *testing.T) {
 	var gets int
 	r := kube.New(t.Context(), reader(t, &gets), "fleet")
@@ -82,9 +82,9 @@ func TestValueReadsTheKey(t *testing.T) {
 	}
 }
 
-// TestValueRefusesClusterKeys refuses the Secrets that hold a cluster's keys, whoever reads them
-// through the Resolver: a secrets store, by its type or because a Cluster names it, and a
-// bootstrap client. It reads none of the Secrets a Cluster names.
+// TestValueRefusesClusterKeys checks that Value refuses every Secret with a cluster's keys: a
+// secrets store, recognised by its type or by its Cluster, and a bootstrap client. Secrets that a
+// Cluster refers to are not even read.
 func TestValueRefusesClusterKeys(t *testing.T) {
 	for uri, want := range map[string]string{
 		"kubernetes://site-store/secrets.json":  "the Secret fleet/site-store is the secrets store of the Cluster site",
@@ -109,7 +109,7 @@ func TestValueRefusesClusterKeys(t *testing.T) {
 	}
 }
 
-// TestValueErrors refuses what names no value, with errors that tell why.
+// TestValueErrors checks that a source without a value is refused with an error that says why.
 func TestValueErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		uri  string
@@ -159,8 +159,8 @@ func TestValueErrors(t *testing.T) {
 	}
 }
 
-// TestValueTakesTheSchemeInAnyCase reads KUBERNETES:// as kubernetes://, as chalkctl reads its
-// providers.
+// TestValueTakesTheSchemeInAnyCase checks that KUBERNETES:// works like kubernetes://, as with
+// chalkctl's providers.
 func TestValueTakesTheSchemeInAnyCase(t *testing.T) {
 	var gets int
 	r := kube.New(t.Context(), reader(t, &gets), "fleet")
@@ -169,7 +169,7 @@ func TestValueTakesTheSchemeInAnyCase(t *testing.T) {
 	}
 }
 
-// TestValueEndsWithTheContext reads nothing once the context of the resolver ends.
+// TestValueEndsWithTheContext checks that nothing is read once the resolver's context has ended.
 func TestValueEndsWithTheContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	scheme := runtime.NewScheme()
@@ -191,7 +191,8 @@ func TestValueEndsWithTheContext(t *testing.T) {
 	}
 }
 
-// TestPlaceholder takes no placeholder: a validation reads Kubernetes Secrets as a delivery does.
+// TestPlaceholder checks that no source becomes a placeholder. A validation reads Kubernetes
+// Secrets just like a delivery.
 func TestPlaceholder(t *testing.T) {
 	var gets int
 	r := kube.New(t.Context(), reader(t, &gets), "fleet")

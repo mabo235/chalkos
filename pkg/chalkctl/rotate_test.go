@@ -37,26 +37,26 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// rotationLab is a cluster of fake nodes and chalkctl with its secrets file.
+// rotationLab is a cluster of fake nodes, plus a chalkctl that has the cluster's secrets file.
 type rotationLab struct {
 	*rotationtest.Cluster
 	t  *testing.T
 	ta *testApp
-	// failIn makes the failNodes refuse every call while the secrets file records that phase
-	// not yet applied; Mu guards them.
+	// The failNodes refuse every call while the secrets file records the phase failIn as not yet
+	// applied. Mu guards both.
 	failIn    clustersecrets.Phase
 	failNodes []string
-	// OnShare, when set, runs as a node of the chalktest flavor receives its materials; Mu guards
+	// OnShare, if set, runs when a node of the chalktest flavor receives its materials. Mu guards
 	// it.
 	OnShare func(node string)
-	// nodeIssuers are the fingerprints of the node issuer each node of the chalktest flavor holds,
-	// as its materials last delivered it; Mu guards them.
+	// nodeIssuers maps each node of the chalktest flavor to the fingerprint of the node issuer in
+	// the materials it last received. Mu guards it.
 	nodeIssuers map[string]string
 }
 
-// labNode is the chalktest flavor's part of a node of a rotationLab: it records each delivery of
-// the node's materials as "<node> share", runs the lab's OnShare, and reports the node issuer the
-// materials carry in its status, as chalkd does.
+// labNode is the part of a rotationLab's node that belongs to the chalktest flavor. It records each
+// delivery of materials as "<node> share" and runs the lab's OnShare. Like chalkd, it reports the
+// node issuer from the materials in its status.
 type labNode struct {
 	l    *rotationLab
 	name string
@@ -92,7 +92,7 @@ func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
 		n.l.nodeIssuers[n.name] = pki.Fingerprint(cert.Raw)
 		n.l.Mu.Unlock()
 	}
-	// OnShare runs without Mu, so it may take it.
+	// OnShare runs without Mu held, so that it can lock Mu itself.
 	n.l.Mu.Lock()
 	onShare := n.l.OnShare
 	n.l.Mu.Unlock()
@@ -102,7 +102,7 @@ func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
 	return nil
 }
 
-// holdsNodeIssuer reports whether the node was delivered the node issuer ca among its materials.
+// holdsNodeIssuer reports whether the materials delivered to the node include the node issuer ca.
 func holdsNodeIssuer(t *testing.T, n *rotationtest.Node, ca pki.CertKey) bool {
 	t.Helper()
 	n.Mu.Lock()
@@ -115,7 +115,7 @@ func holdsNodeIssuer(t *testing.T, n *rotationtest.Node, ca pki.CertKey) bool {
 	return false
 }
 
-// failing reports whether the node is to refuse calls now.
+// failing reports whether the node should refuse calls at the moment.
 func (l *rotationLab) failing(node string) bool {
 	l.Mu.Lock()
 	phase, nodes := l.failIn, l.failNodes
@@ -140,14 +140,14 @@ func newRotationLab(t *testing.T) *rotationLab {
 	})
 }
 
-// newRotationLabOf builds a lab of the nodes.
+// newRotationLabOf returns a lab with the given nodes.
 func newRotationLabOf(t *testing.T, nodes []testNode) *rotationLab {
 	t.Helper()
 	return newRotationLabWith(t, newTestApp(t), nodes)
 }
 
-// newRotationLabWith builds a lab of the nodes with the test app ta, which knows the chalktest
-// flavor.
+// newRotationLabWith returns a lab with the given nodes that uses the test app ta. ta must know the
+// chalktest flavor.
 func newRotationLabWith(t *testing.T, ta *testApp, nodes []testNode) *rotationLab {
 	t.Helper()
 	ta.pollInterval = 5 * time.Millisecond
@@ -159,8 +159,9 @@ func newRotationLabWith(t *testing.T, ta *testApp, nodes []testNode) *rotationLa
 	return l
 }
 
-// specs writes the images of the nodes, from which chalkctl reads what each node's materials are
-// cut by, and returns the nodes' specs: a node of the chalktest flavor gets the lab's part of it.
+// specs writes the images of the nodes and returns the nodes' specs. chalkctl reads from an image
+// which materials its node gets. A node of the chalktest flavor also gets the lab's part for that
+// flavor.
 func (l *rotationLab) specs(t *testing.T, nodes []testNode) []rotationtest.Spec {
 	t.Helper()
 	var specs []rotationtest.Spec
@@ -184,12 +185,12 @@ func (l *rotationLab) run(args ...string) error {
 	return l.ta.run(context.Background(), args)
 }
 
-// rotate runs chalkctl rotate with the lab's cluster.
+// rotate runs chalkctl rotate on the lab's cluster.
 func (l *rotationLab) rotate(args ...string) error {
 	return l.rotateWith(context.Background(), args...)
 }
 
-// rotateWith runs chalkctl rotate with the lab's cluster until ctx ends.
+// rotateWith runs chalkctl rotate on the lab's cluster until ctx ends.
 func (l *rotationLab) rotateWith(ctx context.Context, args ...string) error {
 	args = append([]string{"rotate"}, args...)
 	args = append(args, "--file", l.ta.fleetFile)
@@ -205,7 +206,7 @@ func (l *rotationLab) secrets() clustersecrets.Secrets {
 	return l.ta.readSecrets(l.t)
 }
 
-// phase is the phase the secrets file records, "" without a rotation.
+// phase returns the phase recorded in the secrets file, or "" if there is no rotation.
 func (l *rotationLab) phase() string {
 	r := anyRotation(l.secrets())
 	if r == nil {
@@ -217,13 +218,18 @@ func (l *rotationLab) phase() string {
 	return string(r.Phase) + " applied"
 }
 
-// TestRotateClusterCA runs the cluster CA's rotation up to its finish, whose guard waits for the
-// old cluster CA's client certificates to expire: every node trusts both cluster CAs,
-// coordinators get the node issuer the new CA signed, every node a certificate of it, and a client
-// file of the old CA alone still verifies the nodes through the cross certificate they serve.
-// --resume still waits; --finish-now passes the guard, saying so, and leaves the new cluster CA
-// alone, after which a client file of the old one is refused, with the advice to issue a new one,
-// and one issued during the rotation still works.
+// TestRotateClusterCA runs a rotation of the cluster CA up to its finish. There a guard waits for
+// the client certificates of the old cluster CA to expire. At that point:
+//
+//   - Every node trusts both cluster CAs.
+//   - The coordinators have the node issuer signed by the new CA, and every node has a certificate
+//     from it.
+//   - A client file that has only the old CA still verifies the nodes, through the cross
+//     certificate they serve.
+//
+// --resume keeps waiting. --finish-now passes the guard, says so, and leaves only the new cluster
+// CA. A client file of the old CA is then refused with the advice to issue a new one, and a client
+// file issued during the rotation still works.
 func TestRotateClusterCA(t *testing.T) {
 	l := newRotationLab(t)
 	oldConfig := l.ta.writeConfig(t, "alice", pki.RoleReader, time.Hour, time.Now())
@@ -254,12 +260,12 @@ func TestRotateClusterCA(t *testing.T) {
 			t.Errorf("%s does not hold the new node issuer", name)
 		}
 	}
-	// The old client file verifies the nodes' new certificates through the cross certificate, and
-	// the nodes accept its certificate until the finish.
+	// The old client file verifies the nodes' new certificates through the cross certificate. The
+	// nodes accept the client's certificate until the finish.
 	if _, err := l.statusWith(oldConfig, "w1"); err != nil {
 		t.Errorf("before the finish, a client file of the old cluster CA: %v", err)
 	}
-	// A client file issued during the rotation carries both roots and works throughout.
+	// A client file issued during the rotation contains both roots and works throughout.
 	carol := filepath.Join(l.ta.dir, "carol.json")
 	if err := l.ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", "reader", "--out", carol}); err != nil {
 		t.Fatal(err)
@@ -297,8 +303,8 @@ func TestRotateClusterCA(t *testing.T) {
 			t.Errorf("%s still trusts %d cluster CAs", name, len(fps))
 		}
 	}
-	// A client file of the old cluster CA is refused, with the advice to issue a new one; one
-	// issued during the rotation or now works.
+	// A client file of the old cluster CA is refused with the advice to issue a new one. Client
+	// files issued during the rotation or after it work.
 	err := l.ta.run(context.Background(), []string{"status", "w1", "--client", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]})
 	if err == nil || !strings.Contains(err.Error(), "chalkctl client new --cluster lab") {
 		t.Errorf("a client file of the old cluster CA after the finish: %v, want the advice to issue a new one", err)
@@ -338,8 +344,8 @@ func (l *rotationLab) statusWith(config, node string) (*nodev1.StatusResponse, e
 	return resp, nil
 }
 
-// TestRotateResumesAfterAnUnreachableNode checks that a node that does not answer stops the phase,
-// naming it and --resume, that the secrets file records the phase as not applied, and that
+// TestRotateResumesAfterAnUnreachableNode checks that a node that does not answer stops the phase.
+// The error names the node and --resume, and the secrets file records the phase as not applied.
 // --resume completes it once the node answers.
 func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 	l := newRotationLab(t)
@@ -351,7 +357,7 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 	if l.phase() != string(clustersecrets.PhaseAccept) {
 		t.Fatalf("the secrets file records %q, want the accept phase not applied", l.phase())
 	}
-	// The other nodes took the phase.
+	// The phase was applied to the other nodes.
 	if fps, _ := pki.Fingerprints(l.Nodes["cp1"].Cert.ClusterCA()); len(fps) != 2 {
 		t.Error("cp1 did not take the accept phase")
 	}
@@ -362,7 +368,7 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 	if l.phase() != "refresh applied" {
 		t.Errorf("after --resume the secrets file records %q", l.phase())
 	}
-	// Resuming once more repeats nothing that changed a node.
+	// Another --resume does not repeat any change to a node.
 	l.TakeEvents()
 	if err := l.rotate("lab/ca", "--resume"); err != nil {
 		t.Fatal(err)
@@ -372,13 +378,13 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 	}
 }
 
-// dialWith reaches a node with a client file's credentials.
+// dialWith connects to a node with the credentials of a client file.
 func dialWith(addr, node string, roots *x509.CertPool, creds *credentials) (*client.Conn, error) {
 	return client.Dial(addr, client.Options{Verify: client.ByCA(roots, node), Certificate: creds.cert})
 }
 
-// authenticatesWith reads a node's status with a client file's certificate without verifying
-// the node, so it tells whether the node accepts the certificate.
+// authenticatesWith reads a node's status with a client file's certificate, without verifying the
+// node. The result shows only whether the node accepts the certificate.
 func (l *rotationLab) authenticatesWith(config, node string) error {
 	creds, err := l.ta.configCredentials(config)
 	if err != nil {
@@ -393,11 +399,11 @@ func (l *rotationLab) authenticatesWith(config, node string) error {
 	return err
 }
 
-// TestRotateTimeoutNamesTheNode checks that a node that does not confirm a phase within the
-// timeout stops it, naming the node and what it waited for.
+// TestRotateTimeoutNamesTheNode checks that a phase stops if a node does not confirm it within the
+// timeout. The error names the node and what it was waiting for.
 func TestRotateTimeoutNamesTheNode(t *testing.T) {
 	l := newRotationLab(t)
-	// cp2's unit granted the rotated key does not start again on its delivery.
+	// On cp2, the unit that uses the rotated key does not restart when the key is delivered.
 	d := secretstest.Declarations()
 	d.GrantTo = map[string][]string{"chalktest.service": {"encryptionKey"}}
 	declared, err := json.Marshal(d)
@@ -417,13 +423,14 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 	}
 }
 
-// TestRotateResumesEveryPhase interrupts each phase of each kind at a node that stops answering,
-// and checks that the phase stays unapplied and that --resume completes the rotation once the
-// node answers again.
+// TestRotateResumesEveryPhase interrupts every phase of every kind of rotation with a node that
+// stops answering. It checks that the phase stays unapplied and that --resume completes the
+// rotation once the node answers again.
 func TestRotateResumesEveryPhase(t *testing.T) {
 	for _, kind := range []clustersecrets.Target{{Cluster: "lab", Name: "ca"}, {Cluster: "lab", Name: "node-issuer"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "tokenKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
 		for _, phase := range []clustersecrets.Phase{clustersecrets.PhaseAccept, clustersecrets.PhaseSwitch, clustersecrets.PhaseRefresh, clustersecrets.PhaseFinish} {
-			// The node issuer's accept and finish reach no node, so no node can stop them.
+			// The accept and finish phases of the node issuer contact no node, so no node can stop
+			// them.
 			if kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}) && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
 				continue
 			}
@@ -432,7 +439,7 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				l.Mu.Lock()
 				l.failIn, l.failNodes = phase, []string{"cp2"}
 				l.Mu.Unlock()
-				// next runs what continues the rotation from where the secrets file is.
+				// next continues the rotation from the phase recorded in the secrets file.
 				next := func() error {
 					args := []string{kind.String(), "--timeout", "1s"}
 					switch r := l.secrets().Rotation; {
@@ -450,9 +457,9 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						break
 					}
 				}
-				// The run that reaches the cluster CA's finish runs with --finish-now, which continues
-				// it, as --resume would wait for the old client certificates to expire; a material's
-				// rotation waits for nothing.
+				// The finish of a cluster CA rotation needs --finish-now, because --resume would
+				// wait for the old client certificates to expire. The rotation of a material does
+				// not wait for anything.
 				continues := "--resume"
 				if phase == clustersecrets.PhaseFinish && kind.IsCA() {
 					continues = "--finish-now"
@@ -480,8 +487,8 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						t.Errorf("%s trusts %d cluster CAs after the rotation", name, len(fps))
 					}
 					n.Mu.Lock()
-					// The node issuer's finish reaches no node, so its holders keep the old one
-					// accepted.
+					// The finish of the node issuer contacts no node, so the nodes that have the
+					// issuer still accept the old one.
 					for _, m := range n.Materials.GetMaterials() {
 						if len(m.GetAccepted()) > 0 && m.GetName() != materials.NodeIssuer {
 							t.Errorf("%s still accepts an old %s", name, m.GetName())
@@ -497,8 +504,8 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 	}
 }
 
-// TestSecretsLockedWhileChanged checks that while a rotation changes the secrets file, another
-// rotation is refused at once, and that the lock is released at the end.
+// TestSecretsLockedWhileChanged checks that a second rotation is refused at once while one is
+// changing the secrets file. It also checks that the lock is released at the end.
 func TestSecretsLockedWhileChanged(t *testing.T) {
 	l := newRotationLab(t)
 	path := filepath.Join(l.ta.dir, "secrets.json")
@@ -507,7 +514,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		if refused != nil {
 			return
 		}
-		// A second chalkctl with its own output, as another process would be.
+		// The second chalkctl has its own output, as if it were another process.
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 		base := []string{"--file", l.ta.fleetFile, "--secrets", path}
@@ -521,8 +528,9 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 	if len(refused) == 0 {
 		t.Fatal("no share was delivered")
 	}
-	// The rotation holds lab's run lock, not the secrets file's: a command of the same cluster
-	// is refused by the run lock or the record, and the cluster CA's rotation reads the file.
+	// The rotation holds the run lock of lab, not the lock of the secrets file. Another command of
+	// the same cluster can read the file, and is refused because of the run lock or the recorded
+	// rotation.
 	for i, want := range []string{"another command holds", "records rotation lab/cas, not lab/ca", "rotation lab/cas is in its accept phase"} {
 		if err := refused[i]; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want %q", err, want)
@@ -537,9 +545,8 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 	}
 }
 
-// TestSecretsChangedMeanwhileNotOverwritten checks that a rotation writes its part of the secrets
-// file into the file as it is when it saves: a change something else made meanwhile, between two
-// of its saves, stays.
+// TestSecretsChangedMeanwhileNotOverwritten checks that a rotation only writes its own part of the
+// secrets file. A change that something else makes to the file between two saves is kept.
 func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	l := newRotationLab(t)
 	before := l.secrets().Materials["ca"].Current.Certificate
@@ -569,8 +576,9 @@ func TestSecretsChangedMeanwhileNotOverwritten(t *testing.T) {
 	}
 }
 
-// TestRotateSkipsRevokedNodes leaves a node whose certificate was issued before its name's cutoff
-// out of every phase, and names it; a name no node has is left alone.
+// TestRotateSkipsRevokedNodes checks that every phase skips a node whose certificate was issued
+// before its cutoff, and that the output names the node. A cutoff for a name that no node has makes
+// no difference.
 func TestRotateSkipsRevokedNodes(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -600,9 +608,9 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
-// TestRotateResumeSkipsRevokedNodes resumes a rotation of the cluster CA after its switch: the
-// revoked w1, which trusts the old CA alone, refuses the run's admin certificate of the new one,
-// and the run still reads the certificate w1 presents and skips it instead of waiting for it.
+// TestRotateResumeSkipsRevokedNodes resumes a rotation of the cluster CA after its switch. The
+// revoked w1 trusts only the old CA, so it refuses the run's admin certificate from the new one.
+// The run still reads the certificate w1 presents and skips the node instead of waiting for it.
 func TestRotateResumeSkipsRevokedNodes(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -624,11 +632,10 @@ func TestRotateResumeSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
-// TestRotateResumeWaitsForUnverifiedRevokedNodes resumes the rotation of
-// TestRotateResumeSkipsRevokedNodes with w1's address answered by another party, which presents a
-// certificate issued before w1's cutoff: a self-signed one, or w1's own chain, which is public,
-// without its key. Anyone at the address may do either, so the run waits for w1 instead of
-// skipping it.
+// TestRotateResumeWaitsForUnverifiedRevokedNodes is like TestRotateResumeSkipsRevokedNodes, but
+// another party answers at w1's address. It presents a certificate issued before w1's cutoff:
+// either a self-signed one, or w1's own public chain without its key. Anyone who controls the
+// address could do this, so the run must wait for w1 instead of skipping it.
 func TestRotateResumeWaitsForUnverifiedRevokedNodes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -696,8 +703,8 @@ func TestRotateResumeWaitsForUnverifiedRevokedNodes(t *testing.T) {
 	}
 }
 
-// TestRotateIgnoreRevoked rotates every node, the revoked ones too, and warns that revoked nodes
-// in the cluster files take part.
+// TestRotateIgnoreRevoked checks that --ignore-revoked rotates every node, including the revoked
+// ones. It warns that revoked nodes in the cluster files take part.
 func TestRotateIgnoreRevoked(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -724,15 +731,15 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	}
 }
 
-// TestRotateUnknownTarget refuses a target the images of the cluster do not declare before the
-// secrets file records anything, naming what the cluster has.
+// TestRotateUnknownTarget checks that a target the cluster's images do not declare is refused
+// before the secrets file records anything. The error lists the targets the cluster has.
 func TestRotateUnknownTarget(t *testing.T) {
 	l := newRotationLab(t)
 	err := l.rotate("nope")
 	if want := "cluster lab declares no material or group nope (it has: cas, encryptionKey, tokenKey)"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
-	// A cluster without a flavor declares none.
+	// A cluster without a flavor declares no materials.
 	plain := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
 	if err := plain.rotate("cas"); err == nil || !strings.Contains(err.Error(), "the images of cluster lab declare no materials, so it has no cas to rotate") {
 		t.Errorf("rotate cas of a cluster without a flavor: %v", err)
@@ -740,15 +747,15 @@ func TestRotateUnknownTarget(t *testing.T) {
 	if l.phase() != "" || plain.phase() != "" {
 		t.Errorf("the secrets files record %q and %q", l.phase(), plain.phase())
 	}
-	// The refusal comes before any fence is taken.
+	// The refusal comes before any fence is raised.
 	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec != nil {
 		t.Errorf("the run record after the refusal: %+v, %v", rec, err)
 	}
 }
 
-// TestRotateNodeIssuer runs the node issuer's rotation in one go: the coordinators hold the new
-// node issuer, every node serves a certificate of it, nobody's trust changes, and the secrets file
-// records no rotation afterwards.
+// TestRotateNodeIssuer runs a whole rotation of the node issuer. Afterwards the coordinators have
+// the new node issuer and every node serves a certificate from it. No node's trust changes, and the
+// secrets file records no rotation.
 func TestRotateNodeIssuer(t *testing.T) {
 	l := newRotationLab(t)
 	before := l.secrets()
@@ -789,8 +796,8 @@ func TestRotateNodeIssuer(t *testing.T) {
 	}
 }
 
-// TestRotateNodeIssuerWithoutHolders rotates the node issuer of a cluster no node of which holds
-// it, as a cluster of plain images: every node gets a certificate of the new node issuer.
+// TestRotateNodeIssuerWithoutHolders rotates the node issuer of a cluster where no node has it,
+// such as a cluster of plain images. Every node gets a certificate from the new node issuer.
 func TestRotateNodeIssuerWithoutHolders(t *testing.T) {
 	l := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
 	if err := l.rotate("node-issuer"); err != nil {
@@ -807,7 +814,7 @@ func TestRotateNodeIssuerWithoutHolders(t *testing.T) {
 	}
 }
 
-// A rotation takes the coordinators first, then every other node in name order.
+// A rotation takes the coordinators first, then all other nodes in name order.
 func TestRotationOrdersAllNodes(t *testing.T) {
 	dir := t.TempDir()
 	nodes := []testNode{{"w1", secretstest.Flavor, "w-metal"}, {"a0", secretstest.Flavor, "a-metal"}, {"cp1", secretstest.Flavor, "cp-metal"}}
@@ -834,8 +841,8 @@ func TestRotationOrdersAllNodes(t *testing.T) {
 	}
 }
 
-// TestRotationKeepsTheVersionBeforeIt leaves the secrets file's previous version at the one the
-// rotation started from, whatever the phases wrote, and names it at the finish.
+// TestRotationKeepsTheVersionBeforeIt checks that the previous version of the secrets file stays
+// the one from before the rotation, whatever the phases write. The finish prints its name.
 func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 	l := newRotationLab(t)
 	path := filepath.Join(l.ta.dir, "secrets.json")
@@ -854,8 +861,8 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 	}
 }
 
-// A phase that did not start continues with the command that repeats the Step: one of a run with
-// --finish-now with --finish-now, so the retry passes the guards the operator chose to pass.
+// If a phase did not start, the error gives the command that repeats the Step. For a run with
+// --finish-now that command has --finish-now too, so the retry passes the same guards.
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Rotation: clustersecrets.Rotation{Target: clustersecrets.TargetCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
 	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, FinishNow: true}
@@ -864,8 +871,8 @@ func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	}
 }
 
-// A phase that stopped continues with the command that repeats the run: --finish-now for a run
-// with it, whether it stopped at a node or as it started; --resume for another.
+// If a phase stopped, the error gives the command that repeats the run. That is --finish-now for a
+// run that used it, whether it stopped at a node or while starting, and --resume for any other run.
 func TestStoppedRepeatsTheRequest(t *testing.T) {
 	clusterCA := clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}
 	rot := clustersecrets.Rotation{Target: clustersecrets.TargetCA, Phase: clustersecrets.PhaseFinish}
@@ -883,8 +890,9 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 	}
 }
 
-// again gives --finish-now for a request that passes the overridable guards, --resume for any
-// other, a begin too: the retry continues the rotation the begin recorded.
+// again returns --finish-now for a request that passes the overridable guards, and --resume for any
+// other. That includes a request that begins a rotation, because the retry continues the recorded
+// one.
 func TestAgainKeepsFinishNow(t *testing.T) {
 	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Begin: true, FinishNow: true}
 	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish-now" {
@@ -896,8 +904,8 @@ func TestAgainKeepsFinishNow(t *testing.T) {
 	}
 }
 
-// chalkctl keeps stepping at the guards only while each may pass on its own before --timeout
-// ends: a RETRY, or a Time guard whose Until comes first.
+// chalkctl keeps stepping at the guards only while all of them can pass on their own before
+// --timeout ends. Those are hooks that answered RETRY and Time guards whose Until comes first.
 func TestPassOnTheirOwn(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Minute)
 	retry := sdkrotation.Guard{Kind: sdkrotation.GuardHook, Hook: &sdkrotation.HookAnswer{Answer: "RETRY"}}
@@ -920,8 +928,8 @@ func TestPassOnTheirOwn(t *testing.T) {
 	}
 }
 
-// A node whose name is retired needs no address: rotate leaves it out before it reaches any node,
-// so cluster files that name no address of it, without --address, rotate.
+// A node with a retired name needs no address, because rotate drops it before contacting any node.
+// rotate therefore works if neither the cluster files nor --address give an address for it.
 func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -953,7 +961,7 @@ func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	}
 }
 
-// rotate os-ca is refused with what replaced it: each cluster has its own CA.
+// rotate os-ca is refused, and the error explains what replaced it: each cluster has its own CA.
 func TestRotateOSCAIsGone(t *testing.T) {
 	l := newRotationLab(t)
 	for _, target := range []string{"os-ca", "lab/os-ca"} {
@@ -967,8 +975,9 @@ func TestRotateOSCAIsGone(t *testing.T) {
 	}
 }
 
-// rotate lab2/cas, on a fleet of two chalktest clusters, changes the four CAs of lab2's group cas
-// alone and delivers to lab2's nodes alone: lab's nodes serve no fake, so a call to one fails.
+// On a fleet of two chalktest clusters, rotate lab2/cas changes only the four CAs in lab2's group
+// cas and delivers only to lab2's nodes. No fake serves lab's nodes, so any call to one of them
+// would fail.
 func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	ta := newTestApp(t)
 	ta.pollInterval = 5 * time.Millisecond
@@ -999,7 +1008,7 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	writeFile(t, ta.fleetFile, lab2)
 	l := &rotationLab{t: t, ta: ta}
 	l.Cluster = rotationtest.New(t, lab2Secrets, l.specs(t, nodes))
-	// The target names its cluster, over the context's.
+	// The cluster in the target takes precedence over the context's.
 	ta.setContext(t, "lab", contexts.Context{File: ta.fleetFile, Cluster: "lab"})
 	if err := l.rotate("lab2/cas", "--secrets", lab2Path); err != nil {
 		t.Fatalf("rotate lab2/cas: %v\n%s", err, ta.stdout)
@@ -1022,8 +1031,8 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	}
 }
 
-// rotate's completion lists the targets of the cluster files: each cluster's CA and node issuer,
-// then the groups and materials of its images.
+// The completion of rotate lists the targets of the cluster files: each cluster's CA and node
+// issuer, then the groups and materials of its images.
 func TestRotateTargetCompletion(t *testing.T) {
 	l := newRotationLab(t)
 	out, err := l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{File: l.ta.fleetFile})
@@ -1039,13 +1048,13 @@ func TestRotateTargetCompletion(t *testing.T) {
 	if got := l.ta.stdout.String(); !strings.Contains(got, "lab/cas\n") || !strings.Contains(got, "lab/ca\n") {
 		t.Errorf("rotate's completion printed:\n%s", got)
 	}
-	// With --cluster, the targets of that cluster alone.
+	// With --cluster, only the targets of that cluster are listed.
 	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{File: l.ta.fleetFile, Cluster: "lab"})
 	if err != nil || !slices.Contains(out, "lab/ca") || !slices.Contains(out, "lab/cas") {
 		t.Errorf("targets of --cluster lab: %q, %v", out, err)
 	}
-	// Completion runs no pre-run hooks, yet takes the cluster files of the context in effect, and
-	// --file given beats them.
+	// Completion does not run the pre-run hooks. It must still use the cluster files of the current
+	// context, unless --file is given.
 	complete := func(args ...string) string {
 		t.Helper()
 		l.ta.stdout.Reset()
@@ -1064,9 +1073,10 @@ func TestRotateTargetCompletion(t *testing.T) {
 	}
 }
 
-// A rotation the images' descriptor declares runs the flavor's hooks: gate on every node in turn,
-// and at the finish its guards. chalkctl stops at once at a DENIED, printing each guard and how to
-// go on; --finish-now on the recorded rotation passes the guard, saying so, and finishes it.
+// A rotation declared in the images' descriptor runs the flavor's hooks. The gate hook runs on each
+// node in turn, and the guards run at the finish. On DENIED chalkctl stops at once and prints each
+// guard and how to continue. --finish-now then passes the guard of the recorded rotation, says so,
+// and finishes it.
 func TestRotateDeclaredRotation(t *testing.T) {
 	l := newRotationLab(t)
 	read := func(name string) hook.Handler {
@@ -1103,8 +1113,8 @@ func TestRotateDeclaredRotation(t *testing.T) {
 	}
 }
 
-// A guard --finish-now cannot pass holds the finish: chalkctl names it and says only --resume
-// finishes the rotation once it passes.
+// Some guards cannot be passed with --finish-now. chalkctl then names the guard and says that only
+// --resume finishes the rotation, once the guard passes.
 func TestRotateGuardFinishNowCannotPass(t *testing.T) {
 	l := newRotationLab(t)
 	read := func(name string) hook.Handler {
@@ -1132,7 +1142,7 @@ func TestRotateGuardFinishNowCannotPass(t *testing.T) {
 	}
 }
 
-// --finish-now on a target without a recorded rotation begins one and runs it to its end.
+// If no rotation of the target is recorded, --finish-now begins one and runs it to the end.
 func TestRotateFinishNowFromTheBegin(t *testing.T) {
 	l := newRotationLab(t)
 	if err := l.rotate("lab/ca", "--finish-now"); err != nil || l.phase() != "" {

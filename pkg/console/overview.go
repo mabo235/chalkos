@@ -10,9 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// overview is the Overview tab: what chalkctl status prints, without the cluster files'
-// comparisons, which the console has no cluster files for, and without the flavor's section,
-// which its own tab shows.
+// overview is the Overview tab. It shows the output of chalkctl status without two parts: the
+// comparisons with the cluster files, which the console does not have, and the flavor's section,
+// which has a tab of its own.
 type overview struct {
 	info   Source[*nodev1.InfoResponse]
 	status Source[*nodev1.StatusResponse]

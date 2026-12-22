@@ -18,9 +18,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// TestUpdateTrust checks that a fenced admin's UpdateTrust stores a newer bundle and closes the
-// connections it now refuses, keeps the node's newer lists against an older bundle, and is
-// refused for another cluster, without a fence once the node holds one, and to a reader.
+// TestUpdateTrust checks that an admin with a fencing token can store a newer bundle, and that
+// connections it refuses are closed. An older bundle does not replace the node's newer lists. The
+// call is refused for another cluster, for a reader, and without a fencing token once the node has
+// seen one.
 func TestUpdateTrust(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	withNodeCertificate(t, s)
@@ -33,7 +34,7 @@ func TestUpdateTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	cp2Cert, _ := pki.ParseCertificate([]byte(cp2.Certificate))
-	// The daemon closes the connections of the peers check refuses; here cp2 holds one.
+	// The daemon closes the connections of the peers that check refuses. Here cp2 has a connection.
 	s.CloseRefused = func(check func(*x509.Certificate) error) []string {
 		if check(cp2Cert) != nil {
 			return []string{"cp2 (1 connection)"}
@@ -95,8 +96,8 @@ func TestUpdateTrust(t *testing.T) {
 	}
 }
 
-// TestApplyConfigTrustClosesRefusedConnections checks that a delivered trust bundle closes the
-// connections its lists refuse, as UpdateTrust does.
+// TestApplyConfigTrustClosesRefusedConnections checks that a trust bundle in a delivery also closes
+// the connections its lists refuse, like UpdateTrust.
 func TestApplyConfigTrustClosesRefusedConnections(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	clusterCA, err := testClusterCA()

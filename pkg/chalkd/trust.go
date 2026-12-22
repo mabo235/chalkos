@@ -17,8 +17,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// trustFor returns the cluster CAs the node is to trust after the request: those of the trust
-// bundle delivered, checked as NodeCertificate.ReplaceTrust does, or else its own.
+// trustFor returns the cluster CAs the node will trust after the request. These are the ones in the
+// delivered trust bundle, after the same checks as in NodeCertificate.ReplaceTrust. Without a
+// delivered bundle, they are the node's current ones.
 func (s *Server) trustFor(ctx context.Context, delivered *nodev1.TrustBundle) (string, error) {
 	switch {
 	case delivered == nil:
@@ -32,10 +33,10 @@ func (s *Server) trustFor(ctx context.Context, delivered *nodev1.TrustBundle) (s
 	return pki.Bundle(string(delivered.GetClusterCa())), nil
 }
 
-// checkMaterialsTrust refuses materials of another cluster than the one the node belongs to once
-// the delivery is applied, and a node issuer among them that is not one the node trusts: a node
-// holds the key of its own cluster's node issuer alone. delivered is the trust bundle of the
-// request, nil for the node's own.
+// checkMaterialsTrust refuses materials of a cluster other than the one the node belongs to after
+// the delivery. It also refuses a node issuer in the materials that the node does not trust,
+// because a node may only have the key of its own cluster's node issuer. delivered is the request's
+// trust bundle, or nil to use the node's own.
 func (s *Server) checkMaterialsTrust(m *nodev1.Materials, delivered *nodev1.TrustBundle) error {
 	if m == nil {
 		return s.checkHeldNodeIssuer(delivered)
@@ -55,9 +56,9 @@ func (s *Server) checkMaterialsTrust(m *nodev1.Materials, delivered *nodev1.Trus
 	return t.checkMaterials(m)
 }
 
-// checkHeldNodeIssuer refuses a trust bundle, delivered without materials, that leaves out the node
-// issuer the node's materials hold: the node would go on issuing node certificates with a node
-// issuer its peers no longer accept. Node issuers are told apart by their keys.
+// checkHeldNodeIssuer refuses a trust bundle that was delivered without materials and lacks the
+// node issuer in the node's materials. Otherwise the node would keep issuing node certificates that
+// its peers no longer accept. Node issuers are compared by their keys.
 func (s *Server) checkHeldNodeIssuer(delivered *nodev1.TrustBundle) error {
 	if delivered == nil {
 		return nil
@@ -83,8 +84,8 @@ func (s *Server) checkHeldNodeIssuer(delivered *nodev1.TrustBundle) error {
 	return nil
 }
 
-// checkMaterials refuses materials of another cluster than the trust's and a node issuer among them
-// that is not one of its node issuers.
+// checkMaterials refuses materials of a cluster other than the trust's, and a node issuer in them
+// that is not one of the trust's node issuers.
 func (t *trust) checkMaterials(m *nodev1.Materials) error {
 	if m == nil || t.cluster == "" {
 		return nil
@@ -115,8 +116,8 @@ func peerOf(ctx context.Context) []*x509.Certificate {
 	return nil
 }
 
-// checkNodeCertificate refuses a delivered node certificate before anything changes, as
-// NodeCertificate.Replace would; none delivered passes.
+// checkNodeCertificate refuses an invalid node certificate before anything changes, with the same
+// checks as NodeCertificate.Replace. It accepts a request without one.
 func (s *Server) checkNodeCertificate(chain, key []byte) error {
 	if len(chain) == 0 && len(key) == 0 {
 		return nil

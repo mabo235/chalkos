@@ -115,8 +115,8 @@ func TestLoadCredentials(t *testing.T) {
 		if err := os.MkdirAll(state, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// A state directory without execute permission makes Stat of a file inside it fail with
-		// something other than "does not exist", which must not be treated as "not installed".
+		// Without execute permission on the state directory, Stat of a file in it fails with an
+		// error other than "does not exist". chalkd must not treat that as "not installed".
 		if err := os.Chmod(state, 0o000); err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func TestMaintenanceCertificateAcrossRestarts(t *testing.T) {
 			if bytes.Equal(first, second) {
 				t.Fatal("kept a maintenance certificate whose files are damaged")
 			}
-			// The new pair is on disk and is reused in turn.
+			// The new pair was stored, so the next start reuses it.
 			if third := load(t, run, now); !bytes.Equal(second, third) {
 				t.Error("the regenerated certificate was not kept")
 			}
@@ -221,8 +221,8 @@ func TestHealthArgs(t *testing.T) {
 	}
 }
 
-// TestCommandsRefuseArguments refuses, before running anything, the arguments a command does not
-// take, and a command chalkd does not have, with a usage error.
+// TestCommandsRefuseArguments checks that unknown commands and unsupported arguments are usage
+// errors, and that nothing runs.
 func TestCommandsRefuseArguments(t *testing.T) {
 	for _, args := range [][]string{
 		nil,
@@ -251,7 +251,7 @@ func TestCommandsRefuseArguments(t *testing.T) {
 	}
 }
 
-// TestCallSites takes each command line the image's units run, as they run it.
+// TestCallSites checks that chalkd accepts every command line the image's units use.
 func TestCallSites(t *testing.T) {
 	for _, args := range [][]string{
 		{"serve"},
@@ -274,8 +274,8 @@ func TestCallSites(t *testing.T) {
 	}
 }
 
-// chalkd's unit passes the time a counted boot has to become healthy in seconds, after which
-// Status reports a boot settled.
+// chalkd's unit passes the time a counted boot may take to become healthy, in seconds. After that
+// time, Status reports the boot as settled.
 func TestHealthTimeout(t *testing.T) {
 	for value, want := range map[string]time.Duration{"": 0, "300": 5 * time.Minute, "0": 0} {
 		if got, err := healthTimeout(func(string) string { return value }); err != nil || got != want {
@@ -289,8 +289,8 @@ func TestHealthTimeout(t *testing.T) {
 	}
 }
 
-// TestModeLine checks the line chalkd logs at start, which names whom maintenance mode accepts and
-// ends with the fingerprint chalklab reads from the console.
+// TestModeLine checks the line chalkd logs at start. It says whom maintenance mode accepts, and
+// ends with the fingerprint that chalklab reads from the console.
 func TestModeLine(t *testing.T) {
 	now := time.Now()
 	ca, err := pki.NewCA("acme bootstrap 2027", now)
@@ -318,8 +318,8 @@ func TestModeLine(t *testing.T) {
 	}
 }
 
-// TestBootstrapCACheck checks a file as chalkd reads the image's Bootstrap CA, as the image's build
-// runs it: CA certificates pass, and a leaf, text around the PEM or a key fail.
+// TestBootstrapCACheck checks the command an image's build runs on its bootstrap CA file, which
+// reads the file as chalkd does. CA certificates pass. A leaf, text around the PEM or a key fails.
 func TestBootstrapCACheck(t *testing.T) {
 	now := time.Now()
 	ca, err := pki.NewCA("acme bootstrap 2027", now)

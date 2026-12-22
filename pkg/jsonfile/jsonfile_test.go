@@ -78,8 +78,8 @@ func TestReadDefs(t *testing.T) {
 	}
 }
 
-// A definition file that holds a field the definitions lack is refused, so a field one side of
-// the image's build renames or adds alone does not go unread.
+// A definition file with an unknown field is refused. A field that is renamed or added on only one
+// side, in the image's build or in Go, is then not silently ignored.
 func TestParseDefsRefusesUnknownFields(t *testing.T) {
 	type def struct {
 		Run []string `json:"run"`

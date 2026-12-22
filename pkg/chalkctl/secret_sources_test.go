@@ -71,8 +71,8 @@ func TestValidateSecretSourcesMatchesLiteralConfig(t *testing.T) {
 	}
 }
 
-// validate runs neither sops nor age: it checks the config with placeholders for the values of
-// encrypted sources, gives no config version and says what it left unchecked.
+// validate runs neither sops nor age. It checks the config with placeholders for the values of
+// encrypted sources, prints no config version, and says what it could not check.
 func TestValidateDecryptsNoSecretSource(t *testing.T) {
 	ta := newTestApp(t)
 	calls := noSOPS(t, ta)
@@ -92,8 +92,8 @@ func TestValidateDecryptsNoSecretSource(t *testing.T) {
 	}
 }
 
-// An age-encrypted secrets file named without .age is decrypted as before; a file:// source that
-// holds age is refused with what to name it instead.
+// An age-encrypted secrets file is decrypted even if its name does not end in .age. A file://
+// source with age-encrypted content is refused, and the error says to use age:// instead.
 func TestSecretSourcesTellAgeByContent(t *testing.T) {
 	ta := newTestApp(t)
 	key, err := age.GenerateHybridIdentity()
@@ -131,8 +131,8 @@ func TestSecretSourcesTellAgeByContent(t *testing.T) {
 	}
 }
 
-// sops's messages reach the user's stderr; what it writes to stdout, which can be plaintext, does
-// not reach chalkctl's output.
+// sops's messages go to the user's stderr. Its stdout may contain plaintext, so it does not appear
+// in chalkctl's output.
 func TestSOPSMessagesGoToStderr(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, filepath.Join(ta.dir, "sops"), "#!/bin/sh\necho 'plaintext-value'\necho 'sops: no key could decrypt the data key' >&2\nexit 128\n")

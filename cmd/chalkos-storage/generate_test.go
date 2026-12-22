@@ -60,9 +60,9 @@ func TestGenerateGolden(t *testing.T) {
 		name, target, _ := strings.Cut(line, " -> ")
 		want[name] = "-> " + target
 	}
-	// A systemd-escaped unit name can hold a backslash, which a Go module zip refuses as a file
-	// path, so the golden tree stores those units under a safe name and this file maps each back
-	// to the real unit name runGenerate writes.
+	// A systemd-escaped unit name can contain a backslash, which a Go module zip refuses in a file
+	// path. The golden tree stores those units under a safe name, and this file maps each to the
+	// unit name that runGenerate writes.
 	escaped, err := os.ReadFile("testdata/generate/escaped")
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +99,8 @@ func TestGenerateWithoutSection(t *testing.T) {
 	}
 }
 
-// A node that is not installed keeps /var on the root tmpfs, which is noexec too, so its exec
-// paths get their bind mounts all the same.
+// A node that is not installed keeps /var on the root tmpfs. That is noexec too, so the exec paths
+// still get their bind mounts.
 func TestGenerateExecPathsWithoutSection(t *testing.T) {
 	out := t.TempDir()
 	if err := runGenerate([]string{"--state", t.TempDir(), "--exec-path", "/var/lib/kubelet=exec,nosuid,dev", out}); err != nil {

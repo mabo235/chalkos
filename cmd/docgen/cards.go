@@ -10,19 +10,18 @@ import (
 	"strings"
 )
 
-// A region of cards: the line that opens it names the pages, relative to the index page, and the
-// line that closes it ends it. A grid of cards outside such a region is hand-written.
+// The first and last line of a region of cards. The first line lists the pages, relative to the
+// index page. A grid of cards outside such a region is hand-written.
 var (
 	cardsRegion = regexp.MustCompile(`(?s)(<!-- docgen cards: ([^>]*?) -->\n).*?(<!-- end docgen cards -->)`)
 	cardsGrid   = regexp.MustCompile(`<div\b[^>]*\bclass\s*=\s*["']\s*(?:grid\s+cards|cards\s+grid)\s*["']`)
 	description = regexp.MustCompile(`(?m)^description:\s*"?(.*?)"?\s*$`)
 )
 
-// writeCards writes the index pages, by their paths below docs, to the same paths below out, with
-// each region of cards filled with a card per page it names: the page's title, linked, and its
-// description, from their front matter. A page is read below out when it is there, as the
-// generated pages are, and below docs otherwise. An index page with a grid of cards outside a
-// region fails.
+// writeCards copies the index pages from docs to out and fills their regions of cards. Each card
+// has a page's linked title and its description, from the page's front matter. A page is read from
+// out if it exists there, as generated pages do, and otherwise from docs. An index page with a grid
+// of cards outside a region is an error.
 func writeCards(out, docs string, pages []string) error {
 	var errs []error
 	for _, page := range pages {
@@ -48,8 +47,7 @@ func writeCards(out, docs string, pages []string) error {
 	return errors.Join(errs...)
 }
 
-// fillCards fills each region of cards of text with the cards of the pages it names, whose title
-// and description lookup returns.
+// fillCards fills each region of cards in text. lookup returns the title and description of a page.
 func fillCards(text string, lookup func(page string) (string, string, error)) (string, error) {
 	var errs []error
 	filled := cardsRegion.ReplaceAllStringFunc(text, func(region string) string {
@@ -75,8 +73,8 @@ func fillCards(text string, lookup func(page string) (string, string, error)) (s
 	return filled, errors.Join(errs...)
 }
 
-// frontMatterOf is the title and description of the page at page, below out if it is there and
-// below docs otherwise.
+// frontMatterOf returns the title and description of page, read from out if it exists there and
+// otherwise from docs.
 func frontMatterOf(out, docs, page string) (string, string, error) {
 	data, err := os.ReadFile(filepath.Join(out, page))
 	if errors.Is(err, os.ErrNotExist) {

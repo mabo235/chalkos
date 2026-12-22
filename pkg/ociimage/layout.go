@@ -21,16 +21,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// IsLayout tells whether dir is an OCI image layout: whether it holds an oci-layout file.
+// IsLayout reports whether dir is an OCI image layout, that is, contains an oci-layout file.
 func IsLayout(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "oci-layout"))
 	return err == nil
 }
 
-// WriteLayout writes a chalkos image as an OCI image layout into the new directory out: every
-// manifest of its format, the root first, each named in index.json with its artifact type. It
-// returns the root manifest's digest. It writes out as atomicfile.NewDir does; ctx ending stops
-// the copy of a layer.
+// WriteLayout writes a chalkos image as an OCI image layout into the new directory out. It contains
+// every manifest of the image's format, the root first, each listed in index.json with its artifact
+// type. WriteLayout returns the root manifest's digest. out is written as in atomicfile.NewDir. If
+// ctx ends, copying a layer stops.
 func WriteLayout(ctx context.Context, ms *Manifests, out string) (v1.Hash, error) {
 	var digest v1.Hash
 	err := atomicfile.NewDir(out, func(tmp string) (err error) {
@@ -40,8 +40,8 @@ func WriteLayout(ctx context.Context, ms *Manifests, out string) (v1.Hash, error
 	return digest, err
 }
 
-// FillLayout writes the layout WriteLayout writes into the empty directory tmp, in place, for a
-// caller that checks the layout before it renames it, within an atomicfile.NewDir of its own.
+// FillLayout writes the same layout as WriteLayout, but directly into the empty directory tmp. It
+// is for callers that use atomicfile.NewDir themselves, to check the layout before it is renamed.
 func FillLayout(ctx context.Context, ms *Manifests, tmp string) (v1.Hash, error) {
 	if _, err := layout.Write(tmp, empty.Index); err != nil {
 		return v1.Hash{}, err
@@ -56,19 +56,20 @@ func FillLayout(ctx context.Context, ms *Manifests, tmp string) (v1.Hash, error)
 	return root, finishLayout(tmp)
 }
 
-// AppendLayout adds the chalkos image ms to the OCI image layout dir. It writes each blob of every
-// manifest that the layout lacks, then adds the index.json entries the layout lacks as
-// AddIndexEntries does, in the order of Descriptors: the root's, with rootAnnotations, then each
-// referrer's, of its artifact type and without annotations. It reports whether it added anything:
-// a layout whose index.json names the root with rootAnnotations and every referrer with its
-// artifact type, and which holds each of their manifests, configs and layers, holds the image
-// already.
+// AppendLayout adds the chalkos image ms to the OCI image layout dir. It first writes the missing
+// blobs of every manifest. It then adds the missing index.json entries like AddIndexEntries, in the
+// order of Descriptors. The root's entry has rootAnnotations. Each referrer's has its artifact type
+// and no annotations.
 //
-// A layout of one image, as WriteLayout writes it, names in index.json the root first, the
-// referrers after it, and nothing else; ReadLayout reads such a layout and refuses any other. A
-// layout of many images, such as the directory chalkbuild copy writes, names each image's entries
-// in the same order among the other images' entries; LayoutStore reads it, and finds an image's
-// referrers by their artifact type and subject wherever their entries are.
+// It reports whether it added anything. It adds nothing if index.json already lists the root with
+// rootAnnotations and every referrer with its artifact type, and the layout has all their
+// manifests, configs and layers.
+//
+// A layout of a single image, as from WriteLayout, only lists the root and then its referrers in
+// index.json. ReadLayout reads such a layout and refuses any other. A layout of many images, such
+// as the directory chalkbuild copy writes, lists each image's entries in the same order among those
+// of other images. LayoutStore reads it, and finds an image's referrers by artifact type and
+// subject wherever their entries are.
 func AppendLayout(ctx context.Context, ms *Manifests, dir string, rootAnnotations map[string]string) (bool, error) {
 	descs, err := ms.Descriptors()
 	if err != nil {
@@ -99,12 +100,14 @@ func AppendLayout(ctx context.Context, ms *Manifests, dir string, rootAnnotation
 	return true, AddIndexEntries(dir, descs...)
 }
 
-// AddIndexEntries adds the entries to the index.json of the OCI image layout dir that it lacks: an
-// entry it names, by its digest and every annotation of it, without the entry's artifact type
-// gets it; any other entry is appended. It holds an exclusive flock on dir while it reads
-// index.json and replaces it, through a temporary file it renames, with the mode 0644, so that
-// two writers who add entries to one layout at once both keep theirs. A writer writes the blobs
-// the entries name first, without the lock.
+// AddIndexEntries adds the missing entries to the index.json of the OCI image layout dir. An
+// existing entry matches if it has the same digest and all annotations of the new one. If a
+// matching entry has a different artifact type or none, it gets the new one's. All other entries
+// are appended.
+//
+// It holds an exclusive flock on dir while it reads and replaces index.json, so two concurrent
+// writers both keep their entries. index.json is replaced by renaming a temporary file, with mode
+// 0644. Write the blobs that the entries refer to first; that does not need the lock.
 func AddIndexEntries(dir string, entries ...v1.Descriptor) error {
 	f, err := os.Open(dir)
 	if err != nil {
@@ -138,7 +141,7 @@ func readIndex(dir string) (*v1.IndexManifest, error) {
 	return v1.ParseIndexManifest(f)
 }
 
-// merge adds the entries to im as AddIndexEntries does and reports whether it changed im.
+// merge adds entries to im by the rules of AddIndexEntries and reports whether it changed im.
 func merge(im *v1.IndexManifest, entries []v1.Descriptor) bool {
 	changed := false
 	for _, d := range entries {
@@ -156,7 +159,8 @@ func merge(im *v1.IndexManifest, entries []v1.Descriptor) bool {
 	return changed
 }
 
-// names reports whether the index entry e names the manifest d does, with every annotation of d.
+// names reports whether the index entry e refers to the same manifest as d and has every annotation
+// of d.
 func names(e, d v1.Descriptor) bool {
 	if e.Digest != d.Digest {
 		return false
@@ -169,14 +173,14 @@ func names(e, d v1.Descriptor) bool {
 	return true
 }
 
-// HasBlob reports whether the OCI image layout dir holds the blob of the digest.
+// HasBlob reports whether the OCI image layout dir has the blob with the given digest.
 func HasBlob(dir string, d v1.Hash) bool {
 	_, err := os.Stat(filepath.Join(dir, "blobs", d.Algorithm, d.Hex))
 	return err == nil
 }
 
-// HasImageBlobs reports whether the OCI image layout dir holds img's manifest, config and every
-// layer WriteImage writes, without checking their bytes.
+// HasImageBlobs reports whether the OCI image layout dir has img's manifest, its config and every
+// layer that WriteImage writes. It does not check their content.
 func HasImageBlobs(dir string, img v1.Image) (bool, error) {
 	d, err := img.Digest()
 	if err != nil {
@@ -197,10 +201,9 @@ func HasImageBlobs(dir string, img v1.Image) (bool, error) {
 	return true, nil
 }
 
-// WriteImage writes img's layers, its config and its manifest into the OCI image layout dir, each
-// blob as WriteBlob writes it. It leaves out the layers a registry need not hold, such as the
-// foreign layers of Windows images, as a push does, so it never fetches a layer from the URLs its
-// descriptor names.
+// WriteImage writes img's layers, config and manifest into the OCI image layout dir, using
+// WriteBlob. Like a push, it leaves out layers that a registry need not have, such as the foreign
+// layers of Windows images. It therefore never fetches a layer from the URLs in its descriptor.
 func WriteImage(ctx context.Context, dir string, img v1.Image) error {
 	m, err := img.Manifest()
 	if err != nil {
@@ -236,15 +239,16 @@ func WriteImage(ctx context.Context, dir string, img v1.Image) error {
 	return WriteBlob(ctx, dir, desc, BytesOpener(manifest))
 }
 
-// BytesOpener opens b, as WriteBlob takes a blob's content.
+// BytesOpener returns a function that opens b, for use with WriteBlob.
 func BytesOpener(b []byte) func() (io.ReadCloser, error) {
 	return func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }
 }
 
-// WriteBlob writes the blob desc names, whose content open reads, into the OCI image layout dir,
-// unless the layout holds it already. It writes a temporary file and renames it into place once
-// its bytes match desc's digest and size, so the layout never holds a blob of other bytes than its
-// name, and a blob it holds was checked when it was written. ctx ending stops the copy.
+// WriteBlob writes the blob desc, whose content comes from open, into the OCI image layout dir. It
+// does nothing if the layout already has the blob. The content goes to a temporary file, which is
+// renamed only after its bytes match desc's digest and size. The layout therefore never contains a
+// blob that does not match its name, and an existing blob needs no new check. If ctx ends, the copy
+// stops.
 func WriteBlob(ctx context.Context, dir string, desc v1.Descriptor, open func() (io.ReadCloser, error)) error {
 	d := desc.Digest
 	if d.Algorithm != "sha256" {
@@ -284,9 +288,9 @@ func WriteBlob(ctx context.Context, dir string, desc v1.Descriptor, open func() 
 	return os.Rename(tmp.Name(), path)
 }
 
-// finishLayout narrows the modes of a layout written in tmp: layout.Write and AppendDescriptor
-// write index.json and oci-layout world-writable, and a layout is read-only once written, so
-// narrow them before the layout becomes visible.
+// finishLayout restricts the file modes of a layout in tmp before the layout becomes visible.
+// layout.Write and AppendDescriptor write index.json and oci-layout world-writable, but a finished
+// layout is read-only.
 func finishLayout(tmp string) error {
 	for _, name := range []string{"oci-layout", "index.json"} {
 		if err := os.Chmod(filepath.Join(tmp, name), 0o644); err != nil {
@@ -296,7 +300,7 @@ func finishLayout(tmp string) error {
 	return os.Chmod(tmp, 0o755)
 }
 
-// ctxReader fails once ctx ends, so that Ctrl-C stops the copy of a store of gigabytes.
+// ctxReader fails once ctx ends, so that Ctrl-C can stop the copy of a store of several gigabytes.
 type ctxReader struct {
 	ctx context.Context
 	io.ReadCloser
@@ -309,11 +313,11 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.ReadCloser.Read(p)
 }
 
-// VerifiedReader reads a layer's content and hashes every byte read through it. Verify then
-// checks that it read exactly the bytes the layer's Digest and Size name. A layout's blob store
-// does not check a blob against the digest its file name is, so a local layer needs this as much
-// as a remote one. WriteBlob and io.Copy ignore the error of Close, so call Verify once the copy
-// and closing its destination succeeded.
+// VerifiedReader reads a layer's content and hashes every byte. Verify then checks that exactly the
+// bytes for the layer's Digest and Size were read. Local layers need this as much as remote ones,
+// because a layout's blob store does not check a blob against the digest in its file name.
+// WriteBlob and io.Copy ignore the error of Close. Therefore call Verify after both the copy and
+// closing its destination succeeded.
 type VerifiedReader struct {
 	io.ReadCloser
 	hash hash.Hash
@@ -322,7 +326,7 @@ type VerifiedReader struct {
 	size int64
 }
 
-// NewVerifiedReader is a VerifiedReader of the layer l's content.
+// NewVerifiedReader returns a VerifiedReader for the content of layer l.
 func NewVerifiedReader(l v1.Layer) (*VerifiedReader, error) {
 	want, err := l.Digest()
 	if err != nil {
@@ -346,7 +350,7 @@ func (v *VerifiedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Verify fails unless the VerifiedReader read exactly the bytes of its layer's Digest and Size.
+// Verify fails unless exactly the bytes for the layer's Digest and Size were read.
 func (v *VerifiedReader) Verify() error {
 	if v.n != v.size {
 		return fmt.Errorf("read %d bytes, not the %d its descriptor names", v.n, v.size)
@@ -358,10 +362,9 @@ func (v *VerifiedReader) Verify() error {
 	return nil
 }
 
-// ReadLayout reads the chalkos image of the OCI image layout at dir, as WriteLayout writes it:
-// index.json names the image's root manifest first and the manifests that refer to it after it,
-// in its format's order, and nothing else. It checks each manifest and config against their
-// digests; VerifiedReader checks the layers.
+// ReadLayout reads the chalkos image from an OCI image layout as written by WriteLayout. index.json
+// must list only the image's root manifest and then its referrers in the format's order. ReadLayout
+// checks each manifest and config against its digest. Use VerifiedReader to check the layers.
 func ReadLayout(ctx context.Context, dir string) (*Manifests, error) {
 	p, err := layout.FromPath(dir)
 	if err != nil {
@@ -397,7 +400,7 @@ func ReadLayout(ctx context.Context, dir string) (*Manifests, error) {
 	return ms, nil
 }
 
-// digests lists the descriptors' digests, for an error.
+// digests lists the digests of descs for an error.
 func digests(descs []v1.Descriptor) string {
 	var s []string
 	for _, d := range descs {
@@ -406,7 +409,7 @@ func digests(descs []v1.Descriptor) string {
 	return strings.Join(s, ", ")
 }
 
-// checkBlobDigest fails unless data is exactly size bytes whose digest is want.
+// checkBlobDigest fails unless data has exactly size bytes and the digest want.
 func checkBlobDigest(data []byte, want v1.Hash, size int64) error {
 	got, n, err := v1.SHA256(bytes.NewReader(data))
 	if err != nil {

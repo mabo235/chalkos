@@ -39,14 +39,14 @@ func TestLoadFiles(t *testing.T) {
 	}
 }
 
-// kindSchema is the schema file of the kind Probe of example.org/v1 with the schema's other
-// keywords body, a JSON object's members.
+// kindSchema returns the schema file of the kind Probe in example.org/v1. body has the schema's
+// other keywords as JSON object members.
 func kindSchema(body string) map[string][]byte {
 	return map[string][]byte{"example.org_v1_Probe.json": []byte(`{"x-chalkos-kind": {"group": "example.org", "version": "v1", "kind": "Probe", "multiple": false}, ` + body + `}`)}
 }
 
-// TestSchemasFetchNothing: a schema refers to nothing outside the image's schemas, so a file on
-// the machine, a relative reference to a schema that is not there and a URL all fail to load.
+// A schema can refer only to the image's own schemas. A file on the machine, a relative reference
+// to a missing schema and a URL all fail to load.
 func TestSchemasFetchNothing(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "other.json")
 	if err := os.WriteFile(file, []byte(`{"type": "string"}`), 0o600); err != nil {
@@ -60,8 +60,8 @@ func TestSchemasFetchNothing(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesASchemaTheLibraryPanicsOn: a multipleOf too small for math/big makes the
-// library panic as it compiles; that is an error, not a crash.
+// A multipleOf that is too small for math/big makes the library panic while compiling. Loading must
+// return an error and not crash.
 func TestLoadRefusesASchemaTheLibraryPanicsOn(t *testing.T) {
 	_, err := LoadFiles(kindSchema(`"type": "object", "properties": {"n": {"type": "number", "multipleOf": 1e-5000000}}`))
 	if err == nil || !strings.Contains(err.Error(), "does not compile") {

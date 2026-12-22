@@ -1,5 +1,5 @@
-// Package agefile reads and writes files encrypted with age, as the age CLI does: it parses
-// recipients and identity files, encrypts to recipients, and decrypts binary and armored files.
+// Package agefile reads and writes files in the format of the age CLI. It parses recipients and
+// identity files, encrypts to recipients, and decrypts binary and armored files.
 package agefile
 
 import (
@@ -21,10 +21,11 @@ import (
 // MigrationDoc is the page that shows how to move secrets to post-quantum keys.
 const MigrationDoc = "https://chalkos.dev/operate/secrets/#move-to-post-quantum-keys"
 
-// ParseRecipient parses a post-quantum age recipient: a native hybrid key (age1pq1), a hybrid
-// tag recipient (age1tagpq1), or a recipient of an age plugin, which runs the plugin binary from
-// PATH and talks to the user through ui. It refuses the recipients that are not post-quantum,
-// X25519 keys, SSH keys and P-256 tag recipients (age1tag1), naming their type.
+// ParseRecipient parses a post-quantum age recipient: a native hybrid key (age1pq1), a hybrid tag
+// recipient (age1tagpq1), or a recipient of an age plugin. A plugin recipient runs the plugin's
+// binary from PATH, which talks to the user through ui. Recipients that are not post-quantum are
+// refused with an error that names their type: X25519 keys, SSH keys and P-256 tag recipients
+// (age1tag1).
 func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	switch {
 	case strings.HasPrefix(s, "age1pq1"):
@@ -44,7 +45,7 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	case strings.HasPrefix(s, "ssh-"):
 		return nil, legacyRecipient("an SSH recipient")
 	case strings.HasPrefix(strings.ToUpper(s), "AGE-SECRET-KEY-"):
-		// Do not echo s: it is a secret key, not the recipient the caller meant to give.
+		// Do not echo s: it is a secret key that was passed by mistake.
 		return nil, errors.New("a secret key was given where a recipient is expected")
 	}
 	// Do not echo s: an unrecognised recipient-shaped string may itself be a secret.
@@ -55,7 +56,7 @@ func legacyRecipient(kind string) error {
 	return fmt.Errorf("%s is not post-quantum, and chalkos encrypts to post-quantum recipients only: generate an age1pq1… key with age-keygen and move the secrets to it, as %s shows", kind, MigrationDoc)
 }
 
-// ErrNoIdentities is returned for an identity file that holds no identity.
+// ErrNoIdentities is returned for an identity file without any identity.
 var ErrNoIdentities = errors.New("no identities found")
 
 // SSHPassphrase supplies the passphrase of an encrypted SSH private key when it is first needed.
@@ -87,10 +88,11 @@ func ParseIdentities(data []byte, ui *plugin.ClientUI, passphrase SSHPassphrase,
 		case strings.HasPrefix(line, "AGE-SECRET-KEY-PQ-1"):
 			id, err = age.ParseHybridIdentity(line)
 		case strings.HasPrefix(line, "AGE-SECRET-KEY-1"):
-			// A legacy X25519 identity, decrypting for one more release: remove it in the next.
+			// Legacy X25519 identities still decrypt for one more release. Remove this in the next
+			// one.
 			id, err = age.ParseX25519Identity(line)
 		default:
-			// The line is not echoed: it may be a secret in the wrong file.
+			// Do not echo the line: it may be a secret in the wrong file.
 			err = errors.New("not an age identity")
 		}
 		if err != nil {
@@ -107,8 +109,8 @@ func ParseIdentities(data []byte, ui *plugin.ClientUI, passphrase SSHPassphrase,
 	return ids, nil
 }
 
-// parseSSHIdentity parses a legacy SSH identity, which decrypts for one more release: remove it in
-// the next.
+// parseSSHIdentity parses a legacy SSH identity. These still decrypt for one more release. Remove
+// this in the next one.
 func parseSSHIdentity(pemBytes []byte, passphrase SSHPassphrase, publicKey func() ([]byte, error)) ([]age.Identity, error) {
 	id, err := agessh.ParseIdentity(pemBytes)
 	if missing, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
@@ -140,7 +142,7 @@ func parseSSHIdentity(pemBytes []byte, passphrase SSHPassphrase, publicKey func(
 	return []age.Identity{id}, nil
 }
 
-// Encrypted reports whether data is an age file, binary or armored, by its first bytes.
+// Encrypted reports whether data starts like an age file, binary or armored.
 func Encrypted(data []byte) bool {
 	return bytes.HasPrefix(data, []byte("age-encryption.org/")) || armored(data)
 }
@@ -168,8 +170,8 @@ func Encrypt(plain []byte, recipients ...age.Recipient) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Decrypt reads the contents of a binary or armored age file. identities is called once data is
-// known to be one.
+// Decrypt reads the contents of a binary or armored age file. It calls identities only once it
+// knows that data is an age file.
 func Decrypt(data []byte, identities func() ([]age.Identity, error)) ([]byte, error) {
 	if !Encrypted(data) {
 		return nil, errors.New("the file is not age-encrypted")

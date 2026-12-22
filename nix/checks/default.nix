@@ -1,5 +1,5 @@
-# The flake's checks, by what they test. Each file holds checks of its own; a name in two of them
-# fails the evaluation. ci-tiers checks the tiers of tiers.nix, which CI runs the checks in.
+# The flake's checks, one file per topic. If two files define the same check, the evaluation fails.
+# tiers.nix assigns the checks to the tiers of CI, and ci-tiers verifies them.
 {
   pkgs,
   self,
@@ -50,7 +50,7 @@ let
       ];
   names = lib.attrNames checks ++ [ "ci-tiers" ];
   tiers = import ./tiers.nix { inherit lib names; };
-  # The shared test helpers as pkg/<path>: the packages of pkg/ whose names end in test, golden and
+  # The shared test helpers as pkg/<path>: the packages in pkg/ whose names end in test, golden or
   # testwait.
   helpers =
     let
@@ -75,12 +75,15 @@ let
 in
 checks
 // {
-  # Every check is in exactly one tier, and .github/labels.yml has the label e2e and the labels of
-  # the tiers' e2eLabels, which run end-to-end checks on a pull request, and the label ci-failure
-  # of the issues CI opens, and no label description over the 100 characters GitHub takes.
-  # testing.md or ci.md names each check in code font, but the
-  # release-image-<name> checks, which ci.md names by that pattern, and testing.md each end-to-end
-  # test file and each test helper package in the first column of a table row.
+  # Verifies that:
+  #
+  # - every check is in exactly one tier,
+  # - .github/labels.yml has the labels e2e and ci-failure and those in the tiers' e2eLabels,
+  # - no label description is longer than GitHub's limit of 100 characters,
+  # - testing.md or ci.md names each check in code font. The release-image-<name> checks are exempt,
+  #   because ci.md names them by that pattern,
+  # - testing.md has each end-to-end test file and each test helper package in the first column of a
+  #   table row.
   ci-tiers =
     pkgs.runCommand "chalkos-ci-tiers"
       {

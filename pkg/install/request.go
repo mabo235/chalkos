@@ -14,48 +14,50 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// Request is what both flows install.
+// Request has what both kinds of install need.
 type Request struct {
 	// Section is the identity's storage section.
 	Section storage.Section
-	// NodeCertificate, the node certificate followed by the node issuer's, and NodeKey are what
-	// chalkd serves once the node is installed; CA holds the cluster CAs, which issue the client
-	// certificates it accepts and the node issuers. All are PEM.
+	// NodeCertificate is the node certificate followed by that of the node issuer, and NodeKey is
+	// its key. chalkd serves with them once the node is installed. CA has the cluster CAs, which
+	// issue the node issuers and the client certificates that chalkd accepts. All are PEM.
 	NodeCertificate, NodeKey, CA []byte
-	// Trust is chalkd's trust.json: the node's cluster, the node issuers it accepts node peers of,
-	// the trust generation and the signed lists of the peers it refuses, which chalkd checked
-	// against CA and the node certificate.
+	// Trust is the content of chalkd's trust.json: the node's cluster, the node issuers whose nodes
+	// it accepts as peers, the trust generation, and the signed lists of refused peers. chalkd has
+	// checked it against CA and the node certificate.
 	Trust []byte
-	// FallbackSecret is enrolled as the second keyslot of every encrypted volume.
+	// FallbackSecret becomes the second keyslot of every encrypted volume.
 	FallbackSecret string
-	// State write the node's materials and what the image's flavor keeps of them to the
-	// STATE mounted at stateDir, once the identity is written; chalkd checked them before the
-	// install. An install from the installer takes them from its Check instead.
+	// State has functions that write the node's materials, and the data that the image's flavor
+	// derives from them, to the STATE mounted at stateDir. They run after the identity is written.
+	// chalkd has checked the materials before the install. An install from the installer gets these
+	// functions from its Check.
 	State []func(stateDir string) error
-	// Config is the node's config as the config slot of the image installed keeps it, with the
-	// identity it translates to as delivered (JSON), which the slot keeps as it is. An install
-	// from the installer takes it from its Check instead.
+	// Config is the node's config for the config slot of the installed image. It includes the
+	// identity as delivered (JSON), which is stored unchanged. An install from the installer gets
+	// it from its Check.
 	Config slot.Stored
-	// Images is the provenance record STATE starts with, as chalkd keeps it in
-	// chalkd/images.json; nil writes none.
+	// Images is the initial provenance record for STATE, in the format of chalkd/images.json. If it
+	// is nil, none is written.
 	Images []byte
-	// Fence is the fence STATE starts with, in fencefile.Path: the token of the installing call, so
-	// the node refuses older executors from its first boot; nil writes none.
+	// Fence is the initial fence for STATE, stored at fencefile.Path. It is the token of the call
+	// that installs the node, so that the node refuses older executors from its first boot. If it
+	// is nil, none is written.
 	Fence *fencefile.Record
-	// Place, when set, places the image an install in place installs, which the node does not run,
-	// in the inactive slot once the install's checks of the request passed and before anything
-	// else changes, and returns the config slot and the materials that image's checker passed. The
-	// install takes the storage section, Config and State from there on, and checks the
-	// section again. Its error stops the install there.
+	// Place, when set, writes the image for an install in place to the inactive slot, if it is not
+	// the running one. It is called after the request passed its checks and before anything else
+	// changes. It returns the config slot and the materials that this image's checker accepted. The
+	// install then uses their storage section, Config and State, and checks the section again. If
+	// Place returns an error, the install stops.
 	Place func(ctx context.Context) (Checked, error)
-	// ActivateImage, when set, makes the image Place placed boot next, once STATE holds its config
-	// slot and before the node is marked installed. Its error stops the install there, and the
-	// install runs again.
+	// ActivateImage, when set, makes the image from Place boot next. It is called once STATE has
+	// the image's config slot, before the node is marked as installed. If it returns an error, the
+	// install stops and can run again.
 	ActivateImage func(ctx context.Context) error
 }
 
-// validate checks what both flows take before they change anything; the config only an install in
-// place carries in the request.
+// validate checks what both kinds of install need, before anything changes. It does not check the
+// config, because only an install in place has it in the request.
 func (r Request) validate() error {
 	if _, ok := r.Section.Disks[storage.SystemDisk]; !ok {
 		return errors.New("the identity's storage section has no system disk")
@@ -74,53 +76,59 @@ func (r Request) validate() error {
 	if _, err := pki.ValidateClusterCABundle(string(r.CA)); err != nil {
 		return fmt.Errorf("CA certificate: %w", err)
 	}
-	// A node whose certificate does not chain through the node issuer to the cluster CA could not
-	// be reached once installed. The node's clock may not be set yet, so dates are not checked.
+	// If the node certificate did not chain through the node issuer to the cluster CA, the
+	// installed node could not be reached. The dates are not checked, because the node's clock may
+	// not be set yet.
 	if _, err := r.nodeFile(); err != nil {
 		return err
 	}
 	return nil
 }
 
-// nodeFile is the file chalkd loads its node certificate from.
+// nodeFile returns the content of the file from which chalkd loads its node certificate.
 func (r Request) nodeFile() ([]byte, error) {
 	return installstate.NodeFile(r.NodeCertificate, r.NodeKey, r.CA)
 }
 
-// PartsRequest installs from the installer: the node's image's parts are streamed and written to
-// a target disk, which is laid out from the image's definitions.
+// PartsRequest is a request to install from the installer. The parts of the node's image are
+// streamed and written to a target disk, which is laid out from the image's definitions.
 type PartsRequest struct {
 	Request
-	// Target is the disk the node is installed onto.
+	// Target is the disk to install onto.
 	Target storage.Ref
-	// Image describes the node's image, whose store, hash tree, UKI and boot loader follow in
-	// Parts, in this order.
+	// Image describes the node's image. Parts has its store, hash tree, UKI and boot loader, in
+	// this order.
 	Image upgrade.Header
 	Parts io.Reader
-	// SystemDefinitions are the node's image's repart definitions of the system region, by
-	// file name. The installer's own may differ: each image chooses its partition sizes.
+	// SystemDefinitions are the repart definitions of the system region from the node's image, by
+	// file name. They may differ from the installer's own, because each image chooses its partition
+	// sizes.
 	SystemDefinitions map[string]string
-	// WipeDisk allows replacing whatever the target holds, including an installed node.
+	// WipeDisk allows overwriting anything on the target, even an installed node.
 	WipeDisk bool
-	// Check has the image's checker check the node's config once slot A holds the store and the ESP
-	// the UKI, before STATE holds anything of the node or the target boots. st is the store, mounted
-	// read-only through dm-verity, and system the NixOS system the UKI boots. It returns the config
-	// slot and materials the checker passed, which the install writes in place of
-	// Request.Config and Request.State; its error refuses the install.
+	// Check lets the image's checker check the node's config. It is called once slot A has the
+	// store and the ESP has the UKI, before STATE has any of the node's data and before the target
+	// can boot. st is the store, mounted read-only through dm-verity. system is the NixOS system
+	// that the UKI boots.
+	//
+	// Check returns the config slot and materials that the checker accepted. The install writes
+	// them instead of Request.Config and Request.State. If Check returns an error, the install is
+	// refused.
 	Check func(ctx context.Context, st Store, system string) (Checked, error)
 }
 
-// Store is the store of an image that does not run, as upgrade.Store reads it: by the image's own
-// paths, its links followed within the image; Dir is where its /nix/store is on this machine.
+// Store is the store of an image that is not running, like upgrade.Store. Files are read by their
+// paths in the image, and links are followed within the image. Dir returns where the image's
+// /nix/store is on this machine.
 type Store interface {
 	ReadFile(name string) ([]byte, error)
 	Resolve(name string) (string, error)
 	Dir() string
 }
 
-// Checked is the config an image's checker passed for an install from the installer: the image's
-// config slot, with the identity the checker gave, and the writers of the materials, which
-// were checked against that identity.
+// Checked is the config that an image's checker accepted: the config slot, with the identity from
+// the checker, and the functions that write the materials. The materials were checked against that
+// identity.
 type Checked struct {
 	Config slot.Stored
 	State  []func(stateDir string) error

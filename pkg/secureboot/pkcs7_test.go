@@ -12,12 +12,12 @@ import (
 	"testing"
 )
 
-// testPolicy is an IPE policy as an image carries it.
+// testPolicy is an IPE policy like the one in an image.
 const testPolicy = "policy_name=chalkos policy_version=0.5.0\nDEFAULT action=ALLOW\nDEFAULT op=KMODULE action=DENY\n"
 
-// The signature is what the kernel's PKCS #7 parser takes for an IPE policy: a ContentInfo of
-// SignedData whose content is data and carried inside, one signer without authenticated
-// attributes, SHA-256 and RSA.
+// The signature has the form that the kernel's PKCS #7 parser accepts for an IPE policy. It is a
+// ContentInfo with a SignedData that includes the content as data. It has one signer without
+// authenticated attributes and uses SHA-256 and RSA.
 func TestSignAttachedStructure(t *testing.T) {
 	k, _ := testKeys(t)
 	der, err := SignAttached([]byte(testPolicy), k.DB)
@@ -72,7 +72,7 @@ func TestAttachedContentRefusesOtherData(t *testing.T) {
 	}
 }
 
-// openssl, which the spike signed policies with, verifies the signature and gets the content back.
+// openssl verifies the signature and returns the content.
 func TestSignAttachedOpenSSL(t *testing.T) {
 	if _, err := exec.LookPath("openssl"); err != nil {
 		t.Skip("openssl not in PATH")

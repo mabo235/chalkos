@@ -11,16 +11,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// chalktestDescriptor is the descriptor of the test images' chalktest flavor: its commands and
-// the operation greet, which calls echo on one node.
+// chalktestDescriptor is the descriptor of the test images' chalktest flavor. It has the flavor's
+// commands and the operation greet, which calls echo on one node.
 const chalktestDescriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
   "commands": {"names": ["chalktest", "ct"]},
   "operations": {"greet": {"help": "Echo a greeting on a node",
     "args": {"type": "object", "properties": {"text": {"type": "string", "description": "the greeting", "default": "hello"}}},
     "steps": [{"hook": "echo", "on": {"anyOf": "true"}, "args": {"message": "args.text"}, "output": {"name": "greeting", "type": "text"}}]}}}`
 
-// withDescriptor writes the chalktest descriptor and the fixture's hooks into the test image's
-// directory, and returns the descriptor's digest.
+// withDescriptor writes the chalktest descriptor and the fixture's hooks to the test image's
+// directory. It returns the descriptor's digest.
 func withDescriptor(t *testing.T, ta *testApp) string {
 	t.Helper()
 	dir := filepath.Join(ta.dir, "images", "test-metal")

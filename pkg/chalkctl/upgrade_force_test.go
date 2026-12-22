@@ -11,8 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// A repair image reaches a selected unhealthy node through the core API, even while all flavor
-// status calls fail and other coordinators are unreachable. Only the new boot must be healthy.
+// --recover installs a repair image on an unhealthy node through the core API. This works even if
+// all flavor status calls fail and the other coordinators are unreachable. Only the new boot has to
+// be healthy.
 func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -42,7 +43,8 @@ func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	if !strings.Contains(l.ta.stdout.String(), "recover: skipping cluster version checks and flavor coordination") {
 		t.Errorf("output lacks the force notice:\n%s", l.ta.stdout)
 	}
-	// Repeating recovery does not reinstall, reboot or release an already healthy target.
+	// Running the recovery again does not reinstall, reboot or release a node that is already
+	// healthy.
 	if err := l.upgrade(img, "cp1", "--recover"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +53,7 @@ func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	}
 }
 
-// A force run is targeted explicitly and leaves the nodes alone on a usage error.
+// --recover needs the nodes to be given. Without them it is a usage error and changes no node.
 func TestUpgradeForceNeedsNodes(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "--recover")
@@ -63,8 +65,8 @@ func TestUpgradeForceNeedsNodes(t *testing.T) {
 	}
 }
 
-// Staging and activation need neither the cluster nor a reboot, and a repeated force run can
-// continue the same image through those steps to a healthy boot.
+// With --recover, staging and activation need neither the cluster nor a reboot. Running it again
+// continues with the same image through those steps, up to a healthy boot.
 func TestUpgradeForceSteps(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.flavorFails = map[string]bool{"cp1": true}
@@ -93,7 +95,8 @@ func TestUpgradeForceSteps(t *testing.T) {
 	}
 }
 
-// Forcing orchestration does not turn an image or config rejection into an activation or reboot.
+// --recover skips the orchestration but not the validation. If the image or config is rejected,
+// nothing is activated or rebooted.
 func TestUpgradeForceKeepsValidation(t *testing.T) {
 	for _, what := range []string{"config", "transfer", "activation"} {
 		t.Run(what, func(t *testing.T) {
@@ -127,7 +130,7 @@ func TestUpgradeForceKeepsValidation(t *testing.T) {
 	}
 }
 
-// Recovery succeeds only once the replacement boot is healthy; a fallback remains a failure.
+// Recovery succeeds only if the new boot is healthy. A fallback to the old image is a failure.
 func TestUpgradeForceStopsAtFallback(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.unhealthy["0.2.0"] = true
@@ -141,8 +144,8 @@ func TestUpgradeForceStopsAtFallback(t *testing.T) {
 	}
 }
 
-// Recovery can replace a config whose change a live cluster's rollout guard would refuse, while
-// the replacement config still has to suit the image it will boot.
+// Recovery can deliver a config change that the cluster's rollout guard would refuse. The new
+// config must still suit the image it will boot with.
 func TestUpgradeForceSkipsRolloutGuards(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -163,7 +166,8 @@ func TestUpgradeForceSkipsRolloutGuards(t *testing.T) {
 	}
 }
 
-// Force does not grant a reader upgrade permission or let an operator deliver admin-only config.
+// --recover does not let a reader upgrade nodes, or an operator deliver config, which needs the
+// admin role.
 func TestUpgradeForceKeepsRoles(t *testing.T) {
 	for _, role := range []pki.Role{pki.RoleReader, pki.RoleOperator} {
 		t.Run(string(role), func(t *testing.T) {
@@ -190,7 +194,7 @@ func TestUpgradeForceKeepsRoles(t *testing.T) {
 	}
 }
 
-// A new boot that settles unhealthy fails recovery even when its entry is already blessed.
+// Recovery fails if the new boot settles as unhealthy, even if its boot entry is already blessed.
 func TestUpgradeForceChecksBootHealth(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.sick["0.2.0"] = "broken.service failed"
@@ -203,7 +207,7 @@ func TestUpgradeForceChecksBootHealth(t *testing.T) {
 	}
 }
 
-// A previous image can be booted through the same API-only recovery path.
+// --rollback --recover boots the previous image using only the core API.
 func TestUpgradeForceRollback(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")

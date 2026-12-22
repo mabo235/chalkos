@@ -14,10 +14,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// otherDisk has a serial of its own, so a reference can find it instead of the pinned disk.
+// otherDisk has its own serial, so that a reference can find it instead of the pinned disk.
 var otherDisk = storagetest.Disk{Name: "vdc", Devnum: "253:32", Size: 2 << 30, Props: map[string]string{"ID_PATH": "pci-0000:00:06.0", "ID_SERIAL": "chalk-other"}}
 
-// writePins pins the data disk by its serial, as an install of writeStorage's section does.
+// writePins pins the data disk by its serial, as an install with the section of writeStorage does.
 func writePins(t *testing.T, b *Storage) {
 	t.Helper()
 	pins := `{"disks": {
@@ -29,8 +29,8 @@ func writePins(t *testing.T, b *Storage) {
 	}
 }
 
-// factsInput is the input of a command fact with the Volume documents given by name, each a
-// spec as JSON.
+// factsInputOf returns the input of a command fact with the given Volume documents. volumes maps
+// their names to their specs in JSON.
 func factsInputOf(t *testing.T, secret string, volumes map[string]string) []byte {
 	t.Helper()
 	docs := map[string]any{}
@@ -70,8 +70,7 @@ func diskFacts(t *testing.T, b *Storage, spec string) DiskFact {
 	return facts["data"]
 }
 
-// A changed reference is resolved, an unchanged one is not; a pinned disk is looked for, whether
-// the reference changed or not.
+// Only a changed reference is resolved. The pinned disk is looked up in both cases.
 func TestDiskFacts(t *testing.T) {
 	selector := func(serial string) string {
 		return `{"path": null, "model": null, "serial": "` + serial + `", "wwn": null, "size": null, "type": null}`
@@ -114,7 +113,7 @@ func TestDiskFacts(t *testing.T) {
 			}
 		})
 	}
-	// A disk the node has not pinned is a new one, which nothing compares with.
+	// The node has not pinned this disk, so it is new and there is nothing to compare it with.
 	b := newTestBoot(t, &tooltest.Runner{}, bootDisk, dataDisk)
 	writeStorage(t, b, "recovery-key")
 	if got := diskFacts(t, b, selector("chalk-data")); !reflect.DeepEqual(got, DiskFact{Ref: `serial "chalk-data"`}) {
@@ -122,8 +121,8 @@ func TestDiskFacts(t *testing.T) {
 	}
 }
 
-// The fallback secret is checked against STATE's password keyslot, and only when one was sent and
-// the node has a fallback.
+// The fallback secret is checked against the password keyslot of VAR, the only encrypted volume of
+// the system disk here. Nothing is checked if no secret was sent or the node has no fallback.
 func TestFallbackFacts(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
@@ -160,7 +159,7 @@ func TestFallbackFacts(t *testing.T) {
 			}
 		})
 	}
-	// A check that fails otherwise than for the secret fails the fact.
+	// If the check fails for another reason than a wrong secret, the fact fails.
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "cryptsetup luksDump", Err: &tool.Error{Command: "cryptsetup luksDump", Code: 4, Stderr: "Device does not exist."}}}}
 	b := newTestBoot(t, r, bootDisk)
 	writeStorage(t, b, "recovery-key")

@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
-// TestRootHelp holds chalkctl --help: the commands in groups, set up and operate apart from each
-// flavor's.
+// TestRootHelp checks the output of chalkctl --help. The commands are in groups for setting up and
+// operating, with separate groups for each flavor.
 func TestRootHelp(t *testing.T) {
 	ta := newTestApp(t)
 	if got := ta.execute(context.Background(), "--help"); got != 0 {
@@ -18,7 +18,7 @@ func TestRootHelp(t *testing.T) {
 	golden.Check(t, "testdata/help.golden", ta.stdout.String())
 }
 
-// A mistyped command gets cobra's suggestion.
+// A mistyped command gets a suggestion from cobra.
 func TestUnknownCommandSuggests(t *testing.T) {
 	ta := newTestApp(t)
 	if got := ta.execute(context.Background(), "stauts", "cp1"); got != 2 {
@@ -29,8 +29,8 @@ func TestUnknownCommandSuggests(t *testing.T) {
 	}
 }
 
-// The help of the longest commands shows their usage within a screen; the reference page holds
-// the rest of their description.
+// The --help of the longest commands shows their usage within one screen. The rest of the
+// description is only on the reference page.
 func TestHelpFitsAScreen(t *testing.T) {
 	for _, args := range [][]string{{"apply"}, {"config", "apply"}, {"upgrade"}, {"secureboot", "enroll"}, {"node", "reboot"}} {
 		ta := newTestApp(t)

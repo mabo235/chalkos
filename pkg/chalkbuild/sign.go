@@ -34,14 +34,14 @@ func signCommand() *cobra.Command {
 	return cmd
 }
 
-// sign signs a copy of the image directory or OCI image layout args name: for a directory, it
-// prints each disk image it signed; for a layout, the new manifest's digest.
+// sign signs a copy of the image directory or OCI image layout args[0] into args[1]. For a
+// directory it prints each signed disk image, for a layout the digest of the new manifest.
 func sign(ctx context.Context, stdout io.Writer, key, cert string, args []string) error {
 	if key == "" || cert == "" {
 		return cli.Usagef("sign needs --key and --cert")
 	}
-	// SignDirectory and SignLayout refuse a missing parent, which cluster files's layout may
-	// name.
+	// SignDirectory and SignLayout fail if the output's parent directory is missing. The layout
+	// path in cluster files may have such a parent.
 	if err := os.MkdirAll(filepath.Dir(args[1]), 0o755); err != nil {
 		return err
 	}

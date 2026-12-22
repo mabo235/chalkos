@@ -31,20 +31,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// direct is the one source of a pull from the registry its reference names.
+// direct returns a single source: the registry in the reference.
 func direct(auth authn.Authenticator, insecure bool) []ociimage.Source {
 	return []ociimage.Source{{Auth: auth, Insecure: insecure}}
 }
 
-// loopback is the one source of a pull from a test registry.
+// loopback is the single source for a pull from a test registry.
 var loopback = direct(authn.Anonymous, true)
 
-// viaMirror is the endpoint as a mirror, followed by the test registry the reference names.
+// viaMirror returns the endpoint as a mirror, followed by the test registry in the reference.
 func viaMirror(endpoint string) []ociimage.Source {
 	return []ociimage.Source{{Endpoint: endpoint, Auth: authn.Anonymous, Insecure: true}, {Auth: authn.Anonymous, Insecure: true}}
 }
 
-// newPull is ociimage.NewPull that fails the test on an error and closes the pull at its end.
+// newPull calls ociimage.NewPull. It fails the test on an error and closes the pull when the test
+// ends.
 func newPull(t *testing.T, ref string, src []ociimage.Source, h ociimage.Header, parts []ociimage.Part) *ociimage.Pull {
 	t.Helper()
 	p, err := ociimage.NewPull(context.Background(), ref, src, h, parts)
@@ -55,10 +56,10 @@ func newPull(t *testing.T, ref string, src []ociimage.Source, h ociimage.Header,
 	return p
 }
 
-// allParts is what a pull of the parts testParts names reads.
+// allParts is the content of the parts from testParts.
 const allParts = "storehash treeuki"
 
-// wantRead reads p to its end and fails the test unless it reads want.
+// wantRead reads p to its end and fails the test unless the content is want.
 func wantRead(t *testing.T, p *ociimage.Pull, want string) {
 	t.Helper()
 	if got, err := io.ReadAll(p); err != nil || string(got) != want {
@@ -66,13 +67,13 @@ func wantRead(t *testing.T, p *ociimage.Pull, want string) {
 	}
 }
 
-// storeDigest is the digest of the store layer of ocitest.Image.
+// storeDigest is the digest of the store layer in ocitest.Image.
 var storeDigest = func() string {
 	sum := sha256.Sum256([]byte("store"))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }()
 
-// hang answers no request until it ends.
+// hang does not answer a request until the request ends.
 func hang(_ http.ResponseWriter, r *http.Request) {
 	select {
 	case <-r.Context().Done():
@@ -80,14 +81,14 @@ func hang(_ http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// elsewhere is ref with its registry host replaced by host.
+// elsewhere returns ref with its registry host replaced by host.
 func elsewhere(ref, host string) string {
 	_, rest, _ := strings.Cut(ref, "/")
 	return host + "/" + rest
 }
 
-// prefixedRegistry serves the registry at host below the path prefix alone, as a mirror whose
-// endpoint has a path does, and records whether a request came below it.
+// prefixedRegistry serves the registry at host only below the path prefix, like a mirror whose
+// endpoint has a path. It records whether a request for a path below it arrived.
 func prefixedRegistry(t *testing.T, host, prefix string) (string, *atomic.Bool) {
 	t.Helper()
 	var used atomic.Bool
@@ -107,7 +108,7 @@ func prefixedRegistry(t *testing.T, host, prefix string) (string, *atomic.Bool) 
 	return strings.TrimPrefix(srv.URL, "http://"), &used
 }
 
-// testParts is the parts an upgrade pulls of an image ocitest.Image builds: store, hash tree and
+// testParts returns the parts that an upgrade pulls from an ocitest.Image: store, hash tree and
 // UKI, each a few bytes.
 func testParts() []ociimage.Part {
 	var parts []ociimage.Part
@@ -121,8 +122,8 @@ func testParts() []ociimage.Part {
 	return parts
 }
 
-// pushSmall pushes a small chalkos image to the registry at host and returns its reference by
-// digest, its header, and the parts an upgrade pulls of it: store, hash tree and UKI.
+// pushSmall pushes a small chalkos image to the registry at host. It returns the reference by
+// digest, the header, and the parts that an upgrade pulls: store, hash tree and UKI.
 func pushSmall(t *testing.T, host string) (string, ociimage.Header, []ociimage.Part) {
 	t.Helper()
 	h := ocitest.Header()
@@ -137,8 +138,8 @@ func TestPull(t *testing.T) {
 	wantRead(t, newPull(t, ref, loopback, h, parts), allParts)
 }
 
-// TestPullRefuses refuses a reference by tag, an image whose header or layers are not those
-// wanted, and a manifest the registry does not hold, naming the reference.
+// TestPullRefuses refuses a reference by tag, an image with another header or other layers than
+// wanted, and a manifest that the registry does not have. The errors name the reference.
 func TestPullRefuses(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref, h, parts := pushSmall(t, host)
@@ -166,8 +167,8 @@ func TestPullRefuses(t *testing.T) {
 	}
 }
 
-// swappingRegistry is a registry that holds a, as chalkos/x:v1, and answers a GET of a's manifest
-// with b's bytes. It returns its host and a's digest.
+// swappingRegistry returns the host of a registry that has a as chalkos/x:v1 but answers a GET of
+// its manifest with b's bytes. It also returns a's digest.
 func swappingRegistry(t *testing.T, a, b v1.Image) (string, v1.Hash) {
 	t.Helper()
 	digestA, err := a.Digest()
@@ -196,8 +197,8 @@ func swappingRegistry(t *testing.T, a, b v1.Image) (string, v1.Hash) {
 	return host, digestA
 }
 
-// TestPullWithCredentials pulls from a registry that asks for credentials with the user and
-// password given, and is refused anonymously.
+// TestPullWithCredentials pulls from a registry that asks for credentials, with the right user and
+// password. An anonymous pull is refused.
 func TestPullWithCredentials(t *testing.T) {
 	ref, h, parts := pushSmall(t, ocitest.AuthRegistry(t, "ci-bot", "s3cret"))
 	if _, err := io.ReadAll(newPull(t, ref, loopback, h, parts)); err == nil || !strings.Contains(err.Error(), "UNAUTHORIZED") {
@@ -206,7 +207,7 @@ func TestPullWithCredentials(t *testing.T) {
 	wantRead(t, newPull(t, ref, direct(&authn.Basic{Username: "ci-bot", Password: "s3cret"}, true), h, parts), allParts)
 }
 
-// TestPullSkips passes over the store and hash tree without fetching them.
+// TestPullSkips checks that the store and hash tree are skipped without being fetched.
 func TestPullSkips(t *testing.T) {
 	host, served := ocitest.ServedBlobs(t)
 	ref, h, parts := pushSmall(t, host)
@@ -220,7 +221,7 @@ func TestPullSkips(t *testing.T) {
 	}
 }
 
-// TestPullContextCanceled refuses to fetch the manifest once its context is canceled.
+// TestPullContextCanceled checks that the manifest is not fetched once the context is cancelled.
 func TestPullContextCanceled(t *testing.T) {
 	ref, h, parts := pushSmall(t, ocitest.Registry(t))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -234,8 +235,8 @@ func TestPullContextCanceled(t *testing.T) {
 	}
 }
 
-// TestPullOverHTTPSAlone refuses plain HTTP to a registry, even a loopback one, unless the pull
-// allows it, and names the setting that does.
+// TestPullOverHTTPSAlone checks that plain HTTP to a registry, even a loopback one, is refused
+// unless the pull allows it. The error names the setting.
 func TestPullOverHTTPSAlone(t *testing.T) {
 	ref, h, parts := pushSmall(t, ocitest.Registry(t))
 	_, err := io.ReadAll(newPull(t, ref, direct(authn.Anonymous, false), h, parts))
@@ -244,7 +245,8 @@ func TestPullOverHTTPSAlone(t *testing.T) {
 	}
 }
 
-// blobServer is a registry that answers a GET of the blob of digest with serve.
+// blobServer returns the host of a registry that uses serve to answer a GET of the blob with the
+// given digest.
 func blobServer(t *testing.T, digest string, serve http.HandlerFunc) string {
 	t.Helper()
 	return ocitest.RegistryWith(t, func(w http.ResponseWriter, r *http.Request) bool {
@@ -256,8 +258,8 @@ func blobServer(t *testing.T, digest string, serve http.HandlerFunc) string {
 	})
 }
 
-// TestPullCancelsAStalledLayer cancels the fetch of a layer whose registry stops sending data
-// halfway, naming the layer and the reference.
+// TestPullCancelsAStalledLayer checks that a layer's fetch is cancelled if the registry stops
+// sending data halfway. The error names the layer and the reference.
 func TestPullCancelsAStalledLayer(t *testing.T) {
 	ociimage.SetStallTimeout(t, 200*time.Millisecond)
 	host := blobServer(t, storeDigest, func(w http.ResponseWriter, r *http.Request) {
@@ -278,8 +280,8 @@ func TestPullCancelsAStalledLayer(t *testing.T) {
 	}
 }
 
-// TestPullRefusesALongerLayer refuses a last layer that goes on past its part's size, before it
-// reads to its end.
+// TestPullRefusesALongerLayer checks that a last layer that is longer than its part is refused
+// before the read reaches its end.
 func TestPullRefusesALongerLayer(t *testing.T) {
 	sum := sha256.Sum256([]byte("uki"))
 	host := blobServer(t, "sha256:"+hex.EncodeToString(sum[:]), func(w http.ResponseWriter, r *http.Request) {
@@ -287,8 +289,8 @@ func TestPullRefusesALongerLayer(t *testing.T) {
 	})
 	ref, h, parts := pushSmall(t, host)
 	p := newPull(t, ref, loopback, h, parts)
-	// An upgrade reads the UKI by its size alone, with io.CopyN, which drops the error of the
-	// read that returns its last bytes; it reads once more to find the stream ended.
+	// An upgrade reads the UKI by its size with io.CopyN, which drops the error of the read that
+	// returns the last bytes. It therefore reads once more to check that the stream has ended.
 	_, err := io.CopyN(io.Discard, p, parts[0].Size+parts[1].Size+parts[2].Size)
 	if err == nil {
 		_, err = p.Read(make([]byte, 1))
@@ -298,14 +300,13 @@ func TestPullRefusesALongerLayer(t *testing.T) {
 	}
 }
 
-// metadataOf is the metadata.json of a node image on metal of the root hash.
+// metadataOf returns the metadata.json of a node image for metal with the given root hash.
 func metadataOf(rootHash string) []byte {
 	return []byte(`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "rootHash": "` + rootHash + `", "kinds": []}`)
 }
 
-// TestPullContract fetches the manifest, the header and the contract layer before any part, and
-// then reads the parts, the boot loader last as an install pulls it, without fetching the
-// manifest again.
+// TestPullContract fetches the manifest, the header and the contract layer first. It then reads the
+// parts, with the boot loader last as in an install, without fetching the manifest again.
 func TestPullContract(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	h := ocitest.Header()
@@ -326,9 +327,9 @@ func TestPullContract(t *testing.T) {
 	}
 }
 
-// TestPullContractRefuses refuses an image whose header is not the one wanted, and one whose
-// contract's metadata.json describes another image than its header, naming the reference. A read
-// after a refused contract checks the manifest again.
+// TestPullContractRefuses refuses an image with another header than wanted, and one whose
+// contract's metadata.json describes another image than its header. The errors name the reference.
+// A read after a refused contract checks the manifest again.
 func TestPullContractRefuses(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	h := ocitest.Header()
@@ -355,9 +356,9 @@ func TestPullContractRefuses(t *testing.T) {
 	}
 }
 
-// TestPullThroughMirrors pulls through the first endpoint that serves the image: past one that
-// refuses connections, one without the image and one that refuses anonymous pulls, never
-// reaching the registry the reference names, and with each endpoint's own credentials.
+// TestPullThroughMirrors pulls from the first endpoint that serves the image. It skips one that
+// refuses connections, one without the image and one that refuses anonymous pulls, and uses each
+// endpoint's own credentials. It never contacts the registry in the reference.
 func TestPullThroughMirrors(t *testing.T) {
 	host, served := ocitest.ServedBlobs(t)
 	ref, h, parts := pushSmall(t, host)
@@ -382,8 +383,8 @@ func TestPullThroughMirrors(t *testing.T) {
 	}, h, parts), allParts)
 }
 
-// TestPullThroughAPathPrefix reaches a mirror's registry API below the endpoint's path, with
-// /v2 appended unless the path ends in it, as containerd does.
+// TestPullThroughAPathPrefix checks that a mirror's registry API is found below the endpoint's
+// path. As in containerd, /v2 is appended unless the path ends in it.
 func TestPullThroughAPathPrefix(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref, h, parts := pushSmall(t, host)
@@ -397,10 +398,10 @@ func TestPullThroughAPathPrefix(t *testing.T) {
 	}
 }
 
-// TestPullThroughAnAPIRoot reaches a mirror whose endpoint names the registry API's root, as the
-// chalkos-k8s cluster registry keeps a mirrored host's images below /v2/<host>: the image of
-// ghcr.io/lab/node-metal is at <mirror>/v2/ghcr.io/lab/node-metal, and the API version check goes
-// to the mirror's own /v2/.
+// TestPullThroughAnAPIRoot uses a mirror whose endpoint is the root of the registry API. The
+// chalkos-k8s cluster registry works like this: it keeps a mirrored host's images below /v2/<host>.
+// The image of ghcr.io/lab/node-metal is then at <mirror>/v2/ghcr.io/lab/node-metal, and the API
+// version check goes to the mirror's own /v2/.
 func TestPullThroughAnAPIRoot(t *testing.T) {
 	var checks atomic.Int64
 	mirror := ocitest.RegistryWith(t, func(_ http.ResponseWriter, r *http.Request) bool {
@@ -417,8 +418,9 @@ func TestPullThroughAnAPIRoot(t *testing.T) {
 	}
 }
 
-// TestPullOverTLSWithAClientCertificate verifies a source by its own CAs and presents a client
-// certificate to it, and passes over a source it cannot verify or that refuses it.
+// TestPullOverTLSWithAClientCertificate verifies a source with that source's own CAs and presents a
+// client certificate to it. It skips a source that it cannot verify or that refuses the
+// certificate.
 func TestPullOverTLSWithAClientCertificate(t *testing.T) {
 	ca := ocitest.CA(t)
 	plain := ocitest.Registry(t)
@@ -442,8 +444,8 @@ func TestPullOverTLSWithAClientCertificate(t *testing.T) {
 	}
 }
 
-// TestPullFallsBackForALayer fetches a layer a mirror lacks from the next source, after the
-// manifest came from the mirror.
+// TestPullFallsBackForALayer checks that a layer missing from a mirror is fetched from the next
+// source, even though the manifest came from the mirror.
 func TestPullFallsBackForALayer(t *testing.T) {
 	host, served := ocitest.ServedBlobs(t)
 	ref, h, parts := pushSmall(t, host)
@@ -455,8 +457,8 @@ func TestPullFallsBackForALayer(t *testing.T) {
 	}
 }
 
-// TestPullFailsAtTheLastSource names the error of the registry and, after it, why each mirror
-// was passed over.
+// TestPullFailsAtTheLastSource checks that the error has the registry's error first and then why
+// each mirror was skipped.
 func TestPullFailsAtTheLastSource(t *testing.T) {
 	host := ocitest.Registry(t)
 	_, h, parts := pushSmall(t, host)
@@ -469,8 +471,8 @@ func TestPullFailsAtTheLastSource(t *testing.T) {
 	}
 }
 
-// TestPullDoesNotPassOverAMismatch fails at a mirror that serves other bytes for the pinned
-// digest, without asking the registry: the content is pinned.
+// TestPullDoesNotPassOverAMismatch checks that the pull fails if a mirror serves different bytes
+// for the pinned digest. The registry is not tried.
 func TestPullDoesNotPassOverAMismatch(t *testing.T) {
 	h := ocitest.Header()
 	other := h
@@ -489,8 +491,8 @@ func TestPullDoesNotPassOverAMismatch(t *testing.T) {
 	}
 }
 
-// TestPullRefusesAPlainHTTPMirror refuses an http:// endpoint without Insecure, and
-// an endpoint that is no URL.
+// TestPullRefusesAPlainHTTPMirror refuses an http:// endpoint without Insecure, and an endpoint
+// that is not a URL.
 func TestPullRefusesAPlainHTTPMirror(t *testing.T) {
 	ref, h, parts := pushSmall(t, ocitest.Registry(t))
 	for endpoint, want := range map[string]string{
@@ -503,8 +505,8 @@ func TestPullRefusesAPlainHTTPMirror(t *testing.T) {
 	}
 }
 
-// TestPullDoesNotPassOverATamperedLayer fails at a mirror whose layer does not match its digest,
-// is cut short or goes on past its size, without fetching the layer from the registry.
+// TestPullDoesNotPassOverATamperedLayer checks that the pull fails if a mirror's layer does not
+// match its digest, is too short or is too long. The layer is not fetched from the registry.
 func TestPullDoesNotPassOverATamperedLayer(t *testing.T) {
 	for name, tc := range map[string]struct{ serve, want string }{
 		"tampered":  {"xtore", "checksum"},
@@ -524,8 +526,8 @@ func TestPullDoesNotPassOverATamperedLayer(t *testing.T) {
 	}
 }
 
-// TestPullPassesOverAStalledMirror fetches a layer from the next source when a mirror sends no
-// response for it within the stall timeout, and fails once the last source stalls too.
+// TestPullPassesOverAStalledMirror fetches a layer from the next source if a mirror does not
+// respond within the stall timeout. It fails if the last source stalls too.
 func TestPullPassesOverAStalledMirror(t *testing.T) {
 	ociimage.SetStallTimeout(t, 200*time.Millisecond)
 	host, served := ocitest.ServedBlobs(t)
@@ -544,7 +546,7 @@ func TestPullPassesOverAStalledMirror(t *testing.T) {
 	}
 }
 
-// tcpServer is an endpoint host that hands each connection it accepts to serve.
+// tcpServer returns the host of an endpoint that passes each connection it accepts to serve.
 func tcpServer(t *testing.T, serve func(net.Conn)) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -564,9 +566,9 @@ func tcpServer(t *testing.T, serve func(net.Conn)) string {
 	return l.Addr().String()
 }
 
-// TestPullPassesOverAFailingMirror passes over an endpoint that closes the connection, one that
-// answers HTTPS with plain HTTP, one that ends the TLS handshake with an alert, one that answers
-// 503 and one that answers 429, and pulls from the registry.
+// TestPullPassesOverAFailingMirror skips endpoints that close the connection, answer HTTPS with
+// plain HTTP, end the TLS handshake with an alert, answer 503 or answer 429. It then pulls from the
+// registry.
 func TestPullPassesOverAFailingMirror(t *testing.T) {
 	ociimage.SetFastRetries(t)
 	status := func(code int) string {
@@ -575,7 +577,7 @@ func TestPullPassesOverAFailingMirror(t *testing.T) {
 		return strings.TrimPrefix(srv.URL, "http://")
 	}
 	closing := tcpServer(t, func(c net.Conn) { c.Close() })
-	// A fatal certificate_required alert, as a server that requires client certificates sends.
+	// A fatal certificate_required alert, as sent by a server that requires client certificates.
 	alert := tcpServer(t, func(c net.Conn) {
 		defer c.Close()
 		c.Read(make([]byte, 4096))
@@ -596,8 +598,8 @@ func TestPullPassesOverAFailingMirror(t *testing.T) {
 	}
 }
 
-// TestPullPassesOverAHangingManifest asks the registry once a mirror does not answer for the
-// manifest within the source timeout.
+// TestPullPassesOverAHangingManifest checks that the registry is tried if a mirror does not answer
+// for the manifest within the source timeout.
 func TestPullPassesOverAHangingManifest(t *testing.T) {
 	ociimage.SetSourceTimeout(t, 200*time.Millisecond)
 	ref, h, parts := pushSmall(t, ocitest.Registry(t))
@@ -616,8 +618,8 @@ func TestPullPassesOverAHangingManifest(t *testing.T) {
 	}
 }
 
-// TestPullPassesOverAMissingHeaderOrContract asks the registry for the image when a mirror serves
-// its manifest but not its header, or, for Contract, not its contract layer.
+// TestPullPassesOverAMissingHeaderOrContract checks that the registry is tried if a mirror serves
+// the image's manifest but not its header or, for Contract, not its contract layer.
 func TestPullPassesOverAMissingHeaderOrContract(t *testing.T) {
 	h := ocitest.Header()
 	c := ocitest.Contract()
@@ -654,7 +656,8 @@ func TestPullPassesOverAMissingHeaderOrContract(t *testing.T) {
 	}
 }
 
-// TestPullCutsAPassedOverError keeps an error a mirror answers with to a few hundred bytes.
+// TestPullCutsAPassedOverError checks that the error text from a mirror is cut to a few hundred
+// bytes.
 func TestPullCutsAPassedOverError(t *testing.T) {
 	long := strings.Repeat("x", 10000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -672,8 +675,8 @@ func TestPullCutsAPassedOverError(t *testing.T) {
 	}
 }
 
-// TestPullOverHTTPSToAnHTTPSMirror reaches an https:// endpoint over HTTPS alone, even on
-// loopback and with Insecure set.
+// TestPullOverHTTPSToAnHTTPSMirror checks that an https:// endpoint is only contacted over HTTPS,
+// even on loopback and with Insecure set.
 func TestPullOverHTTPSToAnHTTPSMirror(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref, h, parts := pushSmall(t, host)
@@ -688,15 +691,15 @@ func TestPullOverHTTPSToAnHTTPSMirror(t *testing.T) {
 	}
 }
 
-// timeoutError is an error that says it timed out, as the HTTP client's TLS handshake timeout
-// does.
+// timeoutError reports that it is a timeout, like the HTTP client's TLS handshake timeout.
 type timeoutError struct{}
 
 func (timeoutError) Error() string { return "net/http: TLS handshake timeout" }
 func (timeoutError) Timeout() bool { return true }
 
-// TestPassable passes over a source for errors of reaching it and for statuses that say it
-// cannot serve the image now, never for bytes that do not match or a body cut short.
+// TestPassable checks that a source is skipped if it cannot be reached or answers with a status
+// that means it cannot serve the image now. It is not skipped for bytes that do not match or for a
+// body that is cut short.
 func TestPassable(t *testing.T) {
 	get := func(err error) error { return &url.Error{Op: "Get", URL: "https://mirror.example/v2/", Err: err} }
 	for err, want := range map[error]bool{
@@ -720,7 +723,7 @@ func TestPassable(t *testing.T) {
 	}
 }
 
-// A node pulls images of the disk format alone.
+// A node only pulls images in the disk format.
 func TestPullRefusesAContainerImage(t *testing.T) {
 	host := ocitest.Registry(t)
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))

@@ -25,16 +25,17 @@ import (
 	"github.com/chalkos-dev/chalkos/test/fixtures/hooks/fixture"
 )
 
-// hookNode answers Logs with a line of the call and the line chalkd ends every call with, and
-// HookService.Run as the fixture's echo and settle hooks would, keeping the requests.
+// hookNode answers HookService.Run like the fixture's echo and settle hooks, and keeps the
+// requests. It answers Logs with one line of the call and the line with which chalkd ends every
+// call.
 type hookNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	hookv1connect.UnimplementedHookServiceHandler
 	mu   sync.Mutex
 	logs []*nodev1.LogsRequest
 	runs []*hookv1.RunRequest
-	// ran is sent to by each Run: as journalctl, Logs has no line, nor sends its headers, until
-	// the hook ran.
+	// Each Run sends to ran. Like journalctl, Logs sends neither a line nor its headers until the
+	// hook has run.
 	ran chan struct{}
 }
 
@@ -73,8 +74,8 @@ func (n *hookNode) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRe
 	return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_OK, Message: `echoed "hi"`, Facts: facts, CallId: req.CallId}, nil
 }
 
-// hookTableOf is the hooks.json of the fixture's hooks as an image of the chalktest flavor holds it:
-// status-admin of the admin role, the others of the reader role.
+// hookTableOf returns the hooks.json with the fixture's hooks for an image of the chalktest flavor.
+// status-admin needs the admin role, the others the reader role.
 func hookTableOf(t *testing.T) string {
 	t.Helper()
 	entries := map[string]any{}
@@ -96,8 +97,8 @@ func hookTableOf(t *testing.T) string {
 	return string(data)
 }
 
-// node hook prints the call's journal lines and its answer with its facts; a write hook takes a
-// fence, a read hook none; an argument that parses as JSON is sent as that value.
+// node hook prints the call's journal lines and its answer with its facts. A write hook takes a
+// fence, a read hook does not. An argument that parses as JSON is sent as that value.
 func TestNodeHook(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -118,7 +119,8 @@ func TestNodeHook(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	})
-	// A command that waits for the call's lines before it calls the hook would wait for ever.
+	// The timeout catches a command that waits for the call's log lines before it calls the hook,
+	// which would hang forever.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := ta.run(ctx, ta.args([]string{"node", "hook", "n1", "echo", "--arg", "message=hi"}, addr)); err != nil {
@@ -158,8 +160,7 @@ func TestNodeHook(t *testing.T) {
 	}
 }
 
-// stagedHookNode is hookNode that answers a staged Contract with the running image's, as a node
-// whose staged image has the same hooks would.
+// stagedHookNode is a hookNode whose staged image has the same contract as its running image.
 type stagedHookNode struct {
 	*hookNode
 	s *chalkd.Server
@@ -169,8 +170,8 @@ func (n stagedHookNode) Contract(ctx context.Context, req *nodev1.ContractReques
 	return n.s.Contract(ctx, &nodev1.ContractRequest{})
 }
 
-// A staged read hook takes a fence, as the node admits every staged call fenced alone: on a node
-// that accepted a fence before, a call without a token would be refused.
+// A staged read hook takes a fence, because the node accepts staged calls only with one. Once a
+// node has accepted a fence, it refuses a call without a token.
 func TestNodeHookStagedReadTakesAFence(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)

@@ -9,7 +9,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// membersFacts are what acmedb's members hook gives.
+// membersFacts are the facts of acmedb's members hook.
 type membersFacts struct {
 	Members []struct {
 		Name  string `json:"name"`
@@ -21,7 +21,7 @@ type rebalanceArgs struct {
 	MaxMoves int64 `json:"maxMoves"`
 }
 
-// operationHandlers are acmedb's hooks with those its operations call.
+// operationHandlers returns acmedb's hooks plus those its operations call.
 func operationHandlers() map[string]hook.Handler {
 	hs := acmeHandlers()
 	hs["members"] = read[hook.None, membersFacts]("members")
@@ -29,7 +29,7 @@ func operationHandlers() map[string]hook.Handler {
 	return hs
 }
 
-// operationsJSON is acmedb's commands and operations, as a descriptor holds them.
+// operationsJSON has acmedb's commands and operations in the format of a descriptor.
 const operationsJSON = `{
   "commands": {"names": ["acmedb", "adb"]},
   "operations": {
@@ -61,7 +61,7 @@ const operationsJSON = `{
   }
 }`
 
-// operationsDescriptor is the valid descriptor with acmedb's operations.
+// operationsDescriptor returns the valid descriptor with acmedb's operations added.
 func operationsDescriptor(t *testing.T) *Descriptor {
 	t.Helper()
 	d := validDescriptor(t)
@@ -71,7 +71,7 @@ func operationsDescriptor(t *testing.T) *Descriptor {
 	return d
 }
 
-// acmeDeclarations declare the x509-ca ca and the signing key sa.
+// acmeDeclarations declares the x509-ca ca and the signing key sa.
 var acmeDeclarations = &materials.Declarations{Materials: map[string]materials.Material{
 	"ca": {Type: materials.X509CA},
 	"sa": {Type: materials.SigningKey},
@@ -215,8 +215,8 @@ func TestCheckOperations(t *testing.T) {
 	}
 }
 
-// checkOperations checks acmedb's operations, edited, against decl: its problems are wants, each
-// by its prefix, in order.
+// checkOperations edits acmedb's operations and checks them against decl. wants are the prefixes of
+// the expected problems, in order.
 func checkOperations(t *testing.T, edit func(d *Descriptor), decl *materials.Declarations, wants []string) {
 	t.Helper()
 	d := operationsDescriptor(t)
@@ -236,9 +236,9 @@ func checkOperations(t *testing.T, edit func(d *Descriptor), decl *materials.Dec
 	}
 }
 
-// derivesFrom names x509-ca or signing-key materials of the image, lists every material an issue
-// step issues from and every materials.<name> an expression reads, and goes with no hook that
-// writes.
+// derivesFrom may only list x509-ca or signing-key materials of the image. It must list every
+// material that an issue step issues from and every materials.<name> that an expression reads. The
+// operation must not call a hook that writes.
 func TestDerivesFromChecks(t *testing.T) {
 	const op = "chalkos.orchestration.operations."
 	decl := &materials.Declarations{Materials: map[string]materials.Material{
@@ -292,8 +292,8 @@ func TestDerivesFromChecks(t *testing.T) {
 	}
 }
 
-// An operation's steps see args, typed from its schema, steps, materials, config, cluster,
-// endpoints and flags; its on also node and role.
+// An operation's steps can read args, typed from its schema, and steps, materials, config, cluster,
+// endpoints and flags. Its on can also read node and role.
 func TestOperationEnv(t *testing.T) {
 	d := operationsDescriptor(t)
 	d.Operations["members"].Steps[0].On = On{AnyOf: "role.voter && node.config.documents.size() >= 0"}
@@ -342,7 +342,8 @@ func TestOperationEnv(t *testing.T) {
 	}
 }
 
-// A credential's file is 0600 unless its mode says otherwise; another output's 0644.
+// The default file mode is 0600 for a credential and 0644 for other outputs. An explicit mode
+// overrides it.
 func TestOutputFileMode(t *testing.T) {
 	for _, tc := range []struct {
 		o    Output

@@ -74,8 +74,8 @@ esac
 	}
 }
 
-// A rotation of a SOPS file whose secrets.pub.json belongs to other secrets writes its public half
-// where --public-out says, and each Load of the file keeps that choice.
+// If the secrets.pub.json beside a SOPS file belongs to other secrets, --public-out sets where a
+// rotation writes the public half. That choice is kept each time the file is loaded again.
 func TestSOPSRotationKeepsItsPublicOut(t *testing.T) {
 	ta := newTestApp(t)
 	bundle := filepath.Join(ta.dir, "secrets.enc.json")

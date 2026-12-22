@@ -29,8 +29,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// descriptor is a chalktest descriptor that bootstraps the cluster on the first coordinator and
-// has the coordinators join one at a time, then the other nodes; join takes extra join fields.
+// descriptor is a chalktest descriptor. It bootstraps the cluster on the first coordinator. The
+// other coordinators then join one at a time, followed by the remaining nodes. The format argument
+// adds fields to join.
 const descriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
 	"facts": {"hook": "facts"},
 	"roles": {"coordinator": "node.name.startsWith('cp')"},
@@ -44,9 +45,10 @@ type facts struct {
 	Joined bool   `json:"joined"`
 }
 
-// lab is the bring-up of the cluster lab of cp1, cp2 and w1, whose image carries descriptor
-// with the extra join fields and declares secretstest's materials, and whose simulated nodes
-// answer facts of the cluster c1, joined. Record records the bootstrap in the secrets.
+// lab is the bring-up of the cluster lab with the nodes cp1, cp2 and w1. Their image carries
+// descriptor with the extra join fields and declares secretstest's materials. The simulated nodes
+// answer with the facts of the cluster c1 and joined set. Record writes the bootstrap to the
+// secrets.
 type lab struct {
 	bringup.Cluster
 	sim     *simnode.Cluster
@@ -59,7 +61,7 @@ func newLab(t *testing.T, join string) *lab {
 	return newLabWith(t, join, "")
 }
 
-// newLabWith is newLab whose cluster.yaml is endpoints, when given, in place of delivertest's.
+// newLabWith is newLab with endpoints as cluster.yaml, if given, instead of delivertest's.
 func newLabWith(t *testing.T, join, endpoints string) *lab {
 	t.Helper()
 	path := delivertest.Lab(t, "cp1", "cp2", "w1")
@@ -99,9 +101,10 @@ func newLabWith(t *testing.T, join, endpoints string) *lab {
 
 func (l *lab) said() string { return strings.Join(l.lines, "\n") + "\n" }
 
-// An uninitialized cluster bootstraps on the first coordinator, which gets its materials first,
-// records the cluster's ID, and has the nodes without materials join wave by wave, under a token
-// the store holds; an initialized cluster whose nodes report its ID does nothing again.
+// TestClusterBootstrapsAndJoins proves that an uninitialized cluster is bootstrapped on the first
+// coordinator, which gets its materials first. The cluster's ID is recorded, and the nodes without
+// materials join wave by wave, under a token in the store. A second run on the initialized cluster,
+// whose nodes report its ID, changes nothing.
 func TestClusterBootstrapsAndJoins(t *testing.T) {
 	l := newLab(t, "")
 	store := &engine.MemoryStore{}
@@ -142,8 +145,9 @@ func TestClusterBootstrapsAndJoins(t *testing.T) {
 	}
 }
 
-// OnJoined hears the node that bootstrapped once its bootstrap answered, and each node once joined
-// holds for it, in that order.
+// TestClusterReportsJoinedNodes proves that OnJoined is called first for the node that
+// bootstrapped, once its bootstrap answered, and then for each node once its joined expression
+// holds.
 func TestClusterReportsJoinedNodes(t *testing.T) {
 	l := newLab(t, "")
 	var joined []string
@@ -156,8 +160,9 @@ func TestClusterReportsJoinedNodes(t *testing.T) {
 	}
 }
 
-// A node that holds materials already but is in Await is waited for and reported once joined
-// holds; one that is not in Await is left alone.
+// TestClusterAwaitsNodesWithMaterials proves that a node in Await that already has materials is
+// waited for and reported once it joined. A node with materials that is not in Await is not
+// reported.
 func TestClusterAwaitsNodesWithMaterials(t *testing.T) {
 	l := newLab(t, "")
 	store := &engine.MemoryStore{}
@@ -199,8 +204,9 @@ func TestClusterWithoutSecretsOrFleet(t *testing.T) {
 	}
 }
 
-// A node that does not join within join.timeout stops the bring-up; an endpoint join.endpoints
-// names that no Endpoint document is stops it before any node joins.
+// TestClusterJoinFails proves that the bring-up stops when a node does not join within
+// join.timeout. It also stops, before any node joins, when join.endpoints names an endpoint without
+// an Endpoint document.
 func TestClusterJoinFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		l := newLab(t, "")
@@ -218,9 +224,9 @@ func TestClusterJoinFails(t *testing.T) {
 	}
 }
 
-// The endpoints join.endpoints names must answer TCP and TLS before a node joins: a TLS listener
-// lets the nodes join, a closed port stops the bring-up before any does. Neither Say nor
-// Setup.Output.Say is needed.
+// TestClusterJoinsBehindEndpoints proves that the endpoints in join.endpoints must answer TCP and
+// TLS before a node joins. With a TLS listener the nodes join, and with a closed port none does.
+// The test sets neither Say nor Setup.Output.Say, so both are optional.
 func TestClusterJoinsBehindEndpoints(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
@@ -255,7 +261,8 @@ func TestClusterJoinsBehindEndpoints(t *testing.T) {
 	}
 }
 
-// Without Say the bring-up says its lines through Setup.Output.Say.
+// TestClusterSaysThroughSetupOutput proves that Setup.Output.Say gets the lines when Say is not
+// set.
 func TestClusterSaysThroughSetupOutput(t *testing.T) {
 	l := newLab(t, "")
 	var lines []string
@@ -282,7 +289,8 @@ func TestClusterRefusesWithoutRecord(t *testing.T) {
 	}
 }
 
-// A cluster whose images' bundle cannot be read gives ErrNoBundle, without a token or a call.
+// TestClusterWithoutBundle proves that a cluster whose images' bundle cannot be read returns
+// ErrNoBundle without taking a token or calling a node.
 func TestClusterWithoutBundle(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "images", "test-metal", "orchestration.json"), "{")
@@ -302,8 +310,8 @@ func TestClusterWithoutBundle(t *testing.T) {
 	}
 }
 
-// Each node is reported once per bring-up: the node that bootstrapped is not reported again when
-// Await names it, and a name Await gives twice is reported once.
+// TestClusterReportsEachNodeOnce proves that each node is reported once per bring-up, also when
+// Await lists the node that bootstrapped or lists a name twice.
 func TestClusterReportsEachNodeOnce(t *testing.T) {
 	l := newLab(t, "")
 	var joined []string
@@ -326,8 +334,8 @@ func TestClusterReportsEachNodeOnce(t *testing.T) {
 	}
 }
 
-// slowNodes is the simulated cluster whose calls of a node in slow answer only after the delay,
-// whatever their context: a node whose answer reaches the bring-up late.
+// slowNodes is a simulated cluster where a call to a node in slow returns only after delay,
+// whatever its context. The node's answer therefore reaches the bring-up late.
 type slowNodes struct {
 	flavor.Nodes
 	slow  map[string]bool
@@ -342,8 +350,9 @@ func (n slowNodes) Call(ctx context.Context, node string, fn func(conn *client.C
 	return err
 }
 
-// join.timeout bounds the wait for an awaited node: a facts hook that never answers stops the
-// bring-up once it ran out, as does a joined that holds only in an answer after it.
+// TestClusterAwaitWithinTimeout proves that join.timeout limits the wait for a node in Await. The
+// bring-up stops when a facts hook never answers, and when joined only holds in an answer after the
+// timeout.
 func TestClusterAwaitWithinTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		l := newLab(t, "")
@@ -364,8 +373,9 @@ func TestClusterAwaitWithinTimeout(t *testing.T) {
 	})
 }
 
-// An awaited node is waited for after the nodes without materials got theirs: w1, which holds its
-// materials, joins only once cp2, which lost them, has them again.
+// TestClusterAwaitsAfterDelivering proves that nodes in Await are waited for after the nodes
+// without materials got theirs. w1 has its materials but joins only once cp2, which lost its own,
+// has them again.
 func TestClusterAwaitsAfterDelivering(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		l := newLab(t, "")

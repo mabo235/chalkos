@@ -1,5 +1,5 @@
-# The main cluster with chalklab on the upgrade image of the e2e upgrade test, whose Farewell kind
-# the test image does not have: config only the upgrade image accepts.
+# The main cluster with chalklab on the upgrade image of the e2e upgrade test. Only this image
+# accepts the config, because the test image does not have the kind Farewell.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

@@ -11,14 +11,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// What a rotation changes besides the cluster's materials: its cluster CA and its node issuer.
+// The targets of a rotation that are not materials: the cluster CA and the node issuer.
 const (
 	TargetCA         = "ca"
 	TargetNodeIssuer = "node-issuer"
 )
 
-// Target is a rotation's target: a cluster's CA, its node issuer, or a material or a group of
-// materials its images declare.
+// Target is the target of a rotation: a cluster's CA, its node issuer, or a material or group of
+// materials that its images declare.
 type Target struct {
 	Cluster, Name string
 }
@@ -27,11 +27,11 @@ type Target struct {
 func (t Target) IsCA() bool         { return t.Name == TargetCA }
 func (t Target) IsNodeIssuer() bool { return t.Name == TargetNodeIssuer }
 
-// String is the target as chalkctl rotate takes it: <cluster>/<name>.
+// String returns the target as an argument of chalkctl rotate: <cluster>/<name>.
 func (t Target) String() string { return t.Cluster + "/" + t.Name }
 
-// ParseTarget reads a rotate argument against the clusters the documents name, in name order:
-// <cluster>/<name>, or <name> alone while they name one cluster.
+// ParseTarget parses an argument of chalkctl rotate: <cluster>/<name>, or only <name> if there is a
+// single cluster. clusters has the names from the cluster files, in name order.
 func ParseTarget(arg string, clusters []string) (Target, error) {
 	if arg == "os-ca" || strings.HasSuffix(arg, "/os-ca") {
 		return Target{}, errors.New("os-ca is gone: each cluster has its own CA; rotate <cluster>/ca")
@@ -59,10 +59,12 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 	return Target{Cluster: cluster, Name: name}, nil
 }
 
-// Materials are the materials t rotates in d, the declarations of its cluster's images: the
-// material of its name, or every material whose group is its name, in name order; none for a core
-// target. A leaf is refused with the material that issues it, and a material of a group with the
-// group: a group's materials rotate together.
+// Materials returns the materials that t rotates, in name order: the material with its name, or
+// every material in the group with its name. It is empty for the cluster CA and the node issuer. d
+// has the declarations of the cluster's images.
+//
+// A group's materials rotate together, so a material in a group is refused with an error that names
+// the group. A leaf is refused with an error that names the material that issues it.
 func (t Target) Materials(d *materials.Declarations) ([]string, error) {
 	if t.IsCA() || t.IsNodeIssuer() {
 		return nil, nil
@@ -98,8 +100,8 @@ func (t Target) Materials(d *materials.Declarations) ([]string, error) {
 	return names, nil
 }
 
-// Targets are what a cluster with the declarations d rotates besides its CA and node issuer: its
-// groups and the materials of none, in name order.
+// Targets returns what a cluster with the declarations d can rotate besides its CA and node issuer:
+// its groups, and the materials without a group, in name order.
 func Targets(d *materials.Declarations) []string {
 	if d == nil {
 		return nil

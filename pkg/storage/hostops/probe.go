@@ -9,14 +9,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// What blkid reports as the TYPE of a LUKS device and of an ext4 file system.
+// The TYPE that blkid reports for a LUKS device and for an ext4 file system.
 const (
 	ContentLUKS = "crypto_LUKS"
 	ContentExt4 = "ext4"
 )
 
-// Probe returns what blkid finds on a device, such as PTTYPE and TYPE; empty when it finds
-// nothing.
+// Probe returns the properties that blkid finds on a device, such as PTTYPE and TYPE. The map is
+// empty if it finds nothing.
 func Probe(ctx context.Context, run tool.Runner, dev string) (map[string]string, error) {
 	out, err := tool.Run(ctx, run, "blkid", "-p", "-o", "export", dev)
 	if foundNothing(err) {
@@ -34,8 +34,8 @@ func Probe(ctx context.Context, run tool.Runner, dev string) (map[string]string,
 	return props, nil
 }
 
-// Content returns the TYPE blkid finds on a device once udev processed it, such as crypto_LUKS
-// or ext4; empty when it finds nothing.
+// Content waits until udev has processed its events and returns the TYPE that blkid finds on a
+// device, such as crypto_LUKS or ext4. It is empty if blkid finds nothing.
 func Content(ctx context.Context, run tool.Runner, dev string) (string, error) {
 	if _, err := tool.Run(ctx, run, "udevadm", "settle", "--timeout=30"); err != nil {
 		return "", err
@@ -47,8 +47,8 @@ func Content(ctx context.Context, run tool.Runner, dev string) (string, error) {
 	return t, err
 }
 
-// Type returns the TYPE blkid finds on a device now. That blkid finds nothing on it is an error,
-// which Content treats as no content.
+// Type returns the TYPE that blkid finds on a device, without waiting for udev. Unlike for Content,
+// it is an error if blkid finds nothing.
 func Type(ctx context.Context, run tool.Runner, dev string) (string, error) {
 	out, err := tool.Run(ctx, run, "blkid", "-p", "-o", "value", "-s", "TYPE", dev)
 	if err != nil {
@@ -57,8 +57,8 @@ func Type(ctx context.Context, run tool.Runner, dev string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// foundNothing reports whether blkid failed because it found no signature: it exits with 2 and
-// says nothing. It also exits with 2 when it cannot read the device, but then it complains.
+// foundNothing reports whether blkid failed because it found no signature. It then exits with 2 and
+// prints nothing. It also exits with 2 if it cannot read the device, but then it prints an error.
 func foundNothing(err error) bool {
 	te, ok := errors.AsType[*tool.Error](err)
 	return ok && te.Code == 2 && strings.TrimSpace(te.Stderr) == ""

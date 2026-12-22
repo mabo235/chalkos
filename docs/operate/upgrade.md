@@ -327,8 +327,8 @@ The node writes no image. It renames the previous image's UKI to the next genera
 `chalkos_3+3.efi`. chalkctl runs it in the order and batches of an upgrade, and it takes node names,
 `--until activate`, `--max-unavailable` and `--timeout`. The image boots with the config it last
 ran, so an operator client file suffices. `--image`, `--diff` and `--retry-failed` do not combine
-with `--rollback`. Every node of the run must roll back to the same image, and a second rollback
-changes nothing. `chalkctl upgrade` to the cluster files' image undoes a rollback. [A rollback
+with `--rollback`. Every node of the run must roll back to the same image, or to its architecture's image of the
+same release. A second rollback changes nothing. `chalkctl upgrade` to the cluster files' image undoes a rollback. [A rollback
 boots the image before
 again](../how-it-works/node/upgrades.md#a-rollback-boots-the-image-before-again) explains how the
 run picks its image and when a node keeps none.

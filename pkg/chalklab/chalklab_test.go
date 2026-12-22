@@ -40,10 +40,12 @@ func testApp() (*app, *bytes.Buffer) {
 	}, &out
 }
 
-// writeLabFiles writes cluster files of the cluster lab, whose secrets file is secrets.json, which
-// it does not write, whose pool lab holds n1 and n2, whose image node-kvm is images/node-kvm, and
-// whose pool metal holds m1, whose image node-metal is a metal image, and of the cluster other
-// with o1 and no secrets file, and the lab file given; it returns the lab file's path.
+// writeLabFiles writes cluster files and the given lab file, and returns the lab file's path. There
+// are two clusters:
+//
+//   - lab, with the secrets file secrets.json, which is not written. Its pool lab has n1 and n2 with
+//     the image node-kvm in images/node-kvm. Its pool metal has m1 with the metal image node-metal;
+//   - other, with the node o1 and no secrets file.
 func writeLabFiles(t *testing.T, dir, labFile string) string {
 	t.Helper()
 	files := map[string]string{
@@ -78,7 +80,7 @@ func writeLabFiles(t *testing.T, dir, labFile string) string {
 	return filepath.Join(dir, "chalklab.yaml")
 }
 
-// testLab runs n1 with the default machine, and n2 with its own.
+// testLab runs n1 with the default machine and n2 with a machine of its own.
 const testLab = `apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
@@ -89,10 +91,10 @@ spec:
     n2: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
 `
 
-// TestLabNodes runs the nodes of the lab file, each with its MAC address and the default machine
-// unless the lab file says otherwise, from the directory of its pool's image; it refuses a node of
-// a metal image, two nodes of one MAC address, a multicast MAC address, a node no pool lists, and
-// a forward of chalkd's port.
+// TestLabNodes checks the VMs made from a lab file. Each has its MAC address, the image directory
+// of its pool, and the default machine unless the lab file says otherwise. These are refused: a
+// node with a metal image, a duplicate or multicast MAC address, a node that is in no pool, and a
+// forward of chalkd's port.
 func TestLabNodes(t *testing.T) {
 	dir := t.TempDir()
 	lf, inv := loadLab(t, writeLabFiles(t, dir, testLab))
@@ -127,9 +129,8 @@ func TestLabNodes(t *testing.T) {
 	}
 }
 
-// fromRegistry pushes a test image of the platform to ref and makes the cluster files below dir,
-// as writeLabFiles writes it, take the image from ref; it returns the reference of the image by
-// digest.
+// fromRegistry pushes a test image of the platform to ref and changes the cluster files that
+// writeLabFiles wrote to dir to use it. It returns the image's reference by digest.
 func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	t.Helper()
 	built := filepath.Join(t.TempDir(), image)
@@ -151,11 +152,10 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	return pinned
 }
 
-// TestImagesFromARegistry runs the nodes of an image in a registry from the digest its tag resolves
-// to, which the lab records as each VM's image and pins in the lab's cluster files. The lab pulls
-// the image once into its cache, images/sha256-<hex> in its state directory, and the second node
-// and a second pull find it there. It refuses a metal image from a registry before it pulls the
-// image.
+// TestImagesFromARegistry checks a lab whose image is in a registry. The tag is resolved to a
+// digest, which the lab records as each VM's image and pins in its cluster files. The image is
+// pulled once into images/sha256-<hex> in the state directory, where the second node and a second
+// pull find it. A metal image is refused before it is pulled.
 func TestImagesFromARegistry(t *testing.T) {
 	reg := ocitest.Registry(t)
 	dir := t.TempDir()
@@ -222,9 +222,9 @@ func TestImagesFromARegistry(t *testing.T) {
 	})
 }
 
-// TestImagesFromAPrivateRegistry resolves and pulls the image of a registry of a private CA that
-// answers only clients of that CA, as create's --ca and --client-file name them; without the
-// client file, the read fails.
+// TestImagesFromAPrivateRegistry uses a registry with a private CA that only answers clients of
+// that CA. create can resolve and pull the image with --ca and --client-file, and fails without the
+// client file.
 func TestImagesFromAPrivateRegistry(t *testing.T) {
 	backing := ocitest.Registry(t)
 	dir := t.TempDir()
@@ -275,8 +275,8 @@ func TestImagesFromAPrivateRegistry(t *testing.T) {
 	}
 }
 
-// TestLabSchemaDefaults gives the defaults that labNodes gives a node whose lab file leaves its
-// machine out, as the page of config kinds shows them from the schema.
+// TestLabSchemaDefaults checks that the defaults in the lab file's schema are those labNodes uses
+// for a node without a machine. The page of config kinds shows the schema's defaults.
 func TestLabSchemaDefaults(t *testing.T) {
 	var s struct {
 		Properties struct {
@@ -309,8 +309,8 @@ func TestLabSchemaDefaults(t *testing.T) {
 	}
 }
 
-// TestAssignPorts gives n1 distinct free ports for its chalkd and the guest port its lab file
-// forwards.
+// TestAssignPorts checks that n1 gets distinct free ports for its chalkd and for the guest port
+// that its lab file forwards.
 func TestAssignPorts(t *testing.T) {
 	lf, inv := loadLab(t, writeLabFiles(t, t.TempDir(), testLab))
 	nodes, _, err := labNodes(inv, lf)
@@ -331,7 +331,7 @@ func TestAssignPorts(t *testing.T) {
 	}
 }
 
-// TestReadLabFileRefuses refuses a lab file its schema does not accept.
+// TestReadLabFileRefuses checks that a lab file that does not match its schema is refused.
 func TestReadLabFileRefuses(t *testing.T) {
 	for name, tc := range map[string]struct{ lab, want string }{
 		"no MAC address":  {strings.Replace(testLab, `n1: {mac: "52:54:00:7B:00:11", forwards: [5000]}`, "n1: {memory: 2048}", 1), "mac"},
@@ -348,9 +348,9 @@ func TestReadLabFileRefuses(t *testing.T) {
 	}
 }
 
-// TestLabFleetDocuments writes the cluster files chalkctl reaches the lab with: the lab's nodes
-// alone at their forwarded ports, every path absolute, and of the pools and clusters those that
-// hold the lab's nodes.
+// TestLabFleetDocuments checks the cluster files that chalkctl uses for the lab. They contain only
+// the lab's nodes, at their forwarded ports, and the pools and clusters of those nodes. Every path
+// is absolute.
 func TestLabFleetDocuments(t *testing.T) {
 	dir := t.TempDir()
 	_, inv := loadLab(t, writeLabFiles(t, dir, testLab))
@@ -380,8 +380,8 @@ func TestLabFleetDocuments(t *testing.T) {
 	}
 }
 
-// TestCreateKeys writes the lab's Secure Boot keys for its owner alone, and enrolls their
-// certificates in the firmware's variables with Secure Boot on.
+// TestCreateKeys checks that only the owner can read the lab's Secure Boot keys, and that their
+// certificates are enrolled in the firmware's variables with Secure Boot on.
 func TestCreateKeys(t *testing.T) {
 	a, _ := testApp()
 	var enrolled []string
@@ -425,12 +425,12 @@ func TestCreateKeys(t *testing.T) {
 	}
 }
 
-// TestCreateLeavesNothingWhenItFails refuses a lab that exists, and removes what a failed create
-// made before anything ran. It needs the secrets file the Cluster names. The lab mylab keeps its state below its own
-// name, not below that of its cluster files, lab.
+// TestCreateLeavesNothingWhenItFails checks that a create that fails before anything runs removes
+// what it made. create needs the secrets file named in the Cluster, and refuses a lab that exists.
+// The state directory has the name of the lab, mylab, and not that of its cluster, lab.
 func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	fakeKVM(t)
-	// Short, as the lab's socket paths must be.
+	// The path must be short, because the lab's sockets are below it.
 	state, err := os.MkdirTemp("", "cl")
 	if err != nil {
 		t.Fatal(err)
@@ -457,7 +457,7 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	if err := os.WriteFile(secrets, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The test app runs no virt-fw-vars, so creating the lab's keys fails.
+	// The test app has no virt-fw-vars, so creating the lab's keys fails.
 	err = a.run(context.Background(), []string{"create", "--lab", path})
 	if err == nil || !strings.Contains(err.Error(), "not in the test") {
 		t.Fatalf("create = %v, want the keys' enrolment to fail", err)
@@ -465,7 +465,7 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a failed create left %s: %v", dir, err)
 	}
-	// A lab of the cluster files' name is another lab and does not stand in the way.
+	// An existing lab with the cluster's name does not matter.
 	if err := os.MkdirAll(filepath.Join(state, "chalklab", "lab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,8 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	}
 }
 
-// TestLabDir takes the only lab there is, and asks to choose among several.
+// TestLabDir checks that a single lab needs no name, and that with several labs the user must
+// choose one.
 func TestLabDir(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	if _, _, err := labDir(""); err == nil || !strings.Contains(err.Error(), "chalklab create starts one") {
@@ -514,7 +515,7 @@ func TestLabDir(t *testing.T) {
 	}
 }
 
-// writeLab records a lab of n1 and n2 that nothing runs, in a new state directory.
+// writeLab writes the state of a lab of n1 and n2 to a new state directory. Nothing runs.
 func writeLab(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -530,7 +531,7 @@ func writeLab(t *testing.T) string {
 	return dir
 }
 
-// TestNameChoosesTheLab shows the lab --name names among several.
+// TestNameChoosesTheLab checks that --name selects one of several labs.
 func TestNameChoosesTheLab(t *testing.T) {
 	writeLab(t)
 	dir, _ := lab.StateDir("mylab")
@@ -549,8 +550,8 @@ func TestNameChoosesTheLab(t *testing.T) {
 	}
 }
 
-// TestDestroyTwice removes a lab, with the images it pulled, and has nothing to destroy the second
-// time.
+// TestDestroyTwice checks that destroy removes a lab and the images it pulled, and that a second
+// destroy finds nothing.
 func TestDestroyTwice(t *testing.T) {
 	dir := writeLab(t)
 	cached := filepath.Join(dir, "images", "sha256-"+strings.Repeat("ab", 32), "metadata.json")
@@ -578,8 +579,8 @@ func TestDestroyTwice(t *testing.T) {
 	}
 }
 
-// TestDestroyRefusesWhatIsNoLab removes neither the state root nor a directory above it for a
-// --name that is not a lab's name, nor a directory of the state root without lab.json.
+// TestDestroyRefusesWhatIsNoLab checks that a --name that is not a valid lab name cannot remove the
+// state root or a directory above it. A directory in the state root without lab.json is kept too.
 func TestDestroyRefusesWhatIsNoLab(t *testing.T) {
 	dir := writeLab(t)
 	stray := filepath.Join(filepath.Dir(dir), "stray")
@@ -599,8 +600,8 @@ func TestDestroyRefusesWhatIsNoLab(t *testing.T) {
 	}
 }
 
-// lockKeys makes the keys directory of the lab in dir one that destroy fails to empty, until the
-// returned function unlocks it wherever it is then.
+// lockKeys makes the keys directory of the lab in dir impossible to empty, so that destroy fails.
+// The returned function unlocks it again, wherever it was moved to.
 func lockKeys(t *testing.T, dir string) (unlock func()) {
 	t.Helper()
 	locked := filepath.Join(dir, "keys")
@@ -623,8 +624,8 @@ func lockKeys(t *testing.T, dir string) (unlock func()) {
 	return unlock
 }
 
-// TestDestroyAgain completes a destroy whose removal failed: the lab is gone from its name at
-// once, and the next destroy removes what is left of it.
+// TestDestroyAgain checks a destroy that fails to remove the lab's files. The lab's name is free at
+// once, and the next destroy removes the rest.
 func TestDestroyAgain(t *testing.T) {
 	dir := writeLab(t)
 	unlock := lockKeys(t, dir)
@@ -648,8 +649,8 @@ func TestDestroyAgain(t *testing.T) {
 	}
 }
 
-// TestDestroyKeepsALabOfTheSameName keeps the lab created under the name of a lab whose removal
-// failed, when it removes what is left of the old one.
+// TestDestroyKeepsALabOfTheSameName checks that removing the rest of an old lab does not touch a
+// new lab with the same name.
 func TestDestroyKeepsALabOfTheSameName(t *testing.T) {
 	dir := writeLab(t)
 	unlock := lockKeys(t, dir)
@@ -675,7 +676,8 @@ func TestDestroyKeepsALabOfTheSameName(t *testing.T) {
 	}
 }
 
-// TestDestroyRefusesASymlink leaves the directory a lab's name links to, though it holds a lab.
+// TestDestroyRefusesASymlink checks that destroy does not follow a symlink in place of the lab's
+// directory, even to another lab.
 func TestDestroyRefusesASymlink(t *testing.T) {
 	dir := writeLab(t)
 	outside := t.TempDir()
@@ -698,8 +700,8 @@ func TestDestroyRefusesASymlink(t *testing.T) {
 	}
 }
 
-// TestStatusOfAStoppedLab shows the VMs that do not run and how to start them again, and the
-// ports each node's forwards reach.
+// TestStatusOfAStoppedLab checks that status shows the stopped VMs, how to start them again, and
+// the ports of each node's forwards.
 func TestStatusOfAStoppedLab(t *testing.T) {
 	writeLab(t)
 	a, out := testApp()
@@ -718,8 +720,8 @@ func TestStatusOfAStoppedLab(t *testing.T) {
 	}
 }
 
-// TestStartSignalsTheSupervisor asks the supervisor that runs the lab to start its VMs that do
-// not run, and refuses a lab that is not and a machine without KVM.
+// TestStartSignalsTheSupervisor checks that start asks a running supervisor to start the stopped
+// VMs. It refuses a lab that is not one and a machine without KVM.
 func TestStartSignalsTheSupervisor(t *testing.T) {
 	dir := writeLab(t)
 	fakeKVM(t)
@@ -731,7 +733,7 @@ func TestStartSignalsTheSupervisor(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	// The supervisor is this process.
+	// Pretend that this process is the supervisor.
 	lock.WriteString(strconv.Itoa(os.Getpid()) + "\n")
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGUSR1)
@@ -763,7 +765,7 @@ func TestStartSignalsTheSupervisor(t *testing.T) {
 	}
 }
 
-// fakeKVM stands in for /dev/kvm with a file the test may open.
+// fakeKVM replaces /dev/kvm with a file that the test can open.
 func fakeKVM(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kvm")
@@ -775,7 +777,7 @@ func fakeKVM(t *testing.T) {
 	t.Cleanup(func() { kvmDevice = old })
 }
 
-// TestCreateNeedsKVM refuses to run a lab without access to /dev/kvm, before anything is built.
+// TestCreateNeedsKVM checks that create fails without access to /dev/kvm before it builds anything.
 func TestCreateNeedsKVM(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("CHALKLAB_OVMF_CODE", "/fw/CODE.fd")
@@ -798,8 +800,8 @@ func TestCreateNeedsKVM(t *testing.T) {
 	}
 }
 
-// TestSignOut makes the signed copy in a new directory alone: --out naming one that exists is
-// refused before anything is copied, and a copy that cannot be signed is removed again.
+// TestSignOut checks that sign only writes to a new directory. It refuses an existing --out before
+// it copies anything, and removes a copy that it cannot sign.
 func TestSignOut(t *testing.T) {
 	writeLab(t)
 	img := t.TempDir()
@@ -820,7 +822,7 @@ func TestSignOut(t *testing.T) {
 		t.Errorf("sign copied %v into a directory that exists", entries)
 	}
 	out := filepath.Join(t.TempDir(), "signed")
-	// The lab has no keys and the image no ESP.
+	// Signing fails because the lab has no keys and the image no ESP.
 	if err := a.run(context.Background(), []string{"sign", img, "--out", out}); err == nil {
 		t.Error("sign of an image without an ESP succeeded")
 	}
@@ -829,8 +831,8 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheLabsFiles names the cluster files, the client files and the db key and
-// certificate an upgrade's images are signed with.
+// TestStatusNamesTheLabsFiles checks that status prints the paths of the cluster files, the client
+// files, and the db key and certificate for signing upgrade images.
 func TestStatusNamesTheLabsFiles(t *testing.T) {
 	dir := writeLab(t)
 	for _, name := range []string{fleetFile, clientFile, "chalkctl-net.json", "keys/db.key", "keys/db.crt"} {
@@ -852,8 +854,7 @@ func TestStatusNamesTheLabsFiles(t *testing.T) {
 	}
 }
 
-// run runs chalklab's command tree with args, with a's streams, and returns the error of the
-// command that ran.
+// run runs chalklab's command tree with args and a's streams, and returns the command's error.
 func (a *app) run(ctx context.Context, args []string) error {
 	root := newCommand(a)
 	root.SetArgs(args)
@@ -864,7 +865,7 @@ func (a *app) run(ctx context.Context, args []string) error {
 }
 
 func TestExecute(t *testing.T) {
-	// n1's console holds a line, so console without --follow prints it and ends.
+	// n1's console has a line, so console without --follow prints it and ends.
 	dir := writeLab(t)
 	console := filepath.Join(dir, "n1", "console.log")
 	if err := os.MkdirAll(filepath.Dir(console), 0o700); err != nil {
@@ -894,8 +895,8 @@ func TestExecute(t *testing.T) {
 	}
 }
 
-// The supervisor create starts runs chalklab's hidden supervise command, also when a program
-// runs chalklab's tree under a root of its own.
+// create can start the hidden supervise command even when another program has chalklab's command
+// tree below its own root.
 func TestSuperviseArgsFindTheSupervisor(t *testing.T) {
 	a, _ := testApp()
 	root := newCommand(a)
@@ -918,15 +919,16 @@ func TestSuperviseArgsFindTheSupervisor(t *testing.T) {
 	}
 }
 
-// Every command but the supervisor's is described for its help and the reference pages.
+// Every command except the supervisor's has the descriptions that its help and the reference pages
+// need.
 func TestCommandsDescribed(t *testing.T) {
 	a, _ := testApp()
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the context chalklab made current and the contexts of the lab's other
-// clusters. Beside a chalkos.yaml, which beats the current context, each chalkctl command names
-// its context.
+// TestPrintNext checks that the current context and the contexts of the lab's other clusters are
+// printed. A chalkos.yaml in the working directory takes precedence over the current context, so
+// then each chalkctl command includes --context.
 func TestPrintNext(t *testing.T) {
 	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}, {Name: "r1"}}}
 	one := []labCluster{{name: "lab", context: "lab", nodes: []string{"n1", "n2", "r1"}}}
@@ -979,9 +981,9 @@ copy signed by the lab's db key:
 	}
 }
 
-// TestLabClusters takes each cluster's secrets file from its Cluster, and refuses a Cluster
-// without one and a secrets file that does not exist. A lab of one cluster keeps its client file
-// in chalkctl.json, a lab of several one per cluster.
+// TestLabClusters checks that each cluster's secrets file comes from its Cluster document. A
+// Cluster without one is refused, and so is a file that does not exist. The client file is
+// chalkctl.json in a lab of one cluster. In a lab of several there is one per cluster.
 func TestLabClusters(t *testing.T) {
 	dir := t.TempDir()
 	path := writeLabFiles(t, dir, strings.Replace(testLab, "  nodes:\n", "  nodes:\n    o1: {mac: \"52:54:00:7b:00:21\"}\n", 1))
@@ -1033,8 +1035,8 @@ func TestLabClusters(t *testing.T) {
 	}
 }
 
-// TestSetUpInstallsEachCluster writes a client file per cluster and installs each node with its
-// cluster's secrets file and --cluster, as a lab of two clusters needs.
+// TestSetUpInstallsEachCluster checks a lab of two clusters. Each cluster gets a client file, and
+// each node is installed with --cluster and its cluster's secrets file.
 func TestSetUpInstallsEachCluster(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
@@ -1045,7 +1047,7 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 		runs = append(runs, strings.Join(args, " "))
 		return nil
 	}
-	// The node waited for is the lab's, with the port the lab assigned after labClusters ran.
+	// setUp must wait for the lab's own node, whose port was assigned after labClusters ran.
 	a.maintenance = func(_ context.Context, _ *lab.Lab, n lab.Node) (string, error) {
 		return "fp-" + n.Name + "-" + strconv.Itoa(n.ChalkdPort), nil
 	}
@@ -1089,10 +1091,10 @@ contexts:
 	}
 }
 
-// TestContextsOfALab keeps contexts of other cluster files: a create whose context names one
-// fails before it makes anything, and destroy deletes only the contexts of the lab's cluster
-// files, and the current context with them, but not the lab's client files, which go with the
-// lab's state.
+// TestContextsOfALab checks that contexts of other cluster files are kept. create fails before it
+// makes anything if it would replace one. destroy deletes only the contexts that use the lab's
+// cluster files, and resets the current context if it was one of them. It leaves the client files
+// to the removal of the lab's state.
 func TestContextsOfALab(t *testing.T) {
 	dir := writeLab(t)
 	cfg, err := contexts.Load(contexts.Dir())
@@ -1131,7 +1133,8 @@ func TestContextsOfALab(t *testing.T) {
 	if err := registerContexts(&lab.Lab{Dir: dir, Name: "lab"}, clusters); err != nil {
 		t.Fatal(err)
 	}
-	// Registering again, as for a lab whose state was removed by hand, replaces the lab's own.
+	// Registering again replaces the lab's own contexts. This happens when the lab's state was
+	// removed by hand.
 	if err := registerContexts(&lab.Lab{Dir: dir, Name: "lab"}, clusters); err != nil {
 		t.Fatal(err)
 	}
@@ -1157,7 +1160,7 @@ func TestContextsOfALab(t *testing.T) {
 	}
 }
 
-// loadLab reads the lab file at path and the cluster files it names.
+// loadLab reads the lab file at path and its cluster files.
 func loadLab(t *testing.T, path string) (*labFile, *fleet.Documents) {
 	t.Helper()
 	lf, err := readLabFile(path)

@@ -9,15 +9,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Hash is the hex SHA-256 of the redacted documents in canonical order. Numbers hash as FromObject
-// keeps them, so 1 and 1.0 hash alike while 1.5 and 1.50 differ. Clients hash before chalkd fills
-// defaults, so the hash depends on the operator's files alone.
+// Hash returns the hex SHA-256 of the redacted documents in canonical order. Numbers are hashed as
+// FromObject keeps them, so 1 and 1.0 have the same hash while 1.5 and 1.50 differ. Clients hash
+// before chalkd fills in defaults, so the hash depends only on the operator's files.
 func Hash(docs []Document) (string, error) {
 	return Redact(docs).hash()
 }
 
-// hash is the SHA-256, in lower-case hex, of the documents ordered by apiVersion, kind and name,
-// as one JSON array. encoding/json writes map keys sorted.
+// hash returns the lower-case hex SHA-256 of the documents as one JSON array, ordered by
+// apiVersion, kind and name. encoding/json writes map keys sorted.
 func (r Redacted) hash() (string, error) {
 	sorted := slices.Clone(r.docs)
 	SortDocuments(sorted)
@@ -33,8 +33,8 @@ func (r Redacted) hash() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// KindHashes hashes the documents of each kind, by kind name, together with the Secrets they
-// reference, so a kind's hash changes when a referenced Secret does. Secrets have no entry of
+// KindHashes returns a hash for each kind, by kind name. It covers the documents of the kind and
+// the Secrets they reference, so it changes when a referenced Secret does. Secrets have no entry of
 // their own.
 func KindHashes(docs Redacted, schemas *schema.Schemas) (map[string]string, error) {
 	secrets := map[string]Document{}

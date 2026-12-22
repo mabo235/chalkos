@@ -8,26 +8,27 @@ import (
 	"cel.dev/cel-go/common/types"
 )
 
-// Plan is what a descriptor's plan hook answers as its facts: the stages a run takes its nodes
-// through, in order.
+// Plan is the answer of a descriptor's plan hook: the stages of a run, in order.
 type Plan struct {
 	Stages []Stage `json:"stages"`
 }
 
-// RestStage is the name of the stage the engine adds after a plan's stages, for the nodes they
-// leave unchanged; a plan's stage may not take it.
+// RestStage is the stage the engine adds after a plan's stages, for nodes that none of them
+// changes. A plan must not use this name.
 const RestStage = "rest"
 
-// The images a stage gives its nodes.
+// The values of Stage.Image.
 const (
 	ImageRunning = "running"
 	ImageDesired = "desired"
 )
 
-// Stage is a stage of a plan: the nodes Select holds for, in waves of Order (the descriptor's when
-// empty), get Config and Image once Requires holds; a stage whose Done holds before it starts is
-// skipped. Select is CEL of PlaceStage, Requires and Done of PlaceStageRule; Versions are their
-// stage.versions.
+// Stage is a stage of a plan. The nodes for which Select is true get Config and Image, once
+// Requires is true. They go in the waves of Order, or of the descriptor's order if it is empty. A
+// stage is skipped if Done is already true before it starts.
+//
+// Select is CEL of PlaceStage. Requires and Done are CEL of PlaceStageRule. All three read Versions
+// as stage.versions.
 type Stage struct {
 	Name     string         `json:"name"`
 	Select   string         `json:"select"`
@@ -39,14 +40,14 @@ type Stage struct {
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
-// StageConfig is the config a stage gives its nodes: the desired documents, written "desired",
-// or merge patches on each node's running documents, written {"patches": […]}.
+// StageConfig is the config a stage gives its nodes. It is either the desired documents, written
+// "desired", or merge patches on each node's running documents, written {"patches": […]}.
 type StageConfig struct {
 	Desired bool
 	Patches []StagePatch
 }
 
-// StagePatch is an RFC 7386 merge patch on the running document of the kind and name.
+// StagePatch is an RFC 7386 merge patch on the running document with this kind and name.
 type StagePatch struct {
 	Kind  string         `json:"kind"`
 	Name  string         `json:"name"`
@@ -84,8 +85,8 @@ func (c *StageConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DecodePlan reads a plan hook's facts, refusing unknown fields and stages without a name, a
-// select or an image, of a name taken twice or of the rest stage's name.
+// DecodePlan reads the facts of a plan hook. It refuses unknown fields and stages without a name, a
+// select or an image. A stage name must be unique and must not be RestStage.
 func DecodePlan(data []byte) (*Plan, error) {
 	var p Plan
 	if err := strict(data, &p); err != nil {
@@ -120,8 +121,8 @@ func DecodePlan(data []byte) (*Plan, error) {
 	return &p, nil
 }
 
-// CheckBool compiles the expression of place, as Eval does on first use, and refuses one that
-// gives no bool; one of dynamic type is left to Bool.
+// CheckBool compiles the expression of place and refuses it if its type is not bool. An expression
+// of dynamic type passes here, and Bool checks its value later.
 func (c *Compiled) CheckBool(place Place, expr string) error {
 	p, err := c.program(place, "", expr)
 	if err != nil {

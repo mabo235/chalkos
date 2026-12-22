@@ -18,8 +18,8 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
-// serveHandlers are spec-like hooks: leader-transfer answers RETRY until its transfer is done,
-// caught-up logs a line. Each call is counted in *calls.
+// serveHandlers returns hooks like those in the spec. leader-transfer answers RETRY until its
+// transfer is done, and caught-up logs a line. Calls are counted in *calls.
 func serveHandlers(calls *int) []Handler {
 	return []Handler{
 		Write("leader-transfer", func(_ context.Context, c Call, a transferArgs) Result[transferFacts] {
@@ -55,7 +55,7 @@ func serve(t *testing.T, in string, handlers ...Handler) served {
 	return served{status, out.String(), errOut.String()}
 }
 
-// runRequest is testdata/run.request.json with its deadline at deadline.
+// runRequest returns testdata/run.request.json with the given deadline.
 func runRequest(t *testing.T, deadline time.Time) string {
 	t.Helper()
 	data, err := os.ReadFile("testdata/run.request.json")
@@ -128,8 +128,8 @@ func TestServeRefuses(t *testing.T) {
 	}
 }
 
-// TestServeIgnoresUnknownFields: a program built against an older pkg/hook serves a request with
-// fields it does not know.
+// TestServeIgnoresUnknownFields checks that a program built with an older pkg/hook can serve a
+// request with fields that it does not know.
 func TestServeIgnoresUnknownFields(t *testing.T) {
 	var calls int
 	in := strings.Replace(runRequest(t, time.Now().Add(time.Hour)), `"self":"db-1",`, `"self":"db-1","later":{"x":1},`, 1)
@@ -193,7 +193,7 @@ func TestServeLogsJSON(t *testing.T) {
 	}
 }
 
-// Serve gives a hook the logger it writes JSON lines to standard error with.
+// Serve gives a hook a logger that writes JSON lines to standard error.
 func TestServeGivesTheCallItsLogger(t *testing.T) {
 	h := Read("log", func(_ context.Context, c Call, _ None) Result[None] {
 		c.Log.Warn("through the call", "n", 1)
@@ -205,8 +205,8 @@ func TestServeGivesTheCallItsLogger(t *testing.T) {
 	}
 }
 
-// TestServePeer checks that a hook is told the caller chalkd verified, as the envelope names it,
-// and of no caller when the envelope names none.
+// TestServePeer checks that a hook gets the caller that chalkd verified and put in the request, and
+// none if the request has none.
 func TestServePeer(t *testing.T) {
 	var got []*hookv1.Peer
 	h := Read("who", func(_ context.Context, c Call, _ None) Result[None] {

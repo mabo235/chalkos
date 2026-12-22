@@ -17,8 +17,8 @@ const (
 
 func align(n, a int) int { return (n + a - 1) / a * a }
 
-// Build returns a PE32+ EFI application holding the sections, in name order, with nothing to run.
-// sbsign signs it, and debug/pe reads it, as they would a UKI.
+// Build returns a PE32+ EFI application with the given sections in name order. It contains no code
+// to run, but sbsign can sign it and debug/pe can read it like a UKI.
 func Build(sections map[string][]byte) []byte {
 	names := slices.Sorted(maps.Keys(sections))
 	headers := align(0x40+4+20+optSize+40*len(names), fileAlign)
@@ -61,7 +61,7 @@ func Build(sections map[string][]byte) []byte {
 	return out
 }
 
-// UKI builds a UKI-like image: os-release values and a command line.
+// UKI returns an image like a UKI, with the os-release values and a command line.
 func UKI(osRelease map[string]string, cmdline string) []byte {
 	keys := slices.Sorted(maps.Keys(osRelease))
 	var b strings.Builder
@@ -71,7 +71,7 @@ func UKI(osRelease map[string]string, cmdline string) []byte {
 	return Build(map[string][]byte{".osrel": []byte(b.String()), ".cmdline": []byte(cmdline)})
 }
 
-// SignatureList is an EFI signature list of one X.509 certificate, as db and dbx hold them.
+// SignatureList returns an EFI signature list with one X.509 certificate, as in db and dbx.
 func SignatureList(der []byte) []byte {
 	b := make([]byte, 28)
 	// EFI_CERT_X509_GUID
@@ -81,16 +81,16 @@ func SignatureList(der []byte) []byte {
 	return append(append(b, make([]byte, 16)...), der...)
 }
 
-// WithMachine returns a copy of an image Build made with another PE machine type, such as
-// 0xaa64 for arm64.
+// WithMachine returns a copy of an image from Build with another PE machine type, such as 0xaa64
+// for arm64.
 func WithMachine(image []byte, machine uint16) []byte {
 	out := append([]byte(nil), image...)
 	binary.LittleEndian.PutUint16(out[0x44:], machine)
 	return out
 }
 
-// Newc is a newc cpio archive of the regular files, in name order, as the kernel unpacks an
-// initrd, ending in the TRAILER!!! entry.
+// Newc returns a newc cpio archive with the regular files in name order, which the kernel can
+// unpack as an initrd. It ends with the TRAILER!!! entry.
 func Newc(files map[string][]byte) []byte {
 	var b []byte
 	entry := func(ino int, mode uint32, name string, data []byte) {
@@ -108,9 +108,9 @@ func Newc(files map[string][]byte) []byte {
 	return b
 }
 
-// PolicyUKI is a UKI whose first initrd holds the module policy file of slotSize bytes, the
-// policy followed by NULs, then a second archive standing in for the image's initrd, and whose
-// command line names the store root.
+// PolicyUKI returns a UKI with two initrds and the store root on its command line. The first initrd
+// has the module policy file, which is the policy padded with NULs to slotSize bytes. The second
+// takes the place of the image's initrd.
 func PolicyUKI(policy []byte, slotSize int, root string) []byte {
 	slot := append(append([]byte(nil), policy...), make([]byte, slotSize-len(policy))...)
 	initrd := append(Newc(map[string][]byte{"etc/chalkos/module-policy": slot}), Newc(map[string][]byte{"init": []byte("x")})...)

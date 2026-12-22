@@ -21,8 +21,8 @@ type quorumArgs struct {
 	Excluding string `json:"excluding"`
 }
 
-// orchestrationDir writes two programs' descriptions, as their ProgramResponses, the hooks' spec
-// and a descriptor with the quorum gate given args to a new directory.
+// orchestrationDir creates a directory with two programs' descriptions as ProgramResponses, the
+// hooks' spec, and a descriptor whose quorum gate has the given args.
 func orchestrationDir(t *testing.T, args string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,8 +56,8 @@ func orchestrationDir(t *testing.T, args string) string {
 	return dir
 }
 
-// chalkd orchestration check writes hooks.json and the normalised descriptor of a descriptor
-// that checks clean.
+// For a descriptor without problems, chalkd orchestration check writes hooks.json and the
+// normalised descriptor.
 func TestOrchestrationCheck(t *testing.T) {
 	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
 	out := filepath.Join(dir, "out")
@@ -87,7 +87,7 @@ func TestOrchestrationCheck(t *testing.T) {
 		t.Errorf("orchestration.json:\n%s", orch)
 	}
 
-	// Without a descriptor, hooks.json alone.
+	// Without a descriptor, it writes only hooks.json.
 	out = filepath.Join(dir, "hooks-only")
 	if status, _, errOut := runChalkd(t, "", "orchestration", "check", "--flavor", "acmedb", "--hooks", filepath.Join(dir, "spec.json"), "--out", out); status != 0 {
 		t.Fatalf("hooks alone: exit %d: %s", status, errOut)
@@ -106,7 +106,7 @@ func TestOrchestrationCheckProblem(t *testing.T) {
 	}
 }
 
-// A hook its program does not describe is named.
+// The error has the name of a hook that its program does not describe.
 func TestOrchestrationCheckUndescribedHook(t *testing.T) {
 	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
 	spec := filepath.Join(dir, "spec.json")
@@ -124,8 +124,8 @@ func TestOrchestrationCheckUndescribedHook(t *testing.T) {
 	}
 }
 
-// An operation's issue step names an x509-ca material the image's secrets.json, which --secrets
-// names, declares.
+// An operation's issue step must refer to an x509-ca material declared in the image's secrets.json,
+// which is passed with --secrets.
 func TestOrchestrationCheckSecrets(t *testing.T) {
 	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
 	descriptor := filepath.Join(dir, "descriptor.json")
@@ -154,8 +154,8 @@ func TestOrchestrationCheckSecrets(t *testing.T) {
 	}
 }
 
-// --delivery-check names the hook chalkd calls before a delivery, which hooks.json records as its
-// point; a hook not shaped as a delivery check fails the check.
+// --delivery-check sets the hook chalkd calls before a delivery, and hooks.json records it as the
+// hook's point. The check fails for a hook that does not have the shape of a delivery check.
 func TestOrchestrationCheckDeliveryCheck(t *testing.T) {
 	dir := orchestrationDir(t, `{"excluding": "target.name"}`)
 	check := hook.DeliveryCheck("check-delivery", func(context.Context, hook.Call, hook.Delivery) hook.Result[hook.DeliveryFacts] {
@@ -206,7 +206,7 @@ func TestOrchestrationCheckDeliveryCheck(t *testing.T) {
 	}
 }
 
-// runChalkd runs chalkd's command line args with stdin and returns its status and output.
+// runChalkd runs chalkd with args and stdin, and returns its exit status, stdout and stderr.
 func runChalkd(t *testing.T, stdin string, args ...string) (int, string, string) {
 	t.Helper()
 	root := daemon{}.newCommand()

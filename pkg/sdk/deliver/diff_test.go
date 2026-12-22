@@ -18,8 +18,8 @@ func redacted(t *testing.T, yaml string) config.Redacted {
 	return config.Redact(docs)
 }
 
-// TestCompare compares a slot's documents with the cluster files': its summary and its diff,
-// a removed document named in both.
+// TestCompare proves the summary and the diff between a slot's documents and the cluster files'. A
+// removed document is named in both.
 func TestCompare(t *testing.T) {
 	node := redacted(t, "apiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: old}\nspec: {mountPoint: /srv/old}\n")
 	want := redacted(t, "apiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: data}\nspec: {mountPoint: /srv/data}\n")

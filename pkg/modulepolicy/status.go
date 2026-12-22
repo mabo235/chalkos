@@ -15,64 +15,67 @@ import (
 	"strings"
 )
 
-// Verdict is what chalkd reports of the module policy.
+// Verdict is the state of the module policy that chalkd reports.
 type Verdict string
 
 const (
-	// VerdictEnforced: the image's policy is active and enforced, and nothing changed that this boot.
+	// VerdictEnforced means that the image's policy is active and enforced, and that this did not
+	// change during this boot.
 	VerdictEnforced Verdict = "enforced"
-	// VerdictNotEnforced: the node has no Secure Boot, and the kernel did not take the policy.
+	// VerdictNotEnforced means that the node has no Secure Boot and the kernel did not accept the
+	// policy.
 	VerdictNotEnforced Verdict = "not enforced"
-	// VerdictFailed: Secure Boot is on, but the policy did not load.
+	// VerdictFailed means that Secure Boot is on but the policy did not load.
 	VerdictFailed Verdict = "failed"
-	// VerdictTampered: the policy loaded, but enforcement was switched off or another policy
-	// activated since.
+	// VerdictTampered means that the policy loaded, but that enforcement was switched off or
+	// another policy was activated later.
 	VerdictTampered Verdict = "tampered"
-	// VerdictOff: the image leaves the module policy out.
+	// VerdictOff means that the image has no module policy.
 	VerdictOff Verdict = "off"
 )
 
-// Policy is a policy as securityfs shows it.
+// Policy is a policy as shown in securityfs.
 type Policy struct {
 	Name, Version string
-	// Digest is the SHA-256 of the signed policy the kernel holds, in lower-case hex.
+	// Digest is the SHA-256 of the signed policy in the kernel, in lower-case hex.
 	Digest string
 }
 
-// Audit counts the boot's audit records of changes to IPE.
+// Audit counts the changes to IPE in the boot's audit records.
 type Audit struct {
-	// EnforceOff counts the times IPE was switched to permissive (MAC_STATUS enforcing=0).
+	// EnforceOff is how often IPE was switched to permissive (MAC_STATUS enforcing=0).
 	EnforceOff int
-	// SwitchedAway counts the activations of another policy while the image's was active
+	// SwitchedAway is how often another policy was activated while the image's was active
 	// (IPE_CONFIG_CHANGE from chalkos).
 	SwitchedAway int
 }
 
-// Observed is what chalkd reads of the module policy.
+// Observed is what chalkd reads about the module policy.
 type Observed struct {
-	// IPE is whether the kernel runs IPE, as securityfs's lsm lists it.
+	// IPE says whether the kernel runs IPE, according to the file lsm in securityfs.
 	IPE bool
-	// Record is the initrd loader's record; nil without one.
+	// Record is the record of the initrd's loader, or nil if there is none.
 	Record *Record
-	// SecureBoot is whether the firmware runs Secure Boot.
+	// SecureBoot says whether Secure Boot is on in the firmware.
 	SecureBoot bool
-	// Enforce is IPE's enforce file, trimmed: 1 or 0.
+	// Enforce is the trimmed content of IPE's file enforce, 1 or 0.
 	Enforce string
-	// Active is the active policy; nil without one.
+	// Active is the active policy, or nil if there is none.
 	Active *Policy
 	Audit  Audit
 }
 
-// Status is the verdict and why.
+// Status is the verdict with its reason.
 type Status struct {
 	Verdict Verdict
 	// Detail says why the policy is not enforced, failed or was tampered with.
 	Detail string
-	// Version is the image's policy_version once the kernel took it.
+	// Version is the image's policy_version if the kernel accepted the policy.
 	Version string
 }
 
-// Observe reads IPE's securityfs and the loader's record. SecureBoot and Audit are the caller's.
+// Observe reads IPE's files in securityfs and the loader's record. The caller must set SecureBoot
+// and Audit.
 func Observe(p Paths) (Observed, error) {
 	var o Observed
 	lsm, err := os.ReadFile(filepath.Join(p.SecurityFS, "lsm"))
@@ -123,7 +126,7 @@ func Observe(p Paths) (Observed, error) {
 	return o, nil
 }
 
-// Evaluate decides the verdict.
+// Evaluate returns the verdict for o.
 func Evaluate(o Observed) Status {
 	if !o.IPE {
 		return Status{Verdict: VerdictOff}
@@ -157,8 +160,8 @@ func Evaluate(o Observed) Status {
 	return s
 }
 
-// CountAudit counts IPE's changes in the boot's audit records, as journalctl --output=json
-// prints those of _AUDIT_TYPE 1404 (MAC_STATUS) and 1421 (IPE_CONFIG_CHANGE).
+// CountAudit counts the changes to IPE in the boot's audit records. journal is the output of
+// journalctl --output=json for the _AUDIT_TYPE 1404 (MAC_STATUS) and 1421 (IPE_CONFIG_CHANGE).
 func CountAudit(journal []byte) (Audit, error) {
 	var a Audit
 	sc := bufio.NewScanner(bytes.NewReader(journal))
@@ -192,7 +195,7 @@ func CountAudit(journal []byte) (Audit, error) {
 	return a, sc.Err()
 }
 
-// fields splits an audit record into its key=value fields, without the quotes of a value.
+// fields splits an audit record into its key=value fields and removes the quotes around values.
 func fields(msg string) map[string]string {
 	m := map[string]string{}
 	for _, kv := range strings.Fields(msg) {

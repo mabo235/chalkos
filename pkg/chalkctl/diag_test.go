@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// testDiagnostics declares route-get and journal, which readers run, and ping, which needs an
-// operator.
+// testDiagnostics declares route-get and journal, which need the reader role, and ping, which needs
+// the operator role.
 const testDiagnostics = `{
   "journal": {"description": "A unit's journal.",
     "command": ["/nix/store/x-systemd/bin/journalctl", "--unit", "{unit}"],
@@ -38,7 +38,7 @@ const testDiagnostics = `{
       "count": {"type": "int", "description": "Echo requests.", "min": 1, "max": 10, "default": "4"}},
     "role": "operator", "timeout": "20s", "capabilities": ["CAP_NET_RAW"]}}`
 
-// fakeDiagnose records each run and answers it with the output and exit given.
+// fakeDiagnose records each run and answers with the given output and exit status.
 type fakeDiagnose struct {
 	mu             sync.Mutex
 	runs           []diagnostics.Run
@@ -63,7 +63,8 @@ func (f *fakeDiagnose) recorded() []diagnostics.Run {
 	return slices.Clone(f.runs)
 }
 
-// diagNode serves n1 in normal mode with testDiagnostics, which f runs, and returns its address.
+// diagNode serves n1 in normal mode with testDiagnostics, which f runs, and returns the node's
+// address.
 func diagNode(t *testing.T, ta *testApp, f *fakeDiagnose) string {
 	t.Helper()
 	s, _ := installedNode(t, ta, nil)
@@ -72,8 +73,8 @@ func diagNode(t *testing.T, ta *testApp, f *fakeDiagnose) string {
 	return ta.startNode(t, s)
 }
 
-// node diag <node> lists each diagnostic with its role and description, and below it each
-// parameter: in brackets when a call may leave it out, with its range, values, regex and default.
+// node diag <node> lists each diagnostic with its role and description. Its parameters follow with
+// their range, values, regex and default. Optional parameters are in brackets.
 func TestNodeDiagLists(t *testing.T) {
 	ta := newTestApp(t)
 	addr := diagNode(t, ta, &fakeDiagnose{})
@@ -91,7 +92,7 @@ func TestNodeDiagLists(t *testing.T) {
 	if got := ta.stdout.String(); got != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", got, want)
 	}
-	// -o json lists them in protojson, and goes with no diagnostic that runs.
+	// -o json lists them as protojson, and is refused together with a diagnostic to run.
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), ta.args([]string{"node", "diag", "n1", "-o", "json"}, addr)); err != nil {
 		t.Fatal(err)
@@ -120,7 +121,8 @@ func TestNodeDiagRuns(t *testing.T) {
 	}
 }
 
-// node diag fails when the diagnostic does: with its exit status, or why the node stopped it.
+// node diag fails when the diagnostic fails. The error has its exit status or the reason the node
+// stopped it.
 func TestNodeDiagFailsWithTheDiagnostic(t *testing.T) {
 	ta := newTestApp(t)
 	f := &fakeDiagnose{}
@@ -144,8 +146,8 @@ func TestNodeDiagFailsWithTheDiagnostic(t *testing.T) {
 	}
 }
 
-// The node refuses a diagnostic the client's role does not allow, and arguments of the wrong
-// type, as chalkctl passes them on unchecked.
+// chalkctl passes arguments on unchecked. The node refuses arguments of the wrong type, and
+// diagnostics that the client's role does not allow.
 func TestNodeDiagRefusals(t *testing.T) {
 	ta := newTestApp(t)
 	addr := diagNode(t, ta, &fakeDiagnose{})
@@ -160,12 +162,12 @@ func TestNodeDiagRefusals(t *testing.T) {
 	}
 }
 
-// failingWriter fails every write, as standard output does once the reader of its pipe is gone.
+// failingWriter fails every write, like standard output after the reader of its pipe has gone.
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
-// node diag stops once it cannot print what the diagnostic prints.
+// node diag stops when it cannot print the diagnostic's output.
 func TestNodeDiagStopsWhenItCannotPrint(t *testing.T) {
 	for _, stderr := range []bool{false, true} {
 		ta := newTestApp(t)

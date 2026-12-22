@@ -1,5 +1,5 @@
-# The fixture's cluster brought up from nothing through the descriptor's bootstrap and join: node-1
-# answers its echo with itself. Its trail is bring-up.golden.
+# Brings up the fixture's cluster from nothing with the descriptor's bootstrap and join. node-1
+# answers its echo with its own name. The expected trail is bring-up.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: fixture-bring-up

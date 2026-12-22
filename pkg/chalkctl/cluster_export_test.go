@@ -31,8 +31,8 @@ func exportArgs(out string, extra ...string) []string {
 	return append([]string{"cluster", "export", "-c", "lab", "--from", "kubernetes://admin@lab/chalkos", "--out", out}, extra...)
 }
 
-// exportApp is importApp of a behaving node whose address refuses connections at once, so the
-// export's look at the nodes' fences finds none without waiting.
+// exportApp is importApp with a behaving node whose address refuses connections at once. Export
+// then finds no fences on the nodes, without waiting for a timeout.
 func exportApp(t *testing.T) (*testApp, *fakeKube) {
 	t.Helper()
 	ta, fk := importApp(t, behaving)
@@ -40,8 +40,8 @@ func exportApp(t *testing.T) (*testApp, *fakeKube) {
 	return ta, fk
 }
 
-// filesVersion is the version of the config the cluster files give node, the values of their
-// Secret documents read by r.
+// filesVersion returns the version of the node's config in the cluster files. r reads the values of
+// their Secret documents.
 func filesVersion(t *testing.T, file, node string, r secretsource.Resolver) string {
 	t.Helper()
 	docs, err := fleet.Load(t.Context(), file, fleet.Options{})
@@ -67,7 +67,7 @@ func filesVersion(t *testing.T, file, node string, r secretsource.Resolver) stri
 	return e.Version
 }
 
-// setRun writes the Cluster's status.run.
+// setRun sets the Cluster's status.run.
 func setRun(t *testing.T, fk *fakeKube, run *v1.ClusterRun) {
 	t.Helper()
 	var c v1.Cluster
@@ -80,10 +80,10 @@ func setRun(t *testing.T, fk *fakeKube, run *v1.ClusterRun) {
 	}
 }
 
-// Export of an imported cluster pauses and releases it and writes files that build every node
-// with the config version the controller wants, the secrets at the store's version, the values,
-// and a run record with the controller's fence and the handover from the location; the objects
-// stay.
+// Exporting an imported cluster pauses and releases it, and the objects stay. The written files
+// give every node the config version the controller wants. The export also writes the values, the
+// secrets at the store's version, and a run record with the controller's fence and the handover
+// from the location.
 func TestClusterExportBringsTheClusterBack(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := exportApp(t)
@@ -99,7 +99,7 @@ func TestClusterExportBringsTheClusterBack(t *testing.T) {
 		if err := ta.run(t.Context(), exportArgs(out, "--plaintext")); err != nil {
 			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
 		}
-		// Read as chalkctl reads them, the values from values.json.
+		// Read the files as chalkctl does, with the values from values.json.
 		if got := filesVersion(t, filepath.Join(out, "chalkos.yaml"), "n1", &secretSources{ctx: t.Context(), app: ta.app}); got != v {
 			t.Errorf("n1: version %s from the exported files, want %s", got, v)
 		}
@@ -136,7 +136,7 @@ func TestClusterExportBringsTheClusterBack(t *testing.T) {
 	})
 }
 
-// Export of age-encrypted files says whom it encrypted them to.
+// Exporting age-encrypted files prints the recipients.
 func TestClusterExportEncrypts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := exportApp(t)
@@ -215,7 +215,7 @@ func TestClusterExportRefuses(t *testing.T) {
 	}
 }
 
-// Export refuses an --out with files in it, and wants --recipient or --plaintext.
+// Export refuses an --out that contains files, and requires --recipient or --plaintext.
 func TestClusterExportFlags(t *testing.T) {
 	ta, _ := exportApp(t)
 	full := t.TempDir()
@@ -255,8 +255,9 @@ func TestClusterExportRefusesBeforePausing(t *testing.T) {
 	}
 }
 
-// A kubernetes:// source export cannot read, as a cluster's secrets store or one it may not list
-// the Clusters for, is refused before the Cluster is paused, so the controller keeps it.
+// A kubernetes:// source that export cannot read is refused before the Cluster is paused, so the
+// controller keeps the Cluster. Examples are a cluster's secrets store, or a source for which
+// export may not list the Clusters.
 func TestClusterExportReadsTheSourcesBeforePausing(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -310,9 +311,9 @@ func TestClusterExportReadsTheSourcesBeforePausing(t *testing.T) {
 	}
 }
 
-// The delete command names the Endpoint objects by their full resource name, which kubectl does
-// not take for its core Endpoints, and a plaintext export without values warns of the secrets
-// file alone.
+// The delete command uses the full resource name of the Endpoint objects, because kubectl would
+// take the short one for its core Endpoints. A plaintext export without values warns only about the
+// secrets file.
 func TestClusterExportSaysEndpoints(t *testing.T) {
 	ta, _ := exportApp(t)
 	loc, err := kube.ParseLocation("kubernetes://admin@lab/chalkos")
@@ -337,7 +338,7 @@ func TestClusterExportSaysEndpoints(t *testing.T) {
 	}
 }
 
-// Files that would give a node another config than the controller wants are not written.
+// Files are not written if they would give a node another config than the controller wants.
 func TestClusterExportChecksTheFiles(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := exportApp(t)
@@ -357,9 +358,9 @@ func TestClusterExportChecksTheFiles(t *testing.T) {
 	})
 }
 
-// Export's run record takes the newest fence of the cluster its nodes hold, as one a break-glass
-// command with --take-over left after the controller's last run, and keeps the controller's when
-// the nodes hold none newer or it cannot read their fences.
+// Export's run record takes the newest fence of the cluster found on its nodes. That can be the
+// fence of a break-glass command with --take-over after the controller's last run. The record keeps
+// the controller's fence when the nodes have no newer one or when export cannot read their fences.
 func TestClusterExportTakesTheNodesFence(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -389,8 +390,8 @@ func TestClusterExportTakesTheNodesFence(t *testing.T) {
 		t.Errorf("a newer controller fence: %+v, stdout %q", x.rec.Fence, ta.stdout)
 	}
 
-	// Secrets that issue no certificate, as with an expired cluster CA, read no fence: the record
-	// keeps the controller's, and the export says so and goes on.
+	// These secrets cannot issue a certificate, as with an expired cluster CA, so no fence can be
+	// read. The record keeps the controller's fence, and the export warns and goes on.
 	controller.Generation = 5
 	x.rec, x.secrets = &engine.Record{Fence: controller}, clustersecrets.Secrets{}
 	ta.raiseToNodes(t.Context(), docs, fc, x)

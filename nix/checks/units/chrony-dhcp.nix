@@ -1,6 +1,6 @@
-# The chrony-dhcp unit's command with the links networkd announced time servers on: the servers
-# are chrony's when the node's TimeSync takes them, and none are otherwise. chrony's effect
-# reloads the sources of a chronyd that runs alone.
+# Runs the command of the chrony-dhcp unit with links on which networkd announced time servers.
+# chrony must get the servers if the node's TimeSync accepts them, and none otherwise. The effect
+# chrony must only reload the sources of a running chronyd.
 {
   lib,
   worker,
@@ -11,12 +11,12 @@ let
   unit = worker.config.systemd.services.chalkos-chrony-dhcp;
   command = unit.serviceConfig.ExecStart;
   path = lib.makeBinPath unit.path;
-  # The command chrony's effect runs, from chalkd's PATH.
+  # The command of the effect chrony, found on chalkd's PATH.
   reloadSources = worker.config.chalkos.effects.chrony.run;
   chalkdPath = lib.makeBinPath worker.config.systemd.services.chalkd.path;
 in
 unitCheck "chrony-dhcp" [ ] ''
-  # chronyc of the unit's path, which this namespace has no chronyd for.
+  # Replaces the chronyc on the unit's path, because no chronyd runs in this namespace.
   stub chronyc <<'STUB'
   echo "$@" >>chronyc.log
   STUB
@@ -43,14 +43,14 @@ unitCheck "chrony-dhcp" [ ] ''
   rm "$timesync"
   ${command}
   [ ! -s "$sources" ] || fail "servers without a TimeSync: $(cat "$sources")"
-  # A TimeSync chalkd cannot read takes no servers, and says why.
+  # If chalkd cannot read the TimeSync, it must write no servers and say why.
   echo '{' >"$timesync"
   ${command} 2>errors.log
   [ ! -s "$sources" ] || fail "servers with an unreadable TimeSync: $(cat "$sources")"
   grep -q timesync errors.log || fail "no error for an unreadable TimeSync"
   [ "$(ls -A /run/chalkos/chrony-dhcp)" = dhcp.sources ] || fail "left behind: $(ls -A /run/chalkos/chrony-dhcp)"
-  # chrony's effect reloads the sources of a chronyd that runs, and leaves one that does not
-  # run, which reads them when it starts.
+  # The effect chrony must reload the sources of a running chronyd. It must do nothing for a stopped
+  # one, which reads them when it starts.
   stub systemctl <<'STUB'
   exit "$ACTIVE"
   STUB

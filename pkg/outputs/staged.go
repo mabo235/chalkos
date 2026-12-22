@@ -11,7 +11,7 @@ import (
 	"slices"
 )
 
-// Staged are rendered and checked outputs, waiting below Root/.staging to be swapped in.
+// Staged has rendered and checked outputs that wait below Root/.staging to be swapped in.
 type Staged struct {
 	root    string
 	defs    map[string]Definition
@@ -19,21 +19,23 @@ type Staged struct {
 	states  map[string]State
 }
 
-// States are the states of the staged outputs, by name.
+// States returns the states of the staged outputs by name.
 func (s *Staged) States() map[string]State {
 	return maps.Clone(s.states)
 }
 
-// Dirs are the directories the staged outputs' files are in, by name, until Swap or Discard.
+// Dirs returns the directories with the files of the staged outputs, by name. They are valid until
+// Swap or Discard.
 func (s *Staged) Dirs() map[string]string {
 	return maps.Clone(s.staging)
 }
 
-// Swap makes each staged output the one its dir links to, replacing the link in one rename so a
-// service reads the old files or the new ones and never a mix. The files the old link named are
-// removed, and each swapped output's hash is recorded in the status. An output whose dir holds
-// anything but an empty directory or a link to an earlier render fails and leaves the dir as it
-// is, unless its definition sets Replace.
+// Swap makes the dir of each staged output link to the new files. It replaces the link with one
+// rename, so a service reads either the old or the new files and never a mix. It then removes the
+// old files and records the hash of each swapped output in the status.
+//
+// Unless the definition sets Replace, an output fails if its dir is anything but an empty directory
+// or a link to an earlier render. The dir then stays unchanged.
 func (s *Staged) Swap() error {
 	if len(s.staging) == 0 {
 		return nil
@@ -82,7 +84,7 @@ func (s *Staged) swap(name, rendered string) error {
 		return err
 	}
 	if exists && info.IsDir() {
-		// A directory an earlier image or a tmpfiles rule made, which no rename replaces.
+		// A rename cannot replace a directory made by an earlier image or a tmpfiles rule.
 		if err := os.RemoveAll(dir); err != nil {
 			return err
 		}
@@ -104,8 +106,9 @@ func (s *Staged) swap(name, rendered string) error {
 	return nil
 }
 
-// ClearFailures removes the failures the status records for the staged outputs, which passed,
-// for a render that swaps none in, as an install in place's; the hash each output serves stays.
+// ClearFailures removes the recorded failures of the staged outputs, because these passed. It is
+// for a render that does not swap anything in, such as an install in place. The recorded hashes
+// stay.
 func (s *Staged) ClearFailures() error {
 	if len(s.states) == 0 {
 		return nil
@@ -128,8 +131,9 @@ func (s *Staged) Discard() {
 	}
 }
 
-// replaceable is whether a swap may replace what dir holds without the output's Replace: an empty
-// directory, as a tmpfiles rule makes, or a link to an earlier render below rendered.
+// replaceable reports whether a swap may replace dir although the output does not set Replace. This
+// is the case for an empty directory, such as one from a tmpfiles rule, and for a link to an
+// earlier render below rendered.
 func replaceable(dir string, info fs.FileInfo, link, rendered string) bool {
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:

@@ -11,8 +11,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
-// RemoteStore is the Store of the repository repo of a registry, reached with opts as Remote
-// makes them: Read and FetchManifests read through one.
+// RemoteStore returns a Store for the repository repo in a registry, accessed with options from
+// Remote. Read and FetchManifests use it.
 func RemoteStore(repo name.Repository, opts []remote.Option) Store {
 	return remoteStore{repo: repo, opts: opts}
 }
@@ -30,8 +30,8 @@ func (s remoteStore) Image(ctx context.Context, d v1.Hash) (v1.Image, error) {
 	return imageOf(desc)
 }
 
-// Referrers asks the registry's referrers API, or reads the sha256-<digest> fallback tag of a
-// registry without one, as remote.Referrers does.
+// Referrers uses the registry's referrers API. If the registry has none, it reads the
+// sha256-<digest> fallback tag, like remote.Referrers.
 func (s remoteStore) Referrers(ctx context.Context, d v1.Hash, artifactType string) ([]v1.Descriptor, error) {
 	idx, err := remote.Referrers(s.repo.Digest(d.String()), append(s.opts, remote.WithContext(ctx), remote.WithFilter("artifactType", artifactType))...)
 	if err != nil {
@@ -44,7 +44,7 @@ func (s remoteStore) Referrers(ctx context.Context, d v1.Hash, artifactType stri
 	return ofArtifactType(im.Manifests, artifactType), nil
 }
 
-// hasBlobs asks the registry whether it holds img's config and every layer a push writes.
+// hasBlobs asks the registry whether it has img's config and every layer that a push writes.
 func (s remoteStore) hasBlobs(ctx context.Context, img v1.Image) (bool, error) {
 	m, err := img.Manifest()
 	if err != nil {
@@ -68,7 +68,8 @@ func (s remoteStore) hasBlobs(ctx context.Context, img v1.Image) (bool, error) {
 	return true, nil
 }
 
-// ofArtifactType are the descriptors of the artifact type; a registry may ignore the filter.
+// ofArtifactType returns the descriptors with the given artifact type. It is needed because a
+// registry may ignore the filter.
 func ofArtifactType(descs []v1.Descriptor, artifactType string) []v1.Descriptor {
 	var out []v1.Descriptor
 	for _, d := range descs {
@@ -79,8 +80,8 @@ func ofArtifactType(descs []v1.Descriptor, artifactType string) []v1.Descriptor 
 	return out
 }
 
-// LayoutStore is the Store of the OCI image layout whose index is idx: an image's layout, which
-// ReadLayout reads, or a directory that holds many images.
+// LayoutStore returns a Store for the OCI image layout with the index idx. This is either the
+// layout of one image, as read by ReadLayout, or a directory with many images.
 func LayoutStore(idx v1.ImageIndex) Store { return layoutStore{idx} }
 
 type layoutStore struct{ idx v1.ImageIndex }
@@ -98,9 +99,9 @@ func (s layoutStore) Image(_ context.Context, d v1.Hash) (v1.Image, error) {
 	return nil, fmt.Errorf("its index.json names no manifest %s", d)
 }
 
-// Referrers are the entries of index.json of the artifact type whose manifest's subject is d. It
-// passes over an entry whose manifest it cannot read, as a layout of many images may hold one of
-// another image, and fails with those entries' errors only when it finds no referrer.
+// Referrers returns the entries of index.json with the given artifact type whose manifest has d as
+// its subject. It skips entries whose manifest it cannot read, because in a layout of many images
+// they may belong to another image. It returns their errors only if it finds no referrer.
 func (s layoutStore) Referrers(_ context.Context, d v1.Hash, artifactType string) ([]v1.Descriptor, error) {
 	im, err := s.idx.IndexManifest()
 	if err != nil {
@@ -128,8 +129,8 @@ func (s layoutStore) Referrers(_ context.Context, d v1.Hash, artifactType string
 	return out, nil
 }
 
-// layoutImage is the image desc names in a layout's index, its manifest and config checked
-// against their digests; VerifiedReader checks the layers.
+// layoutImage returns the image for desc from a layout's index. Its manifest and config are checked
+// against their digests. Use VerifiedReader to check the layers.
 func layoutImage(idx v1.ImageIndex, desc v1.Descriptor) (v1.Image, error) {
 	if !desc.MediaType.IsImage() {
 		return nil, fmt.Errorf("its index.json names %s, a %s, not an image manifest", desc.Digest, desc.MediaType)

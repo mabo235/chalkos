@@ -1,5 +1,5 @@
-# The e2e tests' main cluster, whose nodes boot the images of nix/testing/images.nix. The
-# tests copy the fixture and link the image directories below images/ that the environment names.
+# The main cluster of the e2e tests. Its nodes boot the images of nix/testing/images.nix. The tests
+# copy the fixture and link the image directories from the environment below images/.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

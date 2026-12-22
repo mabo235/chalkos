@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// TestParseTable counts sizes in the table's sectors, which older sfdisk versions do not name:
-// they are 512 bytes then.
+// TestParseTable checks that sizes use the table's sector size. Older sfdisk versions do not report
+// it, and it is then 512 bytes.
 func TestParseTable(t *testing.T) {
 	for _, tc := range []struct {
 		sector string
@@ -32,8 +32,8 @@ func TestParseTable(t *testing.T) {
 	}
 }
 
-// TestSfdiskTakesTheLock runs sfdisk with the disk's lock, again while another program holds it,
-// and gives up once LockWait passed.
+// TestSfdiskTakesTheLock checks that sfdisk locks the disk, runs again while another program has
+// the lock, and gives up after LockWait.
 func TestSfdiskTakesTheLock(t *testing.T) {
 	locked := &tool.Error{Command: "sfdisk", Code: 1, Stderr: "/dev/vda: device already locked, waiting to get lock ... "}
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "sfdisk", Err: locked, Times: 2}}}

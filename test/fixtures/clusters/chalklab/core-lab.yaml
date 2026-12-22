@@ -1,4 +1,4 @@
-# The core cluster test's lab: c1 and c2, with the MAC addresses their Network documents match on
+# The lab of the core cluster test: c1 and c2. Their Network documents match the MAC addresses on
 # the lab network.
 apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab

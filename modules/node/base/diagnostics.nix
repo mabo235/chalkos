@@ -1,8 +1,9 @@
-# The diagnostics every image declares: the node's addresses, interfaces, routes, routing policy
-# rules and neighbours, the route to an address, ping, DNS queries, TCP connects and the nftables
-# ruleset. Those that send traffic from the node or show its firewall need an operator. Each tool
-# is the smallest that does the job, as every image carries them: ip alone rather than iproute2,
-# ldns's drill rather than dig, and chalkd itself for a TCP connect.
+# The diagnostics of every image: the node's addresses, interfaces, routes, routing policy rules and
+# neighbours, the route to an address, ping, DNS queries, TCP connects and the nftables ruleset.
+# Those that send traffic or show the firewall need an operator.
+#
+# Every image has these tools, so each is the smallest that does the job: only ip from iproute2,
+# drill from ldns instead of dig, and chalkd itself for a TCP connect.
 {
   lib,
   pkgs,
@@ -49,7 +50,7 @@ in
         "show"
       ];
     };
-    # With a table, ip lists one family's routes; inet is its own default.
+    # With a table, ip lists the routes of only one family, by default inet.
     routes = reader // {
       description = "The routes of one family in one routing table, as ip -json route show prints them.";
       command = [
@@ -72,8 +73,8 @@ in
         };
       };
     };
-    # The kernel's routing policy rules, which pick the table a packet's route comes from: VRFs'
-    # and policy routing's among them. ip lists one family's.
+    # The kernel's routing policy rules, which select the routing table for a packet, for example
+    # for VRFs. ip lists the rules of one family.
     ip-rules = reader // {
       description = "The routing policy rules of one family, as ip -json rule show prints them: which table the kernel looks a packet's route up in, in the order of their priorities.";
       command = [
@@ -136,8 +137,8 @@ in
       timeout = "20s";
       capabilities = [ "CAP_NET_RAW" ];
     };
-    # drill takes the server and the type anywhere after the name, and asks the resolvers of
-    # /etc/resolv.conf without a server.
+    # drill accepts the server and the type in any order after the name. Without a server it asks
+    # the resolvers in /etc/resolv.conf.
     dns-query = {
       description = "Looks up a name in DNS, through the node's resolver or the server given.";
       command = [
@@ -178,8 +179,8 @@ in
       role = "operator";
       timeout = "15s";
     };
-    # chalkd connects and closes the connection again. A connect without an answer within 5
-    # seconds exits with 124, as coreutils' timeout does, and any other failure with 1.
+    # chalkd connects and closes the connection again. It exits with 124, like coreutils' timeout,
+    # if there is no answer within 5 seconds, and with 1 for any other failure.
     tcp-connect = {
       description = "Opens a TCP connection to an address and port, closes it again and says whether it connected.";
       command = [

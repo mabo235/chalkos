@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// workloadSchema is a kind of an extension whose spec names an image and a versioned image.
+// workloadSchema is an extension kind whose spec has an image and a versioned image.
 const workloadSchema = `{
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"title": "Workload", "type": "object",
@@ -24,8 +24,8 @@ const workloadSchema = `{
 	"x-chalkos-kind": {"group": "demo.example.org", "version": "v1alpha1", "kind": "Workload", "multiple": true}
 }`
 
-// Every image reference with a tag and no digest draws a line naming its document and field; a
-// pinned one draws none.
+// Every image reference with a tag but no digest is reported with its document and field. A pinned
+// reference is not.
 func TestUnpinnedImages(t *testing.T) {
 	const digest = "@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d"
 	files := schematest.Files(t, schematest.Builtin)

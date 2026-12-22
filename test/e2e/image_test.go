@@ -14,19 +14,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// TestImageBootsWithoutSecureBoot boots the unsigned image with Secure Boot off and installs it
-// in place, then checks the store comes from dm-verity, the root is tmpfs, /etc is read-only,
-// first boot added an empty slot B and a TPM-sealed STATE, the install a TPM-sealed VAR, and
-// systemd-vconsole-setup loaded the keymap and the font without warnings. It then boots the node
-// without its serial port and its TPM: STATE asks for the recovery key on the screen, which the
-// keyboard answers, and the console on tty1 answers a password request of the booted system.
+// TestImageBootsWithoutSecureBoot boots the unsigned image without Secure Boot and installs it in
+// place. It checks that:
+//
+//   - the store comes from dm-verity, the root is a tmpfs and /etc is read-only,
+//   - the first boot added an empty slot B and a TPM-sealed STATE, and the install a TPM-sealed VAR,
+//   - systemd-vconsole-setup loaded the keymap and the font without warnings.
+//
+// It then boots the node without its serial port and its TPM. STATE asks for the recovery key on
+// the screen, and the test types it on the keyboard. The console on tty1 answers a password request
+// of the booted system.
 func TestImageBootsWithoutSecureBoot(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_IMAGE_DIR", "CHALKLAB_CONSOLE_FONT"}, chalkdEnv...)...)
 	dir := vmDir(t)
 	disk := prepareDisk(t, dir, diskOpts{})
 	n := startNode(t, lab.VMConfig{Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"), Disks: []lab.VMDisk{disk}})
 
-	// Maintenance mode: STATE exists, VAR does not.
+	// In maintenance mode, STATE exists but VAR does not.
 	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{
 		"state_fstype": "ext4",
 		"state_tpm2":   "1",
@@ -47,19 +51,19 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 		"var_tpm2":     "1",
 		"state_boots":  "2",
 		"var_boots":    "1",
-		// The keymap and the font load without a shell, in the initrd and in the system.
+		// The keymap and the font load without a shell, both in the initrd and in the system.
 		"vconsole_active":   "active",
 		"vconsole_warnings": "0",
 	})
-	// The image is not signed, so neither is its module policy, and the kernel loads any module.
+	// The image and its module policy are not signed, so the kernel loads any module.
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "module policy: not enforced (no Secure Boot)") {
 		t.Errorf("status of the unsigned node: %v\n%s", err, out)
 	}
 
-	// Without its serial port and its TPM, as a machine with a new TPM, the node boots with the
-	// metal platform's consoles: the screen is last. STATE asks for the recovery key there, and
-	// the keyboard answers; the VM has no other way in. The booted system then asks for a word,
-	// which the console on tty1 answers.
+	// Without its serial port and its TPM, the node boots like a machine with a new TPM, with the
+	// metal platform's consoles, of which the screen is the last. STATE asks for the recovery key
+	// there, and only the keyboard can answer. The booted system then asks for a word, which the
+	// console on tty1 answers.
 	n.VM.Stop()
 	c := n.VM.Config
 	c.TPM, c.NoSerialPort = false, true
@@ -85,13 +89,13 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 	})
 }
 
-// passphrasePromptRE is systemd-cryptsetup's question on a console: what it asks for, a
-// passphrase, a recovery key or either, and the volume.
+// passphrasePromptRE matches systemd-cryptsetup's prompt on a console. The prompt asks for a
+// passphrase, a recovery key or either, and has the volume's name.
 var passphrasePromptRE = regexp.MustCompile(`Please enter [a-z ]+ for disk ([^\s:]+)`)
 
-// unlockOnScreen types key at each passphrase prompt the screen shows until the installed node
-// answers. STATE asks first; VAR asks too unless systemd-cryptsetup takes the key it cached. The
-// prompt shows a star or a bullet for each key typed, which shows the keyboard reaches it.
+// unlockOnScreen types key at each passphrase prompt on the screen until the installed node
+// answers. STATE asks first. VAR also asks, unless systemd-cryptsetup uses the key it cached. The
+// prompt shows a star or a bullet for each typed key, which shows that the keyboard works.
 func unlockOnScreen(t *testing.T, n *node, name string, font *lab.Font, key string) {
 	t.Helper()
 	cert, err := issueClientCertificate(pki.RoleAdmin)
@@ -131,8 +135,8 @@ func unlockOnScreen(t *testing.T, n *node, name string, font *lab.Font, key stri
 	}
 }
 
-// recoveryKey is the node's recovery key, from the test secrets, as chalkctl recovery-key prints
-// it.
+// recoveryKey returns the node's recovery key from the test secrets, in the format of chalkctl
+// recovery-key.
 func recoveryKey(t *testing.T, node string) string {
 	t.Helper()
 	s, err := readSecrets()

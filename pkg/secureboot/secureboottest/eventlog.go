@@ -1,4 +1,4 @@
-// Package secureboottest builds TPM event logs as firmware writes them, for tests.
+// Package secureboottest builds TPM event logs for tests, in the format that firmware writes.
 package secureboottest
 
 import (
@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 )
 
-// TPM algorithm IDs of the digests of an event log, and the types of the events of drivers.
+// TPM algorithm IDs of the digests in an event log, and the event types of drivers.
 const (
 	AlgSHA1                 = 0x0004
 	AlgSHA256               = 0x000b
@@ -15,17 +15,17 @@ const (
 	EvRuntimeServicesDriver = 0x80000005
 )
 
-// Log is a TCG PC Client crypto-agile event log as firmware writes it: the Spec ID event in the
-// SHA-1 format, naming the banks, then events in the crypto-agile format, each with a digest of
-// every bank.
+// Log is a crypto-agile event log of the TCG PC Client profile, in the format that firmware writes.
+// It starts with the Spec ID event in the SHA-1 format, which lists the banks. The events after it
+// have a digest for every bank.
 type Log struct {
 	Bytes []byte
 	banks []uint16
 	uintn int
 }
 
-// NewLog starts a log of the banks whose UINTN fields are 4 bytes for uintnSize 1 and 8 bytes
-// for 2.
+// NewLog starts a log with the given banks. Its UINTN fields have 4 bytes if uintnSize is 1, and 8
+// bytes if it is 2.
 func NewLog(uintnSize byte, banks ...uint16) *Log {
 	sizes := map[uint16]uint16{AlgSHA1: sha1.Size, AlgSHA256: sha256.Size}
 	spec := []byte("Spec ID Event03\x00")
@@ -37,7 +37,7 @@ func NewLog(uintnSize byte, banks ...uint16) *Log {
 		spec = binary.LittleEndian.AppendUint16(spec, sizes[alg])
 	}
 	spec = append(spec, 0)
-	// EV_NO_ACTION in PCR 0.
+	// An EV_NO_ACTION event in PCR 0.
 	b := binary.LittleEndian.AppendUint32(nil, 0)
 	b = binary.LittleEndian.AppendUint32(b, 3)
 	b = append(b, make([]byte, sha1.Size)...)
@@ -45,8 +45,8 @@ func NewLog(uintnSize byte, banks ...uint16) *Log {
 	return &Log{Bytes: append(b, spec...), banks: banks, uintn: 4 * int(uintnSize)}
 }
 
-// Event appends an event of the PCR and type whose SHA-256 digest is sha, its SHA-1 digest zero,
-// with the data.
+// Event appends an event with the given PCR, type and data. Its SHA-256 digest is sha, and its
+// SHA-1 digest is zero.
 func (l *Log) Event(pcr, typ uint32, sha [32]byte, data []byte) {
 	l.Bytes = binary.LittleEndian.AppendUint32(l.Bytes, pcr)
 	l.Bytes = binary.LittleEndian.AppendUint32(l.Bytes, typ)
@@ -63,12 +63,13 @@ func (l *Log) Event(pcr, typ uint32, sha [32]byte, data []byte) {
 	l.Bytes = append(l.Bytes, data...)
 }
 
-// Driver appends the event of a driver measured into PCR 2 from the device path.
+// Driver appends the event of a driver measured into PCR 2 and loaded from the device path.
 func (l *Log) Driver(typ uint32, sha [32]byte, path []byte) {
 	l.Event(2, typ, sha, l.ImageLoad(path))
 }
 
-// ImageLoad is a UEFI_IMAGE_LOAD_EVENT of the device path with the log's UINTN fields.
+// ImageLoad returns a UEFI_IMAGE_LOAD_EVENT for the device path, with UINTN fields of the log's
+// size.
 func (l *Log) ImageLoad(path []byte) []byte {
 	b := binary.LittleEndian.AppendUint64(nil, 0x7e000000)
 	put := func(v uint64) {
@@ -84,16 +85,16 @@ func (l *Log) ImageLoad(path []byte) []byte {
 	return append(b, path...)
 }
 
-// Node is a device path node of the type and subtype.
+// Node returns a device path node of the given type and subtype.
 func Node(typ, sub byte, data []byte) []byte {
 	return append(binary.LittleEndian.AppendUint16([]byte{typ, sub}, uint16(4+len(data))), data...)
 }
 
-// End is the node that ends a device path.
+// End returns the node that ends a device path.
 func End() []byte { return Node(0x7f, 0xff, nil) }
 
-// OptionROMPath is PciRoot(0x0)/Pci(dev,0x0)/Offset(0x10a00,0x2f9ff), the device path EDK2's PCI
-// bus driver gives the image of the option ROM of the PCI device.
+// OptionROMPath returns the device path PciRoot(0x0)/Pci(dev,0x0)/Offset(0x10a00,0x2f9ff). EDK2's
+// PCI bus driver uses this form for the image in the option ROM of a PCI device.
 func OptionROMPath(dev byte) []byte {
 	acpi := binary.LittleEndian.AppendUint32(nil, 0x0a0341d0)
 	acpi = binary.LittleEndian.AppendUint32(acpi, 0)

@@ -17,7 +17,7 @@ func TestReadStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The partitions are larger than what the tree covers, as repart's fixed sizes leave them.
+		// The partitions are larger than what the tree covers, as with repart's fixed sizes.
 		raw := make([]byte, 4<<20)
 		copy(raw[4096:], tree)
 		copy(raw[65536:], data)

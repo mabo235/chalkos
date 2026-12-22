@@ -58,8 +58,8 @@ func TestParseCanonicalisesIntegers(t *testing.T) {
 	}
 }
 
-// A float of an integer value is in plain digits, as FromObject keeps it; any other as JSON writes
-// it.
+// A float with an integer value is written in plain digits, as FromObject keeps it. Any other float
+// is written as JSON.
 func TestParseCanonicalisesFloats(t *testing.T) {
 	docs := parseDocs(t, "apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\n"+
 		"spec: {plain: 1.25, exact: 0.1000000000000000000001, exp: 1e3, frac: 15e-2, whole: 2.0, plus: +1.5, dot: .5}\n")
@@ -78,7 +78,7 @@ func TestParseRejectsNonFiniteFloats(t *testing.T) {
 	}
 }
 
-// A hex port is the number it denotes in the document chrony's output renders from.
+// A hex port becomes the decimal number that chrony's output is rendered from.
 func TestAHexPortTranslates(t *testing.T) {
 	s, err := NewSet(mustParse(t, minimal+"---\napiVersion: time.chalkos.dev/v1alpha1\nkind: TimeSync\nmetadata: {name: t}\n"+
 		"spec: {servers: [{host: ntp.example.org, port: 0x7b}]}\n"), allSchemas(t))
@@ -97,9 +97,10 @@ func TestAHexPortTranslates(t *testing.T) {
 
 func TestParseRefusesAliases(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
-		// A self-referencing alias recursed until the stack overflowed, killing the process.
+		// A self-referencing alias used to recurse until the stack overflowed and killed the
+		// process.
 		"cycle": {"a: &a [*a]\n", "document 1, line 1: aliases (*a) are not supported"},
-		// Ten aliases per level, six levels deep, expanded to a million nodes.
+		// Ten aliases per level, six levels deep, used to expand to a million nodes.
 		"blow-up": {
 			"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec:\n" +
 				"  a: &a [x,x,x,x,x,x,x,x,x,x]\n  b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\n" +

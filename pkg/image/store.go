@@ -11,17 +11,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
-// Store is an image's store as an upgrade sends it: the data its root hash covers, which may be
-// less than its partition holds, and its hash tree.
+// Store is an image's store in the form that an upgrade sends: the data covered by its root hash,
+// which can be less than its partition, and its hash tree.
 type Store struct {
 	Data, HashTree *io.SectionReader
 	RootHash       []byte
-	// Architecture is the architecture the store's partition types name.
+	// Architecture is the architecture given by the store's partition types.
 	Architecture string
 }
 
-// ReadStore finds the store of a raw image whose partitions repart-output.json lists, and checks
-// that its hash tree has the root hash repart reported.
+// ReadStore finds the store of a raw image with the partitions from repart-output.json. It checks
+// that the hash tree has the root hash that repart reported.
 func ReadStore(raw io.ReaderAt, parts []Partition) (Store, error) {
 	var data, hash []Partition
 	var unknown []string

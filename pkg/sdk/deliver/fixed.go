@@ -8,10 +8,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// FixedAcross refuses the config of the node name, as the cluster files give it, when it
-// disagrees with one of the nodes others on a field every node of a cluster holds alike, as
-// disagreement compares them, naming the first such node. Its warnings are those of disagreement
-// for each node compared up to the refusal. NodeNames is empty without cluster files.
+// FixedAcross checks the fields that must be the same on every node of a cluster. It refuses the
+// config that the cluster files give the node name if it differs from the config of one of the
+// nodes in others, and names the first such node. See disagreement for how two nodes are compared.
+// The warnings are those of the comparisons up to the refusal. Without cluster files, NodeNames is
+// empty and there is nothing to compare.
 func (c *Cluster) FixedAcross(ct sdk.Contract, name string, others []string) ([]string, error) {
 	var warnings []string
 	for _, other := range others {
@@ -26,15 +27,17 @@ func (c *Cluster) FixedAcross(ct sdk.Contract, name string, others []string) ([]
 	return warnings, nil
 }
 
-// disagreement refuses the configs of the nodes name and other, as the cluster files give them,
-// when they hold a field that either node's image marks as held alike by every node of a cluster
-// with different values, naming every such field once. The node name's config takes the marks and
-// defaults of ct, the contract it is checked against; the other node's those of its image in the
-// cluster files. Cluster files may name a node whose image is not at hand: when the other
-// node's image's contract cannot be read, both configs take the marks and defaults of ct, and the
-// warning names that node, since its image may mark a field that ct does not. A node compared with
-// itself agrees, and so does an other node whose config cannot be read: each command that reads its
-// config refuses it.
+// disagreement compares the configs that the cluster files give the nodes name and other. It
+// returns an error if they differ in a field that must be the same on every node of a cluster, as
+// marked by either node's image. The error names every such field once.
+//
+// The config of name takes the marks and defaults of ct, the contract it is checked against. The
+// config of other takes those of its image in the cluster files. If that image's contract cannot be
+// read, both use ct, and the warning names other, because its image may mark a field that ct does
+// not.
+//
+// A node always agrees with itself. A node whose config cannot be read is not compared either,
+// because each command that reads its config refuses it.
 func (c *Cluster) disagreement(ct sdk.Contract, name, other string) (warning string, err error) {
 	if other == name {
 		return "", nil
@@ -66,7 +69,7 @@ func (c *Cluster) disagreement(ct sdk.Contract, name, other string) (warning str
 	return warning, fmt.Errorf("the nodes %s and %s disagree on fields every node of the cluster holds alike: %s; give every node of the cluster the same value", name, other, strings.Join(fields, "; "))
 }
 
-// valueText is a config value as JSON, or unset for none.
+// valueText returns a config value as JSON, or "unset" if there is none.
 func valueText(v any) string {
 	if v == nil {
 		return "unset"

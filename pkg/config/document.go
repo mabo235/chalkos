@@ -23,15 +23,16 @@ type Document struct {
 	APIVersion string
 	Kind       string
 	Name       string
-	// Object is the whole document with no scalar reinterpreted: strings, timestamps and binary
-	// values keep their text, and numbers are exact json.Numbers, integers in plain digits.
+	// Object is the whole document without any reinterpreted scalars. Strings, timestamps and
+	// binary values keep their text. Numbers are exact json.Numbers, and integers are in plain
+	// digits.
 	Object map[string]any
 }
 
 // Documents are a node's config documents.
 type Documents []Document
 
-// Of returns the documents of a kind, in their order.
+// Of returns the documents of a kind, in their original order.
 func (docs Documents) Of(apiVersion, kind string) Documents {
 	var out Documents
 	for _, d := range docs {
@@ -42,7 +43,7 @@ func (docs Documents) Of(apiVersion, kind string) Documents {
 	return out
 }
 
-// Single returns the document of a kind when docs hold exactly one.
+// Single returns the document of a kind if docs contains exactly one.
 func (docs Documents) Single(apiVersion, kind string) (Document, bool) {
 	if found := docs.Of(apiVersion, kind); len(found) == 1 {
 		return found[0], true
@@ -50,17 +51,18 @@ func (docs Documents) Single(apiVersion, kind string) (Document, bool) {
 	return Document{}, false
 }
 
-// jsonNumber matches a number literal as JSON writes it.
+// jsonNumber matches a JSON number literal.
 var jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
-// mergeTag is the short form of the YAML tag a plain "<<" scalar resolves to.
+// mergeTag is the short form of the YAML tag of a plain "<<" scalar.
 const mergeTag = "!!merge"
 
-// Parse reads the documents of a YAML stream, skipping empty ones. Every scalar keeps its exact
-// value, so no date becomes a time.Time and no number loses precision. Mapping keys must be
-// strings and unique, and aliases and merge keys (<<) are refused, the error naming the document
-// and line: the stream may come from any peer over RPC, and an alias may refer to itself or expand
-// exponentially.
+// Parse reads the documents of a YAML stream and skips empty ones. Every scalar keeps its exact
+// value: a date does not become a time.Time, and no number loses precision. Mapping keys must be
+// unique strings.
+//
+// Aliases and merge keys (<<) are refused, and the error names the document and line. The stream
+// may come from any peer over RPC, and an alias may refer to itself or expand exponentially.
 func Parse(r io.Reader) ([]Document, error) {
 	loader, err := yaml.NewLoader(r)
 	if err != nil {
@@ -98,8 +100,8 @@ func Parse(r io.Reader) ([]Document, error) {
 	}
 }
 
-// nodeValue converts a parsed YAML node into the same shapes config documents use elsewhere:
-// map[string]any, []any, string, bool, json.Number, and nil.
+// nodeValue converts a parsed YAML node into the types used in config documents: map[string]any,
+// []any, string, bool, json.Number and nil.
 func nodeValue(doc int, n *yaml.Node) (any, error) {
 	switch n.Kind {
 	case yaml.ScalarNode:
@@ -123,9 +125,9 @@ func nodeValue(doc int, n *yaml.Node) (any, error) {
 	}
 }
 
-// scalarValue resolves a scalar node's YAML tag and returns the value at that tag: nil, bool,
-// json.Number for !!int and !!float, in JSON's spelling and exact, and the node's own text for
-// !!str, !!timestamp and !!binary, which must not turn into time.Time or decoded bytes here.
+// scalarValue returns a scalar node's value according to its YAML tag. !!int and !!float become an
+// exact json.Number in JSON's spelling. !!str, !!timestamp and !!binary keep the node's text, so
+// that they do not turn into a time.Time or decoded bytes. The other results are nil and bool.
 func scalarValue(doc int, n *yaml.Node) (any, error) {
 	switch n.ShortTag() {
 	case "!!null":
@@ -137,8 +139,8 @@ func scalarValue(doc int, n *yaml.Node) (any, error) {
 		}
 		return b, nil
 	case "!!int":
-		// YAML also writes integers in hex, octal and binary and with _ separators, none of which
-		// JSON reads; the decimal text of the same integer, of any size, is.
+		// YAML also allows integers in hex, octal and binary, and with _ separators. JSON allows
+		// none of these, so write the integer in decimal. It can have any size.
 		var i big.Int
 		if _, ok := i.SetString(strings.ReplaceAll(n.Value, "_", ""), 0); !ok {
 			return nil, fmt.Errorf("document %d, line %d: %s is not an integer", doc, n.Line, n.Value)
@@ -152,8 +154,9 @@ func scalarValue(doc int, n *yaml.Node) (any, error) {
 		if math.IsInf(f, 0) || math.IsNaN(f) {
 			return nil, fmt.Errorf("document %d, line %d: %s is not a finite number", doc, n.Line, n.Value)
 		}
-		// A JSON number literal stays as written, so no digit of it is rounded away; any other
-		// YAML spelling, such as +1.5 or .5, becomes the shortest JSON form of the same float.
+		// Keep a valid JSON number literal as written, so that none of its digits are rounded away.
+		// Any other YAML spelling, such as +1.5 or .5, becomes the shortest JSON form of the same
+		// float.
 		if jsonNumber.MatchString(n.Value) {
 			return json.Number(n.Value), nil
 		}
@@ -167,14 +170,13 @@ func scalarValue(doc int, n *yaml.Node) (any, error) {
 	}
 }
 
-// aliasError refuses an alias, which config never needs.
+// aliasError refuses an alias; config never needs one.
 func aliasError(doc int, n *yaml.Node) error {
 	return fmt.Errorf("document %d, line %d: aliases (*%s) are not supported", doc, n.Line, n.Value)
 }
 
-// mappingValue converts a mapping node, requiring every key to be a unique string so no number,
-// date or other reinterpreted scalar silently becomes a field name and no value silently replaces
-// another.
+// mappingValue converts a mapping node. Every key must be a unique string. This way no number or
+// date silently becomes a field name, and no value silently replaces another.
 func mappingValue(doc int, n *yaml.Node) (map[string]any, error) {
 	out := make(map[string]any, len(n.Content)/2)
 	for i := 0; i+1 < len(n.Content); i += 2 {
@@ -200,8 +202,8 @@ func mappingValue(doc int, n *yaml.Node) (map[string]any, error) {
 	return out, nil
 }
 
-// keyText renders a mapping key for an error message: its text when it is a scalar, or its tag
-// otherwise, since a mapping or sequence key has no single value to show.
+// keyText returns a mapping key for an error message: the text of a scalar, or the tag of a mapping
+// or sequence, which has no single value to show.
 func keyText(n *yaml.Node) string {
 	if n.Kind == yaml.ScalarNode {
 		return n.Value
@@ -209,8 +211,8 @@ func keyText(n *yaml.Node) string {
 	return n.ShortTag()
 }
 
-// DecodeSpec decodes the document's spec into v. Numbers in untyped fields stay json.Number,
-// exact as written, such as those of a field that holds free-form JSON.
+// DecodeSpec decodes the document's spec into v. Numbers in untyped fields, such as a field with
+// free-form JSON, stay exact json.Numbers.
 func (d Document) DecodeSpec(v any) error {
 	b, err := json.Marshal(d.Object["spec"])
 	if err != nil {
@@ -224,9 +226,9 @@ func (d Document) DecodeSpec(v any) error {
 
 func (d Document) String() string { return fmt.Sprintf("%s %q", d.Kind, d.Name) }
 
-// FromObject is the document an object decoded from YAML or JSON holds, with integral numbers
-// in plain digits as Integral writes them; every document passes through here, so every reader
-// of it sees 100 where the config wrote 100.0.
+// FromObject returns the document for an object decoded from YAML or JSON. Integral rewrites whole
+// numbers in plain digits. Every document passes through here, so every reader sees 100 where the
+// config says 100.0.
 func FromObject(m map[string]any) Document {
 	m, _ = Integral(m).(map[string]any)
 	d := Document{Object: m}
@@ -238,7 +240,7 @@ func FromObject(m map[string]any) Document {
 	return d
 }
 
-// IsSecret tells whether d is a Secret, whose values reach only the units whose kinds reference
+// IsSecret reports whether d is a Secret. Its values only reach the units whose kinds reference
 // them.
 func (d Document) IsSecret() bool { return d.APIVersion == CoreAPI && d.Kind == "Secret" }
 

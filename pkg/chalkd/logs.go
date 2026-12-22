@@ -22,7 +22,7 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 		return err
 	}
 	defer release()
-	// chalkd does not wait for a stream that follows the journal when it stops.
+	// A stopping chalkd does not wait for a stream that follows the journal.
 	if s.Stopping != nil {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
@@ -54,8 +54,8 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 	return nil
 }
 
-// journal runs journalctl for the current boot, as the request of Logs asks; following ends when
-// ctx does.
+// journal runs journalctl for the current boot with the options of a Logs request. Following ends
+// when ctx does.
 func (s *Server) journal(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error) {
 	cmd := exec.CommandContext(ctx, "journalctl", journalArgs(req, s.started())...)
 	out, err := cmd.StdoutPipe()
@@ -80,9 +80,9 @@ func (p *process) Close() error {
 	return nil
 }
 
-// journalArgs are the arguments of journalctl for Journal. Zero lines passes --no-tail, as
-// following otherwise starts from the last ten entries. A call ID, which Logs checked, matches
-// the call's lines instead of a unit's.
+// journalArgs returns journalctl's arguments for a Logs request. For zero lines it passes
+// --no-tail, because following otherwise starts at the last ten entries. A call ID, which Logs has
+// checked, selects the lines of that call and not of a unit.
 func journalArgs(req *nodev1.LogsRequest, started time.Time) []string {
 	args := append(thisBoot(started), "--no-pager", "--output=short-iso")
 	if req.Lines > 0 {

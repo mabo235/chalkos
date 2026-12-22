@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// markdownFiles returns the Markdown files under dir, but not under dir/superpowers, in lexical
-// order.
+// markdownFiles returns the Markdown files under dir in lexical order, without those under
+// dir/superpowers.
 func markdownFiles(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -29,7 +29,7 @@ func markdownFiles(dir string) ([]string, error) {
 	return files, err
 }
 
-// eachBlock calls f on each code block of a language of langs in the Markdown files under dir.
+// eachBlock calls f for each code block in the Markdown files under dir whose language is in langs.
 func eachBlock(dir string, langs []string, f func(path string, b codeBlock) error) error {
 	files, err := markdownFiles(dir)
 	if err != nil {
@@ -49,12 +49,13 @@ func eachBlock(dir string, langs []string, f func(path string, b codeBlock) erro
 	return nil
 }
 
-// fence opens or closes a code block, also indented in a list, an admonition or a tab, and
-// holds its info string. The info string of a fence of backticks has no backticks.
+// fence matches the line that opens or closes a code block, which may be indented in a list, an
+// admonition or a tab. The second group is the info string. After backticks, the info string cannot
+// contain backticks.
 var fence = regexp.MustCompile("^\\s*(```+|~~~+)(.*)$")
 
-// language returns the language of a fence's info string: its first word, or the first class of
-// an attribute list ({ .sh title="x" }). A fence with attributes alone (title="x") has none.
+// language returns the language of a fence's info string: its first word, or the first class of an
+// attribute list ({ .sh title="x" }). A fence with only attributes (title="x") has none.
 func language(info string) string {
 	info = strings.TrimSpace(info)
 	if attrs, ok := strings.CutPrefix(info, "{"); ok {
@@ -72,8 +73,8 @@ func language(info string) string {
 	return strings.ToLower(strings.TrimPrefix(lang, "."))
 }
 
-// codeBlock is a fenced code block of a Markdown file: the language and title of its info
-// string, the line number of its first line, and its lines without the fence's indentation.
+// codeBlock is a fenced code block of a Markdown file: the language and title from its info string,
+// the line number of its first line, and its lines without the fence's indentation.
 type codeBlock struct {
 	lang   string
 	title  string
@@ -82,7 +83,7 @@ type codeBlock struct {
 	lines  []string
 }
 
-// titleAttr is the title attribute of a fence's info string, as in yaml title="nodes/w1.yaml".
+// titleAttr matches the title attribute of a fence's info string, as in yaml title="nodes/w1.yaml".
 var titleAttr = regexp.MustCompile(`title="([^"]*)"`)
 
 // codeBlocks returns the fenced code blocks of a Markdown file whose language is one of langs.
@@ -122,8 +123,8 @@ func codeBlocks(path string, langs ...string) ([]codeBlock, error) {
 	return blocks, scanner.Err()
 }
 
-// dedent removes up to n leading spaces, the indentation of a block's fence in a list, an
-// admonition or a tab, from a line of the block.
+// dedent removes up to n leading spaces from a line of a block. n is the indentation of the block's
+// fence in a list, an admonition or a tab.
 func dedent(line string, n int) string {
 	i := 0
 	for i < n && i < len(line) && line[i] == ' ' {

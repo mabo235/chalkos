@@ -1,10 +1,13 @@
-# The checks that hold the images' hardening: no shell in the images (no-shell), no program that
-# may run one unless the allow-list says why it never does (no-shell-calls), no writable mount
-# that runs programs and no unit that runs them from outside the store unless mayExec says why
-# (noexec-mounts), and no unit with the full capability bounding set unless mayRunAsFullRoot says
-# why (unit-sandbox). A contributor who adds a unit or a package that no-shell-calls, noexec-mounts
-# or unit-sandbox refuses changes its allow-list here, with the reason; no-shell has none, and an
-# image it refuses must leave the shell out.
+# Checks of the images' hardening:
+#
+# - no-shell: the images have no shell.
+# - no-shell-calls: no program may run a shell, unless the allow-list says why it never does.
+# - noexec-mounts: no writable mount allows programs, and no unit runs programs from outside the
+#   store, unless mayExec says why.
+# - unit-sandbox: no unit has the full capability bounding set, unless mayRunAsFullRoot says why.
+#
+# If one of the last three refuses a new unit or package, add it to the allow-list with the reason.
+# no-shell has no allow-list: the image must leave the shell out.
 {
   pkgs,
   self,
@@ -15,18 +18,18 @@
 }:
 let
   inherit (pkgs) lib;
-  # The image without a flavor, built as a release builds its images: without the debug tools or
+  # The image without a flavor, built like a release image: without the debug tools and without
   # chalkos.shell.allow.
   plain = fixtures.plain-metal.nixos;
-  # The images whose units the unit checks read: the plain image, the KVM test image, whose
-  # platform adds units of its own, and the installer.
+  # The images for the unit checks: the plain image, the KVM test image, because its platform adds
+  # units, and the installer.
   unitImages = {
     inherit plain;
     kvm = checkLib.worker;
     installer = testing.installer.nixos;
   };
-  # The enabled units that chalkos's modules, the node modules, the platforms and the installer,
-  # define or change in each of unitImages. The test images' modules are left out.
+  # The enabled units in each of unitImages that chalkos's own modules define or change: the node
+  # modules, the platforms and the installer. The test images' modules are left out.
   ownUnits = lib.mapAttrs (
     _: image:
     lib.filter (name: image.config.systemd.services.${name}.enable or false) (
@@ -40,18 +43,21 @@ let
       )
     )
   ) unitImages;
-  # The services of the image of unitImages called name.
+  # The services of the image unitImages.${name}.
   servicesOf = name: unitImages.${name}.config.systemd.services;
 in
 {
-  # The plain image and the release images have no /bin/sh and no shell on the system path:
-  # nixos-init, which sets the system up in the initrd, is given no sh or env binary to link, and
-  # the system has no bash activation script. They build with neither the debug tools nor
-  # chalkos.shell.allow, so their builds hold that no shell is in their systems or what their
-  # initrds' store paths reference. The plain image's NixOS firewall stays on: NixOS's bashless
-  # profile, which chalkos does not import, would turn it off. The plain image's build fails with
-  # a link below /usr to a shell script, whose shell only the links reference, and with one to a
-  # program named sh.
+  # The plain image and the release images have no /bin/sh and no shell on the system path.
+  # nixos-init, which sets up the system in the initrd, gets no sh or env binary to link, and the
+  # system has no bash activation script.
+  #
+  # These images are built without the debug tools and chalkos.shell.allow. Their builds therefore
+  # already fail if a shell is in the system or in what the initrd's store paths reference. The
+  # plain image's build must also fail for a link below /usr to a shell script, whose shell only the
+  # links reference, and for one to a program called sh.
+  #
+  # The plain image's firewall stays on. NixOS's bashless profile would turn it off, but chalkos
+  # does not import it.
   no-shell =
     let
       release = self.releaseImages.${pkgs.stdenv.hostPlatform.system};
@@ -68,7 +74,7 @@ in
         ) "no-shell: the release image ${name} allows a shell";
         c
       ) release;
-      # The plain image's builds with a link below /usr that must fail them.
+      # Plain images with a link below /usr. Their builds must fail.
       refused =
         lib.mapAttrs
           (
@@ -89,14 +95,14 @@ in
               }
             }/bin/sh";
           };
-      # The plain image as a container, whose build runs the shell check on its OCI image.
+      # The plain image as a container. Its build runs the shell check on its OCI image.
       plainContainer = fixtures.plain-container;
       inputs = {
         nativeBuildInputs = [ pkgs.jq ];
         container = plainContainer;
       }
       // refused;
-      # The script NixOS runs to load and reload the plain image's firewall.
+      # The script with which NixOS loads and reloads the plain image's firewall.
       firewall =
         lib.findFirst (lib.hasSuffix "-nftables-rules")
           (throw "the plain image's nftables.service runs no nftables-rules script")
@@ -128,16 +134,19 @@ in
       touch $out
     '';
 
-  # The plain and release images' ELF files that may run a shell: those that import system,
-  # popen or wordexp, which glibc runs /bin/sh for, and those that hold /bin/sh as a string, as Go
-  # and execl do. Each must be on the allow-list, by its package's name without the version and its
-  # path below the package, such as less/bin/less, or a glob of those, with the reason it never
-  # runs a shell on a node. A new caller fails the check: run it without
-  # the shell, drop it from the image or add it here with its reason. The scan covers each
-  # image's system and what its initrd's store paths reference. libkbdfile pipes a compressed
-  # keymap or font through a tool only when it cannot open the tool's library, so each image's
-  # console keymap must load with the tools disabled, as systemd-vconsole-setup runs loadkeys,
-  # and each initrd must carry the zlib that libkbdfile opens for a gzipped keymap or font.
+  # Finds the ELF files in the plain and release images that may run a shell. These import system,
+  # popen or wordexp, for which glibc runs /bin/sh, or contain the string /bin/sh, as with Go and
+  # execl. The scan covers each image's system and what its initrd's store paths reference.
+  #
+  # Each such file must be on the allow-list with the reason why it never runs a shell on a node. An
+  # entry is the package's name without the version and the path below the package, such as
+  # less/bin/less, or a glob. For a new file, avoid the shell, drop the file from the image, or add
+  # it to the list with a reason.
+  #
+  # libkbdfile only pipes a compressed keymap or font through a tool if it cannot open the tool's
+  # library. Each image's console keymap must therefore load with the tools disabled, the way
+  # systemd-vconsole-setup runs loadkeys. Each initrd must have the zlib that libkbdfile opens for a
+  # gzipped keymap or font.
   no-shell-calls =
     let
       release = self.releaseImages.${pkgs.stdenv.hostPlatform.system};
@@ -218,7 +227,7 @@ in
     in
     pkgs.runCommand "chalkos-no-shell-calls" { nativeBuildInputs = [ pkgs.pax-utils ]; } ''
       fail() { echo "error: $*" >&2; exit 1; }
-      # Whether the initrd holds libz.so.1 in a directory of the runpath of its kbd's libkbdfile.
+      # Whether the initrd has libz.so.1 in a directory of the runpath of its libkbdfile.
       initrdZlib() {
         ${lib.getExe' pkgs.libarchive "bsdtar"} -tf "$3" | sed 's|^\./||; s|^|/|' >initrd-files
         rpath=$(scanelf -q -F '%r' "$2/lib/libkbdfile.so.1" | cut -d' ' -f1)
@@ -230,7 +239,7 @@ in
       ${keymaps}
       xargs scanelf -R -y -q -B -s -system,-popen,-wordexp -F '%s %F' <${closure}/store-paths \
         | sed 's/@[^ ,]*//g' >calls
-      # /bin/sh as a word of its own, not /bin/shutdown.
+      # Match /bin/sh as a whole word, but not /bin/shutdown.
       xargs grep -rlaE '/bin/sh([^A-Za-z0-9_.-]|$)' <${closure}/store-paths >strings || true
       xargs -r scanelf -q -B -F '%F' <strings | sed 's|^|/bin/sh |' >>calls
       sort -u calls | while read -r what file; do
@@ -249,20 +258,20 @@ in
       touch $out
     '';
 
-  # No writable file system of the plain image lets a file run as a program, take set-user-ID
-  # effect or open as a device, as fstab gives their options: the root tmpfs, /run, /dev/shm, the
-  # outputs' tmpfs and the ESP. /dev, which holds the devices, is noexec. The plain image has no
-  # exec paths; those an image's modules add reach chalkos-storage's generator, which mounts them.
-  # Every unit that chalkos's modules define or change in the images of the unit checks runs
-  # programs from the store alone, through chalkosLib.sandbox.noExec, or is one of mayExec, with
-  # the reason it may not.
+  # In fstab, the plain image's writable file systems are all noexec, nosuid and nodev: the root
+  # tmpfs, /run, /dev/shm, the outputs' tmpfs and the ESP. /dev, which has the devices, is noexec.
+  # The plain image has no exec paths. Those that an image's modules add must reach
+  # chalkos-storage's generator, which mounts them.
+  #
+  # Every unit that chalkos's modules define or change must only run programs from the store,
+  # through chalkosLib.sandbox.noExec, or be in mayExec with a reason.
   noexec-mounts =
     let
       images = {
         plain = plain.config;
         kvm = checkLib.worker.config;
       };
-      # The plain image with exec paths of its own.
+      # The plain image with some exec paths.
       withExecPaths =
         (plain.extendModules {
           modules = [
@@ -278,8 +287,8 @@ in
             }
           ];
         }).config;
-      # The units of chalkos's modules that may run programs from outside the store, by the
-      # reason: a unit whose mounts the host must see can have no mount namespace of its own, and
+      # The units of chalkos's modules that may run programs from outside the store, grouped by
+      # reason. A unit whose mounts the host must see cannot have its own mount namespace, and
       # systemd's units keep the sandboxes systemd gives them.
       mayExec = {
         chalkd = "mounts volumes and the ESP, which the host must see";
@@ -370,15 +379,15 @@ in
       touch $out
     '';
 
-  # Every unit that chalkos's modules define or change in the images of the unit checks keeps a
-  # capability bounding set short of the full one, as chalkosLib.sandbox.hardened starts it, or is
-  # one of mayRunAsFullRoot, with the reason it keeps every capability. A unit without
-  # CapabilityBoundingSet, or with one of the capabilities it drops, ~CAP_..., keeps the full set.
-  # The check's own probe units show that it refuses those, an empty list and a ~ after a space
-  # included, and accepts them once listed.
+  # Every unit that chalkos's modules define or change must restrict its capability bounding set, as
+  # chalkosLib.sandbox.hardened does, or be in mayRunAsFullRoot with a reason. A unit has the full
+  # set if it has no CapabilityBoundingSet, or one that only lists dropped capabilities, ~CAP_....
+  #
+  # The check's own probe units show that it refuses these cases, including an empty list and a ~
+  # after a space, and that it accepts them once they are listed.
   unit-sandbox =
     let
-      # The units of chalkos's modules that keep every capability, by the reason.
+      # The units of chalkos's modules that keep every capability, grouped by reason.
       mayRunAsFullRoot = {
         chalkd = "the node agent: it mounts volumes, lays out and formats disks, enrols TPM2 key slots, writes EFI variables and the ESP and sets the host name";
         chalkos-config = "applies the config recorded on STATE at boot, before the units that read it, and runs the flavor's part of that, which writes where the flavor's services read";
@@ -387,15 +396,15 @@ in
         chalkos-chrony-dhcp = "runs chronyc, which binds its socket in chronyd's directory, and ignores its failure, so a missing capability would go unnoticed";
         systemd-bless-boot = "systemd's; chalkos names its ESP alone";
       };
-      # Whether the unit keeps every capability: an empty list writes no CapabilityBoundingSet=, and
-      # systemd reads a ~ after leading whitespace too.
+      # Whether the unit keeps every capability. An empty list writes no CapabilityBoundingSet= at
+      # all, and systemd also recognises a ~ after leading whitespace.
       fullRoot =
         s:
         let
           caps = s.serviceConfig.CapabilityBoundingSet or null;
         in
         caps == null || caps == [ ] || lib.any (c: lib.hasPrefix "~" (lib.trim c)) (lib.toList caps);
-      # The failures of the units of an image, called name, of the services given, by the table.
+      # The failures among the given services of the image called name, according to the table.
       failures =
         table: services: name: units:
         map (

@@ -10,35 +10,37 @@ import (
 	"strings"
 )
 
-// State is what the initrd's loader did with the image's policy.
+// State is the result of loading the image's policy in the initrd.
 type State string
 
 const (
-	// StateLoaded: the kernel took the signed policy and activated it.
+	// StateLoaded means that the kernel accepted the signed policy and activated it.
 	StateLoaded State = "loaded"
-	// StateUnsigned: the image was never signed, so its policy is text the kernel refuses.
+	// StateUnsigned means that the image was never signed. Its policy is plain text, which the
+	// kernel refuses.
 	StateUnsigned State = "unsigned"
-	// StateFailed: the policy is missing or the kernel refused it, as without its key in db.
+	// StateFailed means that the policy is missing or that the kernel refused it, for example
+	// because its key is not in db.
 	StateFailed State = "failed"
 )
 
-// Record is what the initrd's loader leaves for chalkd in /run/chalkos/module-policy.json.
+// Record is what the initrd's loader writes for chalkd to /run/chalkos/module-policy.json.
 type Record struct {
 	State State `json:"state"`
 	// Error says why the policy did not load.
 	Error string `json:"error,omitempty"`
-	// Version is the loaded policy's policy_version, as the kernel reports it.
+	// Version is the policy_version of the loaded policy, as reported by the kernel.
 	Version string `json:"version,omitempty"`
-	// Digest is the SHA-256 of the signed policy the kernel took, in lower-case hex.
+	// Digest is the SHA-256 of the signed policy that the kernel accepted, in lower-case hex.
 	Digest string `json:"digest,omitempty"`
 }
 
-// Paths are where Load reads and writes: the policy file, securityfs and the record.
+// Paths has the paths that Load uses: the policy file, securityfs and the record.
 type Paths struct {
 	Policy, SecurityFS, Record string
 }
 
-// InitrdPaths are Load's paths in the initrd.
+// InitrdPaths returns the paths for Load in the initrd.
 func InitrdPaths() Paths {
 	return Paths{
 		Policy:     "/" + PolicyFile,
@@ -47,15 +49,15 @@ func InitrdPaths() Paths {
 	}
 }
 
-// Load loads and activates the image's signed policy through securityfs, as IPE takes it: the
-// whole policy in one write to new_policy, then 1 to the policy's active. It never fails the boot:
-// it records what happened, and returns the record too. The record is written last, so chalkd
-// never finds one of a policy the kernel did not take.
+// Load loads and activates the image's signed policy through securityfs. IPE needs the whole policy
+// in one write to new_policy, and then 1 in the policy's file active. Load never fails the boot. It
+// records the result and also returns it. The record is written last, so it only says that the
+// policy is loaded if the kernel accepted it.
 func Load(p Paths) Record {
 	r := load(p)
 	if b, err := json.Marshal(r); err == nil {
 		if err := os.MkdirAll(filepath.Dir(p.Record), 0o755); err == nil {
-			// A record that cannot be written leaves chalkd none, which it reports as failed.
+			// If the record cannot be written, chalkd finds none and reports this as failed.
 			_ = os.WriteFile(p.Record, b, 0o644)
 		}
 	}
@@ -90,8 +92,8 @@ func load(p Paths) Record {
 	return Record{State: StateLoaded, Version: strings.TrimSpace(string(version)), Digest: hex.EncodeToString(sum[:])}
 }
 
-// writeOnce writes data to an existing securityfs file in one write(2), as IPE parses each write
-// as a whole.
+// writeOnce writes data to an existing securityfs file in one write(2), because IPE parses each
+// write as a whole.
 func writeOnce(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {

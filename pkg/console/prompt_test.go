@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// promptOptions are the test options with the requests of dir and a clock the test moves on;
-// the console's actions stay off, as answering does not need them.
+// promptOptions returns the test options with the requests of dir and a clock that the test can
+// advance. The console's actions are off, because answering must work without them.
 func promptOptions(dir string) (console.Options, *consoletest.Clock) {
 	o := consoletest.Options()
 	o.Asks = askpassword.Agent{Dir: dir}
@@ -33,7 +33,8 @@ func startPrompt(t *testing.T, dir string) (*consoletest.Console, *consoletest.C
 	return consoletest.Start(t, console.New(consoletest.Normal(), o)), clock
 }
 
-// enter presses Enter a second later, past the time a new prompt ignores it.
+// enter presses Enter after advancing the clock by a second, because a new prompt ignores an early
+// Enter.
 func enter(tm *consoletest.Console, clock *consoletest.Clock) {
 	clock.Advance(time.Second)
 	consoletest.Press(tm, "enter")
@@ -41,8 +42,8 @@ func enter(tm *consoletest.Console, clock *consoletest.Clock) {
 
 var volume = askpasswordtest.Request{Name: "data", Message: "Please enter passphrase for disk data:", ID: "cryptsetup:/dev/vdb1"}
 
-// A request takes the screen below the header: its question, where a volume's key comes from,
-// and a star for each character typed.
+// A request takes the screen below the header. It shows its question, a hint where to find a
+// volume's key, and a star for each character typed.
 func TestPrompt(t *testing.T) {
 	dir := t.TempDir()
 	askpasswordtest.Ask(t, dir, volume)
@@ -53,8 +54,8 @@ func TestPrompt(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// Enter sends the password; the prompt goes when the request does, and the tabs come back. a,
-// which opens the actions elsewhere, is a character of the password here, with the actions on.
+// Enter sends the password. The tabs return when the request is gone. The key a normally opens the
+// actions, which are on here, but in the prompt it is a character of the password.
 func TestPromptAnswers(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, volume)
@@ -73,7 +74,8 @@ func TestPromptAnswers(t *testing.T) {
 	consoletest.WaitFor(t, tm, "1 Overview")
 }
 
-// Enter right after a prompt comes on screen, as meant for what was there before, sends nothing.
+// An Enter right after the prompt appears sends nothing, because it was probably meant for the
+// previous screen.
 func TestPromptIgnoresAnEarlyEnter(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, volume)
@@ -93,7 +95,7 @@ func TestPromptIgnoresAnEarlyEnter(t *testing.T) {
 	}
 }
 
-// A paste types its printable characters.
+// A paste types only its printable characters.
 func TestPromptPaste(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, volume)
@@ -121,8 +123,8 @@ func TestPromptErasesTheLine(t *testing.T) {
 	}
 }
 
-// The prompt takes no more than the asker reads: a character that would pass
-// askpassword.MaxPassword bytes is refused, a shorter one still fits.
+// The prompt accepts at most askpassword.MaxPassword bytes. It refuses a character that would
+// exceed this, but a shorter one can still fit.
 func TestPromptCapsTheInput(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, volume)
@@ -186,7 +188,7 @@ func TestPromptLongQuestion(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// In maintenance mode the header is taller, and the question is cut shorter.
+// In maintenance mode the header is taller, so the question is cut earlier.
 func TestPromptLongQuestionMaintenance(t *testing.T) {
 	dir := t.TempDir()
 	askpasswordtest.Ask(t, dir, longQuestion)
@@ -198,8 +200,8 @@ func TestPromptLongQuestionMaintenance(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// A request that goes before an answer, as another agent answered it or it timed out, closes the
-// prompt.
+// The prompt closes if its request disappears before an answer, because it timed out or another
+// agent answered it.
 func TestPromptClosesWhenTheRequestGoes(t *testing.T) {
 	dir := t.TempDir()
 	askpasswordtest.Ask(t, dir, volume)
@@ -210,7 +212,8 @@ func TestPromptClosesWhenTheRequestGoes(t *testing.T) {
 	consoletest.WaitFor(t, tm, "1 Overview")
 }
 
-// A request whose file stays after its answer, as the asker did not take it, comes back.
+// If a request's file still exists some time after the answer, the asker did not accept it, and the
+// request is shown again.
 func TestPromptComesBackWhenTheAnswerIsNotTaken(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, volume)
@@ -228,8 +231,8 @@ func TestPromptComesBackWhenTheAnswerIsNotTaken(t *testing.T) {
 	consoletest.WaitFor(t, tm, "Please enter passphrase for disk data:")
 }
 
-// Two requests are answered one after the other, the older first, the second as soon as the
-// first is answered.
+// Two requests are answered one after the other, the older one first. The second appears as soon as
+// the first is answered.
 func TestPromptTwoRequestsInOrder(t *testing.T) {
 	dir := t.TempDir()
 	base := time.Now().Add(-time.Hour)
@@ -250,7 +253,7 @@ func TestPromptTwoRequestsInOrder(t *testing.T) {
 	}
 }
 
-// An answer that does not reach its request says so, and the request comes back.
+// If an answer cannot be delivered, the console says so and shows the request again.
 func TestPromptAnswerFails(t *testing.T) {
 	dir := t.TempDir()
 	data := "[Ask]\nSocket=" + filepath.Join(dir, "sck.gone") + "\nMessage=Lost question:\n"
@@ -267,7 +270,8 @@ func TestPromptAnswerFails(t *testing.T) {
 	}
 }
 
-// The prompt shows once the requests' directory is made, after the console started.
+// The prompt also appears if the directory of the requests is only created after the console
+// started.
 func TestPromptAfterTheDirectoryIsMade(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ask-password")
 	o, _ := promptOptions(dir)

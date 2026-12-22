@@ -10,29 +10,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// docChange is a document that differs between a node's config slot and the cluster files: added
-// ('+'), removed ('-'), or changed ('~') in the fields listed.
+// docChange is a document that differs between a node's config slot and the cluster files. It is
+// added ('+'), removed ('-') or changed ('~'). For a changed document, fields lists the
+// differences.
 type docChange struct {
 	op     byte
 	doc    config.Document
 	fields []fieldChange
 }
 
-// fieldChange is a field that differs, by its path and as it is shown, with its old and new value
-// as JSON, empty where the field is missing; secret fields show neither.
+// fieldChange is a field that differs, with its path and its old and new value as JSON. A value is
+// empty where the field is missing. The values of secret fields are not shown.
 type fieldChange struct {
 	path           []string
 	name, old, new string
 	secret         bool
 }
 
-// Changes is what delivering the cluster files' config would change in a slot, ordered by
+// Changes lists what delivering the cluster files' config would change in a slot, ordered by
 // apiVersion, kind and name.
 type Changes []docChange
 
-// Compare compares node, a slot's documents, with want, the cluster files', both as delivered:
-// without defaults, so an explicit default counts as a change, and redacted, so secrets compare by
-// hash.
+// Compare compares node, the documents of a slot, with want, those of the cluster files. Both are
+// compared as delivered, without defaults, so writing out a default counts as a change. Both are
+// redacted, so secrets are compared by hash.
 func Compare(node, want config.Redacted) Changes {
 	was := map[config.ID]config.Document{}
 	for _, d := range node.Documents() {
@@ -59,7 +60,7 @@ func Compare(node, want config.Redacted) Changes {
 	return changes
 }
 
-// diffFields lists the fields whose values differ between two versions of a document, by path.
+// diffFields lists the fields that differ between two versions of a document, by path.
 func diffFields(old, new config.Document) []fieldChange {
 	a, b := config.Leaves(old.Object), config.Leaves(new.Object)
 	var fields []fieldChange
@@ -81,8 +82,8 @@ func diffFields(old, new config.Document) []fieldChange {
 	return fields
 }
 
-// Summary is the line a delivery prints before it changes a node: how many documents it adds,
-// removes and changes, the removed ones by name.
+// Summary returns the line a delivery prints before it changes a node. It counts the documents
+// added, removed and changed, and names the removed ones.
 func (c Changes) Summary() string {
 	if len(c) == 0 {
 		return "config unchanged"
@@ -106,14 +107,14 @@ func (c Changes) Summary() string {
 	return fmt.Sprintf("%s, %d changed", line, changed)
 }
 
-// Write writes the whole diff of the cluster files' config against the node's, as WriteRemoved
-// does.
+// Write writes the whole diff between the node's config and the cluster files', using WriteRemoved.
 func (c Changes) Write(w io.Writer) {
 	c.WriteRemoved(w, "on the node, not in the cluster files")
 }
 
-// WriteRemoved writes the diff, a line per document and per changed field with old and new value,
-// or that a secret changed; removed says where a removed document is and is not.
+// WriteRemoved writes the diff with one line per document and per changed field. A field shows its
+// old and new value, or only that a secret changed. removed is the text that says where a removed
+// document exists and where it does not.
 func (c Changes) WriteRemoved(w io.Writer, removed string) {
 	for _, d := range c {
 		switch d.op {

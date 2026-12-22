@@ -29,7 +29,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// testEnrolKeys are new Secure Boot keys and their directory.
+// testEnrolKeys returns new Secure Boot keys and their directory.
 func testEnrolKeys(t *testing.T) (secureboot.Keys, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -57,7 +57,7 @@ func signedUpdate(t *testing.T, k secureboot.Keys, name string, attrs uint32, si
 	return u
 }
 
-// enrolRequest is the request chalkctl secureboot enroll sends for the keys.
+// enrolRequest returns the request that chalkctl secureboot enroll sends for the keys.
 func enrolRequest(t *testing.T, k secureboot.Keys) *nodev1.EnrollSecureBootRequest {
 	return &nodev1.EnrollSecureBootRequest{
 		Db:  signedUpdate(t, k, "db", secureboot.AttrAppend, k.KEK, k.DB.Cert),
@@ -66,17 +66,17 @@ func enrolRequest(t *testing.T, k secureboot.Keys) *nodev1.EnrollSecureBootReque
 	}
 }
 
-// firmware is what a test server writes to the firmware.
+// firmware records what a test server writes to the firmware.
 type firmware struct {
 	writes       []string
 	stateRemoved bool
 	rebooted     chan struct{}
 }
 
-// enrolServer is a maintenance server whose firmware is in Setup Mode, or not, with a db that
-// holds the certificate other. Its writes of EFI variables land in its efivars directory as
-// firmware would store them: the value without the authentication descriptor, appended with
-// APPEND_WRITE. Its boot disk holds an unsigned UKI and boot loader.
+// enrolServer returns a maintenance server whose firmware is in Setup Mode if setupMode is set,
+// with a db that has the certificate other. EFI variables are written to its efivars directory in
+// the form firmware stores them: the value without the authentication descriptor, appended for
+// APPEND_WRITE. Its boot disk has an unsigned UKI and boot loader.
 func enrolServer(t *testing.T, setupMode bool, other []byte) (*Server, *firmware) {
 	t.Helper()
 	s, _ := newTestServer(t, maintenance, vda)
@@ -114,14 +114,14 @@ func enrolServer(t *testing.T, setupMode bool, other []byte) (*Server, *firmware
 	return s, fw
 }
 
-// TestEnrollSecureBoot writes db, KEK and PK, PK last, with their attributes, answers the entries
-// of db and KEK before and after, removes STATE, which the TPM seals to PCR 7, and
-// reboots.
+// TestEnrollSecureBoot checks that db, KEK and then PK are written with their attributes. The
+// response has the entries of db and KEK before and after. STATE is removed, because the TPM seals
+// it to PCR 7, and the node reboots.
 func TestEnrollSecureBoot(t *testing.T) {
 	k, dir := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
 	s, fw := enrolServer(t, true, other)
-	// The image this machine booted is signed with the db key enrolled.
+	// The booted image is signed with the enrolled db key.
 	for _, path := range []string{filepath.Join(s.Paths.ESP, "EFI", "Linux", "chalkos_2.efi"), filepath.Join(s.Paths.ESP, "EFI", "BOOT", "BOOTX64.EFI")} {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -130,7 +130,7 @@ func TestEnrollSecureBoot(t *testing.T) {
 		write(t, path, string(imagetest.Sign(t, data, filepath.Join(dir, "db.key"), filepath.Join(dir, "db.crt"))))
 	}
 
-	// db also gets the digest of an image, which the answer lists after the certificates.
+	// db also gets the digest of an image. The response lists it after the certificates.
 	rom := sha256.Sum256([]byte("rom"))
 	r := enrolRequest(t, k)
 	r.Db = dbUpdate(t, k, rom)
@@ -160,9 +160,9 @@ func TestEnrollSecureBoot(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootRefuses refuses firmware that is not in Setup Mode, updates it cannot read
-// or that are not signed by the keys they enrol, and an image Secure Boot would refuse under the
-// new db, unless forced; it writes nothing then.
+// TestEnrollSecureBootRefuses checks that nothing is written if the firmware is not in Setup Mode,
+// or if an update cannot be read or is not signed by the keys it enrols. The same holds if Secure
+// Boot would refuse the booted image with the new db, unless the request is forced.
 func TestEnrollSecureBootRefuses(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -216,7 +216,8 @@ func TestEnrollSecureBootRefuses(t *testing.T) {
 		})
 	}
 
-	// Forced, the unsigned image does not stop the keys; the installer has no STATE to remove.
+	// With force, the unsigned image does not prevent the enrolment. The installer has no STATE to
+	// remove.
 	s, fw := enrolServer(t, true, other)
 	s.Installer = true
 	if _, err := s.EnrollSecureBoot(context.Background(), &nodev1.EnrollSecureBootRequest{Db: good.Db, Kek: good.Kek, Pk: good.Pk, Force: true}); err != nil {
@@ -227,8 +228,8 @@ func TestEnrollSecureBootRefuses(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootStopsBeforePK leaves PK unwritten when KEK cannot be written, and says the
-// firmware stays in Setup Mode.
+// TestEnrollSecureBootStopsBeforePK checks that PK is not written if writing KEK fails. The error
+// says that the firmware stays in Setup Mode.
 func TestEnrollSecureBootStopsBeforePK(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -256,8 +257,9 @@ func TestEnrollSecureBootStopsBeforePK(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootRebootsAfterTheWrites reboots once db, KEK and PK are written even when it
-// cannot read db back, and answers with the lists before and none after.
+// TestEnrollSecureBootRebootsAfterTheWrites checks that the node reboots after db, KEK and PK were
+// written, even if db cannot be read back. The response then has the lists from before but none
+// from after.
 func TestEnrollSecureBootRebootsAfterTheWrites(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -288,8 +290,8 @@ func TestEnrollSecureBootRebootsAfterTheWrites(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootAfterAnInstall refuses with the reason INSTALLED_AND_REBOOTS while the node
-// reboots into an accepted install.
+// TestEnrollSecureBootAfterAnInstall checks that enrolment is refused with the reason
+// INSTALLED_AND_REBOOTS while the node reboots after an accepted install.
 func TestEnrollSecureBootAfterAnInstall(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -304,8 +306,8 @@ func TestEnrollSecureBootAfterAnInstall(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootWithoutESP refuses at once when udev found no ESP on the boot disk, rather
-// than waiting for the ESP's mount.
+// TestEnrollSecureBootWithoutESP checks that enrolment is refused at once if udev found no ESP on
+// the boot disk. It must not wait for the ESP's mount.
 func TestEnrollSecureBootWithoutESP(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -322,9 +324,9 @@ func TestEnrollSecureBootWithoutESP(t *testing.T) {
 	}
 }
 
-// TestBootedBinariesErrorWhenTheESPDidNotMount asks to enrol again, not to force the enrolment,
-// when the ESP's automount answers ENODEV because the ESP's mount failed, and to force it for any
-// other error.
+// TestBootedBinariesErrorWhenTheESPDidNotMount checks the advice in the error. If the ESP's
+// automount returns ENODEV because the mount failed, the error asks to enrol again. For any other
+// error it suggests forcing the enrolment.
 func TestBootedBinariesErrorWhenTheESPDidNotMount(t *testing.T) {
 	notMounted := fmt.Errorf("list the UKIs on the ESP: %w", &fs.PathError{Op: "open", Path: "/efi/EFI/Linux", Err: unix.ENODEV})
 	err := bootedBinariesError("/efi", notMounted)
@@ -338,8 +340,8 @@ func TestBootedBinariesErrorWhenTheESPDidNotMount(t *testing.T) {
 	}
 }
 
-// writeEventLog writes an event log of drivers measured into PCR 2, the option ROMs of the PCI
-// devices 3, 4 and so on, of the digests, where the server reads it.
+// writeEventLog writes an event log to the path the server reads. It lists drivers with these
+// digests in PCR 2, as option ROMs of the PCI devices 3, 4 and so on.
 func writeEventLog(t *testing.T, s *Server, digests ...[32]byte) {
 	t.Helper()
 	l := secureboottest.NewLog(2, secureboottest.AlgSHA1, secureboottest.AlgSHA256)
@@ -349,7 +351,7 @@ func writeEventLog(t *testing.T, s *Server, digests ...[32]byte) {
 	write(t, s.Paths.EventLog, string(l.Bytes))
 }
 
-// dbUpdate is the update of db chalkctl sends for the keys with the digests of images.
+// dbUpdate returns the update of db that chalkctl sends for the keys and image digests.
 func dbUpdate(t *testing.T, k secureboot.Keys, digests ...[32]byte) []byte {
 	t.Helper()
 	var hashes [][]byte
@@ -364,8 +366,8 @@ func dbUpdate(t *testing.T, k secureboot.Keys, digests ...[32]byte) []byte {
 	return u
 }
 
-// TestSecureBootDrivers lists the drivers of PCR 2 the event log holds, and none, with the
-// reason, without an event log.
+// TestSecureBootDrivers checks that the drivers in the event log's PCR 2 are listed. Without an
+// event log, the list is empty and has a reason.
 func TestSecureBootDrivers(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	resp, err := s.SecureBootDrivers(context.Background(), &nodev1.SecureBootDriversRequest{})
@@ -373,7 +375,8 @@ func TestSecureBootDrivers(t *testing.T) {
 		t.Errorf("SecureBootDrivers without a log = %+v, %v", resp, err)
 	}
 
-	// A TPM without an event log, and a log of SHA-1 digests alone, list nothing, and say why.
+	// A TPM without an event log and a log with only SHA-1 digests both give an empty list and a
+	// reason.
 	write(t, filepath.Join(s.Paths.TPM, "tpm0", "dev"), "10:224\n")
 	if resp, err := s.SecureBootDrivers(context.Background(), &nodev1.SecureBootDriversRequest{}); err != nil || !strings.Contains(resp.NoEventLog, "has a TPM, but no event log") {
 		t.Errorf("SecureBootDrivers with a TPM and no log = %+v, %v", resp, err)
@@ -396,15 +399,16 @@ func TestSecureBootDrivers(t *testing.T) {
 		t.Errorf("SecureBootDrivers = %+v", got)
 	}
 
-	// A log cut short is refused.
+	// A truncated log is refused.
 	write(t, s.Paths.EventLog, "garbage")
 	if _, err := s.SecureBootDrivers(context.Background(), &nodev1.SecureBootDriversRequest{}); err == nil || !strings.Contains(err.Error(), "event log") {
 		t.Errorf("SecureBootDrivers of a garbled log = %v", err)
 	}
 }
 
-// TestCheckDrivers allows the drivers of PCR 2 when db holds their digests or a Microsoft CA that
-// signs option ROMs, unless dbx lists them, and otherwise names them and what allows them.
+// TestCheckDrivers checks that the drivers of PCR 2 are allowed if db has their digests or a
+// Microsoft CA that signs option ROMs, unless dbx lists them. Otherwise the error lists the drivers
+// and what would allow them.
 func TestCheckDrivers(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	rom, nic := sha256.Sum256([]byte("rom")), sha256.Sum256([]byte("nic"))
@@ -423,7 +427,7 @@ func TestCheckDrivers(t *testing.T) {
 		{"no digest", drivers, secureboot.Database{Certificates: own}, secureboot.Database{}, []string{"sha256:" + hex.EncodeToString(rom[:]), "sha256:" + hex.EncodeToString(nic[:])}},
 		{"Microsoft UEFI CA 2011", drivers, secureboot.Database{Certificates: append(own, ms[0])}, secureboot.Database{}, nil},
 		{"Microsoft Option ROM UEFI CA 2023", drivers, secureboot.Database{Certificates: []*x509.Certificate{ms[2]}}, secureboot.Database{}, nil},
-		// The UEFI CA of 2023 signs boot loaders alone.
+		// The UEFI CA of 2023 signs only boot loaders.
 		{"Microsoft UEFI CA 2023", drivers, secureboot.Database{Certificates: []*x509.Certificate{ms[1]}}, secureboot.Database{}, []string{"sha256:" + hex.EncodeToString(rom[:])}},
 		{"a Microsoft KEK CA", drivers, secureboot.Database{Certificates: secureboot.MicrosoftKEK()}, secureboot.Database{}, []string{"sha256:" + hex.EncodeToString(rom[:])}},
 		{"a digest dbx lists", drivers, secureboot.Database{Certificates: append(own, ms[0]), SHA256: [][]byte{nic[:]}}, secureboot.Database{SHA256: [][]byte{nic[:]}},
@@ -451,10 +455,10 @@ func TestCheckDrivers(t *testing.T) {
 	}
 }
 
-// TestEnrollSecureBootChecksDrivers refuses keys under which db would allow no driver of PCR 2 the
-// event log lists, before it writes anything, and checks the image once db holds their digests;
-// forced, it checks neither. A garbled event log is refused unless forced, and one of SHA-1
-// digests alone is not checked.
+// TestEnrollSecureBootChecksDrivers checks that keys are refused before anything is written if the
+// new db does not allow the drivers in the event log's PCR 2. If db has their digests, the booted
+// image is checked next. With force, neither is checked. A corrupt event log is refused unless
+// forced. A log with only SHA-1 digests is not checked.
 func TestEnrollSecureBootChecksDrivers(t *testing.T) {
 	k, _ := testEnrolKeys(t)
 	_, _, other := imagetest.Signer(t, t.TempDir(), "other")
@@ -470,7 +474,7 @@ func TestEnrollSecureBootChecksDrivers(t *testing.T) {
 		{"an option ROM db does not allow", "rom", nil, false, connect.CodeFailedPrecondition, "sha256:" + hex.EncodeToString(rom[:]) + " PciRoot(0x0)/Pci(0x3,0x0)"},
 		{"the option ROM's digest", "rom", dbUpdate(t, k, rom), false, connect.CodeFailedPrecondition, "not signed by a db certificate"},
 		{"a garbled event log", "garbage", nil, false, connect.CodeFailedPrecondition, "--skip-checks"},
-		// A log of SHA-1 digests alone does not list the drivers, so the check of the image follows.
+		// A log with only SHA-1 digests lists no drivers, so the check of the image comes next.
 		{"a SHA-1 event log", "sha1", nil, false, connect.CodeFailedPrecondition, "not signed by a db certificate"},
 		{"forced", "rom", nil, true, 0, ""},
 	} {

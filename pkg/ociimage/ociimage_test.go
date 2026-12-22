@@ -30,11 +30,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// nodeImage is the test image of a node on metal.
+// nodeImage is a test image for a node on metal.
 var nodeImage = imagetest.Image{Name: "node-metal", Platform: "metal", Seed: "1"}
 
-// smallBlobs are the five blobs of a small test image's layers, a few bytes each, built fresh so
-// a test may replace one before calling ociimage.Build.
+// smallBlobs returns blobs of a few bytes for the five layers of a small test image. They are new
+// on each call, so a test may replace one before calling ociimage.BuildDisk.
 func smallBlobs(t *testing.T) (store, hashTree, uki, bootLoader, contract ociimage.Blob) {
 	t.Helper()
 	c := ocitest.Contract()
@@ -49,9 +49,9 @@ func smallBlobs(t *testing.T) (store, hashTree, uki, bootLoader, contract ociima
 		ociimage.BytesBlob(ociimage.ContractType, tar)
 }
 
-// TestWriteLayout writes the layout of an image directory: one manifest of the chalkos artifact
-// type, whose header describes the image and whose layers are the store data its root hash
-// covers, its hash tree, UKI and boot loader, and its contract.
+// TestWriteLayout writes the layout of an image directory. It must have one manifest of the chalkos
+// artifact type. The header describes the image, and the layers are the store data that the root
+// hash covers, the hash tree, the UKI, the boot loader and the contract.
 func TestWriteLayout(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in")
@@ -102,8 +102,8 @@ func TestWriteLayout(t *testing.T) {
 	}
 }
 
-// TestWriteLayoutIsReproducible writes the same layout of an image directory twice, as a Nix
-// build of it must.
+// TestWriteLayoutIsReproducible checks that writing the layout of an image directory twice gives
+// the same result, as a Nix build requires.
 func TestWriteLayoutIsReproducible(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in")
@@ -121,8 +121,8 @@ func TestWriteLayoutIsReproducible(t *testing.T) {
 	}
 }
 
-// TestWriteLayoutNeedsANewDirectory refuses an output that exists, or whose parent does not, and
-// leaves nothing behind.
+// TestWriteLayoutNeedsANewDirectory refuses an output that already exists or whose parent does not
+// exist, and leaves nothing behind.
 func TestWriteLayoutNeedsANewDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "exists"), 0o755); err != nil {
@@ -142,8 +142,8 @@ func TestWriteLayoutNeedsANewDirectory(t *testing.T) {
 	}
 }
 
-// TestContractTar writes a contract as a tar of regular files in name order, owned by 0:0 and
-// modified at the epoch, and reads it back.
+// TestContractTar checks that a contract is written as a tar of regular files in name order, with
+// owner 0:0 and the epoch as modification time, and that it reads back.
 func TestContractTar(t *testing.T) {
 	c := ociimage.Contract{
 		Metadata:    []byte(`{"schemaVersion": 0}`),
@@ -177,7 +177,7 @@ func TestContractTar(t *testing.T) {
 	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
 		t.Errorf("ParseContract = %+v, %v", got, err)
 	}
-	// A contract without material declarations stays valid and writes no secrets.json.
+	// A contract without material declarations is valid and has no secrets.json.
 	c.Secrets = nil
 	if data, err = c.Tar(); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,8 @@ func TestContractTar(t *testing.T) {
 	if got, err := ociimage.ParseContract(bytes.NewReader(data)); err != nil || !reflect.DeepEqual(got, c) {
 		t.Errorf("ParseContract without secrets.json = %+v, %v", got, err)
 	}
-	// An empty secrets.json stays one, which the preflight refuses, apart from none.
+	// An empty secrets.json is kept, so that it differs from a missing one. The preflight refuses
+	// it.
 	c.Secrets = []byte{}
 	if data, err = c.Tar(); err != nil {
 		t.Fatal(err)
@@ -195,8 +196,8 @@ func TestContractTar(t *testing.T) {
 	}
 }
 
-// TestReadContractDirReadsSecrets reads the material declarations of an image directory with
-// them, and none of one without.
+// TestReadContractDirReadsSecrets reads the material declarations from an image directory that has
+// them, and none from one without.
 func TestReadContractDirReadsSecrets(t *testing.T) {
 	dir := t.TempDir()
 	imagetest.WriteDir(t, dir, nodeImage)
@@ -219,7 +220,7 @@ func TestReadContractDirReadsSecrets(t *testing.T) {
 	}
 }
 
-// A contract's orchestration.json and hooks.json reach its layer and come back from it.
+// A contract's orchestration.json and hooks.json are written to its layer and read back from it.
 func TestContractOrchestration(t *testing.T) {
 	c := ociimage.Contract{
 		Metadata:      []byte(`{"schemaVersion": 0}`),
@@ -250,8 +251,8 @@ func TestContractOrchestration(t *testing.T) {
 	}
 }
 
-// TestParseContract skips directories and files outside the contract, and refuses a link and a
-// contract without metadata.json.
+// TestParseContract checks that directories and files outside the contract are skipped, and that a
+// link and a contract without metadata.json are refused.
 func TestParseContract(t *testing.T) {
 	tarOf := func(entries ...*tar.Header) []byte {
 		var buf bytes.Buffer
@@ -287,8 +288,9 @@ func TestParseContract(t *testing.T) {
 	}
 }
 
-// TestFromDirectoryRefuses refuses an image directory whose metadata.json names another root hash
-// or platform than its raw image, and one whose UKI names no image name, such as the installer's.
+// TestFromDirectoryRefuses refuses an image directory whose metadata.json has a different root hash
+// or platform than its raw image. It also refuses one whose UKI has no image name, such as the
+// installer's.
 func TestFromDirectoryRefuses(t *testing.T) {
 	metal := nodeImage
 	noName := imagetest.Image{Platform: "metal", Seed: "1"}
@@ -312,8 +314,8 @@ func TestFromDirectoryRefuses(t *testing.T) {
 	}
 }
 
-// TestWriteLayoutStopsOnCtxCancellation refuses to write a layout once ctx has already ended, and
-// leaves nothing behind.
+// TestWriteLayoutStopsOnCtxCancellation checks that no layout is written if ctx has already ended,
+// and that nothing is left behind.
 func TestWriteLayoutStopsOnCtxCancellation(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
@@ -327,8 +329,8 @@ func TestWriteLayoutStopsOnCtxCancellation(t *testing.T) {
 	}
 }
 
-// TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest fails, and leaves nothing behind,
-// when a blob's Open does not return what its Digest and Size were computed from.
+// TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest checks that writing fails and
+// leaves nothing behind if a blob's Open returns content that does not match its Digest and Size.
 func TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest(t *testing.T) {
 	store, hashTree, uki, bootLoader, contract := smallBlobs(t)
 	store.Open = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader([]byte("STORE"))), nil }
@@ -346,9 +348,9 @@ func TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest(t *testing.T)
 	}
 }
 
-// TestReadLayoutRefusesACorruptBlob refuses a layout whose manifest, config or contract
-// blob does not hash to the digest that names it. The contract's change is one letter of
-// metadata.json's image ID, which a tar reader alone would not notice.
+// TestReadLayoutRefusesACorruptBlob refuses a layout with a manifest, config or contract blob that
+// does not match its digest. The contract differs in one letter of the image ID in metadata.json,
+// which a tar reader would not notice.
 func TestReadLayoutRefusesACorruptBlob(t *testing.T) {
 	for _, which := range []string{"manifest", "config", "contract"} {
 		t.Run(which, func(t *testing.T) {
@@ -375,8 +377,8 @@ func TestReadLayoutRefusesACorruptBlob(t *testing.T) {
 			}
 			at := len(data) - 1
 			if which == "contract" {
-				// The tar's first entry is metadata.json, whose content starts at 512 with
-				// {"schemaVersion": 0, "id": "chalkos", and 28 bytes on is the c of chalkos.
+				// The first entry in the tar is metadata.json. Its content starts at 512 with
+				// {"schemaVersion": 0, "id": "chalkos", and the c of chalkos is 28 bytes in.
 				at = 512 + 28
 			}
 			data[at] ^= 1
@@ -390,10 +392,10 @@ func TestReadLayoutRefusesACorruptBlob(t *testing.T) {
 	}
 }
 
-// TestReadContractRefusesATamperedBlob serves a chalkos image from an in-memory registry through
-// a proxy that flips the contract layer's last byte, and checks that ReadContract notices:
-// go-containerregistry verifies a remote blob's digest only once a reader of it reaches end of
-// stream, which archive/tar's reader does not reach on its own.
+// TestReadContractRefusesATamperedBlob serves a chalkos image through a proxy that flips the last
+// byte of the contract layer, and checks that ReadContract notices. go-containerregistry verifies a
+// remote blob's digest only at the end of the stream, which archive/tar's reader does not reach on
+// its own.
 func TestReadContractRefusesATamperedBlob(t *testing.T) {
 	img := ocitest.Image(t, ocitest.Header(), ocitest.Contract())
 	l, err := ociimage.Layer(img, ociimage.ContractType)
@@ -436,8 +438,8 @@ func TestReadContractRefusesATamperedBlob(t *testing.T) {
 	}
 }
 
-// TestReadContractRefusesAnOversizedLayer refuses a contract layer larger than a contract may be,
-// by its descriptor's size alone, before reading it.
+// TestReadContractRefusesAnOversizedLayer refuses a contract layer above the size limit, based on
+// its descriptor's size, before reading it.
 func TestReadContractRefusesAnOversizedLayer(t *testing.T) {
 	store, hashTree, uki, bootLoader, _ := smallBlobs(t)
 	big := ociimage.BytesBlob(ociimage.ContractType, bytes.Repeat([]byte("x"), 16<<20+1))
@@ -450,7 +452,7 @@ func TestReadContractRefusesAnOversizedLayer(t *testing.T) {
 	}
 }
 
-// TestReadHeaderRefusesANonChalkosImage refuses a manifest of another artifact type.
+// TestReadHeaderRefusesANonChalkosImage refuses a manifest with another artifact type.
 func TestReadHeaderRefusesANonChalkosImage(t *testing.T) {
 	img, err := random.Image(1024, 1)
 	if err != nil {
@@ -461,7 +463,7 @@ func TestReadHeaderRefusesANonChalkosImage(t *testing.T) {
 	}
 }
 
-// TestReplaceRefusesExtraLayers refuses a manifest with a layer besides the five known ones.
+// TestReplaceRefusesExtraLayers refuses a manifest with a layer other than the five known ones.
 func TestReplaceRefusesExtraLayers(t *testing.T) {
 	img, err := mutate.AppendLayers(ocitest.Image(t, ocitest.Header(), ocitest.Contract()), static.NewLayer([]byte("extra"), "application/vnd.chalkos.image.extra.v1"))
 	if err != nil {
@@ -472,8 +474,8 @@ func TestReplaceRefusesExtraLayers(t *testing.T) {
 	}
 }
 
-// TestBuildRefusesDuplicateLayerDigests refuses two layers of the same digest, even of different
-// media types.
+// TestBuildRefusesDuplicateLayerDigests refuses two layers with the same digest, even if their
+// media types differ.
 func TestBuildRefusesDuplicateLayerDigests(t *testing.T) {
 	store, _, uki, bootLoader, contract := smallBlobs(t)
 	dup := ociimage.BytesBlob(ociimage.HashTreeType, []byte("store"))

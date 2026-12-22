@@ -6,8 +6,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
 )
 
-// kubeClient is a client of the location's Kubernetes cluster: a.kube's, which tests set, else
-// one of the kubeconfig.
+// kubeClient returns a client for the location's Kubernetes cluster. It comes from a.kube if a test
+// set that, or else from the kubeconfig.
 func (a *app) kubeClient(l kube.Location) (client.Client, error) {
 	if a.kube != nil {
 		return a.kube(l)

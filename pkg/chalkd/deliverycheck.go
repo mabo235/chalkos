@@ -24,18 +24,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// hookSource is where a hook runs from: the running image, with zero store and system, or the
-// image whose store is mounted at store, whose NixOS system is system, as a staged image's.
+// hookSource is the image whose hooks run. For the running image, store and system are empty. For
+// another image, such as a staged one, store is where its store is mounted and system is its NixOS
+// system.
 type hookSource struct {
 	table         *hook.Table
 	store, system string
 }
 
-// runningHooks is the running image's hooks.
+// runningHooks returns the running image's hooks.
 func (s *Server) runningHooks() hookSource { return hookSource{table: s.HookTable} }
 
-// inPlaceHooks are the running image's hooks for an install in place, which runs in maintenance
-// mode, where chalkd loads no hooks to serve: read from the image's contract directory.
+// inPlaceHooks returns the running image's hooks for an install in place. That install runs in
+// maintenance mode, where chalkd serves no hooks, so they are read from the image's contract
+// directory.
 func (s *Server) inPlaceHooks() (hookSource, error) {
 	if s.HookTable != nil {
 		return s.runningHooks(), nil
@@ -58,8 +60,8 @@ func (s *Server) inPlaceHooks() (hookSource, error) {
 	return hookSource{table: table}, nil
 }
 
-// imageHooks are the hooks of the image whose store st holds, with system its NixOS system; none
-// for an image without a hook table.
+// imageHooks returns the hooks of the image in the store st, whose NixOS system is system. An image
+// without a hook table has none.
 func imageHooks(st imageStore, system string) (hookSource, error) {
 	data, err := st.ReadFile(filepath.Join(system, contract.DefaultDir, hook.TableFile))
 	switch {
@@ -75,11 +77,14 @@ func imageHooks(st imageStore, system string) (hookSource, error) {
 	return hookSource{table: table, store: st.Dir(), system: system}, nil
 }
 
-// checkDelivery runs the delivery check of the image the hooks are of, if it names one, on d, a
-// delivery to the node called node, before the delivery changes anything, and returns the
-// warnings the check gave. A check that denies refuses the delivery as a failed precondition with
-// the check's reason; one that answers RETRY refuses it as busy, with chalkos.dev/DELIVERY_BUSY;
-// one that fails refuses it with chalkos.dev/HOOK_FAILED. The caller holds s.mu.
+// checkDelivery runs the delivery check of the image in src, if it has one, and returns its
+// warnings. It runs before the delivery d to the node called node changes anything. The caller
+// holds s.mu.
+//
+// The check can refuse the delivery in three ways:
+//   - It denies: a failed precondition with the check's reason.
+//   - It answers RETRY: the node is busy, with the reason chalkos.dev/DELIVERY_BUSY.
+//   - It fails: the reason is chalkos.dev/HOOK_FAILED.
 func (s *Server) checkDelivery(ctx context.Context, src hookSource, node string, d hook.Delivery) ([]string, error) {
 	name := ""
 	if src.table != nil {
@@ -136,7 +141,7 @@ func (s *Server) checkDelivery(ctx context.Context, src hookSource, node string,
 	return facts.Warnings, nil
 }
 
-// deliveryArgs is d as a hook's arguments.
+// deliveryArgs converts d to a hook's arguments.
 func deliveryArgs(d hook.Delivery) (*structpb.Struct, error) {
 	b, err := json.Marshal(d)
 	if err != nil {
@@ -149,8 +154,8 @@ func deliveryArgs(d hook.Delivery) (*structpb.Struct, error) {
 	return &args, nil
 }
 
-// deliveryConfig is a config as a delivery check reads it: its version and its documents, redacted;
-// nil for no documents.
+// deliveryConfig returns the version and redacted documents that a delivery check gets. It returns
+// nil if there are no documents.
 func deliveryConfig(version string, docs []config.Document) *hook.DeliveryConfig {
 	if docs == nil {
 		return nil
@@ -158,8 +163,8 @@ func deliveryConfig(version string, docs []config.Document) *hook.DeliveryConfig
 	return &hook.DeliveryConfig{Version: version, Documents: config.Redact(docs).Objects()}
 }
 
-// deliveryMaterials are delivered materials as a delivery check reads them: without their keys and
-// secret values; nil without materials.
+// deliveryMaterials returns the delivered materials for a delivery check, without keys and secret
+// values. It returns nil if there are no materials.
 func deliveryMaterials(ms *nodev1.Materials) *hook.DeliveryMaterials {
 	if ms == nil {
 		return nil
@@ -175,7 +180,8 @@ func deliveryMaterials(ms *nodev1.Materials) *hook.DeliveryMaterials {
 		case "signing-key":
 			_, item.WithKey = publicPEM(m.Current)
 		default:
-			// A named-symmetric-key and a random value are secret values themselves.
+			// A named-symmetric-key and a random value are secrets as a whole, so only their
+			// presence is reported.
 			item.WithKey = true
 		}
 		d.Items[m.Name] = item
@@ -183,7 +189,7 @@ func deliveryMaterials(ms *nodev1.Materials) *hook.DeliveryMaterials {
 	return d
 }
 
-// publicPEM is the certificates of data, PEM, and whether data holds a private key besides.
+// publicPEM returns the certificates in the PEM data and whether it also contains a private key.
 func publicPEM(data []byte) (certs string, key bool) {
 	var b strings.Builder
 	for {
@@ -201,8 +207,8 @@ func publicPEM(data []byte) (certs string, key bool) {
 	}
 }
 
-// cluster is the cluster the node belongs to once a delivery of the trust bundle delivered, nil
-// for none, is applied; empty for a node that trusts no node issuer.
+// cluster returns the node's cluster after the trust bundle delivered is applied. delivered is nil
+// if the delivery has none. The result is empty for a node that trusts no node issuer.
 func (s *Server) cluster(delivered *nodev1.TrustBundle) string {
 	switch {
 	case delivered != nil:
@@ -213,7 +219,7 @@ func (s *Server) cluster(delivered *nodev1.TrustBundle) string {
 	return ""
 }
 
-// heldTrust is what the node trusts now, as a delivery check reads it.
+// heldTrust returns the node's current trust in the form a delivery check gets.
 func (s *Server) heldTrust() hook.DeliveryTrust {
 	if s.Certificate == nil {
 		return hook.DeliveryTrust{}

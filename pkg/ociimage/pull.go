@@ -15,74 +15,74 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imagepart"
 )
 
-// manifestTimeout bounds the fetch of a pulled image's manifest and header from all its sources;
-// its layers take as long as their reader reads them, as long as their source sends data.
+// manifestTimeout limits the fetch of a pulled image's manifest and header from all its sources
+// together. The layers have no such limit, as long as their source keeps sending data.
 const manifestTimeout = 2 * time.Minute
 
 // stallTimeout is how long a layer's fetch may wait for data from its source before it is
-// canceled.
+// cancelled.
 var stallTimeout = 2 * time.Minute
 
-// sourceTimeout bounds the fetch of the manifest, the header and, for Contract, the contract
-// layer from one source, after which the next source is asked; manifestTimeout bounds all
-// sources together.
+// sourceTimeout limits the fetch of the manifest, the header and, for Contract, the contract layer
+// from one source. After that the next source is tried. manifestTimeout limits all sources
+// together.
 var sourceTimeout = 30 * time.Second
 
-// Part is a layer an image is pulled for: its media type, and the part of the image it holds.
+// Part is a layer to pull: its media type and the part of the image it contains.
 type Part struct {
 	MediaType types.MediaType
 	imagepart.Part
 }
 
-// Pull reads the parts of the chalkos image a reference names by digest as one stream, one part
-// after the other, as an install or an upgrade reads a streamed image. Every error names the
-// reference.
+// Pull reads the parts of a chalkos image, given by digest, as one stream. The parts follow each
+// other as in an image streamed for an install or an upgrade. Every error names the reference.
 //
-//   - The first read fetches the manifest and the header. Contract fetches them up front, with
-//     the contract layer, as an install needs it before it reads a part. Either refuses an image
-//     of another header, or without a layer of each part's media type, size and SHA-256.
-//   - The image comes from the first source that serves the manifest, the header and, for
-//     Contract, the contract layer: the mirrors in order, then the registry. A source that cannot
-//     be reached, answers 401, 403, 404, 429 or 5xx, or gives no answer within sourceTimeout is
-//     passed over. Other errors, such as a digest mismatch, fail the pull.
-//   - A layer is fetched once the one before it is read to its end, starting at the source of the
-//     manifest and passing over sources as the manifest does. It ends after exactly its part's
-//     size, once go-containerregistry checked its digest.
-//   - A layer's fetch is canceled when its source sends no data for stallTimeout. While the layer
-//     is being opened, that passes the source over.
+//   - The first read fetches the manifest and the header. Contract fetches them earlier, together
+//     with the contract layer, for an install that needs the contract before it reads a part. Both
+//     refuse an image with another header, or without a layer that has the media type, size and
+//     SHA-256 of each part.
+//   - The image comes from the first source that serves the manifest, the header and, for Contract,
+//     the contract layer. The mirrors are tried in order, then the registry. A source is skipped if
+//     it cannot be reached, answers 401, 403, 404, 429 or 5xx, or gives no answer within
+//     sourceTimeout. Other errors, such as a digest mismatch, fail the pull.
+//   - A layer is fetched once the previous one has been read to its end. The fetch starts at the
+//     source of the manifest and skips sources by the same rules. The layer ends after exactly its
+//     part's size, once go-containerregistry has checked its digest.
+//   - A layer's fetch is cancelled if its source sends no data for stallTimeout. If this happens
+//     while the layer is being opened, the next source is tried.
 type Pull struct {
 	ctx context.Context
 	ref name.Digest
-	// sources are where the image is fetched from, in order; src is the one that served the
-	// manifest, where each layer's fetch starts.
+	// sources are where the image is fetched from, in order. src is the index of the one that
+	// served the manifest; each layer's fetch starts there.
 	sources []source
 	src     int
 	want    Header
 	parts   []Part
-	// next is the part read next; checked is set once the manifest was checked.
+	// next is the index of the part to read next. checked is set once the manifest was checked.
 	next    int
 	checked bool
 	// cur is the layer being read; nil between layers.
 	cur *pullLayer
-	// err is the error a read failed with, which every later read returns.
+	// err is the error of a failed read. Every later read returns it.
 	err error
 }
 
 // pullLayer is the fetch of one layer of a Pull.
 type pullLayer struct {
 	rc io.ReadCloser
-	// left is the number of bytes of the layer's part not read yet.
+	// left is how many bytes of the layer's part have not been read yet.
 	left int64
-	// ctx is the fetch's context; cancel cancels it with a cause, and stall does, with stalled,
-	// once the source sent no data for stallTimeout.
+	// ctx is the fetch's context and cancel cancels it with a cause. stall cancels it with the
+	// cause stalled once the source has sent no data for stallTimeout.
 	ctx     context.Context
 	cancel  context.CancelCauseFunc
 	stall   *time.Timer
 	stalled error
 }
 
-// NewPull is the Pull of the parts of the image at ref, which must name a manifest by digest,
-// from the sources in order. ctx bounds every fetch.
+// NewPull returns a Pull of the given parts of the image at ref, from the sources in order. ref
+// must name a manifest by digest. ctx applies to every fetch.
 func NewPull(ctx context.Context, ref string, sources []Source, want Header, parts []Part) (*Pull, error) {
 	d, err := name.NewDigest(ref, name.StrictValidation)
 	if err != nil {
@@ -113,7 +113,7 @@ func (p *Pull) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// read is Read without the error of an earlier read.
+// read is Read without the check for an earlier error.
 func (p *Pull) read(b []byte) (int, error) {
 	if p.cur == nil {
 		if p.next == len(p.parts) {
@@ -154,11 +154,11 @@ func (p *Pull) read(b []byte) (int, error) {
 	return n, nil
 }
 
-// errTooLong is the error of a layer longer than its part.
+// errTooLong means that a layer is longer than its part.
 var errTooLong = errors.New("the layer is longer than its part")
 
-// end reads the layer past the bytes of its part and returns io.EOF if it ends there,
-// which go-containerregistry returns only once the layer's digest matched.
+// end checks that the layer ends after the bytes of its part and then returns io.EOF.
+// go-containerregistry returns io.EOF only once the layer's digest matched.
 func (l *pullLayer) end() error {
 	var one [1]byte
 	for {
@@ -172,8 +172,8 @@ func (l *pullLayer) end() error {
 	}
 }
 
-// Skip passes over the next n bytes. The parts not opened yet that n spans whole are passed over
-// without being fetched; the rest is read and dropped.
+// Skip skips the next n bytes. Parts that are skipped completely and not opened yet are not
+// fetched. The rest is read and discarded.
 func (p *Pull) Skip(n int64) error {
 	for p.cur == nil && p.next < len(p.parts) && p.parts[p.next].Size <= n {
 		n -= p.parts[p.next].Size
@@ -196,8 +196,8 @@ func (p *Pull) Close() error {
 	return err
 }
 
-// open checks the image once and opens the layer of the next part, whose fetch is canceled once
-// its source sends no data for stallTimeout.
+// open checks the image, the first time only, and opens the layer of the next part. The layer's
+// fetch is cancelled once its source sends no data for stallTimeout.
 func (p *Pull) open() error {
 	if !p.checked {
 		if err := p.image(nil); err != nil {
@@ -238,9 +238,10 @@ func (p *Pull) open() error {
 	return fmt.Errorf("pull %s: no source to pull from", p.ref)
 }
 
-// image fetches the manifest and the header from the first source that serves them and refuses
-// them unless they match p.want and p.parts, passing over sources as Pull describes. use, when
-// set, reads more of the image within that source's timeout. The layers then start at that source.
+// image fetches the manifest and the header from the first source that serves them, and refuses
+// them unless they match p.want and p.parts. It skips sources as described for Pull. If use is set,
+// it reads more of the image within that source's timeout. The layers are then fetched from that
+// source first.
 func (p *Pull) image(use func(v1.Image) error) error {
 	ctx, cancel := context.WithTimeout(p.ctx, manifestTimeout)
 	defer cancel()
@@ -307,9 +308,9 @@ func (p *Pull) imageFrom(ctx context.Context, s source, use func(v1.Image) error
 	return use(img)
 }
 
-// Contract checks the image as the first read does and reads its contract layer as the disk
-// format reads it, refusing metadata.json of another image and a contract without repart
-// definitions. Reads after it fetch the manifest no more.
+// Contract checks the image like the first read and reads its contract layer in the disk format. It
+// refuses a metadata.json that describes another image and a contract without repart definitions.
+// Later reads do not fetch the manifest again.
 func (p *Pull) Contract() (Contract, error) {
 	var c Contract
 	err := p.image(func(img v1.Image) (err error) {

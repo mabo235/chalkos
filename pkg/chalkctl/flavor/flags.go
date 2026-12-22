@@ -11,17 +11,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 )
 
-// ClusterFlags name the cluster files and the cluster a command operates.
+// ClusterFlags select the cluster files and the cluster a command operates on.
 type ClusterFlags struct {
-	// File is --file: a cluster file or a folder of them; empty for the context's, else the
-	// default file, when it exists. chalkctl fills it from the context in effect before the
-	// command runs.
+	// File is --file: a cluster file or a folder of them. If it is empty, the default file is used
+	// when it exists. chalkctl fills it from the context in effect before the command runs.
 	File string
-	// Cluster is -c/--cluster, the cluster the command runs on; empty takes the context's, unless
-	// --file is given, else the cluster files' only Cluster (of Flavor, when set).
+	// Cluster is -c/--cluster, the cluster the command runs on. If it is empty, the context's
+	// cluster is used, unless --file is given. Otherwise the cluster files must have only one
+	// Cluster (of Flavor, when set).
 	Cluster string
-	// Flavor, set by a flavor's commands, narrows the clusters a command without --cluster picks
-	// from to those of the flavor.
+	// Flavor limits the clusters a command without --cluster picks from to those of this flavor.
+	// The flavor's own commands set it.
 	Flavor string
 }
 
@@ -33,13 +33,13 @@ func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
 
 // SecretsFlags say where the secrets file is and how to decrypt it.
 type SecretsFlags struct {
-	// Path is --secrets, - for standard input.
+	// Path is --secrets. "-" means standard input.
 	Path string
-	// Identities are --identity, the files of age identities that decrypt the secrets file and age
-	// sources.
+	// Identities are the values of --identity: files with age identities that decrypt the secrets
+	// file and age sources.
 	Identities []string
-	// Cluster are the same command's cluster flags, whose Cluster names the secrets file when
-	// --secrets does not; nil for a command without cluster files.
+	// Cluster points to the cluster flags of the same command. Without --secrets, the secrets file
+	// comes from that Cluster's document. It is nil for a command without cluster files.
 	Cluster *ClusterFlags
 }
 
@@ -60,17 +60,18 @@ type NodeFlags struct {
 	Secrets SecretsFlags
 	// Address is --address.
 	Address Addresses
-	// Client is --client, the client file of a command that a client file may run.
+	// Client is --client, for commands that can run with a client file.
 	Client string
-	// RunsDir is --runs-dir, where the cluster's run lock and record are, of a command that
-	// changes nodes or reads the record.
+	// RunsDir is --runs-dir, the directory of the cluster's run lock and record. Commands that
+	// change nodes or read the record have it.
 	RunsDir string
-	// TakeOver is --take-over: run a cluster whose run record says the chalkos controller runs it.
+	// TakeOver is --take-over. It allows running a cluster even though its run record says the
+	// chalkos controller runs it.
 	TakeOver bool
 }
 
-// Register registers --file, --cluster, the secrets file's flags and --address, of a command
-// that needs the secrets file.
+// Register registers the flags of a command that needs the secrets file: --file, --cluster, the
+// secrets file's flags and --address.
 func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 	f.ClusterFlags.Register(fs)
 	f.Secrets.Cluster = &f.ClusterFlags
@@ -78,37 +79,38 @@ func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 	fs.Var(&f.Address, "address", "address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated (default each node's address in the cluster files)")
 }
 
-// RegisterClient registers the flags of a command that a client file may run: those of Register
-// and --client.
+// RegisterClient registers the flags of a command that can run with a client file: those of
+// Register and --client.
 func (f *NodeFlags) RegisterClient(fs *pflag.FlagSet) {
 	f.Register(fs)
 	fs.StringVar(&f.Client, "client", "", "client file to authenticate with instead of the secrets file (default the context's credentials, unless --secrets is given)")
 }
 
-// RunsDirEnv names the environment variable that gives --runs-dir's default.
+// RunsDirEnv is the environment variable with the default of --runs-dir.
 const RunsDirEnv = "CHALKOSRUNSDIR"
 
-// RegisterRunsDir registers --runs-dir alone, of a command that reads or writes the cluster's run
-// record without running the cluster, as chalkctl cluster import does.
+// RegisterRunsDir registers only --runs-dir. It is for commands that read or write the cluster's
+// run record without running the cluster, such as chalkctl cluster import.
 func (f *NodeFlags) RegisterRunsDir(fs *pflag.FlagSet) {
 	fs.StringVar(&f.RunsDir, "runs-dir", "", "directory of the cluster's run lock and run record (default $"+RunsDirEnv+", else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs)")
 }
 
-// RegisterRuns registers --runs-dir and --take-over, of a command that changes nodes, and so
-// takes the cluster's run lock and a fencing token, or that reads the cluster's run record.
+// RegisterRuns registers --runs-dir and --take-over. It is for commands that read the cluster's run
+// record, or that change nodes and therefore take the run lock and a fencing token.
 func (f *NodeFlags) RegisterRuns(fs *pflag.FlagSet) {
 	f.RegisterRunsDir(fs)
 	fs.BoolVar(&f.TakeOver, "take-over", false, "run the cluster although its run record says the chalkos controller runs it, as when the controller's cluster is down; the controller is not told")
 }
 
-// Addresses are the values of --address, which may be repeated: ADDR, host or host:port, is the
-// address of the one node the command reaches, and NODE=ADDR that of any node of the cluster. No
-// host or host:port holds "=". Of two values for one node, the later counts.
+// Addresses are the values of --address, which may be repeated. A bare ADDR, a host or host:port,
+// is the address of the one node the command reaches. NODE=ADDR gives the address of any node of
+// the cluster. This is unambiguous because a host never contains "=". The last value for a node
+// wins.
 type Addresses struct{ values []string }
 
 func (a *Addresses) String() string { return strings.Join(a.values, ",") }
 
-// Type names the value for pflag, which help shows.
+// Type returns the value's form for pflag, which shows it in the help.
 func (a *Addresses) Type() string { return "[NODE=]ADDR" }
 
 func (a *Addresses) Set(v string) error {
@@ -123,10 +125,10 @@ func (a *Addresses) Set(v string) error {
 	return nil
 }
 
-// Values are the values given, in order.
+// Values returns the given values in order.
 func (a Addresses) Values() []string { return a.values }
 
-// Bare is the last ADDR given without a node; empty when there is none.
+// Bare returns the last ADDR given without a node, or an empty string.
 func (a Addresses) Bare() string {
 	for _, v := range slices.Backward(a.values) {
 		if !strings.Contains(v, "=") {
@@ -136,13 +138,13 @@ func (a Addresses) Bare() string {
 	return ""
 }
 
-// Named reports whether a NODE=ADDR is among the values.
+// Named reports whether any value has the form NODE=ADDR.
 func (a Addresses) Named() bool {
 	return slices.ContainsFunc(a.values, func(v string) bool { return strings.Contains(v, "=") })
 }
 
-// Resolve gives the addresses by node. A bare ADDR is the address of one, the node the command
-// reaches; one is empty for a command that reaches several nodes, which refuses a bare ADDR.
+// Resolve returns the addresses by node. one is the node a bare ADDR belongs to. For a command that
+// reaches several nodes it is empty, and a bare ADDR is then an error.
 func (a Addresses) Resolve(one string) (map[string]string, error) {
 	addresses := map[string]string{}
 	for _, v := range a.values {

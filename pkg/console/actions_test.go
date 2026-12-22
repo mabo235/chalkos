@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// The actions open with a; one that does not apply is greyed out with the reason.
+// The key a opens the actions. An unavailable action is greyed out with the reason.
 func TestActionsMenu(t *testing.T) {
 	c := consoletest.Normal()
 	c.StatusResp.Boot.Previous = nil
@@ -28,7 +28,7 @@ func TestActionsMenu(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// An action asks first and names what it does; y alone confirms it.
+// An action says what it does and asks for confirmation. Only y confirms it.
 func TestActionConfirmation(t *testing.T) {
 	o := consoletest.Options()
 	o.Actions = true
@@ -57,7 +57,7 @@ func TestActionResult(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// With the actions off in the image, a says so and nothing opens.
+// If the image turns the actions off, the key a shows a note and opens nothing.
 func TestActionsOff(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "healthy")
@@ -66,7 +66,7 @@ func TestActionsOff(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// An action that fails says why.
+// A failed action shows its error.
 func TestActionError(t *testing.T) {
 	c := consoletest.Normal()
 	c.ActionErr = connect.NewError(connect.CodePermissionDenied, "the image turns the console's actions off")
@@ -81,7 +81,7 @@ func TestActionError(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// Enter steps back from the confirmation: y alone confirms.
+// Enter goes back from the confirmation, because only y confirms.
 func TestActionEnterDoesNotConfirm(t *testing.T) {
 	c := consoletest.Normal()
 	o := consoletest.Options()
@@ -99,7 +99,7 @@ func TestActionEnterDoesNotConfirm(t *testing.T) {
 	}
 }
 
-// While an action runs, the menu stays closed, so a second action waits for the first.
+// The menu cannot be opened while an action runs, so only one runs at a time.
 func TestActionRunsAlone(t *testing.T) {
 	c := consoletest.Normal()
 	c.ActionBlock = make(chan struct{})
@@ -121,8 +121,8 @@ func TestActionRunsAlone(t *testing.T) {
 	}
 }
 
-// A confirmed rollback acts on the node as last read, which may have changed since the action was
-// picked.
+// A confirmed rollback uses the node's last known state, which may have changed since the action
+// was picked.
 func TestActionReadsTheTargetWhenConfirmed(t *testing.T) {
 	c := consoletest.Normal()
 	o := consoletest.Options()
@@ -134,7 +134,7 @@ func TestActionReadsTheTargetWhenConfirmed(t *testing.T) {
 	consoletest.Press(tm, "c")
 	consoletest.WaitFor(t, tm, "to 1b2c3d4e5f60?")
 	c.Set(func(c *consoletest.Client) {
-		// The console holds the status it read, so the node reports a new one.
+		// The console keeps the status it read, so change a copy.
 		s := proto.Clone(c.StatusResp).(*nodev1.StatusResponse)
 		s.PreviousConfigVersion = "99aa99aa99aa"
 		c.StatusResp = s
@@ -147,7 +147,7 @@ func TestActionReadsTheTargetWhenConfirmed(t *testing.T) {
 	}
 }
 
-// An error of many lines stays on its one line, below the header.
+// An error of several lines is shown on a single line below the header.
 func TestActionErrorOfManyLines(t *testing.T) {
 	c := consoletest.Normal()
 	c.ActionErr = errors.New("first line\nsecond line\nthird line")
@@ -165,8 +165,8 @@ func TestActionErrorOfManyLines(t *testing.T) {
 	}
 }
 
-// The console clears the node's fence after it names the fence; a node that holds none, and can
-// read that, has nothing to clear.
+// The confirmation names the fence, and then the console clears it. If the node has no fence, there
+// is nothing to clear.
 func TestActionClearFence(t *testing.T) {
 	c := consoletest.Normal()
 	c.StatusResp.Fence = &nodev1.Fence{Cluster: "lab", Generation: 43, Executor: "chalkctl/alice@x1"}
@@ -184,7 +184,7 @@ func TestActionClearFence(t *testing.T) {
 	}
 }
 
-// A fence the node cannot read is cleared too.
+// A fence that the node cannot read can be cleared too.
 func TestActionClearUnreadableFence(t *testing.T) {
 	c := consoletest.Normal()
 	c.StatusResp.Errors = []*nodev1.SectionError{{Section: "fence", Message: "read the fence: unexpected end of JSON input"}}

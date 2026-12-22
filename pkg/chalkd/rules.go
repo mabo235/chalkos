@@ -10,10 +10,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// factsFor is the loader of the facts of one delivery to the running image, or of an install, by
-// the facts the running image declares. Commands read next and old as rules see them, and the
-// fallback secret when they declare it. An image that does not run gets the facts it declares
-// itself, from stagedFacts.
+// factsFor returns a loader for the facts the running image declares, for one delivery to that
+// image or for an install. Commands get next and old in the form the rules see them, and the
+// fallback secret if they declare it. An image that is not running has its own facts, see
+// stagedFacts.
 func (s *Server) factsFor(ctx context.Context, next, old config.Redacted, secret string) *facts.Loader {
 	run := s.Facts
 	if run == nil {
@@ -25,8 +25,8 @@ func (s *Server) factsFor(ctx context.Context, next, old config.Redacted, secret
 	return l
 }
 
-// jsonValue is v as a fact read from JSON holds it, for a fact that stands in for a file, such as
-// the storage a change is yet to make.
+// jsonValue converts v to the form a fact read from JSON has. It is for facts that replace a file,
+// such as the storage after a change that is not made yet.
 func jsonValue(v any) any {
 	data, err := json.Marshal(v)
 	if err != nil {

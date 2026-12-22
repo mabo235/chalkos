@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// URL names the endpoint's host when it has one, else its first address, at the port the
-// reference names.
+// URL uses the endpoint's host if it has one, else its first address, and the port from the
+// reference.
 func TestEndpointURL(t *testing.T) {
 	addrs := []netip.Addr{netip.MustParseAddr("192.168.1.10")}
 	ports := []Port{{"apiserver", 6443}}

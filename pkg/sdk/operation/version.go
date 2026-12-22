@@ -11,19 +11,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// MaterialVersion is what a run read of one managed material: the SHA-256 fingerprint of the
-// value it issues or signs with, and those of the values trusted for it, sorted. An x509-ca's
-// fingerprint is that of its certificate's DER, a signing key's that of its public key's PKIX
-// DER. Fingerprints are "sha256:" and 12 hex digits, as the trail shows credentials. A version
-// holds public values alone, so it may go into a status or a file beside the run record.
+// MaterialVersion records which values of a managed material a run read. Issuer is the fingerprint
+// of the value it issues or signs with. Trust has the fingerprints of the trusted values, sorted.
+//
+// A fingerprint is "sha256:" and the first 12 hex digits of a SHA-256. It covers the DER
+// certificate of an x509-ca, or the PKIX DER public key of a signing key. Both are public, so a
+// MaterialVersion may go into a status or a file beside the run record.
 type MaterialVersion struct {
 	Name   string   `json:"name"`
 	Issuer string   `json:"issuer"`
 	Trust  []string `json:"trust"`
 }
 
-// Versions are the versions of the materials named as a run on s reads them now, in name order:
-// Issuer is the value clustersecrets.PublicValues issues from, Trust those it trusts.
+// Versions returns the current versions of the named materials in s, sorted by name. Issuer and
+// Trust are the issuing and trusted values of clustersecrets.PublicValues.
 func Versions(s clustersecrets.Secrets, names []string) ([]MaterialVersion, error) {
 	sorted := slices.Compact(slices.Sorted(slices.Values(names)))
 	out := make([]MaterialVersion, 0, len(sorted))
@@ -50,9 +51,8 @@ func Versions(s clustersecrets.Secrets, names []string) ([]MaterialVersion, erro
 	return out, nil
 }
 
-// Changed are the names of the materials whose versions in recorded differ from those in now; a
-// recorded material that now lacks counts as changed. A material of now that recorded lacks is
-// none of the output's and does not count.
+// Changed returns the names of the materials in recorded whose version differs in now or is missing
+// there. A material that is only in now is ignored, because the output does not derive from it.
 func Changed(recorded, now []MaterialVersion) []string {
 	var changed []string
 	for _, r := range recorded {
@@ -65,8 +65,8 @@ func Changed(recorded, now []MaterialVersion) []string {
 	return changed
 }
 
-// fingerprint is a public value's short fingerprint: "sha256:" and the first 12 hex digits of
-// the SHA-256 of a certificate's DER or of a public key's PKIX DER.
+// fingerprint returns the short fingerprint of a public value: "sha256:" and the first 12 hex
+// digits of the SHA-256. The hash covers a certificate's DER or a public key's PKIX DER.
 func fingerprint(v clustersecrets.Value) (string, error) {
 	block, _ := pem.Decode([]byte(cmp.Or(v.Certificate, v.PublicKey)))
 	if block == nil {

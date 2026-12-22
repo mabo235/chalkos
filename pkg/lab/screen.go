@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 )
 
-// Screen is what a VM's display shows: its size and its pixels, three bytes of RGB each, row by
-// row from the top left.
+// Screen is the content of a VM's display: its size and its pixels, with three bytes of RGB each,
+// row by row from the top left.
 type Screen struct {
 	Width, Height int
 	Pix           []byte
@@ -25,7 +25,7 @@ func (s *Screen) at(x, y int) [3]byte {
 	return [3]byte(s.Pix[i : i+3])
 }
 
-// ReadPPM reads a binary PPM of 8-bit samples, as QEMU's screendump writes it.
+// ReadPPM reads a binary PPM with 8-bit samples, the format of QEMU's screendump.
 func ReadPPM(r io.Reader) (*Screen, error) {
 	br := bufio.NewReader(r)
 	var magic string
@@ -47,12 +47,13 @@ func ReadPPM(r io.Reader) (*Screen, error) {
 	return s, nil
 }
 
-// Font is a console font of the PSF2 format, as kbd's fonts are: glyphs of Width by Height
-// pixels, and the character each draws.
+// Font is a console font in PSF2 format, like those of kbd. It has glyphs of Width by Height pixels
+// and the character for each.
 type Font struct {
 	Width, Height int
-	// chars maps a glyph's bitmap, rows of whole bytes, the leftmost pixel in the high bit, to
-	// the character it draws; an ASCII character where the font has one for the bitmap.
+	// chars maps a glyph's bitmap to its character. A bitmap has rows of whole bytes with the
+	// leftmost pixel in the high bit. If a bitmap is used for several characters, the ASCII one is
+	// preferred.
 	chars map[string]rune
 }
 
@@ -98,7 +99,7 @@ func parsePSF(data []byte) (*Font, error) {
 		}
 		entry := table[:i]
 		table = table[i+1:]
-		// Sequences of several characters follow 0xfe; single characters come before.
+		// Sequences of several characters follow 0xfe, after the single characters.
 		if j := bytes.IndexByte(entry, 0xfe); j >= 0 {
 			entry = entry[:j]
 		}
@@ -117,10 +118,11 @@ func parsePSF(data []byte) (*Font, error) {
 	return f, nil
 }
 
-// Text reads the screen as the kernel's console draws it with the font: rows of cells of the
-// font's size from the top left. A cell's most frequent colour is its background and its other
-// pixels draw the glyph, so colours and reverse video read alike. A cell whose pixels no glyph
-// draws, such as one under the cursor, reads as '?'. Each row's trailing spaces are cut.
+// Text returns the text on a screen drawn by the kernel's console with the font. The screen has
+// rows of cells with the size of the font, starting at the top left. The most frequent colour in a
+// cell is its background and all other pixels are the glyph, so colours and reverse video do not
+// matter. A cell that matches no glyph, such as one under the cursor, gives '?'. Trailing spaces
+// are removed from each row.
 func (f *Font) Text(s *Screen) []string {
 	rowBytes := (f.Width + 7) / 8
 	var rows []string
@@ -147,7 +149,7 @@ func (f *Font) Text(s *Screen) []string {
 	return rows
 }
 
-// background is the most frequent colour of the cell at left, top.
+// background returns the most frequent colour of the cell at left, top.
 func background(s *Screen, left, top, w, h int) [3]byte {
 	counts := map[[3]byte]int{}
 	var best [3]byte

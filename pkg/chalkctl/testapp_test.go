@@ -40,38 +40,41 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// testApp is chalkctl with the test cluster's cluster files and a plaintext secrets file in a
+// testApp is a chalkctl with the test cluster's cluster files and a plaintext secrets file in a
 // temporary directory.
 type testApp struct {
 	*app
 	dir string
-	// fleetFile is the test cluster's cluster files in dir.
+	// fleetFile is the path of the test cluster's cluster files in dir.
 	fleetFile string
 	secrets   clustersecrets.Secrets
 	stdout    *bytes.Buffer
 	stderr    *bytes.Buffer
-	// prompts records what chalkctl asked on the terminal; answers are given in order.
+	// prompts records what chalkctl asked on the terminal. answers are the replies, used in order.
 	prompts []string
 	answers []string
-	// wrap, when set, wraps the handler of the nodes startNode serves for each request, as a
-	// network between chalkctl and the node would change the answers. requests are the addresses
-	// the requests came from, by their procedure. mu guards both.
+	// wrap, if set, wraps the handler of each request to a node that startNode serves. Tests use it
+	// to change answers, like a network between chalkctl and the node. requests maps each procedure
+	// to the addresses its requests came from. mu guards both.
 	mu       sync.Mutex
 	wrap     func(http.Handler) http.Handler
 	requests map[string][]string
-	// served holds the certificate each node startNode serves presents, by its address; mu guards
-	// it. renewMaintenanceCertificate replaces one, as a reboot in maintenance mode does.
+	// served maps the address of each node that startNode serves to the certificate it presents. mu
+	// guards it. renewMaintenanceCertificate replaces a certificate, like a reboot in maintenance
+	// mode.
 	served map[string]*atomic.Pointer[tls.Certificate]
 }
 
-// setWrap has the nodes startNode serves wrap their handler with wrap from now on.
+// setWrap sets the wrapper for the handlers of all nodes that startNode serves, including those
+// already started.
 func (ta *testApp) setWrap(wrap func(http.Handler) http.Handler) {
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	ta.wrap = wrap
 }
 
-// remotes are the addresses the requests for the procedure came from, one per request, in order.
+// remotes returns the addresses that requests for the procedure came from, one for each request, in
+// order.
 func (ta *testApp) remotes(procedure string) []string {
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
@@ -83,13 +86,13 @@ func newTestApp(t *testing.T) *testApp {
 	return newTestAppAt(t, time.Now())
 }
 
-// newTestAppAt is newTestApp with secrets generated at now.
+// newTestAppAt is newTestApp with secrets generated at the time now.
 func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	t.Helper()
-	// A developer's $CHALKOSCONTEXT would pick the tests' cluster.
+	// Otherwise a developer's $CHALKOSCONTEXT would choose the cluster for the tests.
 	t.Setenv(contexts.Env, "")
 	dir := t.TempDir()
-	// Age identities are found in the test's home and config directories only.
+	// Make sure that age identities are only found in the test's home and config directories.
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
 	for _, env := range []string{agefile.KeyEnv, agefile.KeyCmdEnv, agefile.KeyFileEnv, agefile.SSHKeyFileEnv, agefile.SSHKeyCmdEnv} {
@@ -104,9 +107,10 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		stdout: ta.stdout,
 		stderr: ta.stderr,
 		home:   dir,
-		// The contexts are the test's own, in an empty config directory.
+		// The test has its own contexts, in a config directory that starts empty.
 		configDir: filepath.Join(dir, "xdg", "chalkos"),
-		// A node admits a token equal to its own only from the executor that sent it.
+		// A node accepts a token equal to its current one only from the executor that sent it, so
+		// the name must be fixed.
 		executor: "chalkctl/test@host#0000",
 	}
 	ta.readSecret = func(_ context.Context, prompt string) ([]byte, error) {
@@ -121,8 +125,8 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	return ta
 }
 
-// setContext writes the context of the name to the test app's config file and makes it the
-// current one.
+// setContext writes the context called name to the test app's config file and makes it the current
+// one.
 func (ta *testApp) setContext(t *testing.T, name string, x contexts.Context) {
 	t.Helper()
 	cfg, err := contexts.Load(ta.configDir)
@@ -172,8 +176,9 @@ func (ta *testApp) saveSecrets(t *testing.T) {
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
 }
 
-// readOnlySecrets copies the test cluster's secrets file into a directory chalkctl can't write, as
-// the Nix store is, so neither the file nor its lock can be created there, and returns its path.
+// readOnlySecrets copies the test cluster's secrets file into a directory that chalkctl cannot
+// write, like the Nix store, and returns the path. Neither the file nor its lock can be created
+// there.
 func readOnlySecrets(t *testing.T, ta *testApp) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
@@ -190,13 +195,13 @@ func readOnlySecrets(t *testing.T, ta *testApp) string {
 	return path
 }
 
-// changeSecrets changes the test cluster's secrets file with change, as another command would.
+// changeSecrets changes the test cluster's secrets file, as if another command had done it.
 func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Secrets) error) {
 	t.Helper()
 	changeSecretsAt(t, filepath.Join(ta.dir, "secrets.json"), change)
 }
 
-// changeSecretsAt has change edit the plaintext secrets file at path.
+// changeSecretsAt applies change to the plaintext secrets file at path.
 func changeSecretsAt(t *testing.T, path string, change func(s *clustersecrets.Secrets) error) {
 	t.Helper()
 	s := readSecretsAt(t, path)
@@ -215,19 +220,19 @@ func (ta *testApp) args(cmd []string, addr string) []string {
 	return append(cmd, "--file", ta.fleetFile, "--address", addr)
 }
 
-// writeNode replaces n1's file with the documents given.
+// writeNode replaces n1's file with the given documents.
 func (ta *testApp) writeNode(t *testing.T, docs ...string) {
 	t.Helper()
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join(docs, "---\n"))
 }
 
-// configVersion is the version of n1's config as the cluster files give it.
+// configVersion returns the version of n1's config in the cluster files.
 func (ta *testApp) configVersion(t *testing.T) string {
 	t.Helper()
 	return fleetVersion(t, ta.fleetFile)
 }
 
-// identity is n1's identity as its config translates on its image in the cluster files.
+// identity returns n1's identity, computed from its config and image in the cluster files.
 func (ta *testApp) identity(t *testing.T) identity.Identity {
 	t.Helper()
 	c, err := ta.loadAt(context.Background(), ta.fleetFile)
@@ -249,8 +254,8 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 	return d.Identity
 }
 
-// startNode serves a chalkd in the mode with the test cluster's cluster CA. In normal mode it
-// serves a node certificate for n1, which names the node to chalkd too.
+// startNode serves s as a node with the test cluster's cluster CA and returns its address. In
+// normal mode the node has a certificate for n1, from which chalkd also takes the node's name.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
 	node := sdktest.Serve(t, s, ta.secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, ta.secrets), "n1", ta.recordingWrap())
@@ -263,9 +268,9 @@ func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	return node.Addr
 }
 
-// recordingWrap wraps the node's handler with one that records the remote address of each
-// request against the procedure it called, which remotes returns, and applies ta.wrap, read anew
-// for each request so a test that calls setWrap after the node started still takes effect.
+// recordingWrap returns a wrapper that records the remote address of each request by procedure, for
+// remotes. It also applies ta.wrap. That is read again for each request, so setWrap also works
+// after the node has started.
 func (ta *testApp) recordingWrap() func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -286,8 +291,8 @@ func (ta *testApp) recordingWrap() func(http.Handler) http.Handler {
 	}
 }
 
-// renewMaintenanceCertificate has the node at addr present a new self-signed certificate, as
-// chalkd makes one when it boots in maintenance mode, and returns its fingerprint.
+// renewMaintenanceCertificate gives the node at addr a new self-signed certificate and returns its
+// fingerprint. chalkd creates such a certificate when it boots in maintenance mode.
 func (ta *testApp) renewMaintenanceCertificate(t *testing.T, addr string) string {
 	t.Helper()
 	cert, err := pki.SelfSigned("chalkd", time.Now())
@@ -304,8 +309,8 @@ func (ta *testApp) renewMaintenanceCertificate(t *testing.T, addr string) string
 	return pki.Fingerprint(pair.Certificate[0])
 }
 
-// installedNode is a normal-mode chalkd whose STATE holds the identity recorded, nil for the test
-// node's current one.
+// installedNode returns a chalkd in normal mode whose STATE has the identity recorded. If recorded
+// is nil, it has the test node's current identity.
 func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, *fakeRunner) {
 	t.Helper()
 	if recorded == nil {
@@ -319,8 +324,8 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 		Run:   r,
 		Host:  storage.Host{SysRoot: filepath.Join(root, "sys"), UdevRoot: filepath.Join(root, "udev"), DevRoot: filepath.Join(root, "dev")},
 	}
-	// The node names its boot, and a reboot starts a new one, though the node stays up: the
-	// error keeps chalkd's change lock freed, as when the node fails to go down.
+	// A reboot gives the node a new boot ID, but the node stays up. The error from StayUp releases
+	// chalkd's change lock, as if the node failed to go down.
 	s.Paths.BootID = filepath.Join(root, "boot_id")
 	var boots atomic.Int64
 	writeFile(t, s.Paths.BootID, "boot-0\n")
@@ -334,9 +339,10 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	s.Loader.Render.Run = outputs.Direct{}
 	s.Loader.SetHostname = func(string) error { return nil }
 	writeFile(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=test-metal\nCHALKOS_PLATFORM=metal\n")
-	// The node runs the image of the root hash abab…, whose slot holds the identity alone.
+	// The node runs the image with the root hash abab…, and that image's slot contains only the
+	// identity.
 	writeFile(t, s.Paths.Cmdline, "init=/x usrhash="+strings.Repeat("ab", 32)+"\n")
-	// The ESP holds the UKI the node booted the image from, uncounted, so its boot is found
+	// The ESP contains the UKI the node booted, without a boot counter. The boot is therefore found
 	// healthy, as after an install.
 	writeFile(t, filepath.Join(s.Paths.ESP, "EFI", "Linux", "chalkos_1.efi"), string(ukitest.UKI(map[string]string{"IMAGE_ID": "chalkos", "IMAGE_VERSION": ""}, "init=/x usrhash="+strings.Repeat("ab", 32))))
 	if err := slot.Write(slotOf(t, s), slot.Stored{Identity: recorded}); err != nil {
@@ -344,7 +350,7 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	}
 	section, _ := json.Marshal(ta.identity(t).Storage)
 	writeFile(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), string(section))
-	// The storage rules compare the config with the section STATE records.
+	// The storage rules compare the config with the section recorded in STATE.
 	sdktest.WriteContract(t, s, imagecontract.FactsFile, `{"recorded": {"file": "`+filepath.Join(s.Paths.StateDir, "storage", "storage.json")+`"}}`)
 	writeFile(t, s.Paths.MountInfo, "41 30 253:1 / /var rw - ext4 /dev/mapper/var rw\n")
 	s.Flavor = imageflavor.None
@@ -352,8 +358,8 @@ func installedNode(t *testing.T, ta *testApp, recorded []byte) (*chalkd.Server, 
 	return s, r
 }
 
-// writeEffects declares the effects of the test image, which the node carries out, as
-// chalkdtest.Effects gives them for the flavor of s's image.
+// writeEffects writes the effects that the test image declares, taken from chalkdtest.Effects. The
+// node carries them out.
 func writeEffects(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	data, err := json.Marshal(chalkdtest.Effects(t))
@@ -363,7 +369,8 @@ func writeEffects(t *testing.T, s *chalkd.Server) {
 	sdktest.WriteContract(t, s, imagecontract.EffectsFile, string(data))
 }
 
-// slotOf is the running image's config slot of a node installedNode made.
+// slotOf returns the directory of the running image's config slot, for a node made by
+// installedNode.
 func slotOf(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
 	dir, err := s.Loader.Slot()
@@ -373,9 +380,10 @@ func slotOf(t *testing.T, s *chalkd.Server) string {
 	return dir
 }
 
-// fakeRunner records the commands run and answers each with nothing, but systemctl's list of
-// failed units with failedUnits, which a test sets before the node serves, and a command with the
-// argument fail with an error. A trial's deadline runs commands besides the requests, so it locks.
+// fakeRunner records the commands it is asked to run and returns no output. There are two
+// exceptions: systemctl's list of failed units returns failedUnits, which a test must set before
+// the node serves, and a command with the argument fail returns an error. It needs a lock because a
+// trial's deadline runs commands concurrently with requests.
 type fakeRunner struct {
 	mu          sync.Mutex
 	calls       []string
@@ -383,7 +391,7 @@ type fakeRunner struct {
 	fail        string
 }
 
-// setFail has the commands with the argument given fail from now on; "" has none fail.
+// setFail makes commands with the given argument fail from now on. With "" no command fails.
 func (f *fakeRunner) setFail(arg string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -404,8 +412,8 @@ func (f *fakeRunner) Exec(_ context.Context, c tool.Cmd) ([]byte, error) {
 	return nil, nil
 }
 
-// changes are the commands the node ran but those of a Status, which reads the failed units and
-// the clock: what a command that takes a fencing token reads, which changes nothing.
+// changes returns the commands the node ran, without those of a Status call, which reads the failed
+// units and the clock. Taking a fencing token calls Status but changes nothing.
 func (f *fakeRunner) changes() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -414,8 +422,7 @@ func (f *fakeRunner) changes() []string {
 	})
 }
 
-// run runs chalkctl's command tree with args, with the test's streams, and returns the error of
-// the command that ran.
+// run runs chalkctl with args and the test's streams, and returns the command's error.
 func (a *app) run(ctx context.Context, args []string) error {
 	a.args = args
 	root := newCommand(a)
@@ -426,14 +433,13 @@ func (a *app) run(ctx context.Context, args []string) error {
 	return root.ExecuteContext(ctx)
 }
 
-// run runs chalkctl's command tree as a.run does, naming the test cluster's secrets file with
-// --secrets, as an operator does, when the command takes one, args name neither a secrets file nor
-// a client file, and the file exists.
+// run is like app.run but adds --secrets with the test cluster's secrets file. It does so only if
+// the command has the flag, the file exists, and args contain neither --secrets nor --client.
 func (ta *testApp) run(ctx context.Context, args []string) error {
 	return ta.app.run(ctx, ta.withSecrets(args))
 }
 
-// withSecrets is args with the test cluster's secrets file named, where run names it.
+// withSecrets returns args with the --secrets flag that run adds, if any.
 func (ta *testApp) withSecrets(args []string) []string {
 	path := filepath.Join(ta.dir, "secrets.json")
 	if _, err := os.Stat(path); err != nil {
@@ -457,12 +463,12 @@ func (ta *testApp) withSecrets(args []string) []string {
 	return append(slices.Clone(args), "--secrets", path)
 }
 
-// anyRotation is the rotation the secrets record.
+// anyRotation returns the rotation recorded in the secrets.
 func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation { return s.Rotation }
 
-// chalktest is chalkctl's plugin of the test images' chalktest flavor, for the tests whose
-// cluster has nodes that act for the others: a node whose name begins with cp is a coordinator,
-// which holds the node issuer, and every node the flavor's Info names is a member.
+// chalktest is chalkctl's plugin for the chalktest flavor of the test images. It is for tests in
+// which some nodes act for the others. A node whose name begins with cp is a coordinator and has
+// the node issuer. Every node that reports this flavor in its Info is a member.
 type chalktest struct{}
 
 func (chalktest) Flavor() sdkflavor.Flavor { return chalktestFlavor{} }
@@ -477,7 +483,7 @@ var (
 
 func (chalktestFlavor) Name() string { return secretstest.Flavor }
 
-// chalktestRole is the role of the node of the name.
+// chalktestRole returns the role of the node called node.
 func chalktestRole(node string) sdkflavor.Role {
 	if strings.HasPrefix(node, "cp") {
 		return sdkflavor.Role{Names: []string{"coordinator"}, Coordinator: true}

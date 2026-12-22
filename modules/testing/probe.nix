@@ -1,6 +1,6 @@
-# Test-only: prints "CHALKTEST key=value" facts to the journal and to the first serial port once
-# the system is up, so chalklab tests can assert on a node that has no shell access, whichever
-# kernel console is last.
+# Test-only: once the system is up, prints "CHALKTEST key=value" facts to the journal and to the
+# first serial port. chalklab tests use them to check a node without shell access. This works no
+# matter which kernel console is the last one.
 { lib, pkgs, ... }:
 let
   probe = pkgs.writeShellApplication {
@@ -15,12 +15,13 @@ let
       systemd
     ];
     text = ''
-      # The tests read the facts on the first serial port. dd, a child of the shell, opens it: a
-      # redirect would have the shell open it, which systemd makes a session leader, so the port
-      # would become the shell's controlling terminal, and the shell's exit would hang it up for
-      # chalkd too. The write blocks while chalkos-serial-log fills the port, so no fact is lost;
-      # QEMU's port always has carrier. A port without a UART fails the write, which the probe
-      # ignores.
+      # The tests read the facts on the first serial port. Write with dd, a child process, and not
+      # with a shell redirect. systemd makes the shell a session leader, so a port it opens would
+      # become its controlling terminal. When the shell exits, the port would then be hung up for
+      # chalkd too.
+      #
+      # The write blocks while chalkos-serial-log fills the port, so no fact is lost. QEMU's port
+      # always has carrier. On a port without a UART the write fails, which the probe ignores.
       fact() {
         echo "CHALKTEST $1=$2"
         echo "CHALKTEST $1=$2" | dd of=/dev/ttyS0 oflag=noctty status=none 2>/dev/null || true
@@ -35,7 +36,8 @@ let
         echo "$n"
       }
 
-      # Volumes other than VAR are only wanted by the boot, so they may still be opening.
+      # The boot only wants volumes other than VAR and does not wait for them, so they may still be
+      # opening.
       wait_for() {
         for _ in $(seq 120); do
           if "$@"; then return 0; fi
@@ -44,13 +46,14 @@ let
         return 1
       }
 
-      # The number of LUKS keyslots: the TPM2 slot plus the fallback once Install enrolled it.
+      # The number of LUKS keyslots: the TPM2 slot and, if Install enrolled one, the fallback.
       keyslots() {
         cryptsetup luksDump "$1" 2>/dev/null | grep -cE '^  [0-9]+: luks2' || true
       }
 
       storage=/state/storage
-      # The partition of a volume: VAR on the boot disk, the others by the PARTUUID repart reported.
+      # The partition of a volume: VAR on the boot disk, the others by the PARTUUID that repart
+      # reported.
       partition() {
         local vol=$1 disk uuid
         if [[ $vol == var ]]; then
@@ -63,7 +66,8 @@ let
       }
 
       fact root_fstype "$(findmnt -n -o FSTYPE /)"
-      # The mount's nosuid, nodev and noexec, in name order, such as nodev,noexec,nosuid.
+      # The mount's options nosuid, nodev and noexec in alphabetical order, such as
+      # nodev,noexec,nosuid.
       flags() {
         findmnt -n -o OPTIONS "$1" | tr ',' '\n' | grep -xE 'nosuid|nodev|noexec' | sort | paste -sd, - || true
       }
@@ -71,13 +75,13 @@ let
       fact run_flags "$(flags /run)"
       fact dev_flags "$(flags /dev)"
       fact devshm_flags "$(flags /dev/shm)"
-      # A whole-item match, so options such as errors=remount-ro do not count as read-only.
+      # Match the whole option, so that errors=remount-ro does not count as read-only.
       fact etc_ro "$(findmnt -n -o OPTIONS /etc | tr ',' '\n' | grep -cx ro || true)"
       fact usr_verity "$(veritysetup status usr 2>/dev/null | awk '$1 == "status:" {print $2}' || true)"
-      # The label of the store's partition names the store the node booted by its root hash.
+      # The label of the store's partition contains the root hash of the store that the node booted.
       store=$(veritysetup status usr 2>/dev/null | awk '$1 == "data" && $2 == "device:" {print $3}' || true)
       fact store_label "$(if [[ -n $store ]]; then lsblk -no PARTLABEL "$store"; fi)"
-      # Its partition number tells the slot: 3 is slot A's store, 5 slot B's.
+      # The partition number shows the slot: 3 is slot A's store, 5 is slot B's.
       fact store_partition "$(if [[ -n $store ]]; then lsblk -no PARTN "$store"; fi)"
       sb=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
       fact secureboot "$(od -An -t u1 -j4 -N1 "$sb" 2>/dev/null | tr -d ' ' || true)"
@@ -117,14 +121,14 @@ let
           fi
         done
       fi
-      # The console takes tty1 once chalkd runs, without restarting; the getty it replaces never
+      # The console starts on tty1 once chalkd runs, without restarts. The getty it replaces never
       # starts.
       wait_for systemctl is-active --quiet chalkos-console.service || true
       fact console_active "$(systemctl is-active chalkos-console.service || true)"
       fact getty_tty1 "$(systemctl is-active getty@tty1.service || true)"
       fact console_restarts "$(systemctl show -p NRestarts --value chalkos-console.service || true)"
-      # systemd-vconsole-setup loads the keymap and the font in the initrd and again in the system,
-      # without a shell; the journal holds what both runs logged.
+      # systemd-vconsole-setup loads the keymap and the font without a shell, in the initrd and
+      # again in the system. The journal has the messages of both runs.
       fact vconsole_active "$(systemctl is-active systemd-vconsole-setup.service || true)"
       fact vconsole_warnings "$(journalctl -b -q -p warning -u systemd-vconsole-setup.service | wc -l)"
       # Tests may hard-reset the VM right after "done", which would drop unflushed counters.

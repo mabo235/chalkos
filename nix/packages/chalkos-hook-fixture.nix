@@ -1,5 +1,5 @@
-# The fixture hook program of test/fixtures/hooks, a hook program of the upgrade image TestUpgrade
-# calls through chalkd.
+# The fixture hook program of test/fixtures/hooks. TestUpgrade calls it through chalkd in the
+# upgrade image.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkos-hook-fixture";

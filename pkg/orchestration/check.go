@@ -19,24 +19,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// Problem is what a check found wrong, at the option path of the place, as
+// Problem is an error found by a check. It starts with the option path of the place, as in
 // "chalkos.orchestration.phases.beforeReboot.gates[0]: …".
 type Problem string
 
-// The bound of an expression's estimated cost, for MaxNodes nodes and lists of 100 elements.
+// checkCostLimit bounds the estimated cost of an expression. The estimate assumes MaxNodes nodes
+// and lists of 100 elements.
 const checkCostLimit = 1_000_000
 
-// defaultMaxNodes is the cluster size cost estimates assume without MaxNodes.
+// defaultMaxNodes is the cluster size that cost estimates assume when MaxNodes is not set.
 const defaultMaxNodes = 100
 
-// listHint is the size cost estimates assume of every list but cluster.nodes.
+// listHint is the size that cost estimates assume for every list except cluster.nodes.
 const listHint = 100
 
-// Check checks the bundle's descriptor against its hook table and the image's declarations of
-// materials, d, nil for an image without them: hook names and effects, the arguments each step
-// gives, done reasons, phases and their settings, roles, flags, changes' order, commands,
-// operations and rotations, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
-// bundle without a descriptor checks its table alone, which Load did.
+// Check checks the bundle's descriptor against its hook table and against decl, the image's
+// declarations of materials. decl is nil for an image without materials.
+//
+// It covers hook names and effects, step arguments, done reasons, phases, roles, flags, the order
+// of changes, commands, operations and rotations. It also checks the type of every expression and
+// its estimated cost for MaxNodes nodes.
+//
+// A bundle without a descriptor has only its hook table, which Load already checked.
 func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	d := b.Descriptor
 	if d == nil {
@@ -70,7 +74,8 @@ func (c *checks) add(path, format string, args ...any) {
 	c.problems = append(c.problems, Problem("chalkos.orchestration."+path+": "+fmt.Sprintf(format, args...)))
 }
 
-// hook is the schema of the hook a step at path names, or nil after adding its problem.
+// hook returns the schema of the hook called name. If the table has no such hook, it adds a problem
+// at path and returns nil.
 func (c *checks) hook(path, name string) *hookv1.HookSchema {
 	_, s, ok := c.b.Hooks.Hook(name)
 	if !ok {
@@ -84,7 +89,7 @@ func (c *checks) hook(path, name string) *hookv1.HookSchema {
 	return s
 }
 
-// read checks that the hook at path reads alone, as hooks of what are.
+// read is like hook and also requires a read hook. what describes such hooks in the problem.
 func (c *checks) read(path, name, what string) *hookv1.HookSchema {
 	s := c.hook(path, name)
 	if s != nil && s.Effect != hookv1.HookSchema_EFFECT_READ {
@@ -111,7 +116,7 @@ func (c *checks) hooks(d *Descriptor) {
 				}
 				if name == "health.cluster" {
 					c.where(at, s)
-					// A run's health has no target of its own.
+					// Cluster health is not about a single node, so there is no target.
 					if s.On.Target {
 						c.add(at+".on", "a cluster health hook runs on.anyOf or on.each")
 					}
@@ -121,8 +126,9 @@ func (c *checks) hooks(d *Descriptor) {
 	}
 }
 
-// status checks the status hooks: read hooks that take no argument they need, whose facts are
-// of the display schema, of the reader role and, for Admin, of the admin role.
+// status checks the status hooks. They must be read hooks without required arguments, and their
+// facts must follow the display schema. The status hook takes the reader role, and the Admin hook
+// takes the admin role.
 func (c *checks) status(s Status) {
 	if s.Admin != "" && s.Hook == "" {
 		c.add("status.admin", "status.admin adds to status.hook, which is not set")
@@ -160,8 +166,9 @@ func (c *checks) phases(d *Descriptor) {
 		switch p.OnTimeout {
 		case "", "fail":
 		case "pause":
-			// A run pauses at a node's safe point, which the holds' phases start at, or with the node
-			// held at its ready gate, once its ready gates outlast their timeout.
+			// beforeReboot and beforeDelivery start at a node's safe point, where a run can pause.
+			// At ready, the run pauses with the node still held, once the gates exceed their
+			// timeout.
 			if slices.Contains(Phases, name) && name != "beforeReboot" && name != "beforeDelivery" && name != "ready" {
 				c.add(at+".onTimeout", "only beforeReboot, beforeDelivery and ready pause on a timeout")
 			}
@@ -193,8 +200,8 @@ func (c *checks) phases(d *Descriptor) {
 	}
 }
 
-// nodeHealth refuses what a node health hook at path cannot have: chalkd calls it on the booting
-// node, before the node knows its cluster, with its arguments alone.
+// nodeHealth refuses fields that a node health hook cannot have. chalkd calls the hook on the
+// booting node, before the node knows its cluster, and passes only its arguments.
 func (c *checks) nodeHealth(path string, s Step) {
 	for field, given := range map[string]bool{
 		"on": !s.On.IsZero(), "when": s.When != "", "completion": s.Completion, "disruptive": s.Disruptive != nil,
@@ -206,8 +213,8 @@ func (c *checks) nodeHealth(path string, s Step) {
 	}
 }
 
-// where refuses a step at path that names no place to run on; a node health hook alone runs on
-// the booting node without one.
+// where refuses a step that does not say where to run. Only node health hooks may omit it, because
+// they run on the booting node.
 func (c *checks) where(path string, s Step) {
 	if s.On.IsZero() {
 		c.add(path+".on", "a step of hook %s runs on.target, on.anyOf or on.each", s.Hook)
@@ -238,8 +245,8 @@ func (c *checks) step(path string, st Step, s *hookv1.HookSchema) {
 	}
 }
 
-// rotations checks each rotation's key against the image's declarations of materials, d, nil for
-// an image without them, its steps' hooks and places, and its finish guards.
+// rotations checks each rotation: its key against the image's declarations d (nil for an image
+// without materials), the hooks and places of its steps, and its finish guards.
 func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
 	for _, name := range slices.Sorted(maps.Keys(desc.Rotations)) {
 		r, at := desc.Rotations[name], "rotations."+name
@@ -287,8 +294,8 @@ func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
 	}
 }
 
-// rotationTarget is what is wrong with a rotation's key: it names a material without a group or
-// a group of the declarations d; empty when it does.
+// rotationTarget returns what is wrong with a rotation's key, or "" if it is valid. The key must be
+// a group in the declarations d, or a material without a group.
 func rotationTarget(name string, d *materials.Declarations) string {
 	var targets []string
 	if d != nil {
@@ -314,8 +321,9 @@ func rotationTarget(name string, d *materials.Declarations) string {
 	return fmt.Sprintf("no material or group %s in the image's secrets.json (it has: %s)", name, strings.Join(targets, ", "))
 }
 
-// bootstrap checks bootstrap and join: they go together, bootstrap's actions name hooks of the
-// table and a place to run, and its done reasons are reasons one of them gives.
+// bootstrap checks bootstrap and join, which must be set together. Each bootstrap action needs a
+// hook of the table and a place to run. Each done reason must be a reason that one of the actions
+// can give.
 func (c *checks) bootstrap(d *Descriptor) {
 	if (d.Bootstrap == nil) != (d.Join == nil) {
 		c.add("bootstrap", "bootstrap and join go together: a cluster bootstrapped on one node joins the others")
@@ -365,7 +373,7 @@ func (c *checks) flags(d *Descriptor) {
 	}
 }
 
-// jsonType names the type of a decoded JSON value as CEL does.
+// jsonType returns the CEL name for the type of a decoded JSON value.
 func jsonType(v any) string {
 	switch v := v.(type) {
 	case bool:
@@ -385,8 +393,8 @@ func jsonType(v any) string {
 	return "map"
 }
 
-// changeReads are the changes each change reads through change.<flavor>.<name>; an expression
-// that does not parse reads none.
+// changeReads returns, for each change, the changes it reads through change.<flavor>.<name>. An
+// expression that does not parse counts as reading none.
 func changeReads(d *Descriptor) (map[string][]string, error) {
 	parser, err := cel.NewEnv()
 	if err != nil {
@@ -416,15 +424,18 @@ func changeReads(d *Descriptor) (map[string][]string, error) {
 	return reads, nil
 }
 
-// configReads says which of a node's configs expressions read the documents of: the running one,
-// which only the admin role may read, or the desired one.
+// configReads says whether expressions read the documents of a node's running config, its desired
+// config or both. Only the admin role may read the running config.
 type configReads struct{ running, desired bool }
 
-// configReadsOf is which configs' documents the checked expression reads: config.documents, by
-// name or by literal index, of a node's running config or of its desired one, or a change's
-// documents, which compare the two. A value that carries a config whole, such as a node, a list
-// of nodes, a change or a config, counts as read where it leaves the expression: as its value, as
-// a hook's argument is, or compared with ==, != or in. config.version comes from a node's status.
+// configReadsOf returns which configs' documents the checked expression reads. It counts
+// config.documents, selected by name or by literal index. The documents of a change count as a read
+// of the running config.
+//
+// A value that contains a whole config, such as a node, a list of nodes, a change or a config, also
+// counts when it leaves the expression. That is the case for the expression's result, such as a
+// hook's argument, and for operands of ==, != and in. config.version does not count, because it
+// comes from a node's status.
 func configReadsOf(a *celast.AST) configReads {
 	var reads configReads
 	whole := func(e celast.Expr) {
@@ -454,13 +465,14 @@ func configReadsOf(a *celast.AST) configReads {
 	return reads
 }
 
-// namesOf are the variables the expression names: its identifiers, a qualified one by its first
-// name, and those its references resolve to. A comprehension's own variables and accumulator are
-// among them, which costs nothing.
+// namesOf returns the variables the expression uses: its identifiers, and the names its references
+// resolve to. Only the first part of a qualified name counts. The result may also include a
+// comprehension's own variables and accumulator, which does no harm.
 func namesOf(a *celast.AST) map[string]bool {
 	names := map[string]bool{}
 	add := func(name string) {
-		// A global a comprehension's variable shadows keeps its leading dot: .node.name.
+		// A global that is shadowed by a comprehension's variable is written with a leading dot, as
+		// in .node.name.
 		first, _, _ := strings.Cut(strings.TrimPrefix(name, "."), ".")
 		names[first] = true
 	}
@@ -477,9 +489,10 @@ func namesOf(a *celast.AST) map[string]bool {
 	return names
 }
 
-// carries is which configs a value of type t, the value of e, carries whole: a config or a state
-// the desired one when e names it so, else the running one; a node, a cluster, an after or a
-// change both; a list or a map those of its values.
+// carries returns which configs a value contains as a whole. t is its type, and e is the expression
+// it comes from. A config or state counts as the desired one if e selects "desired", and otherwise
+// as the running one. A node, a cluster, an after or a change contains both. A list or map contains
+// what its values contain.
 func carries(t *types.Type, e celast.Expr) configReads {
 	switch t.Kind() {
 	case types.ListKind:
@@ -506,7 +519,7 @@ func carries(t *types.Type, e celast.Expr) configReads {
 	return configReads{}
 }
 
-// add counts a read of the desired config, or else the running one.
+// add records a read of the desired config if desired is true, and of the running config otherwise.
 func (r *configReads) add(desired bool) {
 	if desired {
 		r.desired = true
@@ -515,8 +528,8 @@ func (r *configReads) add(desired bool) {
 	}
 }
 
-// fieldOf is the field e reads and the expression it reads it of: a select, or an index with a
-// literal key.
+// fieldOf returns the field that e reads and the expression it reads it from. e is either a select
+// or an index with a literal key.
 func fieldOf(e celast.Expr) (string, celast.Expr, bool) {
 	switch e.Kind() {
 	case celast.SelectKind:
@@ -532,11 +545,11 @@ func fieldOf(e celast.Expr) (string, celast.Expr, bool) {
 	return "", nil, false
 }
 
-// desired reports whether e names a node's desired image and config: node.desired, or desired
-// in changes.
+// desired reports whether e refers to a node's desired image and config: node.desired, or the
+// variable desired in changes.
 func desired(e celast.Expr) bool { return named(e, "desired") }
 
-// named reports whether e is the variable called name, or a field of that name, by select or by
+// named reports whether e is the variable called name, or reads a field of that name by select or
 // literal index.
 func named(e celast.Expr, name string) bool {
 	if e == nil {
@@ -549,8 +562,9 @@ func named(e celast.Expr, name string) bool {
 	return ok && field == name
 }
 
-// changeOrder are the descriptor's changes in the order they are evaluated: each after the
-// changes it reads, else by name. Changes that read each other, which the check refuses, come last.
+// changeOrder returns the descriptor's changes in evaluation order. A change comes after the
+// changes it reads, and otherwise the order is by name. Changes that read each other come last; the
+// check refuses them.
 func changeOrder(d *Descriptor) ([]string, error) {
 	reads, err := changeReads(d)
 	if err != nil {
@@ -686,8 +700,8 @@ func (c *checks) expressions(d *Descriptor) {
 	}
 }
 
-// argType is the JSON Schema types of the argument arg of hook, false when the hook or its
-// argument is unknown, which other checks report, or the schema names no type.
+// argType returns the JSON Schema types of a hook's argument. It returns false if the schema gives
+// no type, or if the hook or argument is unknown, which other checks report.
 func (c *checks) argType(hook, arg string) ([]string, bool) {
 	_, s, ok := c.b.Hooks.Hook(hook)
 	if !ok {

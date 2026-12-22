@@ -1,5 +1,6 @@
-# chalkos-console, the console on a machine's screen. Every image with chalkos.console.enable
-# carries it, so it is statically linked and stripped, and takes only the packages it imports.
+# chalkos-console, the console on a machine's screen. It is part of every image with
+# chalkos.console.enable, so it is statically linked and stripped, and its source only has the
+# packages it imports.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkos-console";

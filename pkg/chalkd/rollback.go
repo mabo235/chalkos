@@ -22,12 +22,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// RollbackConfig delivers the running image's previous config again. Like ApplyConfig it waits for
-// no upgrade, which writes config slots too. During a trial it takes only the config from before
-// the trial and ends the trial; a slot that runs that config already, as a failed rollback at the
-// deadline leaves it, gets it delivered again, which finishes that rollback. With a trial record
-// that cannot be read, it rolls back to the version asked for, or delivers it again when the slot
-// runs it already, and then removes the record.
+// RollbackConfig delivers the running image's previous config again. Like ApplyConfig, it is
+// refused during an upgrade, because an upgrade writes config slots too.
+//
+// During a trial, it accepts only the config from before the trial, and ends the trial. If a failed
+// rollback at the deadline already wrote that config to the slot, the config is delivered again to
+// finish that rollback.
+//
+// If the trial's record cannot be read, RollbackConfig rolls back to the requested version, or
+// delivers it again if the slot already has it. It then removes the record.
 func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
 	version := req.Version
 	if version == "" {
@@ -46,10 +49,10 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 	}
 	r, open, err := readTrial(s.Paths.StateDir)
 	if err != nil {
-		// A record that cannot be read refuses every other change, and a rollback is where every
-		// trial may end, so it goes once the config is rolled back. A slot that runs the version
-		// asked for already, as a rollback at the deadline that failed after it wrote the slot
-		// leaves it, has it delivered again, which finishes that rollback.
+		// An unreadable record makes the node refuse every other change. A rollback can end any
+		// trial, so it removes the record after the config was rolled back. If the slot already has
+		// the requested version, a rollback at the deadline failed after it wrote the slot.
+		// Delivering the config again finishes it.
 		log.Printf("read the record of the config's trial: %v; removing it once the config is rolled back", err)
 		resp, err := s.rollbackOrRedeliver(ctx, version)
 		if err != nil {
@@ -58,8 +61,8 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 		return s.endTrialRolledBack(resp, "every change is refused until a rollback removes it"), nil
 	}
 	if !open {
-		// The console's rollback, which needs no admin, returns the running image alone: the
-		// staged image's slot and the pending config are written by admins' deliveries.
+		// A rollback on the console needs no admin, so it changes only the running image. Only an
+		// admin's delivery may write the staged image's slot or the pending config.
 		how := storedRollback
 		if onConsole(ctx) {
 			how = storedPlain
@@ -86,8 +89,8 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 	return s.endTrialRolledBack(resp, "Status shows the trial until the next delivery, upgrade or image rollback, the trial's deadline or chalkd's next start removes the record"), nil
 }
 
-// rollbackOrRedeliver rolls the config back to version, or delivers it again when the running
-// image's slot runs it already. The caller holds s.mu and s.upgrading.
+// rollbackOrRedeliver rolls the config back to version, or delivers it again if the running image's
+// slot already has it. The caller holds s.mu and s.upgrading.
 func (s *Server) rollbackOrRedeliver(ctx context.Context, version string) (*nodev1.ApplyConfigResponse, error) {
 	if _, running, err := s.runningVersion(); err == nil && running == version {
 		log.Printf("the node runs config %s already; delivering it again", version)
@@ -97,9 +100,9 @@ func (s *Server) rollbackOrRedeliver(ctx context.Context, version string) (*node
 	return resp, err
 }
 
-// endTrialRolledBack ends the trial once a rollback on request, which resp describes, went
-// through: the node runs the config from before it again. A record that cannot be removed stays,
-// and the warning says so and, after, what follows from that. The caller holds s.mu.
+// endTrialRolledBack ends the trial after a requested rollback, described by resp, succeeded and
+// the node has its earlier config back. If the trial's record cannot be removed, the response gets
+// a warning, with after as the consequence. The caller holds s.mu.
 func (s *Server) endTrialRolledBack(resp *nodev1.ApplyConfigResponse, after string) *nodev1.RollbackConfigResponse {
 	if err := s.endTrial(); err != nil {
 		log.Printf("end the trial: %v", err)
@@ -110,17 +113,19 @@ func (s *Server) endTrialRolledBack(resp *nodev1.ApplyConfigResponse, after stri
 	return rollbackResponse(resp)
 }
 
-// rollbackResponse is RollbackConfig's response to a rollback that resp describes.
+// rollbackResponse converts the response of a rollback's delivery to RollbackConfig's.
 func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigResponse {
 	return &nodev1.RollbackConfigResponse{Changes: resp.Changes, RestartedUnits: resp.RestartedUnits, Warnings: resp.Warnings}
 }
 
-// rollbackConfig delivers the previous config of the running image's slot, which must be of
-// version, through the whole pipeline of a delivery, translated again against the running image;
-// the config it replaces becomes the slot's previous one. Only the documents return: the cluster
-// CAs, the node certificate and the flavor's payloads are the node's, not the slot's. how says
-// what else the rollback does, as storedDelivery's values say. changed reports whether a failed
-// rollback had begun to change the node. The caller holds s.mu and s.upgrading.
+// rollbackConfig delivers the previous config in the running image's slot, which must have this
+// version. The config is translated again for the running image and goes through all steps of a
+// delivery. The replaced config becomes the slot's previous one. Only the documents are rolled
+// back. The cluster CAs, the node certificate and the flavor's payloads belong to the node and not
+// to the slot.
+//
+// how says what else the rollback does. If the rollback fails, changed reports whether it had begun
+// to change the node. The caller holds s.mu and s.upgrading.
 func (s *Server) rollbackConfig(ctx context.Context, version string, how storedDelivery) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	dir, err := s.Loader.Slot()
 	if err != nil {
@@ -139,31 +144,31 @@ func (s *Server) rollbackConfig(ctx context.Context, version string, how storedD
 	return s.deliverStored(ctx, prev, "the previous config", how)
 }
 
-// storedDelivery is how deliverStored delivers a config set a slot keeps besides the running
-// image's slot and the pipeline every delivery runs.
+// storedDelivery says what deliverStored does in addition to delivering a slot's config set to the
+// running image.
 type storedDelivery int
 
 const (
-	// storedPlain does nothing besides: the delivery of the running config again, the rollback of
-	// a trial whose record cannot be read, which may have held the second write back, and the
-	// console's rollback, which needs no admin.
+	// storedPlain does nothing more. It is used in three cases: to deliver the running config
+	// again, for the console's rollback, which needs no admin, and for the rollback of a trial
+	// whose record cannot be read. That trial may have held back its second write.
 	storedPlain storedDelivery = iota
-	// storedRollback is config rollback outside a trial: the staged image's slot or the pending
-	// config takes the set too, as a delivery's does. A staged image that refuses it keeps its
-	// slot, and the response warns of it, since the running image's rollback does not wait for the
-	// image that boots next.
+	// storedRollback is a config rollback outside a trial. Like a delivery, it also writes the
+	// config set to the staged image's slot or the pending config. If the staged image refuses the
+	// set, its slot stays as it is and the response has a warning. The running image's rollback
+	// must not depend on the image that boots next.
 	storedRollback
-	// storedTrialRollback returns to the config from before an open trial, as its record names it:
-	// the image's rules that compare with the config on trial do not run, as applyRequest's
-	// trialRollback says, and the staged image's slot and the pending config stay, as the trial
-	// held their write back.
+	// storedTrialRollback returns to the config from before an open trial, as given in the trial's
+	// record. The image's rules that compare with the config on trial do not run, see
+	// applyRequest.trialRollback. The staged image's slot and the pending config are not written,
+	// because the trial held back that write.
 	storedTrialRollback
 )
 
-// redeliver delivers the config the running image's slot runs again, as the end of a trial whose
-// slot runs the config from before it does. The effects compare with the baseline a delivery that
-// failed part way left, so they take what it left undone, such as a restart or an output. The
-// caller holds s.mu and s.upgrading.
+// redeliver delivers the config that the running image's slot already has. It finishes a trial
+// whose slot already has the earlier config again. The effects compare with the baseline of the
+// partly failed delivery, so they make up for what it left undone, such as a restart or an output.
+// The caller holds s.mu and s.upgrading.
 func (s *Server) redeliver(ctx context.Context) (*nodev1.ApplyConfigResponse, error) {
 	_, running, found, err := s.runningSlot()
 	if err != nil {
@@ -176,11 +181,11 @@ func (s *Server) redeliver(ctx context.Context) (*nodev1.ApplyConfigResponse, er
 	return resp, err
 }
 
-// deliverStored delivers a config set a slot keeps to the running image's slot through the
-// pipeline of a delivery, as rollbackConfig says; what names the set in a refusal. The slot is not
-// written again when it runs the set already; how says what else the delivery does. changed
-// reports whether a delivery that failed did so after it began to change the node, which another
-// delivery then finishes.
+// deliverStored delivers a config set from a slot to the running image, with all steps of a
+// delivery, see rollbackConfig. what describes the set in a refusal. If the running slot already
+// has the set, it is not written again. how says what else the delivery does. If the delivery
+// fails, changed reports whether it had begun to change the node. Another delivery must then finish
+// it.
 func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what string, how storedDelivery) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	name, err := s.name()
 	if err != nil {
@@ -214,10 +219,10 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 	return r, false, nil
 }
 
-// RollbackImage makes the previous image boot next again, through the upgrade path without
-// writing its store, and reboots into it when asked to. It runs under the lock an upgrade holds,
-// so neither writes the ESP while the other does. An image whose config slot STATE no longer
-// keeps is refused first: it would boot without config, fail its health check and fall back.
+// RollbackImage makes the previous image boot next again, and reboots into it if requested. It
+// works like an upgrade that does not write the image's store. It holds the same lock as an
+// upgrade, so the two never write the ESP at the same time. An image whose config slot is no longer
+// on STATE is refused first. It would boot without config, fail its health check and fall back.
 func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
 	if len(m.RootHash) == 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no image to roll back to")
@@ -239,9 +244,9 @@ func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageReque
 			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config for the image %x, so it would boot without config", m.RootHash)
 		}
 	}
-	// The record is written once the rollback's checks passed, before the rename that stages the
-	// image, so a refused rollback keeps the record of the last one. Status reports it only while
-	// the node runs or stages the image, so a rename that fails leaves it unreported.
+	// The record is written after the rollback's checks passed and before the rename that stages
+	// the image. A refused rollback therefore keeps the last record. If the rename fails, the new
+	// record does no harm, because Status shows it only while the node runs or stages the image.
 	record := func() error {
 		if err := atomicfile.WriteFile(filepath.Join(s.Paths.StateDir, rollbackRecord), []byte(hex.EncodeToString(m.RootHash)+"\n"), 0o644); err != nil {
 			return fmt.Errorf("record the rollback: %w", err)
@@ -251,8 +256,8 @@ func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageReque
 	res, err := s.imageSlots().Reactivate(ctx, m.RootHash, record)
 	if err != nil {
 		log.Printf("rollback to %x failed: %v", m.RootHash, err)
-		// A refusal fails the precondition, and a failure to read or change the disk or the ESP is
-		// internal: see domainCodes.
+		// domainCodes makes a refusal a failed precondition. A failure to read or change the disk
+		// or the ESP is internal.
 		return nil, fmt.Errorf("roll back: %w", err)
 	}
 	resp := &nodev1.RollbackImageResponse{AlreadyInstalled: res.AlreadyInstalled, AlreadyStaged: res.AlreadyStaged, Entry: res.Entry}
@@ -273,13 +278,14 @@ func (s *Server) RollbackImage(ctx context.Context, m *nodev1.RollbackImageReque
 	return resp, nil
 }
 
-// rollbackRecord is where STATE keeps the root hash of the image the last RollbackImage rolled back
-// to, below its mount point.
+// rollbackRecord is the file with the root hash of the image that the last RollbackImage rolled
+// back to. The path is relative to STATE's mount point.
 const rollbackRecord = "chalkd/rollback"
 
-// rolledBackTo is the root hash the rollback record names; nil without a record, or with one that
-// cannot be read, which is logged. The record is reported, and it lets a repeated rollback find
-// its counted entry staged; an unreadable one counts as none, which refuses that repeat.
+// rolledBackTo returns the root hash in the rollback record. It returns nil if there is no record
+// or if it cannot be read, which is logged. Status reports the record. It also lets a repeated
+// rollback find its counted entry already staged, so without a readable record that repeat is
+// refused.
 func (s *Server) rolledBackTo() []byte {
 	data, err := os.ReadFile(filepath.Join(s.Paths.StateDir, rollbackRecord))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -296,15 +302,15 @@ func (s *Server) rolledBackTo() []byte {
 	return h
 }
 
-// forgetRollback removes the rollback record once an upgrade installed an image.
+// forgetRollback removes the rollback record after an upgrade installed an image.
 func (s *Server) forgetRollback() {
 	if err := os.Remove(filepath.Join(s.Paths.StateDir, rollbackRecord)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("remove the record of the last rollback: %v", err)
 	}
 }
 
-// keepsSlot reports whether STATE keeps a config slot of the image whose store has the root hash,
-// which the image boots with.
+// keepsSlot reports whether STATE still has the config slot of the image with this root hash. The
+// image needs it to boot with config.
 func (s *Server) keepsSlot(rootHash []byte) bool {
 	_, err := os.Lstat(slot.Dir(s.Loader.Slots, rootHash))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -18,12 +18,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// A Program is a renderer, a check or a validator to run, with Out as its $OUT, which a renderer
-// may write and a check only read; a validator gets an empty directory of its own. The sandbox
-// keeps the input and output in files beside Out and names the unit after Out's base name, the
-// definition's name and a suffix that makes it unique. Report keeps standard output, up to
-// refusals.MaxReport bytes, as a report of refusals; any other program's is discarded. Netlink allows the netlink sockets a check such as
-// nft --check needs. Timeout bounds the program.
+// A Program is a renderer, a check or a validator to run.
+//
+// Out is its $OUT. A renderer may write there, a check may only read it, and a validator gets an
+// empty directory. The sandbox keeps the program's input and output in files beside Out. It names
+// the unit after Out's base name, which is the definition's name and a unique suffix.
+//
+// Report keeps standard output, up to refusals.MaxReport bytes, as a report of refusals. Otherwise
+// it is discarded. Netlink allows netlink sockets, which checks such as nft --check need. Timeout
+// limits the run time.
 type Program struct {
 	Argv    []string
 	Stdin   []byte
@@ -34,89 +37,94 @@ type Program struct {
 	Timeout time.Duration
 }
 
-// Runner runs renderers, checks and validators, and returns what a program that reports refusals
-// printed, whether it failed or not. A program that fails is a ProgramError, and one that does not
-// finish within its timeout an error that wraps context.DeadlineExceeded.
+// Runner runs renderers, checks and validators. If a program reports refusals, Run returns what it
+// printed, even if the program failed. The error is a ProgramError if the program failed. If it did
+// not finish within its timeout, the error wraps context.DeadlineExceeded.
 type Runner interface {
 	Run(ctx context.Context, p Program) ([]byte, error)
 }
 
-// A ProgramError is a renderer, a check or a validator that failed. Status is "exit N", or why
-// systemd stopped it; Stderr is the start of what it wrote to standard error, or, in the sandbox,
-// empty, and Unit names the transient unit whose journal holds it.
+// A ProgramError is the failure of a renderer, a check or a validator. Status is "exit N" or the
+// reason why systemd stopped it. Stderr is the start of its standard error. In the sandbox Stderr
+// is empty, and Unit is the transient unit whose journal has it.
 type ProgramError struct {
 	Status, Stderr, Unit string
 }
 
 func (e *ProgramError) Error() string { return "the program failed (" + e.Status + ")" }
 
-// RenderUser is the unprivileged system user renderers, checks and validators run as on a node,
-// which owns $OUT while the renderer writes it.
+// RenderUser is the unprivileged system user that runs renderers, checks and validators on a node.
+// It owns $OUT while the renderer writes there.
 const RenderUser = "chalkos-render"
 
-// Sandbox runs programs as oneshot transient units, standard error to the journal and a report to a
-// file of chalkd's, as RenderUser without capabilities, devices or network, in command.Hardened
-// without STATE or /var, so a program reads no Secret's value. A renderer may write $OUT alone;
-// only a check may open netlink sockets besides Unix ones. Through netlink a check reaches only its
-// own network namespace, but nf_tables there loads the modules a ruleset uses despite
-// ProtectKernelModules.
-// Renders at boot run before the system bus, so systemd-run uses the manager's private socket,
-// which cannot follow a unit as --wait and --pipe do: stdin comes from a file, the oneshot's start
-// job ends with the program and its exit status is the unit's. The units have no default
-// dependencies, which would wait for sysinit.target.
+// Sandbox runs programs as oneshot transient units with the properties of command.Hardened. They
+// run as RenderUser, without capabilities, devices or network. STATE and /var are hidden, so a
+// program cannot read the value of a Secret. Standard error goes to the journal, and a report goes
+// to a file of chalkd's.
+//
+// A renderer can write only to $OUT. Only a check can open netlink sockets in addition to Unix
+// ones. They reach only the check's own network namespace. Even so, nf_tables there loads the
+// kernel modules a ruleset uses, despite ProtectKernelModules.
+//
+// Renders at boot run before the system bus is up, so systemd-run uses the manager's private
+// socket. It cannot follow a unit over that socket, which rules out --wait and --pipe. Instead,
+// stdin comes from a file. The start job of a oneshot ends with the program, and the unit has the
+// program's exit status. The units have no default dependencies, because those would wait for
+// sysinit.target.
 type Sandbox struct{}
 
-// stopMargin is how much longer than a program's timeout chalkd waits for systemd-run, so the
-// unit's own timeout stops the program first and its result says so.
+// stopMargin is how much longer than a program's timeout chalkd waits for systemd-run. The unit's
+// own timeout then stops the program first, and the unit's result says so.
 const stopMargin = 10 * time.Second
 
-// DefaultTimeout bounds a program when the Renderer sets no timeout. A delivery renders its
-// outputs and runs its validators under the config lock.
+// DefaultTimeout limits a program if the Renderer has no timeout. A delivery holds the config lock
+// while it renders outputs and runs validators.
 const DefaultTimeout = 30 * time.Second
 
-// sandbox holds the properties of the units Sandbox runs, command.Hardened and its own.
+// sandbox has the properties of Sandbox's units: those of command.Hardened and the ones below.
 var sandbox = append(slices.Clone(command.Hardened),
 	"--property=User="+RenderUser,
 	"--property=CapabilityBoundingSet=",
 	"--property=AmbientCapabilities=",
-	// A private /tmp, small enough that a renderer cannot fill memory through it.
+	// A private /tmp. The size limit keeps a renderer from filling the memory.
 	"--property=TemporaryFileSystem=/tmp:size=16M,mode=1777",
-	// No file the program writes, its standard output among them, grows past MaxSize: a renderer
-	// that prints without end stops there, so its report and files fit the outputs' tmpfs.
+	// No file the program writes can grow past MaxSize. This includes standard output, so a
+	// renderer that prints endlessly is stopped before it fills the outputs' tmpfs.
 	fmt.Sprintf("--property=LimitFSIZE=%d", MaxSize),
 	"--property=PrivateDevices=yes",
 	"--property=PrivateNetwork=yes",
-	// A check's unshare --map-root-user --net, which nft --check takes.
+	// nft --check runs in unshare --map-root-user --net.
 	"--property=RestrictNamespaces=user net",
 	"--property=InaccessiblePaths=-/state -/var",
-	// A program that loops cannot starve the node while chalkd holds the config lock or boots. The
-	// largest, vtysh's and Kea's checks, peak near 24 MiB.
+	// A program that uses too much memory must not starve the node during a boot or while chalkd
+	// holds the config lock. The largest programs, the checks of vtysh and Kea, use up to about 24
+	// MiB.
 	"--property=MemoryMax=256M",
 	"--property=DefaultDependencies=no",
 )
 
-// sandboxArgs is the systemd-run command line that runs p as unit, reading input and, for a
-// program that reports refusals, printing into output.
+// sandboxArgs returns the systemd-run command line that runs p as unit. The program reads input. If
+// it reports refusals, its standard output goes to output.
 func sandboxArgs(unit string, p Program, input, output string) []string {
 	// Without --expand-environment=no, the manager would expand $NAME and ${NAME} in the program's
-	// arguments, such as the $OUT and $FILE of chalkos-render's checks, which Direct passes as
-	// they are.
+	// arguments. The checks of chalkos-render contain $OUT and $FILE, which must stay literal, as
+	// with Direct.
 	args := append([]string{"systemd-run", "--quiet", "--expand-environment=no", "--service-type=oneshot", "--unit=" + unit}, sandbox...)
 	stdout := "null"
 	if p.Report {
-		// The manager opens the file, root's alone, before the unit drops its privileges.
+		// Only root can access the file. The manager opens it before the unit drops its privileges.
 		stdout = "truncate:" + output
 	}
 	args = append(args,
-		// The start of a oneshot unit lasts until its program exits.
+		// A oneshot unit is starting until its program exits.
 		fmt.Sprintf("--property=TimeoutStartSec=%dms", p.Timeout.Milliseconds()),
 		"--setenv=OUT="+p.Out,
 		"--property=StandardInput=file:"+input,
 		"--property=StandardOutput="+stdout,
 		"--property=StandardError=journal",
 	)
-	//  is below /run/chalkos, which command.Hardened hides: the unit binds it back, writable
-	// for a renderer alone.
+	// $OUT is below /run/chalkos, which command.Hardened hides. The unit binds it back, writable
+	// only for a renderer.
 	if p.Write {
 		args = append(args, "--property=BindPaths="+p.Out)
 	} else {
@@ -124,8 +132,8 @@ func sandboxArgs(unit string, p Program, input, output string) []string {
 	}
 	families := "AF_UNIX"
 	if p.Netlink {
-		// Netlink reaches the network namespace PrivateNetwork gives the program or one of its
-		// own, so nft --check can take a ruleset to the kernel.
+		// Netlink reaches only the program's own network namespace, from PrivateNetwork or its own
+		// unshare. nft --check needs it to pass a ruleset to the kernel.
 		families += " AF_NETLINK"
 	}
 	args = append(args, "--property=RestrictAddressFamilies="+families)
@@ -139,7 +147,7 @@ func (Sandbox) Run(ctx context.Context, p Program) ([]byte, error) {
 	}
 	defer os.Remove(input)
 	if p.Report {
-		// systemd truncates the file and keeps its mode: root's alone.
+		// systemd truncates the file but keeps its mode, so only root can read it.
 		if err := os.WriteFile(output, nil, 0o600); err != nil {
 			return nil, err
 		}
@@ -161,7 +169,7 @@ func (Sandbox) Run(ctx context.Context, p Program) ([]byte, error) {
 	defer cancel()
 	_, err := command.Run(waitCtx, sandboxArgs(unit, p, input, output), nil, command.MaxOutput, command.Manager)
 	if waitCtx.Err() != nil {
-		// systemd-run is gone, and the unit may run on.
+		// systemd-run has ended, but the unit may still be running.
 		command.StopUnit(unit)
 		return nil, fmt.Errorf("%s: %w", unit, waitCtx.Err())
 	}
@@ -176,7 +184,7 @@ func (Sandbox) Run(ctx context.Context, p Program) ([]byte, error) {
 	if !ok {
 		return printed, err
 	}
-	// A unit that failed stays loaded, with its result, until it is reset.
+	// A failed unit stays loaded with its result until it is reset.
 	result, status, ok := command.FailedUnit(unit)
 	switch {
 	case !ok:
@@ -187,9 +195,10 @@ func (Sandbox) Run(ctx context.Context, p Program) ([]byte, error) {
 	return printed, &ProgramError{Status: status, Unit: unit}
 }
 
-// unitOf is the transient unit of a program whose $OUT is out, a directory scratch made: named after
-// the definition and the directory's unique suffix, such as chalkos-render-bird-conf-1234.service.
-// It cuts a long definition name so the unit name stays within the 255 bytes systemd allows.
+// unitOf returns the name of the transient unit for a program. out is the program's $OUT, a
+// directory made by scratch. The unit is named after the definition and the directory's unique
+// suffix, such as chalkos-render-bird-conf-1234.service. A long definition name is cut so that the
+// unit name fits in the 255 bytes systemd allows.
 func unitOf(out string) string {
 	const prefix = "chalkos-render-"
 	name, suffix, _ := strings.Cut(filepath.Base(out), ".")
@@ -197,8 +206,8 @@ func unitOf(out string) string {
 	return prefix + name[:min(len(name), 255-len(prefix)-len(tail))] + tail
 }
 
-// readOutput reads what a program printed into the file at path, and refuses more than
-// refusals.MaxReport bytes, as Direct refuses it.
+// readOutput reads what a program printed into the file at path. It fails if that is more than
+// refusals.MaxReport bytes, as Direct does.
 func readOutput(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -215,10 +224,10 @@ func readOutput(path string) ([]byte, error) {
 	return data, nil
 }
 
-// Direct runs programs as they are, as the image's build, its checker and tests do. A program
-// without Write finds $OUT read-only, as in the sandbox: Direct takes the write permission from
-// the files and directories below it while the program runs. Root, and a program that gives
-// itself the permission back, write despite the modes.
+// Direct runs programs without a sandbox. The image's build, its checker and tests use it. While a
+// program without Write runs, Direct removes the write permission from $OUT and everything below
+// it, so $OUT is read-only as in the sandbox. This does not stop root, or a program that restores
+// the permission itself.
 type Direct struct{}
 
 func (Direct) Run(ctx context.Context, p Program) (printed []byte, err error) {
@@ -248,8 +257,8 @@ func (Direct) Run(ctx context.Context, p Program) (printed []byte, err error) {
 	return printed, err
 }
 
-// readOnly takes the write permission from dir and the files and directories below it, and
-// returns a function that gives them their modes back.
+// readOnly removes the write permission from dir and everything below it. It returns a function
+// that restores the modes.
 func readOnly(dir string) (func() error, error) {
 	modes := map[string]fs.FileMode{}
 	restore := func() error {

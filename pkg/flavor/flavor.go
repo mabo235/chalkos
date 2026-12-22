@@ -1,5 +1,5 @@
-// Package flavor names the flavor an image carries beside what every image has. The flavor's module
-// writes its name to File; a plain image has no File.
+// Package flavor reads the name of an image's flavor. The flavor's module writes it to File. A
+// plain image does not have this file.
 package flavor
 
 import (
@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// File names the image's flavor: the name and a line break.
+// File contains the name of the image's flavor and a line break.
 const File = "/etc/chalkos/flavor"
 
-// None is the flavor of a plain image, which has no File.
+// None is the flavor of a plain image.
 const None = ""
 
-// Read returns the flavor the file at path names; None when the file is missing.
+// Read returns the flavor in the file at path, or None if the file is missing.
 func Read(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

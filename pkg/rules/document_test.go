@@ -8,7 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// laneSpec is the spec of Lane, the kind Zone's rules look documents up of.
+// laneSpec is the spec of Lane. Zone's rules look up documents of this kind.
 var laneSpec = object(map[string]any{
 	"family": map[string]any{"type": "string"},
 	"tags":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -18,8 +18,8 @@ func nullable(t string) map[string]any {
 	return map[string]any{"anyOf": []any{map[string]any{"type": t}, map[string]any{"type": "null"}}}
 }
 
-// document() finds a document of another kind by name, as config holds it, and null where config
-// holds none or the name is null, so a rule reads the target's fields with one lookup.
+// document() finds a document of another kind by name. It returns null if config has none or the
+// name is null. This lets a rule read the target's fields with one lookup.
 func TestDocument(t *testing.T) {
 	zone := object(map[string]any{
 		"lane": withRules(nullable("string"),
@@ -51,8 +51,8 @@ func TestDocument(t *testing.T) {
 	}
 }
 
-// The kind is a string literal of a kind the image declares, or the rule does not compile, which
-// fails the image's build.
+// The kind must be a string literal of a kind that the image declares. Otherwise the rule does not
+// compile, and the image's build fails.
 func TestDocumentKindMustBeDeclared(t *testing.T) {
 	for expr, want := range map[string]string{
 		`document("Nope", self) != null`: "document: the image declares no kind Nope; it declares Lane, Zone",
@@ -66,8 +66,9 @@ func TestDocumentKindMustBeDeclared(t *testing.T) {
 	}
 }
 
-// A lookup costs as one step: a loop over a list that looks each item up and loops over the
-// target's list costs as two nested loops, which fit, and a third loop inside does not.
+// A lookup costs one step. A loop over a list that looks up each item and loops over the target's
+// list costs as much as two nested loops, which is within the limit. A third nested loop exceeds
+// it.
 func TestDocumentCostsOneLookup(t *testing.T) {
 	for expr, fits := range map[string]bool{
 		`self.all(l, document("Lane", l).spec.tags.all(t, t != ""))`:             true,
@@ -84,8 +85,7 @@ func TestDocumentCostsOneLookup(t *testing.T) {
 	}
 }
 
-// document() reads the config whatever a rule names its own variables, so a loop or cel.bind
-// variable named config does not take the place of the config it looks documents up in.
+// document() reads the config even if a rule has a loop or cel.bind variable called config.
 func TestDocumentIgnoresShadowedConfig(t *testing.T) {
 	zone := object(map[string]any{
 		"lanes": withRules(map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -111,7 +111,7 @@ func TestDocumentIgnoresShadowedConfig(t *testing.T) {
 	}
 }
 
-// document("Secret", name) holds the Secret's values hashed, as config does, never the values.
+// document("Secret", name) returns the Secret with hashed values, as in config.
 func TestDocumentHashesSecrets(t *testing.T) {
 	secretSchema := kindSchema("Secret", true, object(nil), nil)
 	secretSchema["properties"].(map[string]any)["apiVersion"] = map[string]any{"const": config.CoreAPI}

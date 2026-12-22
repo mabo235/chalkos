@@ -12,9 +12,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// FromDirectory is the chalkos image of an image directory as nix build makes it. It refuses
-// metadata.json of another image and an image without a name, such as the installer.
-// closeImage removes the UKI and boot loader copies the image reads, so write the image first.
+// FromDirectory returns the chalkos image from an image directory made by nix build. It refuses a
+// metadata.json that describes another image, and an image without a name, such as the installer.
+// The image reads copies of the UKI and boot loader that closeImage removes, so write the image
+// before calling it.
 func FromDirectory(ctx context.Context, dir string) (_ v1.Image, closeImage func() error, err error) {
 	raw, err := image.FindRaw(dir)
 	if err != nil {
@@ -85,8 +86,7 @@ func FromDirectory(ctx context.Context, dir string) (_ v1.Image, closeImage func
 	return img, p.Close, nil
 }
 
-// describes refuses metadata.json of another image than the header's: of another root hash or
-// another platform.
+// describes refuses a metadata.json whose root hash or platform differs from the header's.
 func describes(md schema.Metadata, h Header) error {
 	switch {
 	case md.RootHash != h.RootHash:

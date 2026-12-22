@@ -25,12 +25,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// errNoIssuer is why a node that holds no node issuer, on an image that names no node to renew
-// through, renews its certificate no more than chalkctl node renew does.
+// errNoIssuer explains why a node cannot renew its own certificate: it has no node issuer, and its
+// image does not configure a node to renew through. chalkctl node renew is then needed.
 var errNoIssuer = errors.New("the node holds no node issuer and its image names no node to renew through; run chalkctl node renew")
 
-// IssueNodeCertificate signs a node certificate for a calling node with the node issuer this node
-// holds, for the names of the caller's own certificate.
+// IssueNodeCertificate signs a node certificate for a calling node with this node's node issuer.
+// The names come from the caller's own certificate.
 func (s *Server) IssueNodeCertificate(ctx context.Context, req *nodev1.IssueNodeCertificateRequest) (*nodev1.IssueNodeCertificateResponse, error) {
 	peer := rpc.Peer(ctx)
 	if peer == nil {
@@ -44,8 +44,8 @@ func (s *Server) IssueNodeCertificate(ctx context.Context, req *nodev1.IssueNode
 	return &nodev1.IssueNodeCertificateResponse{CertificateChain: chain}, nil
 }
 
-// heldNodeIssuer is the node issuer this node holds with its key among its materials, when it is
-// the one its trust issues with; false without one.
+// heldNodeIssuer returns the node issuer and its key from this node's materials. It returns false
+// if there is none or if the node's trust issues with another one.
 func (s *Server) heldNodeIssuer() (pki.CertKey, bool, error) {
 	if s.Certificate == nil {
 		return pki.CertKey{}, false, nil
@@ -70,8 +70,8 @@ func (s *Server) heldNodeIssuer() (pki.CertKey, bool, error) {
 	return pki.CertKey{Certificate: string(f.Cert), Key: string(f.Key)}, true, nil
 }
 
-// issueFor signs a node certificate for names to the key of the PKCS #10 request, with the node
-// issuer this node holds, when its trust issues for the names' common name at now.
+// issueFor signs a node certificate for names with this node's node issuer. The key comes from the
+// PKCS #10 request. The node's trust must allow issuing for the common name at now.
 func (s *Server) issueFor(names pki.NodeNames, request []byte, now time.Time) (string, error) {
 	nodeIssuer, ok, err := s.heldNodeIssuer()
 	if err != nil {
@@ -101,8 +101,8 @@ func (s *Server) issueFor(names pki.NodeNames, request []byte, now time.Time) (s
 	return chain, nil
 }
 
-// IssueOwn obtains a renewed certificate for this node's key request: from the node issuer it
-// holds, or else from the node at the endpoint its image names to renew through.
+// IssueOwn obtains a renewed certificate for this node's key request. It uses the node's own node
+// issuer, or else asks the node at the endpoint its image configures for renewals.
 func (s *Server) IssueOwn(ctx context.Context, request []byte) (string, error) {
 	_, held, err := s.heldNodeIssuer()
 	if err != nil {
@@ -110,8 +110,8 @@ func (s *Server) IssueOwn(ctx context.Context, request []byte) (string, error) {
 	}
 	leaf := s.Certificate.Current().Leaf
 	if held {
-		// No peer's certificate passes the authorizer's revocation check here, so the node checks
-		// its own: one its trust revokes renews itself no more than another node does.
+		// The authorizer checks callers for revocation, but this renewal has no caller. The node
+		// must check its own certificate, so that a revoked node cannot renew itself.
 		if err := s.Certificate.CheckRevoked(leaf); err != nil {
 			return "", rpc.Reasonf(connect.CodePermissionDenied, reason.NotIssuable, "%s's certificate is refused: %w", leaf.Subject.CommonName, err)
 		}
@@ -132,10 +132,10 @@ func (s *Server) IssueOwn(ctx context.Context, request []byte) (string, error) {
 	return "", errors.Join(errs...)
 }
 
-// renewalAddresses are where this node asks for a renewed certificate: chalkd at each address of
-// the Endpoint its image's renewVia names in the running config, at the Endpoint's port of
-// renewVia's port name, or chalkd's own port without one. Never a host name, so a renewal needs
-// no DNS.
+// renewalAddresses returns the addresses where this node asks for a renewed certificate. They come
+// from the Endpoint in the running config that the image's renewVia refers to. The port is the
+// Endpoint's port with renewVia's port name, or chalkd's own port if none is set. Host names are
+// not used, so a renewal needs no DNS.
 func (s *Server) renewalAddresses() ([]string, error) {
 	via := s.Loader.Contract.NodeCertificate.RenewVia
 	if via == nil {
@@ -172,9 +172,9 @@ func (s *Server) renewalAddresses() ([]string, error) {
 }
 
 // issueThrough asks the chalkd at addr for a node certificate, authenticating with this node's
-// current one. The peer must present a certificate of a node issuer of this node's own cluster; any
-// node of it is accepted, since the endpoint may be a VIP or a name no node certificate carries.
-// renewNodeCertificate checks what the peer answers as it checks any delivered certificate.
+// current one. The peer's certificate must come from a node issuer of this node's cluster. Any node
+// of the cluster is accepted, because the endpoint may be a VIP or a name that is in no node
+// certificate. renewNodeCertificate checks the returned certificate like any delivered one.
 func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) (string, error) {
 	cert := s.Certificate
 	roots, err := pki.BundlePool(cert.ClusterCA())
@@ -185,7 +185,7 @@ func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) 
 	if err != nil {
 		return "", err
 	}
-	// Renewals are months apart: nothing is kept open in between.
+	// Renewals are months apart, so the connection is not kept open.
 	defer conn.Close()
 	resp, err := conn.IssueNodeCertificate(ctx, &nodev1.IssueNodeCertificateRequest{CertificateRequest: request})
 	if err != nil {
@@ -194,8 +194,8 @@ func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) 
 	return resp.CertificateChain, nil
 }
 
-// Renews reports whether this node can renew its own certificate: its image shares the node issuer
-// with its key to some of a cluster's nodes, or names a node to renew through.
+// Renews reports whether this node can renew its own certificate. It can if its image shares the
+// node issuer's key with some of the cluster's nodes, or configures a node to renew through.
 func (s *Server) Renews() (bool, error) {
 	if s.Loader.Contract.NodeCertificate.RenewVia != nil {
 		return true, nil

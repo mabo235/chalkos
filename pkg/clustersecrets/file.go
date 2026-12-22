@@ -12,23 +12,23 @@ import (
 )
 
 var (
-	// ErrLocked is the error of Open while another command holds the secrets file's lock.
+	// ErrLocked is returned by Open while another command has the secrets file locked.
 	ErrLocked = errors.New("another command is changing the secrets file")
-	// ErrChanged is the error of File.Replace when the file changed since it was read or last
+	// ErrChanged is returned by File.Replace if the file changed since it was read or last
 	// replaced.
 	ErrChanged = errors.New("the secrets file changed since it was read")
 )
 
-// File is a secrets file a command changes in place. It holds the file's lock until Close, and
-// the SHA-256 of what the file held when it was read or last replaced.
+// File is a secrets file that a command changes in place. It keeps the file locked until Close. sum
+// is the SHA-256 of the content when it was read or last replaced.
 type File struct {
 	path string
 	lock *os.File
 	sum  [sha256.Size]byte
 }
 
-// Open locks the secrets file at path and reads it. The lock is taken before the file is read: a
-// second command would read a rotation's state while the first one moves it on.
+// Open locks the secrets file at path and then reads it. The lock must come first, or a second
+// command could read the state of a rotation while the first one advances it.
 func Open(path string) (*File, []byte, error) {
 	lock, err := lockFile(path)
 	if err != nil {
@@ -42,7 +42,7 @@ func Open(path string) (*File, []byte, error) {
 	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
 }
 
-// OpenWait is Open, but waits while another command holds the file's lock, as w says.
+// OpenWait is like Open, but waits as w says while another command has the file locked.
 func OpenWait(w Wait, path string) (*File, []byte, error) {
 	lock, err := lockFileWait(w, path)
 	if err != nil {
@@ -56,7 +56,7 @@ func OpenWait(w Wait, path string) (*File, []byte, error) {
 	return &File{path: path, lock: lock, sum: sha256.Sum256(data)}, data, nil
 }
 
-// Close releases the file's lock; a nil File holds none.
+// Close releases the file's lock. It does nothing on a nil File.
 func (f *File) Close() error {
 	if f == nil || f.lock == nil {
 		return nil
@@ -66,9 +66,9 @@ func (f *File) Close() error {
 	return err
 }
 
-// lockFile takes an exclusive lock on <file>.lock beside the file a link points to, held until
-// the returned file is closed or the process ends. The lock file is never removed: a command that
-// removed it could leave the next two to lock different files.
+// lockFile takes an exclusive lock on <file>.lock until the returned file is closed or the process
+// ends. If path is a symbolic link, the lock file is next to the link's target. The lock file is
+// never removed, because the next two commands could then lock different files.
 func lockFile(path string) (*os.File, error) {
 	name := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {
@@ -85,13 +85,13 @@ func lockFile(path string) (*os.File, error) {
 	return lock, nil
 }
 
-// Replace replaces the file with data as the package function Replace does. It refuses with
-// ErrChanged a file that changed since it was read or last replaced: the lock keeps other
-// commands out, but not an editor or a checkout, whose change would be lost.
+// Replace replaces the file with data, like the package function Replace. It returns ErrChanged if
+// the file changed since it was read or last replaced. The lock only keeps out other commands, and
+// the change of an editor or a checkout would otherwise be lost.
 func (f *File) Replace(data []byte) error { return f.replace(data, Replace) }
 
-// Overwrite replaces the file as Replace does, but leaves its previous version as it is, as the
-// package function Overwrite does.
+// Overwrite is like Replace but keeps the existing previous version, like the package function
+// Overwrite.
 func (f *File) Overwrite(data []byte) error { return f.replace(data, Overwrite) }
 
 func (f *File) replace(data []byte, write func(string, []byte, fs.FileMode) error) error {
@@ -109,8 +109,8 @@ func (f *File) replace(data []byte, write func(string, []byte, fs.FileMode) erro
 	return err
 }
 
-// Create writes data with perm to a new file at path and syncs its directory. A directory that
-// cannot be synced once the file is written is an *UnsyncedError.
+// Create writes data with perm to a new file at path and syncs its directory. If only that sync
+// fails, the error is an *UnsyncedError.
 func Create(path string, data []byte, perm fs.FileMode) error {
 	if err := atomicfile.WriteNew(path, data, perm); err != nil {
 		return err
@@ -121,25 +121,26 @@ func Create(path string, data []byte, perm fs.FileMode) error {
 	return nil
 }
 
-// Replace replaces path with data in one step and keeps what it held as PreviousOf(path).
-//   - The data goes to a temporary file beside path and is synced. path.prev becomes a link to
+// Replace replaces path with data in one step and keeps the old content as PreviousOf(path).
+//   - The data is written to a temporary file next to path and synced. path.prev becomes a link to
 //     the current file, and the temporary file is renamed over path.
-//   - path exists throughout, and a crash leaves one version or the other, never part of one.
-//   - A file that does not exist yet is created with perm; an existing one keeps its mode.
-//   - A symbolic link is followed: the file it points to is replaced and the link kept.
+//   - path exists at all times. After a crash it has either the old or the new version.
+//   - A new file is created with perm. An existing file keeps its mode.
+//   - If path is a symbolic link, its target is replaced and the link stays.
 //
-// A directory that cannot be synced after the rename is an *UnsyncedError.
+// If the directory cannot be synced after the rename, the error is an *UnsyncedError.
 func Replace(path string, data []byte, perm fs.FileMode) error {
 	return replaceFile(path, data, perm, true)
 }
 
-// Overwrite replaces path with data as Replace does, but leaves PreviousOf(path) as it is, so it
-// keeps a version older than the one path held.
+// Overwrite is like Replace but does not change PreviousOf(path), which then stays an older version
+// than the one replaced.
 func Overwrite(path string, data []byte, perm fs.FileMode) error {
 	return replaceFile(path, data, perm, false)
 }
 
-// replaceFile is Replace, keeping what path held as PreviousOf(path) only when previous is set.
+// replaceFile replaces path like Replace. It keeps the old content as PreviousOf(path) only if
+// previous is set.
 func replaceFile(path string, data []byte, perm fs.FileMode, previous bool) error {
 	switch real, err := filepath.EvalSymlinks(path); {
 	case err == nil:
@@ -178,8 +179,8 @@ func replaceFile(path string, data []byte, perm fs.FileMode, previous bool) erro
 	return nil
 }
 
-// PreviousOf is where Replace keeps the previous version of path: beside the file a link points
-// to.
+// PreviousOf returns where Replace keeps the previous version of path. If path is a symbolic link,
+// that is next to its target.
 func PreviousOf(path string) string {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
@@ -187,8 +188,8 @@ func PreviousOf(path string) string {
 	return path + ".prev"
 }
 
-// keepPrevious makes path.prev what path holds now, replacing an older path.prev in one step: a
-// hard link where the file system has them, a synced copy otherwise.
+// keepPrevious replaces path.prev with the current content of path in one step. It uses a hard link
+// if the file system supports it, otherwise a synced copy.
 func keepPrevious(path string, perm fs.FileMode) error {
 	next := path + ".prev.new"
 	os.Remove(next)
@@ -204,8 +205,8 @@ func keepPrevious(path string, perm fs.FileMode) error {
 	return os.Rename(next, path+".prev")
 }
 
-// UnsyncedError is a file written in place whose directory could not be synced, so a crash may
-// still bring back what the directory held before.
+// UnsyncedError means that a file was written but its directory could not be synced. A crash may
+// still undo the write.
 type UnsyncedError struct {
 	Path string
 	Err  error
@@ -217,6 +218,6 @@ func (e *UnsyncedError) Error() string {
 
 func (e *UnsyncedError) Unwrap() error { return e.Err }
 
-// SyncDir syncs a directory after a rename into it. Tests, also those of commands that write
-// secrets files, replace it to make the sync fail.
+// SyncDir syncs a directory after a rename into it. Tests here and in commands that write secrets
+// files replace it with a function that fails.
 var SyncDir = atomicfile.SyncDir

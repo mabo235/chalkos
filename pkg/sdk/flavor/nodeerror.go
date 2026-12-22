@@ -5,17 +5,18 @@ import (
 	"strings"
 )
 
-// NodeError is an error about the node Node. Its message names the node once, replacing <node> in
-// Err's or else in front unless Named, and Unwrap keeps Err's connect code reachable, which
-// decides whether another node is tried.
+// NodeError is an error about the node Node. Its message contains the node's name once. The name
+// replaces <node> in Err's message, or else comes before it, unless Named is set. Unwrap keeps
+// Err's connect code reachable, which decides whether another node is tried.
 type NodeError struct {
 	Node string
 	Err  error
-	// Named is set when Err's message names the node already.
+	// Named means that Err's message already has the node's name.
 	Named bool
-	// Refused is set when the error refuses the node's config: the client's checks of it against
-	// the image's schemas and rules, or the node's. A dry run counts it apart from a failure
-	// before the config is checked, as of a node unreachable or on trial, which refuses nothing.
+	// Refused means that the node's config was refused, either by the client's checks against the
+	// image's schemas and rules or by the node. A dry run counts this separately from failures
+	// before the config was checked, for example because the node is unreachable or has a config on
+	// trial.
 	Refused bool
 }
 
@@ -29,8 +30,8 @@ func (e *NodeError) Error() string {
 
 func (e *NodeError) Unwrap() error { return e.Err }
 
-// Named is err as an error about the node called name: err as it is if it is nil or names the
-// node already, a NodeError of it otherwise.
+// Named returns err as an error about the node called name. If err is nil or already has the node's
+// name, it is returned unchanged. Otherwise it is wrapped in a NodeError.
 func Named(name string, err error) error {
 	if err == nil {
 		return nil
@@ -41,8 +42,8 @@ func Named(name string, err error) error {
 	return &NodeError{Node: name, Err: err}
 }
 
-// Unnamed is err without the name a NodeError about the node called name puts first, for a
-// message about the node that names it before err.
+// Unnamed returns err without the name that a NodeError puts first. It is for messages that already
+// mention the node called name before err.
 func Unnamed(name string, err error) error {
 	if e, ok := err.(*NodeError); ok && e.Node == name && !e.Named {
 		return e.Err

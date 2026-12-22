@@ -17,15 +17,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// fakeFlavor runs the token key's rotation through the driver's machinery as a declared rotation
-// does: each node applies a phase it is delivered, side by side or in turn, and the finish waits
-// for its guards.
+// fakeFlavor runs the token key's rotation through the driver in the same way as a declared
+// rotation. Each node applies the phases it is sent, side by side or in turn, and the finish waits
+// for the guards.
 type fakeFlavor struct {
 	c      *rotationtest.Cluster
 	inTurn bool
 	// deliver, when set, runs in each delivery.
 	deliver func(name string)
-	// guards are the guards of the finish that hold.
+	// guards are the guards that hold the finish.
 	guards []rotation.Guard
 	// deliverErr, when set, fails each delivery.
 	deliverErr error
@@ -90,8 +90,8 @@ func (f *fakeFlavor) Converge(ctx context.Context, r *rotation.Run) ([]rotation.
 
 func (f *fakeFlavor) Complete(context.Context, *rotation.Run) error { return nil }
 
-// FinishGuards returns the fake's guards, all of them: the driver passes the overridable ones
-// under finishNow.
+// FinishGuards returns all guards of the fake. The driver itself passes the overridable ones under
+// finishNow.
 func (f *fakeFlavor) FinishGuards(context.Context, *rotation.Run, bool) ([]rotation.Guard, error) {
 	return slices.Clone(f.guards), nil
 }
@@ -100,9 +100,9 @@ func (f *fakeFlavor) Finished(clustersecrets.Target) (string, string) {
 	return "every node applied the finish", ""
 }
 
-// A rotation in turn sends at most one node its delivery per Step, the first that has not applied
-// the phase, once it and every node before it are ready; the last node is looked at once more
-// before the phase is applied, and a node that already applied it is sent nothing.
+// A rotation in turn sends a delivery to at most one node per Step: the first that has not applied
+// the phase. This node and all nodes before it must be ready. The last node is checked once more
+// before the phase is applied. A node that already applied the phase is sent nothing.
 func TestConvergeInTurn(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
@@ -138,8 +138,8 @@ func TestConvergeInTurn(t *testing.T) {
 	}
 }
 
-// A node that is not ready stops the rotation in turn before it: neither it nor a node after it
-// is sent anything until it is.
+// A rotation in turn stops at a node that is not ready. That node and the ones after it are sent
+// nothing until it is.
 func TestConvergeInTurnStopsAtANodeNotReady(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
@@ -170,7 +170,7 @@ func TestConvergeInTurnStopsAtANodeNotReady(t *testing.T) {
 	}
 }
 
-// Converge brings at most a few nodes to a phase at a time, and as many as that side by side.
+// Converge works on a limited number of nodes at a time, and does use that limit in parallel.
 func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 	names := []string{"n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"}
 	c, store, d := newLab(t, names...)
@@ -188,7 +188,8 @@ func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 		if n == 8 {
 			once.Do(func() { close(full) })
 		}
-		// The first eight wait for each other, so the Step had them in flight together.
+		// The first eight deliveries wait for each other, which proves that they run at the same
+		// time.
 		select {
 		case <-full:
 		case <-ctx.Done():
@@ -208,7 +209,7 @@ func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 	}
 }
 
-// A rotation whose guards are Time guards alone is stepped again at their Until, not every
+// If only Time guards hold a rotation, the next Step is due at their Until and not after
 // GuardRequeue.
 func TestStepWaitsForTimeGuardsUntilTheyPass(t *testing.T) {
 	c, store, d := newLab(t, "a")
@@ -224,9 +225,9 @@ func TestStepWaitsForTimeGuardsUntilTheyPass(t *testing.T) {
 	}
 }
 
-// In an applied phase, a node in turn that has not confirmed it is sent its delivery only once
-// every node before it and it are ready, as before the phase was applied, and counts once it
-// confirms only while it is ready too.
+// In an applied phase, a late node in turn is sent its delivery only once it and every node before
+// it are ready, as before the phase was applied. After it confirms, it counts only once it is ready
+// again.
 func TestConvergeInTurnInAnAppliedPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
@@ -244,7 +245,8 @@ func TestConvergeInTurnInAnAppliedPhase(t *testing.T) {
 	if events, want := c.TakeEvents(), []string{"ready a", "ready b", "ready c", "deliver c"}; !slices.Equal(events, want) {
 		t.Errorf("events %v, want %v", events, want)
 	}
-	// c applied it but is not ready yet, as a learner: it does not count until it is.
+	// c applied the phase but is not ready yet, like an etcd learner. It does not count until it
+	// is.
 	f.mu.Lock()
 	f.notReady["c"] = true
 	f.mu.Unlock()
@@ -262,8 +264,8 @@ func TestConvergeInTurnInAnAppliedPhase(t *testing.T) {
 	}
 }
 
-// A delivery that ran out of time is not sent again on the next Step, as the node may still apply
-// it; it waits for the node instead.
+// A delivery that timed out is not repeated on the next Step, because the node may still apply it.
+// The Step waits for the node.
 func TestConvergeKeepsADeliveryThatTimedOut(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	f := newFakeFlavor(c)

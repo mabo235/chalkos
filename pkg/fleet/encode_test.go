@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestEncodeRoundTrip writes cluster files that read back as the same: the same clusters,
-// nodes, and documents of each node.
+// TestEncodeRoundTrip checks that written cluster files read back as the same clusters, nodes and
+// documents of each node.
 func TestEncodeRoundTrip(t *testing.T) {
 	dir := smallest(t)
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
@@ -59,8 +59,9 @@ func TestEncodeRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEncodeWritesMachineConfigs writes the MachineConfigs the cluster names, once each, the
-// relative sources of their Secret documents absolute, so the files read the same elsewhere.
+// TestEncodeWritesMachineConfigs checks that each MachineConfig the cluster names is written once.
+// The relative sources of its Secret documents become absolute, so the files read the same
+// elsewhere.
 func TestEncodeWritesMachineConfigs(t *testing.T) {
 	dir := smallest(t)
 	write(t, dir, "chalkos.yaml", strings.Replace(smallestCluster, "  files: [cluster/*.yaml]\n", "  configs: [{name: registry}]\n  files: [cluster/*.yaml]\n", 1)+`---

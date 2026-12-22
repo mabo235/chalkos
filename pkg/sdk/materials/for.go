@@ -13,10 +13,10 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// For is the cut of the node of the cluster of s with the documents: its role as the first flavor of
-// flavors with roles declares it, else as the roles of the image's descriptor, compiled, declare
-// it (no role without either), its static addresses, then Cut. Nil, without an error, for an image
-// that declares nothing.
+// For returns the materials of one node of the cluster that s belongs to. It works out the node's
+// role and static addresses from docs, then calls Cut. The role comes from the first flavor in
+// flavors that declares roles, otherwise from the roles in the image's descriptor. Without either,
+// the node has no role. For returns nil without an error for an image that declares nothing.
 func For(flavors sdkflavor.Set, descriptor *orchestration.Compiled, s clustersecrets.Secrets, d *materials.Declarations, node string, docs []config.Document, now time.Time) (*nodev1.Materials, error) {
 	if d == nil {
 		return nil, nil
@@ -33,9 +33,9 @@ func For(flavors sdkflavor.Set, descriptor *orchestration.Compiled, s clustersec
 	return Cut(s, d, n, now)
 }
 
-// DescriptorRole is the role of the node with the documents as the descriptor's roles declare it,
-// with its flags at their defaults: the names of the roles it holds, and coordinator among them
-// when it is one.
+// DescriptorRole returns the role that the descriptor declares for a node with these documents,
+// with the descriptor's flags at their defaults. Coordinator is set when one of the roles is
+// "coordinator".
 func DescriptorRole(descriptor *orchestration.Compiled, node string, docs []config.Document) sdkflavor.Role {
 	declared := descriptor.DeclaredRoles(orchestration.DeclaredNode(descriptor.Bundle.Descriptor.Flavor, node, docs))
 	var r sdkflavor.Role
@@ -48,7 +48,7 @@ func DescriptorRole(descriptor *orchestration.Compiled, node string, docs []conf
 	return r
 }
 
-// oneNode is the cluster of a node as far as its own documents tell.
+// oneNode is a cluster that contains only the node itself, built from its own documents.
 type oneNode struct {
 	cluster, node string
 	docs          []config.Document
@@ -59,10 +59,10 @@ func (o oneNode) Partial() bool                               { return false }
 func (o oneNode) NodeNames() []string                         { return []string{o.node} }
 func (o oneNode) Documents(string) ([]config.Document, error) { return o.docs, nil }
 
-// Held reports whether the node's materials, as its status gives them, are those the cut gives:
-// the same cluster, the same digest of every material but leaves, and every leaf present. Leaves
-// are issued afresh with each cut, so their digests never match. A node that holds no materials
-// holds a cut that gives it none.
+// Held reports whether the materials in the node's status match the cut. The cluster, the set of
+// names and the digest of every material must match. Leaves are issued anew for each cut, so their
+// digests never match and only their presence counts. A node without materials matches a cut
+// without materials.
 func Held(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
 	if cut == nil {
 		return true
@@ -89,8 +89,9 @@ func Held(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
 	return true
 }
 
-// Current reports whether the node holds the cut, as Held has it, and none of its leaves is due at
-// now, so a delivery need not send them again. The declarations d give each leaf's renewBefore.
+// Current reports whether the node has the materials of the cut (see Held) and none of its leaves
+// is due for renewal at now. A delivery can then skip them. The declarations d give each leaf's
+// renewBefore.
 func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials, d *materials.Declarations, now time.Time) bool {
 	if !Held(st, cut) {
 		return false
@@ -107,8 +108,9 @@ func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials, d *materials.Dec
 	return true
 }
 
-// leafDue reports whether the leaf the node holds is due at now, as its LeafSpec.RenewAt has it. A
-// leaf is not due while the leaf the cut issued expires no later, as under a CA that caps its expiry.
+// leafDue reports whether the leaf on the node is due for renewal at now, according to
+// LeafSpec.RenewAt. A leaf is not due when a new one would expire no later, as happens under a CA
+// that caps the expiry.
 func leafDue(held *nodev1.MaterialDigest, issued *nodev1.Material, d *materials.Declarations, now time.Time) bool {
 	var spec materials.LeafSpec
 	if d != nil {

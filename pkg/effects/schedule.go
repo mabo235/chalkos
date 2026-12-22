@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Readiness is a read-only, image-owned probe run before an effect. Exit 75 asks
-// chalkd to try again, and any other nonzero exit fails the effect.
+// Readiness is a read-only probe from the image that runs before an effect. Exit status 75 asks
+// chalkd to try again. Any other nonzero status fails the effect.
 type Readiness struct {
 	Description    string   `json:"description"`
 	Argv           []string `json:"argv"`
@@ -39,13 +39,13 @@ type effectGroup struct {
 	after []string
 }
 
-// Schedule is the ordered batches of due effects. Effects that share an action are grouped so
-// the action is performed once and every prerequisite of that action is met.
+// Schedule has the due effects in ordered batches. Effects that share an action are in the same
+// batch, so that the action runs only once and after all its prerequisites.
 type Schedule struct {
 	batches [][]effectGroup
 }
 
-// ScheduledEffect describes an effect and its effective prerequisites for previews.
+// ScheduledEffect describes an effect and its effective prerequisites, for previews.
 type ScheduledEffect struct {
 	Name       string
 	Batch      int // one-based
@@ -53,7 +53,7 @@ type ScheduledEffect struct {
 	SharedWith []string
 }
 
-// Order lists the effects in execution order for previews.
+// Order returns the effects in execution order, for previews.
 func (s Schedule) Order() []ScheduledEffect {
 	var order []ScheduledEffect
 	for i, batch := range s.batches {
@@ -93,8 +93,8 @@ func validateSchedule(defs map[string]Definition) error {
 	return err
 }
 
-// PlanSchedule orders only due effects. An edge to an unchanged effect does
-// not run it. A consumer's readiness probe still runs if the consumer is due.
+// PlanSchedule orders the due effects. An effect that is not due does not run, even if a due effect
+// depends on it. The readiness probe of the due effect still runs.
 func PlanSchedule(defs map[string]Definition, due []string) (Schedule, error) {
 	due = slices.Clone(due)
 	slices.Sort(due)
@@ -159,7 +159,8 @@ func PlanSchedule(defs map[string]Definition, due []string) (Schedule, error) {
 	return s, nil
 }
 
-// actionKeys groups effects whose actions ActionsOf would coalesce.
+// actionKeys returns keys for the actions of an effect. ActionsOf would merge actions with the same
+// key.
 func actionKeys(d Definition) []string {
 	var keys []string
 	for _, unit := range slices.Concat(d.Reload, d.Restart) {
@@ -171,24 +172,23 @@ func actionKeys(d Definition) []string {
 	return keys
 }
 
-// Batch is one group of effects executed using the usual systemd action order.
+// Batch is a group of effects that run together, in the usual order of systemd actions.
 type Batch struct {
 	Index   int
 	Effects []string
 }
 
-// BatchProgress records work around a batch. Before can reuse an earlier
-// completion. After is called only for batches this invocation actually ran.
+// BatchProgress is told about each batch. Before can say that a batch was already completed
+// earlier. After is only called for batches that ran in this call.
 type BatchProgress struct {
 	Before func(Batch) (skip bool)
 	After  func(Batch, bool)
 }
 
-// Apply executes the ordered schedule, preserving the usual systemd ordering
-// within each batch. A systemctl error can cover several units in one command,
-// so every effect that requested one of those units is treated as failed.
-// When warnReadiness is set, a readiness failure is a warning and the effect
-// can continue. The delivery context still bounds the work.
+// Apply runs the batches in order, each with the usual order of systemd actions. One systemctl
+// command can cover several units, so if it fails, every effect that requested one of those units
+// counts as failed. If warnReadiness is set, a failed readiness probe is only a warning and the
+// effect can continue. The delivery's context still limits the total time.
 func (s Schedule) Apply(ctx context.Context, r tool.Runner, defs map[string]Definition, warnReadiness func(error), progress *BatchProgress) ([]string, error) {
 	failed := map[string]bool{}
 	var errs []error
@@ -288,8 +288,8 @@ func actionFailed(err error, a Actions) bool {
 	})
 }
 
-// Readiness probes are tried every probeInterval, and an attempt that runs longer than probeAttempt
-// is stopped and tried again.
+// Readiness probes are tried every probeInterval. An attempt that takes longer than probeAttempt is
+// stopped and tried again.
 const (
 	probeInterval = 250 * time.Millisecond
 	probeAttempt  = 2 * time.Second

@@ -39,8 +39,8 @@ func TestCodes(t *testing.T) {
 	}
 }
 
-// Error answers with the whole text and the code, keeps a connect error as it is and carries the
-// details of the error in its tree that has its code.
+// Error returns the whole text and the code. It does not change a connect error, and it adds the
+// details of the error in the tree that has the code.
 func TestCodesError(t *testing.T) {
 	ce := Codes(nil).Error(fmt.Errorf("upgrade: %w", Errorf(connect.CodeInvalidArgument, "no image")))
 	if ce.Code() != connect.CodeInvalidArgument || ce.Message() != "upgrade: no image" {
@@ -72,7 +72,7 @@ func TestCodesError(t *testing.T) {
 	}
 }
 
-// detailedError fails a precondition and tells the client what to do with a detail.
+// detailedError is a failed precondition with a detail that tells the client what to do.
 type detailedError struct{ detail *connect.ErrorDetail }
 
 func (detailedError) Error() string { return "not a member" }
@@ -81,8 +81,8 @@ func (detailedError) Code() connect.Code { return connect.CodeFailedPrecondition
 
 func (e detailedError) Details() []*connect.ErrorDetail { return []*connect.ErrorDetail{e.detail} }
 
-// A reason and its metadata travel with the error to the client, also from a reason-giving error
-// wrapped below an error of another code, and survive the client's reading.
+// A reason and its metadata reach the client, even if the error with the reason is wrapped by one
+// with another code. The client can read them back.
 func TestErrorCarriesTheReason(t *testing.T) {
 	trial := reason.TrialRecordUnreadable
 	for name, err := range map[string]error{
@@ -98,7 +98,7 @@ func TestErrorCarriesTheReason(t *testing.T) {
 		if reason.IsConfigRefused(gotMD) != (name != "Reasonf") {
 			t.Errorf("%s: metadata %v", name, gotMD)
 		}
-		// The client gets the details alone, without the error they came from.
+		// The client gets only the details, not the original error.
 		remote := withDetails(connect.NewError(ce.Code(), ce.Message()), ce.Details())
 		if r, rmd := client.ReasonOf(remote); r != trial || reason.IsConfigRefused(rmd) != (name != "Reasonf") {
 			t.Errorf("%s: the details alone give %v, %v", name, r, rmd)
@@ -109,7 +109,7 @@ func TestErrorCarriesTheReason(t *testing.T) {
 	}
 }
 
-// ReasonWith carries its metadata to the client with the reason.
+// ReasonWith sends its metadata to the client together with the reason.
 func TestReasonWithCarriesMetadata(t *testing.T) {
 	md := map[string]string{"fence": "lab/42", "accepted": "lab/43"}
 	ce := Codes(nil).Error(ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence, md, "fence %s is old", "lab/42"))

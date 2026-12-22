@@ -38,7 +38,7 @@ func caughtUp() Handler {
 	}, Reasons("LAGGING", "acmedb.example/WAL_CORRUPT"))
 }
 
-// transfer counts its calls in *called.
+// transfer returns a hook that counts its calls in *called.
 func transfer(called *int) Handler {
 	return Write("leader-transfer", func(_ context.Context, c Call, a transferArgs) Result[transferFacts] {
 		*called++
@@ -62,8 +62,8 @@ func TestDescribe(t *testing.T) {
 	sameJSON(t, "testdata/describe.golden.json", b)
 }
 
-// sameJSON compares the JSON document got with the file at path by value, as protojson's spacing
-// varies between builds; with -update it writes got there, indented.
+// sameJSON compares the JSON document got with the file at path by value, because the spacing of
+// protojson differs between builds. With -update it writes got to the file, indented.
 func sameJSON(t *testing.T, path string, got []byte) {
 	t.Helper()
 	var g, w any
@@ -132,7 +132,8 @@ func TestHandlerRefusesArgs(t *testing.T) {
 	}
 }
 
-// TestHandlerTakesAllowedNulls: a null the arguments' schema allows reaches the hook.
+// TestHandlerTakesAllowedNulls checks that a null reaches the hook if the arguments' schema allows
+// it.
 func TestHandlerTakesAllowedNulls(t *testing.T) {
 	type args struct {
 		Peers  []string `json:"peers"`
@@ -152,8 +153,8 @@ func TestHandlerTakesAllowedNulls(t *testing.T) {
 	}
 }
 
-// TestHandlerRefusesInexactIntegerFacts: an integer fact float64 cannot hold exactly is the
-// hook's failure; one it holds keeps its value.
+// TestHandlerRefusesInexactIntegerFacts checks that the hook fails if a fact is an integer that
+// float64 cannot represent exactly. Other integers keep their value.
 func TestHandlerRefusesInexactIntegerFacts(t *testing.T) {
 	type facts struct {
 		N int64  `json:"n"`
@@ -273,7 +274,7 @@ func TestSchemaIsACopy(t *testing.T) {
 	}
 }
 
-// A hook logs through Call.Log, the call's logger, or slog's default without one.
+// Call.Log is used for a hook's log lines, or slog's default logger if it is not set.
 func TestCallLog(t *testing.T) {
 	var got *slog.Logger
 	h := Read("log", func(_ context.Context, c Call, _ None) Result[None] {

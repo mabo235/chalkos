@@ -17,7 +17,7 @@ type acmeFlavor struct{}
 
 func (acmeFlavor) Name() string { return "acmedb" }
 
-// acme is a flavor from outside chalkos: one command at the root, in a group of its own.
+// acme is a flavor from outside chalkos. It adds one command at the root, in its own group.
 type acme struct{}
 
 func (acme) Flavor() sdkflavor.Flavor { return acmeFlavor{} }
@@ -28,7 +28,8 @@ func (acme) Commands(h flavor.Host) map[string][]*cobra.Command {
 	return map[string][]*cobra.Command{"": {h.Command(cmd, func(flavor.Host, context.Context, []string) error { return nil })}}
 }
 
-// chalkctl built with a third flavor lists its command in a help group titled by the flavor.
+// If chalkctl is built with a third flavor, the help lists its command in a group with the flavor's
+// title.
 func TestNewWithAThirdPartyFlavor(t *testing.T) {
 	root := chalkctl.New(chalkctl.Options{Flavors: []flavor.Plugin{acme{}}})
 	var out bytes.Buffer
@@ -43,7 +44,7 @@ func TestNewWithAThirdPartyFlavor(t *testing.T) {
 	}
 }
 
-// Two flavors of one name are a programming error of the program that builds chalkctl.
+// Building chalkctl with two flavors of the same name is a programming error.
 func TestNewRefusesTwoFlavorsOfOneName(t *testing.T) {
 	defer func() {
 		r := recover()

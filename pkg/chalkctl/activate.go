@@ -40,11 +40,11 @@ func (a *app) nodeActivateCommand() *cobra.Command {
 	return cmd
 }
 
-// nodeActivate makes the node boot its staged image next, naming it by the root hash of the
-// cluster files' image or --image's, so the node refuses an unexpected one.
+// nodeActivate makes the node boot its staged image next. It sends the root hash of the cluster
+// files' image or of --image, so the node refuses any other staged image.
 func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string) error {
 	if f.image != "" {
-		// The image names the root hash, so the command needs no node's config.
+		// The root hash comes from the image, so the command needs no node config.
 		f.node.needs = ""
 	}
 	t, err := a.clientTarget(ctx, f.node, name)
@@ -86,8 +86,8 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 	return nil
 }
 
-// imageRoot reads the root hash, revision and tag of the image at path, as upgrade --image takes
-// it. Opening the image checks its hash tree against repart's root hash.
+// imageRoot reads the root hash, revision and tag of the image at path, which has the form upgrade
+// --image takes. Opening the image checks its hash tree against repart's root hash.
 func imageRoot(ctx context.Context, path string, stderr io.Writer) (root []byte, revision, tag string, err error) {
 	p, raw, _, err := openParts(path, false)
 	if err != nil {

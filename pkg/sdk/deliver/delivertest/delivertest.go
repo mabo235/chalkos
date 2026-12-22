@@ -1,6 +1,6 @@
-// Package delivertest writes the cluster files of a small cluster for the tests of package
-// deliver and its callers: the cluster lab of the pool lab, whose nodes run the image
-// test-metal, an image directory of the fixture schemas built for metal.
+// Package delivertest writes the cluster files of a small cluster, for the tests of package deliver
+// and its callers. The cluster lab has the pool lab, whose nodes run the image test-metal. That
+// image is a directory with the fixture schemas, built for metal.
 package delivertest
 
 import (
@@ -16,13 +16,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// SystemDisk is a node's system disk of serial chalk-target.
+// SystemDisk is the document of a node's system disk with the serial chalk-target.
 const SystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}}\n"
 
-// RootHash is the root hash of the image directory's metadata.json.
+// RootHash is the root hash in the image directory's metadata.json.
 var RootHash = strings.Repeat("ab", 32)
 
-// Network is a node's static address.
+// Network returns the document that gives a node a static address.
 func Network(address string) string {
 	return "apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [" + address + "/24]}}\n"
 }
@@ -50,7 +50,7 @@ metadata: {name: api}
 spec: {addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}
 `
 
-// WriteFile writes content to path, making its directory.
+// WriteFile writes content to path and creates its directory.
 func WriteFile(t testing.TB, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -61,10 +61,9 @@ func WriteFile(t testing.TB, path, content string) {
 	}
 }
 
-// Lab writes the cluster files of the cluster lab into a new directory and returns the path of
-// its chalkos.yaml: the nodes named, n1 at 10.0.0.11 and each next one at the next address, each
-// of SystemDisk and its Network in nodes/<node>.yaml, and the image directory
-// images/test-metal.
+// Lab writes the cluster files of the cluster lab into a new directory and returns the path of its
+// chalkos.yaml. The first node gets 10.0.0.11 and each further node the next address. Each node has
+// its SystemDisk and Network in nodes/<node>.yaml. The image directory is images/test-metal.
 func Lab(t testing.TB, nodes ...string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -82,7 +81,7 @@ func Lab(t testing.TB, nodes ...string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// Load reads the cluster files at path and returns their cluster lab.
+// Load reads the cluster files at path and returns their cluster, lab.
 func Load(t testing.TB, path string) *fleet.Cluster {
 	t.Helper()
 	docs, err := fleet.Load(t.Context(), path, fleet.Options{})
@@ -96,7 +95,8 @@ func Load(t testing.TB, path string) *fleet.Cluster {
 	return fc
 }
 
-// Cluster is the deliver.Cluster of Lab's documents of the nodes, without flavors or a resolver.
+// Cluster returns Lab's cluster with the given nodes as a deliver.Cluster, without flavors or a
+// resolver.
 func Cluster(t testing.TB, nodes ...string) *deliver.Cluster {
 	t.Helper()
 	return deliver.NewCluster(Load(t, Lab(t, nodes...)), nil, nil)

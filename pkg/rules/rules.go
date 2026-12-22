@@ -14,38 +14,39 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// A rule's cost limit. The build estimates a rule's cost with the sizes its kind's schema bounds
-// lists, maps and strings to, and sizeHint elements in those it does not bound, so two nested loops
-// over a kind's documents fit and three exceed the limit. A node stops a rule at the same limit on
-// the documents it meets.
+// costLimit limits the cost of a rule. The build estimates the cost from the maximum sizes of
+// lists, maps and strings in the kind's schema. It assumes sizeHint elements where the schema sets
+// no maximum. Two nested loops over a kind's documents fit within the limit, but three do not. A
+// node stops a rule that exceeds the same limit on its actual documents.
 const (
 	sizeHint  = 256
 	costLimit = 10_000_000
 )
 
-// Program is a rule compiled for the kind or field that declares it.
+// Program is a compiled rule of a kind or a field.
 type Program struct {
 	schema.Rule
 	// Kind is the kind that declares the rule.
 	Kind schema.Kind
-	// Path is the field's path below the document, such as spec.ipFamilies; nil for a rule of
+	// Path is the field's path below the document, such as spec.ipFamilies. It is nil for a rule of
 	// the kind.
 	Path []string
 	// Facts are the names of the facts the rule and its message read, sorted.
 	Facts []string
-	// Transition tells whether a field's rule reads oldSelf, so it runs only where the running
-	// config holds the field.
+	// Transition is true if a field's rule reads oldSelf. Such a rule runs only if the running
+	// config has the field.
 	Transition bool
-	// ReadsHistory includes rules evaluated against empty history during offline checks.
+	// ReadsHistory is true if the rule reads the config that is replaced. Offline checks may
+	// evaluate such a rule with an empty old config.
 	ReadsHistory bool
 
 	check, message cel.Program
-	// checkFields and messageFields are the fields of the kind's schema the rule and its message
-	// read, as SchemaTypes.fieldsRead gives them, which an error of their evaluation may name.
+	// checkFields and messageFields are the schema fields that the rule and its message read (see
+	// SchemaTypes.fieldsRead). An evaluation error may name these.
 	checkFields, messageFields []string
 }
 
-// Where names the kind or field that declares the rule.
+// Where returns the kind or field that declares the rule, for messages.
 func (p *Program) Where() string {
 	if p.Path == nil {
 		return p.Kind.Kind
@@ -53,24 +54,26 @@ func (p *Program) Where() string {
 	return p.Kind.Kind + " " + strings.Join(p.Path, ".")
 }
 
-// Set is the compiled rules of an image's schemas, in the order of the kinds, each kind's own
-// rules first and then its fields' by path.
+// Set is the compiled rules of an image's schemas, in the order of the kinds. For each kind its own
+// rules come first, then those of its fields by path.
 type Set struct {
 	Programs []*Program
 }
 
-// Compile compiles the rules every schema of s declares: a kind's own, then its fields' by path.
-// A rule binds self to the value at its path, which a list item or map value lacks, so a rule
-// below one is refused and belongs on the list or the map. A field's rule applies outside spec
-// too. It reports every rule that does not compile, each naming the kind or field that declares
-// it. Without s it compiles none.
+// Compile compiles all rules that the schemas in s declare. If s is nil, the set is empty. Rules on
+// fields outside spec work too.
+//
+// A rule reads self at the path of its field. List items and map values have no fixed path, so a
+// rule on or below one is refused. It must be on the list or the map itself.
+//
+// The error covers every rule that does not compile, with the kind or field that declares it.
 func Compile(s *schema.Schemas) (*Set, error) {
 	set := &Set{}
 	if s == nil {
 		return set, nil
 	}
 	var errs []error
-	// Kind names are unique within an image, so document() names a kind by its name alone.
+	// Kind names are unique within an image, so document() needs only the name of the kind.
 	apiVersions := map[string]string{}
 	for _, k := range s.Kinds() {
 		apiVersions[k.Kind] = k.APIVersion
@@ -113,10 +116,13 @@ func Compile(s *schema.Schemas) (*Set, error) {
 	return set, nil
 }
 
-// compile compiles a rule of the kind k, of its field at path or, with a nil path, of the kind.
-// Every rule sees config, oldConfig and node, and document(kind, name) over config; a kind's rules
-// documents and oldDocuments, maps of names to documents of the schema s; a field's self and
-// oldSelf, values of s; and each fact it names as facts.<name>. kt holds the types of k's schema.
+// compile compiles a rule of the kind k. path is the field the rule is on, or nil for a rule of the
+// kind itself. s is the schema of the field or of the kind's documents. kt has the types of k's
+// schema.
+//
+// Every rule can read config, oldConfig, node, document(kind, name) and facts.<name>. A field's
+// rule can also read self and oldSelf. A kind's rule can also read documents and oldDocuments,
+// which map names to documents.
 func compile(apiVersions map[string]string, kt *SchemaTypes, k schema.Kind, path []string, s *jsonschema.Schema, r schema.Rule) (*Program, error) {
 	p := &Program{Rule: r, Kind: k, Path: path}
 	fail := func(format string, args ...any) error {
@@ -158,9 +164,10 @@ func compile(apiVersions map[string]string, kt *SchemaTypes, k schema.Kind, path
 	return p, nil
 }
 
-// parseRule parses rule and the further expressions srcs in base, and extends base with each fact
-// they read as <ident>.<name> for every one of idents. The rule must not be empty; an empty further
-// expression has a nil AST; the facts' names come back sorted.
+// parseRule parses rule and the expressions in srcs. It returns base extended with a variable
+// <ident>.<name> for every fact they read and every one of idents. It also returns the parsed
+// expressions and the sorted names of the facts. rule must not be empty. An empty expression in
+// srcs has a nil AST.
 func parseRule(base *cel.Env, idents []string, rule string, srcs ...string) (*cel.Env, []*cel.Ast, []string, error) {
 	if strings.TrimSpace(rule) == "" {
 		return nil, nil, nil, errors.New("the rule is empty")
@@ -200,10 +207,9 @@ func parseRule(base *cel.Env, idents []string, rule string, srcs ...string) (*ce
 	return e, parsed, facts, nil
 }
 
-// program checks a parsed expression, which must yield want or dyn, and limits its cost as est
-// estimates it. In the
-// environment of a kind's rule it returns the fields of the kind's schema the expression reads,
-// as SchemaTypes.fieldsRead does.
+// program type-checks a parsed expression, which must give want or dyn, and refuses it if its cost,
+// estimated by est, is too high. In the environment of a schema's rule it also returns the schema
+// fields the expression reads (see SchemaTypes.fieldsRead).
 func program(e *cel.Env, parsed *cel.Ast, want *cel.Type, est estimator) (cel.Program, []string, error) {
 	checked, iss := e.Check(parsed)
 	if iss.Err() != nil {
@@ -230,33 +236,35 @@ func program(e *cel.Env, parsed *cel.Ast, want *cel.Type, est estimator) (cel.Pr
 	return prg, fields, err
 }
 
-// estimator estimates the size of a value a rule reads from the schema its path leads to: a
-// list's maxItems, a string's maxLength or an object's maxProperties, and sizeHint where the
-// schema sets no bound or the path leads to none. It estimates the keys and elements of a list or
-// map the same way down to sizeDepth levels, the deepest nesting the kinds' documents reach; CEL
-// counts a container whose element size it cannot tell as unbounded.
+// estimator estimates the size of the values a rule reads, based on the schema at their path. It
+// uses a list's maxItems, a string's maxLength or an object's maxProperties. If the schema sets no
+// maximum, or the path has no schema, the size is sizeHint.
+//
+// The keys and elements of lists and maps are estimated in the same way, down to sizeDepth levels,
+// which is the deepest nesting in the kinds' documents. Without this, CEL would treat a container
+// with elements of unknown size as unlimited.
 type estimator struct {
-	// roots are the schemas of the variables a rule reads by name: self and oldSelf of a field's
-	// rule, and documents and oldDocuments of a kind's, a map of the kind's documents. Without
-	// them every size is sizeHint.
+	// roots are the schemas of the variables a rule reads: self and oldSelf for a field's rule,
+	// documents and oldDocuments for a kind's rule. Without them every size is sizeHint.
 	roots map[string]*jsonschema.Schema
 }
 
 const sizeDepth = 8
 
-// kindEstimator is the estimator of a rule of the kind whose document schema is doc.
+// kindEstimator returns the estimator for a rule of a kind. doc is the schema of the kind's
+// documents.
 func kindEstimator(doc *jsonschema.Schema) estimator {
 	docs := &jsonschema.Schema{AdditionalProperties: doc}
 	return estimator{roots: map[string]*jsonschema.Schema{"documents": docs, "oldDocuments": docs}}
 }
 
-// fieldEstimator is the estimator of a rule of the field whose schema is s.
+// fieldEstimator returns the estimator for a rule of a field with the schema s.
 func fieldEstimator(s *jsonschema.Schema) estimator {
 	return estimator{roots: map[string]*jsonschema.Schema{"self": s, "oldSelf": s}}
 }
 
 func (e estimator) EstimateSize(n cost.AstNode) *cost.SizeEstimate {
-	// A new estimate each time: the checker keeps and merges the estimates it is given.
+	// Return a new estimate each time, because the checker keeps and changes the estimates it gets.
 	path := n.Path()
 	if len(path) == 0 {
 		return sizeOf(nil, sizeDepth)
@@ -272,8 +280,8 @@ func (estimator) EstimateCallCost(string, string, *cost.AstNode, []cost.AstNode)
 	return nil
 }
 
-// sizeOf is the size of a value of s, nil for a value of no known schema, and of its keys and
-// elements down to depth levels.
+// sizeOf returns the estimated size of a value with the schema s, and of its keys and elements down
+// to depth levels. s is nil if the schema is unknown.
 func sizeOf(s *jsonschema.Schema, depth int) *cost.SizeEstimate {
 	s = valueSchema(s)
 	size := &cost.SizeEstimate{Min: 0, Max: sizeHint}
@@ -292,9 +300,9 @@ func sizeOf(s *jsonschema.Schema, depth int) *cost.SizeEstimate {
 	return size
 }
 
-// boundOf is the most elements of a value of s: the largest bound of the types s allows, a list's
-// maxItems, a string's maxLength and an object's maxProperties, sizeHint for one it does not bound,
-// and sizeHint where s allows none of them.
+// boundOf returns the maximum size of a value with the schema s: maxItems for a list, maxLength for
+// a string, maxProperties for an object. If s allows several of these types, the largest maximum
+// counts. The result is sizeHint if one of them has no maximum, or if s allows none of them.
 func boundOf(s *jsonschema.Schema) uint64 {
 	types := []string{"array", "string", "object"}
 	if s.Types != nil {
@@ -319,9 +327,9 @@ func boundOf(s *jsonschema.Schema) uint64 {
 	return most
 }
 
-// stepInto is the schema below s at a step of a CEL cost path: a field's name, @items, @values,
-// @indices, or @keys, which is a list's items where CEL loops over a dyn value; nil where it knows
-// none.
+// stepInto returns the schema one step below s in a CEL cost path, or nil if it is unknown. A step
+// is a field's name, @items, @values, @indices or @keys. When CEL loops over a dyn value, it uses
+// @keys for the items of a list.
 func stepInto(s *jsonschema.Schema, step string) *jsonschema.Schema {
 	s = valueSchema(s)
 	if s == nil {
@@ -344,8 +352,8 @@ func stepInto(s *jsonschema.Schema, step string) *jsonschema.Schema {
 	return extra
 }
 
-// valueSchema is s with its $ref followed, or the one branch of an anyOf other than null, as
-// nullOr writes; nil for any other anyOf.
+// valueSchema follows the $ref of s. If s is an anyOf of null and one other branch, as nullOr
+// writes it, it returns that branch. For any other anyOf it returns nil.
 func valueSchema(s *jsonschema.Schema) *jsonschema.Schema {
 	if s == nil {
 		return nil
@@ -368,9 +376,9 @@ func valueSchema(s *jsonschema.Schema) *jsonschema.Schema {
 	return valueSchema(branch)
 }
 
-// factNames returns the facts a parsed expression reads, each as <ident>.<name> for one of
-// idents, such as facts. Facts are read by name alone, so a node loads exactly the facts its
-// rules name; any other use of facts, such as facts["share"], has() or facts itself, is refused.
+// factNames returns the facts that a parsed expression reads as <ident>.<name>, for each of idents,
+// such as facts. A node loads exactly these facts, so an expression must read them by a fixed name.
+// Any other use of facts is refused, such as facts["share"], has() or facts on its own.
 func factNames(a *cel.Ast, idents ...string) ([]string, error) {
 	var names []string
 	selected := map[int64]bool{}
@@ -400,7 +408,7 @@ func factNames(a *cel.Ast, idents ...string) ([]string, error) {
 	return names, bad
 }
 
-// reads tells whether a checked expression reads the variable name.
+// reads reports whether a checked expression reads the variable called name.
 func reads(a *cel.Ast, name string) bool {
 	found := false
 	celast.PreOrderVisit(a.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
@@ -411,7 +419,7 @@ func reads(a *cel.Ast, name string) bool {
 	return found
 }
 
-// Of is the set's rules of the kinds of apiVersion, as for checking a config's storage alone.
+// Of returns the rules of the kinds of apiVersion, for example to check only a config's storage.
 func (s *Set) Of(apiVersion string) *Set {
 	out := &Set{}
 	for _, p := range s.Programs {

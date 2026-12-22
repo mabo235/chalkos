@@ -6,9 +6,9 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
-// ConfigDocument is a config document of a MachineConfig or of a pool's nodeTemplate. The CRD
-// requires apiVersion, kind and metadata and keeps every other field as written: chalkctl reads
-// the document, so the API server checks neither its metadata nor its other fields.
+// ConfigDocument is a config document in a MachineConfig or in a pool's nodeTemplate. The CRD
+// requires apiVersion, kind and metadata, and keeps every other field as written. The API server
+// does not check the metadata or the other fields, because chalkctl reads the document.
 //
 // +kubebuilder:pruning:PreserveUnknownFields
 type ConfigDocument struct {
@@ -22,7 +22,7 @@ type ConfigDocument struct {
 	// +kubebuilder:validation:Type=object
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Metadata apiextensionsv1.JSON `json:"metadata"`
-	// Fields are the document's other top-level fields, such as spec. They are encoded next to
+	// Fields are the document's other top-level fields, such as spec. They are encoded beside
 	// apiVersion, kind and metadata.
 	Fields map[string]apiextensionsv1.JSON `json:"-"`
 }

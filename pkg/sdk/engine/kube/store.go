@@ -17,34 +17,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// RunStore is an engine.Store on a Cluster's status.run: the engine's record in status.run.record,
-// a summary of it in the other fields, and a version in status.run.version that moves on with
-// every save. Another writer of the Cluster's status, such as the controller's members, does not
-// conflict with a save: only a record that moved on does.
+// RunStore is an engine.Store that uses a Cluster's status.run. The engine's record is in
+// status.run.record, and the other fields summarise it. status.run.version increases with every
+// save. A save conflicts only if the record itself was changed. It does not conflict with other
+// writers of the Cluster's status, such as the controller when it updates the members.
 type RunStore struct {
-	// Client writes the Cluster's status; Reader reads the Cluster past any cache, such as a
+	// Client writes the Cluster's status. Reader reads the Cluster without a cache, for example a
 	// manager's API reader.
 	Client client.Client
 	Reader client.Reader
 	Key    client.ObjectKey
-	// Target is saved as status.run.target with every record: what the controller planned the run
-	// from. Empty for a writer that plans no target, as chalkctl.
+	// Target is saved as status.run.target with every record. It says what the controller planned
+	// the run from. It is empty for a writer such as chalkctl, which plans no target.
 	Target string
-	// Redact, when set, rewrites each line of the record a reader of the status sees, and each
-	// trail entry, as one that removes Secret values.
+	// Redact, if set, rewrites each trail entry and each free text in the record that a reader of
+	// the status sees, for example to remove Secret values.
 	Redact func(string) string
-	// OnTrail hears each trail entry, redacted; nil drops them. The record keeps the last line and
-	// how many there were.
+	// OnTrail receives each trail entry, redacted. If nil, the entries are dropped. The record
+	// keeps the last line and the number of entries.
 	OnTrail func(engine.TrailEntry)
-	// OnSave hears each record once it is saved, redacted.
+	// OnSave receives each record after it was saved, redacted.
 	OnSave func(ctx context.Context, rec *engine.Record)
 }
 
 var _ engine.Store = (*RunStore)(nil)
 
-// Load reads the record in status.run. It is the record as saved, redacted: a resume goes on with
-// the redacted lines, and a Secret value that matches part of a line, such as the
-// fencing token in Reason, changes that line too.
+// Load reads the record in status.run. The record is redacted, as it was saved, and a resume
+// continues with the redacted lines. If a Secret value happens to match part of a line, such as the
+// fencing token in Reason, that line is changed too.
 func (s *RunStore) Load(ctx context.Context) (*engine.Record, string, error) {
 	var c v1.Cluster
 	if err := s.Reader.Get(ctx, s.Key, &c); err != nil {
@@ -53,7 +53,7 @@ func (s *RunStore) Load(ctx context.Context) (*engine.Record, string, error) {
 	return Record(c.Status.Run)
 }
 
-// Record is the engine's record status.run holds and its version; nil and "" without one.
+// Record returns the engine's record in status.run and its version, or nil and "" if there is none.
 func Record(run *v1.ClusterRun) (*engine.Record, string, error) {
 	if run == nil || run.Record == nil {
 		return nil, "", nil
@@ -65,8 +65,8 @@ func Record(run *v1.ClusterRun) (*engine.Record, string, error) {
 	return &rec, strconv.FormatInt(run.Version, 10), nil
 }
 
-// Save writes rec into status.run unless the record there moved on from version, an error that
-// wraps engine.ErrConflict then. It retries a conflict of another writer of the status.
+// Save writes rec into status.run. If the record there no longer has the given version, the error
+// wraps engine.ErrConflict. A conflict with another writer of the status is retried.
 func (s *RunStore) Save(ctx context.Context, rec *engine.Record, version string) (string, error) {
 	red, err := s.redacted(rec)
 	if err != nil {
@@ -107,7 +107,7 @@ func (s *RunStore) Save(ctx context.Context, rec *engine.Record, version string)
 	return strconv.FormatInt(saved, 10), nil
 }
 
-// Trail hands the entry, redacted, to OnTrail.
+// Trail redacts the entry and passes it to OnTrail.
 func (s *RunStore) Trail(_ context.Context, e engine.TrailEntry) error {
 	if s.OnTrail != nil {
 		e.Line = s.redact(e.Line)
@@ -116,7 +116,8 @@ func (s *RunStore) Trail(_ context.Context, e engine.TrailEntry) error {
 	return nil
 }
 
-// Summary is status.run for the record rec, whose JSON is raw, at version, planned from target.
+// Summary returns the status.run for the record rec, with raw as its JSON, the given version and
+// target.
 func Summary(rec *engine.Record, raw []byte, version int64, target string) *v1.ClusterRun {
 	run := &v1.ClusterRun{
 		ID: rec.ID, Kind: string(rec.Kind), Executor: cmp.Or(rec.Executor, rec.Fence.Executor),
@@ -144,12 +145,14 @@ func (s *RunStore) redact(line string) string {
 	return s.Redact(line)
 }
 
-// redacted is a copy of rec whose free text is redacted: its reason, trail line, what it left
-// open, its health's reason and message, and the nodes' errors. It leaves alone what names nodes,
-// versions, images and sources, which a resume matches against the cluster: a redacted one would
-// send the resume elsewhere. The inputs are stored verbatim, since a resume replays them; Secret
-// values reach a run through secret sources, not through flag values. rec stays as it is: the
-// engine goes on with it.
+// redacted returns a copy of rec with its free text redacted. This covers its reason, its last
+// trail line, the reason it started degraded, what it left open, the reason and message of its
+// health, and the nodes' errors. rec itself is not changed, because the engine continues with it.
+//
+// Names of nodes, versions, images and sources are not redacted. A resume compares them with the
+// cluster and would go wrong with a redacted one. The inputs are not redacted either, because a
+// resume repeats them. Secret values reach a run through secret sources and not through flag
+// values.
 func (s *RunStore) redacted(rec *engine.Record) (*engine.Record, error) {
 	data, err := json.Marshal(rec)
 	if err != nil {

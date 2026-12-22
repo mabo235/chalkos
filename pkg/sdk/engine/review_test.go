@@ -18,8 +18,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// A delivery of a flavor whose order has no entries goes one node at a time, in the order the
-// nodes were named, as one of nodes without a descriptor.
+// TestDeliveryWithoutOrderKeepsTheNamedOrder proves that a delivery for a flavor whose order has no
+// entries takes one node at a time, in the order in which they were given. Nodes without a
+// descriptor are treated the same way.
 func TestDeliveryWithoutOrderKeepsTheNamedOrder(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -35,9 +36,9 @@ func TestDeliveryWithoutOrderKeepsTheNamedOrder(t *testing.T) {
 	})
 }
 
-// An on.each gate does not pass while a node of the cluster could not be read: it is retried,
-// reading the node again, and passes once the node answers; one that stays down fails the node
-// at the phase's timeout.
+// TestOnEachGateWaitsForAnUnreadNode proves that an on.each gate does not pass while a node of the
+// cluster could not be read. Each retry reads the node again, and the gate passes once it answers.
+// If the node stays down, the gate fails at the phase's timeout.
 func TestOnEachGateWaitsForAnUnreadNode(t *testing.T) {
 	gate := `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"each": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"}}], "timeout": "1m"}}`
 	for _, comes := range []bool{true, false} {
@@ -68,8 +69,8 @@ func TestOnEachGateWaitsForAnUnreadNode(t *testing.T) {
 	}
 }
 
-// change.image says whether the run boots the node into another image: an upgrade until stage or
-// until activate boots none.
+// TestChangeImageOnlyForAReboot proves that change.image is true only if the run boots the node
+// into another image. An upgrade until stage or until activate does not.
 func TestChangeImageOnlyForAReboot(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"constraints": [{"name": "no-image", "rule": "cluster.nodes.all(n, !n.after.change.image)", "message": "'an image changes'"}]`)
@@ -86,15 +87,16 @@ func TestChangeImageOnlyForAReboot(t *testing.T) {
 	})
 }
 
-// A node a reboot's hold holds, which turns out to run the run's image, gets its config without
-// a pause at a safe point it is not at, also while the cluster is degraded.
+// TestDeliverInstalledDoesNotPauseAHeldNode covers a node that a reboot's hold already holds and
+// that turns out to run the run's image. It gets its config without a pause, even if the cluster is
+// degraded, because a held node is not at a safe point.
 func TestDeliverInstalledDoesNotPauseAHeldNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
 			"beforeDelivery": {"gates": [{"hook": "gate", "on": "target"}]},
 			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`)
-		// The drain finds db-1 running the run's image already, as another run left it, and the
-		// cluster degraded, which a look sees while the drain is asked again.
+		// During the drain, another run makes db-1 run the run's image. The cluster also becomes
+		// degraded, which a look sees while the drain is retried.
 		nodes[0].Script = map[string][]string{"drain": {"RETRY 15s", "OK"}}
 		c.OnCall = func(hook, node string) {
 			if hook != "drain" || node != "db-1" {
@@ -124,7 +126,7 @@ func TestDeliverInstalledDoesNotPauseAHeldNode(t *testing.T) {
 	})
 }
 
-// failingClear is a store that fails the save that takes back a write's sent pin.
+// failingClear is a store that fails the save that clears a write's Sent mark.
 type failingClear struct {
 	MemoryStore
 	mu   sync.Mutex
@@ -146,8 +148,9 @@ func (s *failingClear) Save(ctx context.Context, rec *Record, version string) (s
 	return s.MemoryStore.Save(ctx, rec, version)
 }
 
-// A write whose call never left, and whose sent pin cannot be taken back, is not run on another
-// node: it is asked of its pinned node again, which a resume would ask too.
+// TestUnclearedPinStopsTheWrite covers a write whose call never left the client and whose Sent mark
+// cannot be cleared. It is not run on another node. The pinned node is asked again, as a resume
+// would do.
 func TestUnclearedPinStopsTheWrite(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "member-remove", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"node": "target.name"}}]}}`)
@@ -167,8 +170,8 @@ func TestUnclearedPinStopsTheWrite(t *testing.T) {
 	})
 }
 
-// A health hook that never answers ends at the client's call timeout, and the look asks the next
-// node of its on.anyOf.
+// TestHealthCallTimeout proves that a health hook that never answers ends at the client's call
+// timeout. The look then asks the next node of on.anyOf.
 func TestHealthCallTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, _, h, _ := healthLab(t, "")
@@ -183,8 +186,8 @@ func TestHealthCallTimeout(t *testing.T) {
 	})
 }
 
-// A stop asked for before the run settles before its first wave stops it there, whatever the
-// settle finds.
+// TestStopBeforeTheFirstSettle proves that a stop requested before the run settles for its first
+// wave stops it there, whatever the settle finds.
 func TestStopBeforeTheFirstSettle(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _, e, out, d := pauseLab(t, drainAndUncordon)
@@ -200,9 +203,9 @@ func TestStopBeforeTheFirstSettle(t *testing.T) {
 	})
 }
 
-// A pause whose limit ends as a recovery settles stops the run Paused: it does not resume. The
-// limit and the look end at one instant, which the bubble orders either way; the pause must
-// stop in both.
+// TestPauseEndsAtItsLimitAlsoWhenHealthSettlesThen covers a pause whose limit ends at the same
+// moment as the settle. The run must stop as Paused and not resume. The bubble may order the two
+// events either way, and the result must be the same.
 func TestPauseEndsAtItsLimitAlsoWhenHealthSettlesThen(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		_, _, e, h, _ := healthLab(t, "")
@@ -211,8 +214,8 @@ func TestPauseEndsAtItsLimitAlsoWhenHealthSettlesThen(t *testing.T) {
 		defer cancel()
 		go h.run(ctx)
 		synctest.Wait()
-		// Health has been OK all along: the pause's settle ends with its first look a minute after
-		// its start, as its limit does.
+		// Health is OK throughout. The pause's settle therefore ends with the look a minute after
+		// its start, at the same moment as its limit.
 		err := e.pause(ctx, PausedGateTimeout, HealthObservation{Result: "DENIED"}, "before db-1's hold", time.Minute)
 		if _, ok := errors.AsType[*PausedError](err); !ok || e.rec.State != Paused {
 			t.Errorf("err = %v, record %s", err, e.rec.State)
@@ -220,8 +223,8 @@ func TestPauseEndsAtItsLimitAlsoWhenHealthSettlesThen(t *testing.T) {
 	})
 }
 
-// A pause resumes only once every cluster health settled together: one that degraded while
-// another settled is waited for again.
+// TestPauseWaitsForEveryHealthAgain proves that a pause ends only once all cluster healths are
+// settled together. If one degrades while another settles, the pause waits for it again.
 func TestPauseWaitsForEveryHealthAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		_, _, e, h1, _ := healthLab(t, "")
@@ -255,8 +258,8 @@ func TestPauseWaitsForEveryHealthAgain(t *testing.T) {
 	})
 }
 
-// The settle after a wave counts from one point for every cluster health: two that have been
-// healthy settle in one settle's time, not two.
+// TestSettleOfTwoHealthsTogether proves that the settle after a wave starts at the same point for
+// every cluster health. Two healthy ones therefore settle in one settle time, not two.
 func TestSettleOfTwoHealthsTogether(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		_, _, e, h1, _ := healthLab(t, "")
@@ -277,8 +280,8 @@ func TestSettleOfTwoHealthsTogether(t *testing.T) {
 	})
 }
 
-// waveNodes reach a node whose status call puts it in the run's current wave, as a wave that
-// starts while a look asks it.
+// waveNodes adds a node to the run's current wave during the node's status call. This simulates a
+// wave that starts while a look asks the node.
 type waveNodes struct {
 	c    *simnode.Cluster
 	e    *Engine
@@ -301,7 +304,8 @@ func (w waveNodes) Call(ctx context.Context, node string, fn func(conn *client.C
 	return w.c.Call(ctx, node, fn)
 }
 
-// A node a wave took while a look asked it is not counted unhealthy.
+// TestHealthDoesNotCountANodeTheWaveTook proves that a node is not counted as unhealthy if a wave
+// took it while a look was asking it.
 func TestHealthDoesNotCountANodeTheWaveTook(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _, e, h, _ := healthLab(t, "")

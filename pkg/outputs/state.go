@@ -15,16 +15,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// State is what tells that an output changed: the hash of its files, and the hash of the Secret
-// values its input documents reference, which a service reads as credentials beside the files.
+// State shows whether an output changed. It has the hash of the output's files, and the hash of the
+// Secret values that its input documents reference. A service reads those as credentials, not from
+// the files.
 type State struct {
 	Files   string `json:"files"`
 	Secrets string `json:"secrets"`
 }
 
-// secrets hashes the values the secretRefs of the output's input documents name; empty for
-// documents that reference none. The redacted values are hashes already, which it takes as they
-// are; a key the Secret lacks counts as the hash of the empty value.
+// secrets hashes the Secret values that the output's input documents reference. It returns "" if
+// they reference none. The redacted values are already hashes and are used as they are. A key
+// missing from the Secret counts as an empty value.
 func (d Definition) secrets(in Input) string {
 	secrets := in.Documents.Documents().Secrets()
 	var lines []string
@@ -51,8 +52,8 @@ func (d Definition) secrets(in Input) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Live is the state of the output the node serves now, before a delivery replaces it: the hash of
-// the files its dir holds, empty when it holds none, and the Secrets in reads.
+// Live returns the state of the output that the node serves now, before a delivery replaces it. The
+// hash of the files is empty if dir does not exist. The Secrets come from in.
 func Live(d Definition, in Input) (State, error) {
 	files, err := hashDir(d.Dir)
 	if errors.Is(err, fs.ErrNotExist) {

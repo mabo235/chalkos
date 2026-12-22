@@ -6,22 +6,22 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// Pane shows text a screen at a time, scrolled with the arrows, PgUp, PgDn, Home and End.
+// Pane shows one screen of a text and scrolls with the arrows, PgUp, PgDn, Home and End.
 type Pane struct {
 	offset int
-	// lines and height are those of the last view, which the keys scroll by.
+	// lines and height are those of the last view. The scroll keys use them.
 	lines, height int
 }
 
-// Key scrolls by k and reports whether it was a scrolling key.
+// Key scrolls if k is a scroll key, and reports whether it is one.
 func (p *Pane) Key(k tea.KeyPressMsg) bool {
 	offset, ok := scroll(k.String(), p.offset, p.height, p.lines)
 	p.offset = offset
 	return ok
 }
 
-// scroll is the offset of the first line on a screen of height lines after key, with last the
-// offset End goes to, and whether key scrolls.
+// scroll returns the new offset of the first line after key, and whether key scrolls. height is the
+// number of lines on screen, and last is the offset for End.
 func scroll(key string, offset, height, last int) (int, bool) {
 	switch key {
 	case "up":
@@ -40,7 +40,7 @@ func scroll(key string, offset, height, last int) (int, bool) {
 	return offset, false
 }
 
-// View is the screen of text at the offset, width by height.
+// View renders the part of text at the offset, width by height.
 func (p *Pane) View(text string, width, height int) string {
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	p.lines, p.height = len(lines), height

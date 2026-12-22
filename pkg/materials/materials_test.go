@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// valid are declarations with a material of each type, a leaf, shares and a granted unit.
+// valid returns declarations with a material of each type, a leaf, shares and a granted unit.
 func valid() Declarations {
 	return Declarations{
 		APIVersion: APIVersion,

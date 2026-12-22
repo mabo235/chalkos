@@ -8,9 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
-// createKeys creates the lab's test Secure Boot keys, PK, KEK and db, in dir, as chalkctl
-// secureboot new does, readable by the owner alone, and a firmware variable store from the template
-// with them enrolled and Secure Boot on.
+// createKeys creates the lab's Secure Boot test keys PK, KEK and db in dir, like chalkctl
+// secureboot new. Only the owner can read them. It also creates a firmware variable store from
+// templateVars with the keys enrolled and Secure Boot on.
 func (a *app) createKeys(ctx context.Context, dir, labName, templateVars string) error {
 	if err := secureboot.NewKeys(dir, "chalklab "+labName); err != nil {
 		return err

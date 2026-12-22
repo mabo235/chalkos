@@ -29,9 +29,9 @@ func sendRollback(s *Server, version string) (*nodev1.RollbackConfigResponse, er
 	return resp, nil
 }
 
-// TestRollbackConfig delivers the previous config again through the pipeline: the units that read
-// what changed restart, the secret returns to the units' credentials, and the replaced config
-// becomes the previous one, so a second rollback undoes the first.
+// TestRollbackConfig checks that a rollback goes through all steps of a delivery. The units that
+// read what changed restart, and the units' credentials get the old secret back. The replaced
+// config becomes the previous one, so a second rollback undoes the first.
 func TestRollbackConfig(t *testing.T) {
 	s, r := configServer(t)
 	next := strings.NewReplacer("token: s3cret", "token: n3w", "name: first", "name: second").Replace(baseConfig)
@@ -63,9 +63,9 @@ func TestRollbackConfig(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigRefuses refuses a request without a version, one naming another version than
-// the previous config's, a node without a previous config, and a rollback while an upgrade runs;
-// nothing changes.
+// TestRollbackConfigRefuses checks that a rollback is refused without a version, with another
+// version than the previous config's, on a node without a previous config, and during an upgrade.
+// Nothing changes in these cases.
 func TestRollbackConfigRefuses(t *testing.T) {
 	s, r := configServer(t)
 	if _, err := sendRollback(s, ""); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the request names no version to roll back to") {
@@ -95,8 +95,8 @@ func TestRollbackConfigRefuses(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigMeetsTheRules refuses a rollback the image's rules refuse, as any delivery:
-// the previous config lacks the volume the config it would replace added.
+// TestRollbackConfigMeetsTheRules checks that the image's rules can refuse a rollback like any
+// delivery. Here the previous config lacks a volume that the current config added.
 func TestRollbackConfigMeetsTheRules(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -119,9 +119,9 @@ func TestRollbackConfigMeetsTheRules(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigAfterAnInterruptedWrite treats a previous config that is the set the slot
-// holds, as a write interrupted between the two links leaves it, as none: Status names no previous
-// config, GetConfig serves none, and a rollback is refused as on a node without one.
+// TestRollbackConfigAfterAnInterruptedWrite covers a write interrupted between its two links, after
+// which the previous config is the slot's own. It counts as no previous config: Status and
+// GetConfig return none, and a rollback is refused.
 func TestRollbackConfigAfterAnInterruptedWrite(t *testing.T) {
 	s, r := configServer(t)
 	dir := slotOf(t, s)
@@ -151,10 +151,11 @@ func TestRollbackConfigAfterAnInterruptedWrite(t *testing.T) {
 	}
 }
 
-// TestRollbackImage re-activates the previous image, whose config slot STATE keeps, records it as
-// the image the last rollback rolled back to, and reboots when asked into an image the node does
-// not run; an image without a config slot is refused before anything changes, as it would boot
-// without config, and a rollback the node refuses keeps the record of the last one.
+// TestRollbackImage checks that a rollback activates the previous image again, if STATE still has
+// its config slot. It records the image as the last rollback's target. If requested, it reboots,
+// provided that the node does not already run the image. An image without a config slot is refused
+// before anything changes, because it would boot without config. A refused rollback keeps the last
+// record.
 func TestRollbackImage(t *testing.T) {
 	c := newCreds(t)
 	previous := bytes.Repeat([]byte{0x31}, 32)

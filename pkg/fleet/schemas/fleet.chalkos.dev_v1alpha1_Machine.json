@@ -47,7 +47,8 @@
         "configs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1, "description": "Name of a MachineConfig of the cluster files." } } }, "description": "The machine's own MachineConfigs, which it gets after its cluster's and its pool's config." },
         "files": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The machine's own config files, which it gets after its own configs." },
         "facts": { "type": "object", "description": "Values about the machine that the pool's nodeTemplate reads as machine.spec.facts." },
-        "locked": { "type": "boolean", "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it." }
+        "locked": { "type": "boolean", "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it." },
+        "architecture": { "enum": ["x86-64", "arm64"], "description": "The machine's architecture. When omitted, its pool's applies. When the image's oci reference names an index of several architectures, it selects the image the machine gets." }
       }
     }
   },

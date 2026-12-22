@@ -1,5 +1,4 @@
-# chalkos-rules, which checks an image's change rules when the image is built. It runs at build
-# time alone, so no image carries it.
+# chalkos-rules checks an image's change rules. It only runs at build time and is part of no image.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkos-rules";

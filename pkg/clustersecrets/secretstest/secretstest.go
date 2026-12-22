@@ -1,5 +1,5 @@
-// Package secretstest builds secrets files for tests: those of a cluster of the chalktest flavor
-// whose materials are those Declarations declares.
+// Package secretstest makes secrets for tests. They belong to a cluster of the flavor chalktest
+// with the materials of Declarations.
 package secretstest
 
 import (
@@ -11,12 +11,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Flavor is the flavor of the clusters Cluster makes.
+// Flavor is the flavor of the clusters made by Cluster.
 const Flavor = "chalktest"
 
-// Declarations are the materials of a chalktest cluster: four CAs of the group cas, a signing key
-// and a named symmetric key, a client leaf of the CA ca, and shares that give a coordinator every
-// key and the node issuer, and another node the trust of two CAs and its leaf.
+// Declarations returns the declarations of a chalktest cluster: four CAs of the group cas, a
+// signing key, a named symmetric key, and a client leaf of the CA ca. A coordinator gets every key
+// and the node issuer. Another node gets the trust of two CAs and its leaf.
 func Declarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
 		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
@@ -47,8 +47,8 @@ func Declarations() *materials.Declarations {
 	}
 }
 
-// Cluster is the secrets of a chalktest cluster of the name, with its node issuer and its six
-// materials as Declarations declares them, generated at now.
+// Cluster returns the secrets of a chalktest cluster with the given name. The node issuer and the
+// six materials of Declarations are generated at now.
 func Cluster(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets {
 	t.Helper()
 	s, err := clustersecrets.Generate(cluster, Flavor, now)
@@ -64,7 +64,7 @@ func Cluster(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets
 	return s
 }
 
-// NodeIssuer is the node issuer of the secrets, with its key.
+// NodeIssuer returns the node issuer of the secrets with its key.
 func NodeIssuer(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
 	t.Helper()
 	return s.NodeIssuer.Current.CertKey()

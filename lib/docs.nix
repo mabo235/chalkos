@@ -1,17 +1,17 @@
-# The documentation sites of chalkos and its flavors, which share chalkos's theme: its header with
-# the switcher between the sites, its logo, font, palette and stylesheet. A flavor builds its site
-# with mkSite from the chalkos it pins, so it takes up a change of the theme with a new pin.
+# The documentation sites of chalkos and its flavors. They share chalkos's theme: the header with
+# the switcher between the sites, the logo, font, palette and stylesheet. A flavor builds its site
+# with mkSite from its pinned chalkos, so it gets theme changes when it updates the pin.
 {
-  # The Zensical theme directory, nix/docs/theme. mkSite places it at chalkos-theme beside the
-  # site's zensical.toml, whose [project.theme] names it as custom_dir.
+  # The Zensical theme directory. mkSite copies it to chalkos-theme next to the site's
+  # zensical.toml, which must set it as custom_dir in [project.theme].
   theme = ../nix/docs/theme;
 
-  # Fails when the navigation of a zensical.toml names a page that its docs_dir lacks.
+  # Fails when the navigation of a zensical.toml has a page that is missing from its docs_dir.
   checkNav = ../nix/docs/nav.py;
 
-  # The site of src, a directory with zensical.toml and its docs_dir, built strictly, so a broken
-  # link fails the build. Zensical skips a page the navigation names but that is missing, so the
-  # navigation is checked first.
+  # Builds the site of src, a directory with zensical.toml and its docs_dir. The build is strict, so
+  # a broken link fails it. Zensical ignores missing pages in the navigation, so checkNav runs
+  # first.
   mkSite =
     {
       pkgs,

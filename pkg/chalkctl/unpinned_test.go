@@ -12,12 +12,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// unpinnedDemo is the warning of the Demo document withUnpinnedImage gives n1, whose image names
-// a tag but no digest.
+// unpinnedDemo is the warning about the Demo document from withUnpinnedImage. Its image has a tag
+// but no digest.
 const unpinnedDemo = `Demo "d": image: registry.example.org/demo:v1 names a tag but no digest, so nodes pull whatever the tag points to when they pull; pin it as registry.example.org/demo:v1@sha256:<digest>`
 
-// withUnpinnedImage gives the test image, and the node s when not nil, the Demo kind with an
-// image reference, and n1 a Demo document whose image names a tag but no digest.
+// withUnpinnedImage adds the Demo kind, which has an image reference, to the test image and to the
+// node s if it is not nil. It gives n1 a Demo document whose image has a tag but no digest.
 func withUnpinnedImage(t *testing.T, ta *testApp, s *chalkd.Server) {
 	t.Helper()
 	var schema map[string]any
@@ -38,7 +38,7 @@ func withUnpinnedImage(t *testing.T, ta *testApp, s *chalkd.Server) {
 	ta.writeNode(t, n1SystemDisk, n1Network, "apiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: d}\nspec: {name: d, image: registry.example.org/demo:v1}\n")
 }
 
-// validate warns of an image that names a tag but no digest, and the node is valid all the same.
+// validate warns about an image with a tag but no digest. The node is still valid.
 func TestValidateWarnsOfUnpinnedImages(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
@@ -54,8 +54,7 @@ func TestValidateWarnsOfUnpinnedImages(t *testing.T) {
 	}
 }
 
-// config apply warns of an image that names a tag but no digest, and delivers the config all the
-// same.
+// config apply warns about an image with a tag but no digest, and still delivers the config.
 func TestApplyConfigWarnsOfUnpinnedImages(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))

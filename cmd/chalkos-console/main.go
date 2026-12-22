@@ -1,7 +1,7 @@
-// Command chalkos-console is the console on a machine's screen: on tty1, in place of a login
-// prompt, it shows the node that chalkd serves on its console socket. It takes no arguments;
-// CHALKOS_CONSOLE_ACTIONS=1 in its unit's environment offers the actions, which chalkd allows
-// only as the image does.
+// Command chalkos-console is the console on a machine's screen. It runs on tty1 in place of a login
+// prompt and shows the node, which chalkd serves on its console socket. It takes no arguments.
+// CHALKOS_CONSOLE_ACTIONS=1 in its unit's environment offers the actions; chalkd still allows only
+// those the image permits.
 package main
 
 import (

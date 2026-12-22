@@ -12,36 +12,36 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// The names the chalkos controller writes that the wait of chalkctl cluster import reads.
+// Names written by the chalkos controller that chalkctl cluster import reads while it waits.
 const (
 	conditionSecretsReady = "SecretsReady"
-	// DriftConfig and DriftImage are a NodeRead's Drift for a node that runs other config, or
-	// another image, than the objects give it, as the Machine's UpToDate condition says.
+	// DriftConfig and DriftImage are values of NodeRead.Drift. They mean that the node runs a
+	// config or an image other than the one its objects give it, according to the Machine's
+	// UpToDate condition.
 	DriftConfig = "ConfigDrift"
 	DriftImage  = "ImageDrift"
-	// DriftNewerTrust is a NodeRead's Drift for a node that holds a newer trust generation than
-	// the store chalkctl imports.
+	// DriftNewerTrust is a value of NodeRead.Drift. It means that the node holds a newer trust
+	// generation than the store chalkctl imports.
 	DriftNewerTrust = "NewerTrust"
 )
 
-// NodeRead is what the controller read of a node of an imported cluster.
+// NodeRead is what the controller has read from a node of an imported cluster.
 type NodeRead struct {
 	Name string
-	// Image and Config are what the node runs; DesiredImage and DesiredConfig what the objects
+	// Image and Config are what the node runs. DesiredImage and DesiredConfig are what its objects
 	// give it.
 	Image, DesiredImage, Config, DesiredConfig string
 	Trust                                      int64
-	// Waiting says what the wait still waits for of the node; empty once it is read and up to
-	// date.
+	// Waiting describes what is still missing for the node; empty once it is read and up to date.
 	Waiting string
 	// Drift is DriftConfig, DriftImage or DriftNewerTrust; empty otherwise.
 	Drift string
 }
 
-// Imported is how far the controller read the cluster of the objects that chalkctl cluster import
-// created paused: a row per node of nodes, in their order, and what the wait still waits for. A
-// node holding a trust generation older than trust, the imported store's, does not block: the
-// controller's first run brings it up to date.
+// Imported reports how far the controller has read a cluster that chalkctl cluster import created
+// paused. It returns a row for each node in nodes, in their order, and what is still missing. A
+// node with a trust generation older than trust, the imported store's, does not count as missing:
+// the controller's first run brings it up to date.
 func (o Objects) Imported(nodes []string, trust uint64) (rows []NodeRead, waiting []string) {
 	c := o.Cluster
 	switch {
@@ -98,7 +98,7 @@ func (o Objects) Imported(nodes []string, trust uint64) (rows []NodeRead, waitin
 	return rows, waiting
 }
 
-// message is the reason and message of the condition of the type, for messages.
+// message returns the reason and message of the condition with the given type.
 func message(conds []metav1.Condition, typ string) string {
 	c := apimeta.FindStatusCondition(conds, typ)
 	if c == nil {

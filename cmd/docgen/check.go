@@ -10,13 +10,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// shellLanguages are the code blocks whose commands are checked; a block without a language,
-// also one with attributes alone, counts as shell.
+// shellLanguages are the languages of the code blocks whose commands are checked. A block without a
+// language counts as shell, even if it has attributes.
 var shellLanguages = []string{"", "sh", "bash", "shell", "zsh", "console", "shell-session"}
 
-// check returns an error naming each chalkctl, chalklab, chalkbuild or chalkcfg command in the
-// docs' shell blocks under dir that runs a command or passes a flag the programs do not have.
-// newRoots returns fresh trees, as parsing changes a tree's flags.
+// check returns an error that lists each chalkctl, chalklab, chalkbuild or chalkcfg command line in
+// the shell blocks under dir with an unknown command or flag. newRoots returns fresh command trees,
+// because parsing changes a tree's flags.
 func check(newRoots func() []*cobra.Command, dir string) error {
 	var problems []string
 	err := eachBlock(dir, shellLanguages, func(path string, b codeBlock) error {
@@ -36,8 +36,7 @@ func check(newRoots func() []*cobra.Command, dir string) error {
 	return nil
 }
 
-// invocation is a command line that runs chalkctl, chalklab, chalkbuild or chalkcfg: the program
-// and its arguments.
+// invocation is a command line that runs one of programNames: the program and its arguments.
 type invocation struct {
 	line int
 	args []string
@@ -46,9 +45,9 @@ type invocation struct {
 // programNames are the programs whose commands are checked.
 var programNames = []string{"chalkctl", "chalklab", "chalkbuild", "chalkcfg"}
 
-// invocations returns the chalkctl, chalklab, chalkbuild and chalkcfg command lines of a block.
-// Lines continued with a backslash are joined, and a $ prompt is dropped; in a console block, only
-// lines with a $ prompt are commands, and the lines they continue on may start with a > prompt.
+// invocations returns the command lines of a block that run one of programNames. It joins lines
+// continued with a backslash and drops a $ prompt. In a console block only lines with a $ prompt
+// are commands, and their continuation lines may start with a > prompt.
 func invocations(b codeBlock) []invocation {
 	console := b.lang == "console" || b.lang == "shell-session"
 	var invs []invocation
@@ -81,8 +80,9 @@ func invocations(b codeBlock) []invocation {
 	return invs
 }
 
-// wrapper is a program that runs the command after its options: valued are the options that take
-// the next word as their value, operands the words between the options and the command.
+// wrapper is a program that runs the command given after its options. valued are the options that
+// take the next word as their value. operands is the number of words between the options and the
+// command.
 type wrapper struct {
 	valued   []string
 	operands int
@@ -102,9 +102,9 @@ var wrappers = map[string]wrapper{
 	"exec":    {valued: []string{"-a"}},
 }
 
-// program returns the name of one of programNames and its arguments when cmd runs one of them:
-// directly, after variables set for it, through a wrapper, with nix run from a flake or in nix
-// develop.
+// program returns the name and arguments of the program in programNames that cmd runs, if any. It
+// finds the program run directly, after variable assignments, through a wrapper, with nix run from
+// a flake, and in nix develop.
 func program(cmd []string) []string {
 	for len(cmd) > 0 {
 		w := cmd[0]
@@ -159,17 +159,17 @@ func program(cmd []string) []string {
 	return nil
 }
 
-// readerCommands are the commands that read a node or the cluster and run with a client file of
-// any role. The documentation passes them no --secrets, so readers copy a client file, not the
-// cluster CA's key, into their everyday commands. disks with --address alone reaches a machine in
-// maintenance mode, which reads no default client file, so it may take --secrets.
+// readerCommands are the commands that read a node or the cluster and work with a client file of
+// any role. The documentation must not pass them --secrets, so that readers copy commands that use
+// a client file and not the cluster CA's key. "disks" with only --address is exempt: it reaches a
+// machine in maintenance mode, which reads no default client file.
 var readerCommands = []string{
 	"chalkctl status", "chalkctl logs", "chalkctl disks", "chalkctl node diag",
 }
 
-// checkInvocation checks that a program has the command args name and the flags they pass, and
-// that a reader command passes no --secrets. Positional arguments and flag values are not
-// checked: documentation writes placeholders.
+// checkInvocation checks that the command and flags in args exist, and that a reader command does
+// not get --secrets. It does not check positional arguments and flag values, because the
+// documentation uses placeholders there.
 func checkInvocation(roots []*cobra.Command, args []string) error {
 	var root *cobra.Command
 	for _, r := range roots {
@@ -185,8 +185,8 @@ func checkInvocation(roots []*cobra.Command, args []string) error {
 		return err
 	}
 	if cmd.CommandPath() == "chalkctl run" {
-		// A flavor's operations and their flags come from its images' descriptor, which a
-		// chalkctl without cluster files does not have.
+		// A flavor's operations and their flags come from its images' descriptor. They are unknown
+		// here, without cluster files.
 		return nil
 	}
 	cmd.InitDefaultHelpFlag()
@@ -212,8 +212,8 @@ func checkInvocation(roots []*cobra.Command, args []string) error {
 				i++
 			}
 		case strings.HasPrefix(arg, "-") && len(arg) > 1:
-			// pflag reads -abc as -a -b -c; a flag that takes a value takes the rest of the word,
-			// or the next word. A long flag's name after one dash is a mistake, though.
+			// pflag reads -abc as -a -b -c. A flag that takes a value takes the rest of the word,
+			// or the next word. A long flag's name after a single dash is a mistake.
 			if name, _, _ := strings.Cut(arg[1:], "="); len(name) > 1 && fs.Lookup(name) != nil {
 				return fmt.Errorf("%s has no flag %s; long flags start with --", cmd.CommandPath(), arg)
 			}

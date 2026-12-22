@@ -1,7 +1,7 @@
-// Package nodeconfig applies the running image's config slot on the node: it writes the identity
-// as /run/chalkos/node.json and sets the hostname, writes the documents for the units granted
-// config kinds and, at boot, renders the image's outputs. A flavor derives its files from the
-// documents as outputs, which render at boot and at every delivery.
+// Package nodeconfig applies the running image's config slot on the node. It writes the identity to
+// /run/chalkos/node.json and sets the hostname. It writes the documents for the units that are
+// granted config kinds. At boot it also renders the image's outputs, the files a flavor derives
+// from the documents; every later delivery renders them again.
 package nodeconfig
 
 import (
@@ -29,32 +29,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Loader applies config slots. It holds where it reads the slots, the running image's contract,
-// and where it writes the identity, documents, credentials and outputs. Tests point the paths at
-// temporary directories.
+// Loader applies config slots. Its fields say where to read the slots and where to write the
+// identity, documents, credentials and outputs. Tests point the paths at temporary directories.
 type Loader struct {
-	// Slots is the directory of the node's config slots on STATE, one per image, and Cmdline the
-	// running kernel's command line, whose usrhash= names the running image and so its slot.
+	// Slots is the directory of the node's config slots on STATE, one per image. Cmdline is the
+	// file with the running kernel's command line. Its usrhash= identifies the running image and
+	// therefore its slot.
 	Slots, Cmdline string
 	// RunDir receives node.json, config/, credentials/ and materials/.
 	RunDir string
-	// Materials is the directory of the node's materials on STATE, which the units the image
-	// grants them to read below RunDir/materials.
+	// Materials is the directory of the node's materials on STATE. Units read the materials granted
+	// to them below RunDir/materials.
 	Materials string
-	// Contract is the running image's: its schemas, which tell the secretRef fields of its
-	// documents, the units it grants config kinds, its outputs, which Render renders below its
-	// root, and its validators, whose programs Render runs too.
+	// Contract is the contract of the running image. Its schemas identify the secretRef fields of
+	// documents. It also lists the units granted config kinds, and the outputs and validators whose
+	// programs Render runs.
 	Contract    *contract.Contract
 	SetHostname func(string) error
-	// Render runs the programs of the outputs and of the validators. NodeCertificate is the node
-	// certificate on STATE, whose subject is the node's name, which renderers read.
+	// Render runs the programs of the outputs and validators. NodeCertificate is the path of the
+	// node certificate on STATE. The subject of the certificate is the node's name, which renderers
+	// read.
 	Render          outputs.Renderer
 	NodeCertificate string
 }
 
-// LoaderUnder returns the Loader of a node whose file system is below root, with the outputs
-// rendered below root too. It holds no contract, no way to set the hostname and no way to run
-// the renderers: Default adds those of the running node, and tests their own.
+// LoaderUnder returns the Loader of a node whose file system is below root. Outputs are rendered
+// below root too. The caller must set the contract, SetHostname and the way to run renderers:
+// Default does the last two for the running node, and tests set their own.
 func LoaderUnder(root string) Loader {
 	at := func(path string) string { return filepath.Join(root, path) }
 	return Loader{
@@ -67,10 +68,10 @@ func LoaderUnder(root string) Loader {
 	}
 }
 
-// Default returns the Loader of the running node: LoaderUnder("/"), setting the node's hostname and
-// running the renderers in the outputs' sandboxes. On the container platform, whose kernel command
-// line is its host's, it reads the image's store from platform.Cmdline. It holds no contract,
-// which the caller loads from contract.DefaultDir.
+// Default returns the Loader of the running node. It sets the node's hostname and runs the
+// renderers in the outputs' sandboxes. The container platform sees the kernel command line of its
+// host, so there the image's store is read from platform.Cmdline. The caller loads the contract
+// from contract.DefaultDir.
 func Default() Loader {
 	l := LoaderUnder("/")
 	if platform.Container() {
@@ -81,13 +82,13 @@ func Default() Loader {
 	return l
 }
 
-// identityFields holds the fields of the identity the loader needs.
+// identityFields are the fields of the identity that the loader needs.
 type identityFields struct {
 	Hostname string `json:"hostname"`
 }
 
-// Slot is the running image's config slot: the one below Slots named by the root hash of the store
-// the kernel command line's usrhash= boots.
+// Slot returns the directory of the running image's config slot. It is named after the root hash in
+// the usrhash= of the kernel command line.
 func (l Loader) Slot() (string, error) {
 	hash, err := uki.RunningHash(l.Cmdline)
 	if err != nil {
@@ -96,9 +97,9 @@ func (l Loader) Slot() (string, error) {
 	return slot.Dir(l.Slots, hash), nil
 }
 
-// Load applies the running image's config slot, and nothing on a node without slots such as the
-// installer. A node whose slots all belong to other images fails, so its health check fails and a
-// counted boot falls back to an image that has config.
+// Load applies the running image's config slot. It does nothing on a node without slots, such as
+// the installer. If all slots belong to other images, it fails. The boot's health check then fails,
+// and a counted boot falls back to an image that has config.
 func (l Loader) Load() error {
 	slots, err := slot.List(l.Slots)
 	if err != nil {
@@ -136,8 +137,8 @@ func (l Loader) readSlot() (slot.Stored, error) {
 	return stored, nil
 }
 
-// LoadConfig writes the running image's slot for the units that read it: documents without
-// Secrets below RunDir/config and each granted unit's secret values below
+// LoadConfig writes the running image's slot for the units that read it. Documents go below
+// RunDir/config without their Secrets. The secret values of each granted unit go below
 // RunDir/credentials/<unit>.
 func (l Loader) LoadConfig() error {
 	stored, err := l.readSlot()
@@ -147,11 +148,11 @@ func (l Loader) LoadConfig() error {
 	return l.writeConfig(stored)
 }
 
-// writeConfig writes a slot's documents without checking them again: a slot is written only once
-// they pass the image's schemas. A slot without documents gets empty directories, so its units
-// still load their credentials.
+// writeConfig writes a slot's documents. It does not check them again, because a slot is only
+// stored after its documents pass the image's schemas. A slot without documents still gets empty
+// directories, so that units can load their credentials.
 func (l Loader) writeConfig(stored slot.Stored) error {
-	// A unit of no kinds loads no credentials, so it gets no directory.
+	// A unit without kinds loads no credentials and needs no directory.
 	kinds := map[string][]string{}
 	for unit, c := range l.Contract.Services {
 		if len(c.Kinds) > 0 {
@@ -161,15 +162,14 @@ func (l Loader) writeConfig(stored slot.Stored) error {
 	if err := slot.WriteRuntime(l.RunDir, stored.Documents, l.Contract.Schemas, kinds); err != nil {
 		return err
 	}
-	// Units start after the config is written, so a changed grant restarts nothing here.
+	// Units start after the config is written, so none needs a restart for a changed grant.
 	_, err := l.GrantMaterials()
 	return err
 }
 
-// GrantMaterials gives each unit the image grants materials to the files of those the node holds,
-// and the node's own certificate and key to a unit granted materials.Node, below
-// RunDir/materials/<unit>, as materials.Grant lays them out, and returns the units whose files
-// changed.
+// GrantMaterials writes the files of the granted materials the node has below
+// RunDir/materials/<unit>, in the layout of materials.Grant. A unit granted materials.Node gets the
+// node's own certificate and key. GrantMaterials returns the units whose files changed.
 func (l Loader) GrantMaterials() ([]string, error) {
 	grants, err := l.grants()
 	if err != nil {
@@ -182,8 +182,8 @@ func (l Loader) GrantMaterials() ([]string, error) {
 	return changed, nil
 }
 
-// StaleGrants are the units whose granted files below RunDir/materials differ from those
-// GrantMaterials gives them now, in name order.
+// StaleGrants returns the units whose files below RunDir/materials differ from what GrantMaterials
+// would write now, sorted by name.
 func (l Loader) StaleGrants() ([]string, error) {
 	grants, err := l.grants()
 	if err != nil {
@@ -192,7 +192,8 @@ func (l Loader) StaleGrants() ([]string, error) {
 	return materials.Stale(l.RunDir, grants, l.Materials, l.NodeFiles)
 }
 
-// NodeFiles are the node's own certificate and key as the pseudo-material materials.Node.
+// NodeFiles returns the node's own certificate and key as the files of the pseudo-material
+// materials.Node.
 func (l Loader) NodeFiles() (materials.Files, error) {
 	data, err := os.ReadFile(l.NodeCertificate)
 	if err != nil {
@@ -201,13 +202,13 @@ func (l Loader) NodeFiles() (materials.Files, error) {
 	return materials.NodeFiles(data)
 }
 
-// GrantedUnits are the units the image grants materials to, in name order.
+// GrantedUnits returns the units the image grants materials to, sorted by name.
 func (l Loader) GrantedUnits() ([]string, error) {
 	grants, err := l.grants()
 	return slices.Sorted(maps.Keys(grants)), err
 }
 
-// grants are the materials the image grants each unit, by unit.
+// grants returns the materials the image grants to each unit.
 func (l Loader) grants() (map[string][]string, error) {
 	if l.Contract.Secrets == nil {
 		return nil, nil
@@ -219,7 +220,7 @@ func (l Loader) grants() (map[string][]string, error) {
 	return d.GrantTo, nil
 }
 
-// Apply writes what the identity determines and sets the hostname.
+// Apply writes the identity to node.json and sets the hostname.
 func (l Loader) Apply(data []byte) error {
 	var id identityFields
 	if err := json.Unmarshal(data, &id); err != nil {
@@ -236,9 +237,10 @@ func (l Loader) Apply(data []byte) error {
 	return nil
 }
 
-// RenderOutputs renders and checks every output of the image from docs, a config set with its
-// defaults, for the node called name, and stages those that pass; schemas tell the secretRef
-// fields of docs, the image's own when nil. It changes nothing a service reads.
+// RenderOutputs renders and checks every output of the image and stages the ones that pass. docs is
+// a config set with its defaults filled in, and name is the node's name. schemas identify the
+// secretRef fields of docs; nil means the image's own schemas. Services do not see the result until
+// it is swapped in.
 func (l Loader) RenderOutputs(ctx context.Context, name string, docs config.Redacted, schemas *schema.Schemas) (*outputs.Staged, []outputs.Failure) {
 	if schemas == nil {
 		schemas = l.Contract.Schemas
@@ -246,8 +248,8 @@ func (l Loader) RenderOutputs(ctx context.Context, name string, docs config.Reda
 	return l.Render.Render(ctx, l.Contract.Outputs, outputs.Input{Node: name, Documents: docs, Schemas: schemas})
 }
 
-// OutputStates are the states of the outputs the node serves now, which docs, the config they
-// were rendered from, references Secrets of; schemas are as for RenderOutputs.
+// OutputStates returns the states of the outputs the node serves now. docs is the config they were
+// rendered from, including its references to Secrets. schemas work as in RenderOutputs.
 func (l Loader) OutputStates(docs config.Redacted, schemas *schema.Schemas) (map[string]outputs.State, error) {
 	if schemas == nil {
 		schemas = l.Contract.Schemas
@@ -262,9 +264,10 @@ func (l Loader) OutputStates(docs config.Redacted, schemas *schema.Schemas) (map
 	return states, nil
 }
 
-// renderAtBoot renders the slot's outputs into the empty /run and swaps in every one that passes.
-// It runs no validators: a slot is written only once its own image's checker passes it. A failed
-// output, or an unreadable node certificate, fails the boot's config and so its health check.
+// renderAtBoot renders the slot's outputs into the empty /run and swaps in the ones that pass. It
+// does not run validators, because a slot is only written after its image's checker passes it. A
+// failed output or an unreadable node certificate fails the boot's config, and with it the health
+// check.
 func (l Loader) renderAtBoot(docs []config.Document) error {
 	if len(l.Contract.Outputs) == 0 {
 		return nil
@@ -282,7 +285,7 @@ func (l Loader) renderAtBoot(docs []config.Document) error {
 	return errors.Join(errs...)
 }
 
-// nodeName is the subject of the node certificate, the name chalkd renders outputs for.
+// nodeName returns the subject of the node certificate. chalkd renders outputs for the same name.
 func (l Loader) nodeName() (string, error) {
 	data, err := os.ReadFile(l.NodeCertificate)
 	if err != nil {

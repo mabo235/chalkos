@@ -75,6 +75,34 @@ chalkctl: node node1: MachineConfig lab-registry (chalkos.yaml) and cluster/regi
 The node runs the image its pool's `imageName` names, from its Cluster's `images`. Clusters that
 share config name the same MachineConfigs or the same files, such as `site/*.yaml`.
 
+### Architecture
+
+A machine's `architecture` is `x86-64` or `arm64`. A machine without one takes its pool's, and a pool
+without one is `x86-64`:
+
+```yaml
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: arm}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-metal
+  architecture: arm64
+  machines:
+    n4: {address: 192.0.2.14}
+```
+
+It matters when the image's `oci` reference names an index of several architectures: chalkctl then
+gives each machine the image for its architecture. A reference to a single image is used as it is.
+A node refuses an image built for another architecture and stays unchanged.
+
+A cluster can have nodes of both architectures. Build the images of both from the same revision,
+because a run needs the same orchestration on every node. See
+[Upgrades](../how-it-works/node/upgrades.md) for what a run compares.
+
+[Publish images to a registry](../build/publish-images.md#offer-several-architectures-under-one-tag)
+shows how to make an index.
+
 ## MachineConfigs
 
 A MachineConfig holds config documents in `spec.documents`, as a config file holds them, so a

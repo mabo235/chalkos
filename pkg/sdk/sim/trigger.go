@@ -10,22 +10,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// Trigger is when something happens in a simulation: at a virtual time since the start, or a
-// delay after an event that a Selector matches. Its text is "90s", "reboot db-1",
-// "reboot db-1#2 +10s" or "hook drain on db-2: OK". The zero Trigger is the start.
+// Trigger says when something happens in a simulation: at a virtual time since the start, or some
+// delay after an event that a Selector matches. Examples of its text form are "90s", "reboot db-1",
+// "reboot db-1#2 +10s" and "hook drain on db-2: OK". The zero Trigger is the start.
 type Trigger struct {
-	// At is the virtual time since the start of a trigger without an event.
+	// At is the virtual time since the start, for a trigger without an event.
 	At time.Duration
-	// Event is the event the trigger waits for, nil for one at a time; Delay how long after it the
-	// trigger fires.
+	// Event is the event that the trigger waits for, or nil for a time. Delay is how long after the
+	// event the trigger fires.
 	Event *Selector
 	Delay time.Duration
 }
 
-// IsZero reports whether t is the start of the simulation, as an empty field gives it.
+// IsZero reports whether t is the start of the simulation, which is also the value of an empty
+// field.
 func (t Trigger) IsZero() bool { return t.Event == nil && t.At == 0 }
 
-// String is the trigger's text, which ParseTrigger reads back.
+// String returns the trigger's text form. ParseTrigger can read it.
 func (t Trigger) String() string {
 	if t.Event == nil {
 		return t.At.String()
@@ -36,7 +37,7 @@ func (t Trigger) String() string {
 	return t.Event.String()
 }
 
-// ParseTrigger reads a trigger's text: a duration, or a selector with an optional "+<duration>".
+// ParseTrigger parses a trigger: a duration, or a selector with an optional "+<duration>".
 func ParseTrigger(s string) (Trigger, error) {
 	words := strings.Fields(s)
 	if len(words) == 0 {
@@ -79,52 +80,55 @@ func (t *Trigger) UnmarshalText(b []byte) error {
 // MarshalText writes the trigger as its text.
 func (t Trigger) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
 
-// The kinds of events a Selector selects that are not a simulated node's: a run's changes of
-// state, waves and stages, and the faults a scenario injects.
+// The kinds of events that do not come from a simulated node: changes of a run's state, waves and
+// stages, and the faults that a scenario injects.
 const (
-	// KindRun is "run R started" and the other states a run reaches, "run R wave K", "run R
-	// stage S", a disruption's "run R handed over N", and "run R saved N STATE [STEP]", a save
-	// that changed where node N stands.
+	// KindRun is an event of a run R:
+	//   - "run R started", and the other states that it reaches
+	//   - "run R wave K" and "run R stage S"
+	//   - "run R handed over N", for a disruption
+	//   - "run R saved N STATE [STEP]", for a save that changed the state or step of node N
 	KindRun simnode.Kind = "run"
-	// KindDown and KindUp are a node a fault took down and brought up again.
+	// KindDown and KindUp record that a fault took a node down and that it came back.
 	KindDown simnode.Kind = "down"
 	KindUp   simnode.Kind = "up"
-	// KindResume is a run resumed by another.
+	// KindResume records that another run resumed this one.
 	KindResume simnode.Kind = "resume"
 )
 
-// nodeKinds are the kinds of events of one node: "<kind> [node]".
+// nodeKinds are the kinds of events about one node, written as "<kind> [node]".
 var nodeKinds = []simnode.Kind{
 	simnode.KindPull, simnode.KindStage, simnode.KindActivate, simnode.KindDeactivate,
 	simnode.KindReboot, simnode.KindBoot, simnode.KindFallback, simnode.KindHang,
 	simnode.KindApply, simnode.KindConfirm, simnode.KindRollbackConfig, KindDown, KindUp,
 }
 
-// runEvents are what a "run R <event>" selector names after the run, besides wave and stage.
+// runEvents are the events that can follow the run in a "run R <event>" selector, besides wave and
+// stage.
 var runEvents = []string{"started", "paused", "resumed", "stopped", "failed", "succeeded", "fenced", "rolled-back"}
 
-// results are the first words a hook's answer may have.
+// results are the possible first words of a hook's answer.
 var results = []string{"OK", "RETRY", "DENIED", "FAILED", "HANG"}
 
-// Selector selects events by their words, each field it sets matching the event's: "reboot db-1"
-// is any reboot of db-1, "hook quorum: DENIED" any denied quorum call. Nth picks the nth event it
-// matches, "reboot db-1#2"; 0 and 1 pick the first.
+// Selector selects events. Every field that is set must match the event. "reboot db-1" selects any
+// reboot of db-1, and "hook quorum: DENIED" any denied quorum call. Nth selects the nth matching
+// event, as in "reboot db-1#2". Both 0 and 1 mean the first.
 type Selector struct {
 	Kind simnode.Kind
-	// Node is the node of a node's event, or the node a hook runs on.
+	// Node is the node that an event is about or that a hook runs on.
 	Node string
-	// Hook, Target and Result select hook calls: the hook, the node a call is for, and the first
-	// words of its answer, "DENIED" or "DENIED LAGGING".
+	// Hook, Target and Result select hook calls: the hook, the node that a call is for, and the
+	// first words of its answer, such as "DENIED" or "DENIED LAGGING".
 	Hook, Target, Result string
-	// Executor is the executor of a crash.
+	// Executor is the executor that crashed.
 	Executor string
-	// Run is the run of a run's event or a resume; RunEvent what happened to the run: "paused",
-	// "wave 2", "stage upgrade".
+	// Run is the run of a run event or a resume. RunEvent is what happened to it, such as "paused",
+	// "wave 2" or "stage upgrade".
 	Run, RunEvent string
 	Nth           int
 }
 
-// String is the selector's text.
+// String returns the selector's text form.
 func (s Selector) String() string {
 	words := []string{string(s.Kind)}
 	switch s.Kind {
@@ -158,10 +162,10 @@ func (s Selector) String() string {
 	return text
 }
 
-// parseSelector reads a selector's words.
+// parseSelector parses the words of a selector.
 func parseSelector(words []string) (Selector, error) {
 	var s Selector
-	// #n ends the selector's last word.
+	// The last word can end in #n.
 	last := &words[len(words)-1]
 	if word, n, ok := strings.Cut(*last, "#"); ok {
 		nth, err := strconv.Atoi(n)
@@ -216,7 +220,8 @@ func parseSelector(words []string) (Selector, error) {
 	return s, nil
 }
 
-// parseHook reads "H [on N] [for T]", whose last word may end in ":" before the answer's words.
+// parseHook parses "H [on N] [for T]". Its last word may end in ":", and the words of the answer
+// follow.
 func (s *Selector) parseHook(args []string) error {
 	var call []string
 	for i, w := range args {
@@ -250,8 +255,8 @@ func (s *Selector) parseHook(args []string) error {
 	return nil
 }
 
-// Matches reports whether e is an event s selects, regardless of Nth: a node's event, or one a
-// simulation records of a run, a fault or a resume.
+// Matches reports whether s selects the event e, without regard to Nth. e can be a node's event, or
+// one that a simulation records about a run, a fault or a resume.
 func (s Selector) Matches(e simnode.Event) bool {
 	if e.Kind != s.Kind || s.Node != "" && e.Node != s.Node {
 		return false
@@ -269,7 +274,7 @@ func (s Selector) Matches(e simnode.Event) bool {
 	return true
 }
 
-// wordsPrefix reports whether prefix's words begin text's.
+// wordsPrefix reports whether text begins with the words of prefix.
 func wordsPrefix(text, prefix string) bool {
 	p, t := strings.Fields(prefix), strings.Fields(text)
 	return len(p) <= len(t) && slices.Equal(p, t[:len(p)])

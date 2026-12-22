@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// builtinDoc is a document of a built-in kind with the spec given in YAML flow style.
+// builtinDoc returns a document of a built-in kind. spec is in YAML flow style.
 func builtinDoc(apiVersion, kind, name, spec string) string {
 	return "---\napiVersion: " + apiVersion + "\nkind: " + kind + "\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// A host has one Registry and a registry one Mirror, by any of their names; a volume with a disk
-// occupies it alone, a selector key left out equal to another left out, and has a mount point of
-// its own.
+// A host can have only one Registry and a registry only one Mirror, under any of their names. A
+// volume with a disk of its own must be the only one that selects that disk; two omitted selector
+// keys count as equal. Mount points must be unique.
 func TestBuiltinUnique(t *testing.T) {
 	s := schemas(t)
 	volume := func(name, spec string) string { return builtinDoc(StorageAPI, "Volume", name, spec) }

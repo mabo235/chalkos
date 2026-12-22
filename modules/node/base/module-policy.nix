@@ -1,10 +1,13 @@
-# The module policy: the kernel loads modules from the image's verity store and its initrd alone.
-# The policy is IPE's, signed with the Secure Boot db key. Its text names the store's root hash,
-# which only the built image knows, so the UKI build writes it into a file of SlotSize bytes in
-# an uncompressed cpio that the UKI carries before the image's initrd; chalkbuild sign signs it
-# there, in place, before it signs the UKI. In the initrd, chalkos-module-policy loads and
-# activates it before switch-root and records the outcome, which chalkd reports. A node without
-# Secure Boot, or whose db lacks the key, boots without it.
+# The module policy: the kernel only loads modules from the image's verity store and its initrd. It
+# is an IPE policy, signed with the Secure Boot db key.
+#
+# The policy's text contains the store's root hash, which is only known once the image is built. The
+# UKI build therefore writes it into a file of SlotSize bytes in an uncompressed cpio, placed before
+# the image's initrd. chalkbuild sign signs the policy there, in place, and then signs the UKI.
+#
+# In the initrd, chalkos-module-policy loads and activates the policy before switch-root and records
+# the result, which chalkd reports. A node without Secure Boot, or whose db lacks the key, boots
+# without the policy.
 {
   config,
   lib,
@@ -14,12 +17,12 @@
 let
   cfg = config.chalkos.kernel.modulePolicy;
   exe = lib.getExe pkgs.chalkos.chalkos-module-policy;
-  # modulepolicy.SlotSize: the signed policy, a DER PKCS #7 blob with the db certificate, takes
-  # about 1.5 KiB with an RSA-2048 key; the rest is NULs.
+  # Must match modulepolicy.SlotSize. The signed policy is a DER PKCS #7 blob with the db
+  # certificate and takes about 1.5 KiB with an RSA-2048 key. The rest is filled with NULs.
   slotSize = 16384;
-  # chalkos's version as policy_version, whose parts the kernel reads as 16-bit numbers. The
-  # kernel keeps no policy across boots, so the version orders policies within one boot alone,
-  # and chalkos's versions only increase.
+  # chalkos's version as policy_version. The kernel reads each part as a 16-bit number. It keeps no
+  # policy across boots, so the version only orders policies within one boot, and chalkos's versions
+  # only increase.
   version =
     let
       m = builtins.match "([0-9]+)\\.([0-9]+)\\.([0-9]+).*" (import ../../../version.nix);
@@ -28,7 +31,7 @@ let
       m != null && lib.all (p: lib.toInt p <= 65535) m
     ) "version.nix is no version of three parts of at most 65535 each";
     lib.concatStringsSep "." m;
-  # The policy, with @ROOT_HASH@ for the store's root hash.
+  # The policy. @ROOT_HASH@ is replaced by the store's root hash.
   policy = ''
     policy_name=chalkos policy_version=${version}
     DEFAULT action=ALLOW
@@ -59,17 +62,17 @@ in
 
   config = lib.mkIf cfg.enable {
     security.lsm = [ "ipe" ];
-    # The kernel's audit records, which journald reads: chalkd finds in them whether enforcement
-    # was switched off or another policy activated during the boot.
+    # Turns on the kernel's audit records, which journald reads. chalkd uses them to detect whether
+    # enforcement was switched off or another policy was activated during the boot.
     boot.kernelParams = [ "audit=1" ];
 
     system.build.chalkosModulePolicy = policy;
 
-    # The UKI build below passes the initrds itself, the policy's archive first.
+    # The UKI build below passes the initrds itself, with the policy's archive first.
     boot.uki.settings.UKI.Initrd = lib.mkForce null;
-    # nixpkgs's UKI of the verity store (image/repart-verity-store.nix) with the policy's archive
-    # as its first initrd. The archive is uncompressed, so the signed policy replaces the text in
-    # place.
+    # nixpkgs's UKI of the verity store (image/repart-verity-store.nix) with the policy's archive as
+    # its first initrd. The archive is uncompressed, so that the signed policy can replace the text
+    # in place.
     system.build.uki = lib.mkForce (
       pkgs.runCommand ukiFile
         {
@@ -109,9 +112,9 @@ in
 
     boot.initrd.systemd = {
       storePaths = [ exe ];
-      # Every module the initrd loads is boot-verified, so the policy only has to be in force
-      # before switch-root; it loads before sysinit.target, ahead of udev's coldplug. A failure
-      # is recorded for chalkd and does not stop the boot.
+      # Every module the initrd loads is already boot-verified, so the policy only has to be active
+      # before switch-root. The service runs before sysinit.target, ahead of udev's coldplug. A
+      # failure is recorded for chalkd and does not stop the boot.
       services.chalkos-module-policy = {
         description = "Load the image's kernel module policy";
         wantedBy = [ "sysinit.target" ];

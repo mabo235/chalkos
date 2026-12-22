@@ -15,8 +15,8 @@ import (
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
-// The secrets file as a store: Load hands out a copy, Save writes the file and moves the version
-// on, and a Save of a version that moved on is a conflict that writes nothing.
+// Load returns a copy of the secrets. Save writes the file and advances the version. A Save with an
+// outdated version is a conflict and writes nothing.
 func TestFileStore(t *testing.T) {
 	ta := newTestApp(t)
 	file, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{})
@@ -61,9 +61,8 @@ func TestFileStore(t *testing.T) {
 	}
 }
 
-// A Save whose main write succeeds but whose public write then fails still holds the new secrets
-// and moves the version on, so a retry's Save sees what the file already holds instead of
-// wrongly finding a stale version.
+// If Save writes the main file but then fails to write the public half, the store still keeps the
+// new secrets and advances the version. The Save of a retry then does not report a false conflict.
 func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 	ta := newTestApp(t)
 	publicOut := filepath.Join(ta.dir, "missing", "secrets.pub.json")
@@ -94,8 +93,8 @@ func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 	}
 }
 
-// openPerWrite opens the secrets file at path for a rotation of lab, with the identity parses of a
-// command.
+// openPerWrite opens the secrets file at path for a rotation of lab. Like a command, it caches the
+// parsed identities.
 func openPerWrite(t *testing.T, ta *testApp, path string) *fileStore {
 	t.Helper()
 	ta.app.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
@@ -111,7 +110,7 @@ func openPerWrite(t *testing.T, ta *testApp, path string) *fileStore {
 	return &fileStore{a: ta.app, ctx: ctx, file: file, resume: "chalkctl rotate lab/node-issuer --resume"}
 }
 
-// step loads the store, changes what it loaded and saves it.
+// step loads the secrets from the store, changes them and saves them.
 func step(t *testing.T, store *fileStore, change func(s *clustersecrets.Secrets) error) {
 	t.Helper()
 	s, version, err := store.Load(context.Background())
@@ -126,8 +125,9 @@ func step(t *testing.T, store *fileStore, change func(s *clustersecrets.Secrets)
 	}
 }
 
-// A rotation's saves leave what another writer wrote between them, the longest client lifetime a
-// client file raised, and write lab.pub.json, the public half of the file as written last.
+// A rotation's saves keep what another writer wrote between them, here the longest client lifetime,
+// which issuing a client file raised. They also write lab.pub.json, the public half of the latest
+// version.
 func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(ta.dir, "secrets.json")
@@ -160,8 +160,9 @@ func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	}
 }
 
-// A rotation's Steps of an encrypted file parse the identities once and decrypt only what another
-// writer wrote; a save keeps the recipients that writer encrypted the file to.
+// During a rotation of an encrypted file, the identities are parsed once. The file is decrypted
+// again only after another writer changed it. A save keeps the recipients that writer encrypted the
+// file to.
 func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()
@@ -193,7 +194,7 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	if store.file.decrypts != 1 || ta.app.identityParses.parses != 1 {
 		t.Errorf("%d decrypts and %d identity parses over four Steps, want one each", store.file.decrypts, ta.app.identityParses.parses)
 	}
-	// Another writer encrypts the file to another recipient too.
+	// Another writer adds a recipient.
 	data, _ := os.ReadFile(path)
 	s, err := clustersecrets.Read(data, func() ([]age.Identity, error) { return []age.Identity{id}, nil })
 	if err != nil {
@@ -210,8 +211,8 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	}
 }
 
-// A record of what was done, as the cluster's pending revocations that ran, is written although the
-// command's context ended, as on Ctrl-C, while another command held the file's lock.
+// A record of something already done, such as pending revocations that ran, is written even if the
+// command's context ended (as on Ctrl-C) while another command held the file's lock.
 func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(ta.dir, "secrets.json")

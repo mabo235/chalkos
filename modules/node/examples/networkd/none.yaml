@@ -1,4 +1,5 @@
-# No networkd or TimeSync document: networkd keeps the image's DHCP unit, chrony chalkos's servers.
+# Without networkd or TimeSync documents, networkd uses the image's DHCP unit and chrony uses
+# chalkos's servers.
 apiVersion: chalkos.dev/v1alpha1
 kind: Host
 metadata: {name: host}

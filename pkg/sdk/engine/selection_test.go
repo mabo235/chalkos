@@ -9,8 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// A stopped executor leaves the first node drained. The target's root and
-// name stay fixed, so only the policy comparison can detect this change.
+// TestResumePreservesHoldOnPolicyChange covers a stopped executor that left the first node drained.
+// The target's root hash and name do not change, so only the policy comparison can detect the
+// change.
 func TestResumePreservesHoldOnPolicyChange(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, drainAndUncordon)

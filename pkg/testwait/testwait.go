@@ -1,12 +1,13 @@
-// Package testwait waits in a test for something that another goroutine brings about.
+// Package testwait waits in tests for something that another goroutine does.
 //
-// Eventually waits in real time for a condition. It suits tests that talk to the outside of the
-// process or over real I/O (servers, sockets, child processes), where nothing can fake the clock.
-// Bubble runs a test in a synctest bubble with a fake clock. It suits tests whose waits are all
-// in-process (timers, channels, polling loops): there a sleep stands for time passing and costs no
-// wall time, and synctest.Wait waits until every other goroutine of the bubble is blocked.
+// Eventually waits for a condition in real time. Use it in tests with real I/O or other processes,
+// such as servers, sockets and child processes, where the clock cannot be faked.
 //
-// Flavors outside chalkos use it so their tests wait on events as chalkos's do.
+// Bubble runs a test in a synctest bubble with a fake clock. Use it if everything the test waits
+// for is inside the process, such as timers, channels and polling loops. A sleep then takes no real
+// time, and synctest.Wait waits until every other goroutine in the bubble is blocked.
+//
+// The package is exported so that flavors outside chalkos can use it in their tests.
 package testwait
 
 import (
@@ -15,8 +16,8 @@ import (
 	"time"
 )
 
-// Eventually checks until check holds, failing the test when it does not hold within a minute.
-// It looks again after a millisecond and then twice as long after each look, up to 100ms.
+// Eventually calls check until it returns true. The test fails if that takes longer than a minute.
+// The pause between calls starts at a millisecond and doubles up to 100ms.
 func Eventually(t testing.TB, what string, check func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)
@@ -28,9 +29,9 @@ func Eventually(t testing.TB, what string, check func() bool) {
 	}
 }
 
-// Bubble runs f in a synctest bubble whose clock starts at the real time, so certificates the
-// test issues or reads are valid. In it, waits on time end without waiting in real time.
-// f must not call t.Run or t.Parallel; a test with subtests bubbles each subtest's body.
+// Bubble runs f in a synctest bubble. Its clock starts at the real time, so that certificates the
+// test issues or reads are valid. Waiting for time to pass takes no real time. f must not call
+// t.Run or t.Parallel. A test with subtests must call Bubble in each subtest.
 func Bubble(t *testing.T, f func(t *testing.T)) {
 	t.Helper()
 	now := time.Now()

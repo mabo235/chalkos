@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// Status is what a node reports of an output: the hash of the files it serves, and why its last
-// render or check failed, empty once one passed.
+// Status is what a node reports about an output. Hash is the hash of the files it serves. Error is
+// why the last render or check failed, and is empty after a success.
 type Status struct {
 	Hash  string `json:"hash,omitempty"`
 	Error string `json:"error,omitempty"`
@@ -18,8 +18,8 @@ type Status struct {
 
 func statusPath(root string) string { return filepath.Join(root, ".status.json") }
 
-// ReadStatus reads the outputs' status below root; none was recorded on a node that rendered
-// none.
+// ReadStatus reads the status of the outputs below root. It is empty on a node that has not
+// rendered any.
 func ReadStatus(root string) (map[string]Status, error) {
 	st := map[string]Status{}
 	if err := jsonfile.Read(statusPath(root), &st); err != nil {
@@ -28,8 +28,8 @@ func ReadStatus(root string) (map[string]Status, error) {
 	return st, nil
 }
 
-// RecordFailures records the failures of outputs in the status below root; the hash each output
-// serves stays.
+// RecordFailures records the failures of outputs in the status below root. The recorded hashes
+// stay.
 func RecordFailures(root string, failures []Failure) error {
 	return updateStatus(root, func(st map[string]Status) {
 		for _, f := range failures {
@@ -46,7 +46,7 @@ func RecordFailures(root string, failures []Failure) error {
 func updateStatus(root string, update func(map[string]Status)) error {
 	st, err := ReadStatus(root)
 	if err != nil {
-		// A status that cannot be read is replaced.
+		// An unreadable status is replaced.
 		log.Printf("the outputs' status: %v", err)
 		st = map[string]Status{}
 	}

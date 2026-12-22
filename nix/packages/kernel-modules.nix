@@ -1,17 +1,19 @@
-# Builds an image's kernel module tree from nixpkgs's prebuilt one, and checks that a tree holds the
-# modules an image loads and those its modules depend on.
+# Builds an image's kernel module tree from nixpkgs's prebuilt one. It also checks that a tree has
+# the modules an image loads and those its modules depend on.
 #
 #   chalkos-kernel-modules filter SOURCE OUT DIRECTORIES NAMES [EXTRA...]
-#     copies to OUT the modules of SOURCE below the directories the file DIRECTORIES lists
-#     (relative to the tree's kernel/ directory; . is all of them), the modules the file NAMES
-#     lists, the out-of-tree modules of the EXTRA packages and those they depend on, with what
-#     they depend on and their soft dependencies, then runs depmod. OUT holds the files themselves,
-#     no links, so it is a module tree of its own. A directory without modules, a name modprobe
-#     does not know, two EXTRA packages with the same module file and a dependency of an
-#     out-of-tree module that neither SOURCE nor EXTRA has fail.
+#     copies these modules with their dependencies and soft dependencies to OUT, then runs depmod:
+#     - from SOURCE, those in the directories listed in the file DIRECTORIES. The directories are
+#       relative to the tree's kernel/ directory; . is all of them.
+#     - from SOURCE, those listed in the file NAMES.
+#     - the out-of-tree modules of the EXTRA packages.
+#     OUT has the files themselves and no links, so it is a complete module tree.
+#     It fails for a directory without modules, a name modprobe does not know, two EXTRA packages
+#     with the same module file, and a dependency of an out-of-tree module that is neither in SOURCE
+#     nor in EXTRA.
 #   chalkos-kernel-modules check TREE NAMES
-#     fails unless every module the file NAMES lists is in TREE or built into the kernel, and every
-#     module of TREE finds the modules it depends on there.
+#     fails unless every module listed in the file NAMES is in TREE or built into the kernel, and
+#     the dependencies of every module in TREE are there too.
 {
   lib,
   writeShellApplication,
@@ -32,7 +34,7 @@ writeShellApplication {
     kmod
   ];
   text = ''
-    # The one kernel version below TREE/lib/modules.
+    # Prints the only kernel version below TREE/lib/modules.
     version() {
       local versions
       versions=$(ls "$1/lib/modules")
@@ -43,27 +45,29 @@ writeShellApplication {
       echo "$versions"
     }
 
-    # The module files, relative to the tree's version directory, that loading the module named
-    # takes, itself last; nothing for a built-in module. modprobe resolves aliases and dashes.
+    # Prints the module files needed to load a module, with its own file last. The paths are
+    # relative to the tree's version directory. A built-in module prints nothing. modprobe resolves
+    # aliases and dashes.
     resolve() {
       local tree=$1 version=$2 name=$3 out
       out=$(modprobe --config no-config -d "$tree" -S "$version" --ignore-install --show-depends "$name" 2>/dev/null) || return 1
       awk -v root="$tree/lib/modules/$version/" '$1 == "insmod" && index($2, root) == 1 { print substr($2, length(root) + 1) }' <<<"$out"
     }
 
-    # The module files below a directory, compressed or not. An out-of-tree module package also
-    # holds the certificate its modules are signed with, as <module>.ko.cer, which is no module.
+    # Lists the module files below a directory, compressed or not. An out-of-tree module package
+    # also has the certificate that its modules are signed with, <module>.ko.cer, which must not
+    # match.
     moduleFiles() {
       find -L "$1" -regextype posix-extended -regex '.*\.ko(\.(xz|zst|gz))?'
     }
 
-    # The names of module files, read from stdin, as the kernel names the modules.
+    # Turns module files, read from stdin, into the kernel's names of the modules.
     moduleNames() {
       sed -E 's|.*/||; s|\.ko(\.[a-z]+)?$||; s|-|_|g' | sort -u
     }
 
-    # For each module file read from stdin: "depends MODULE DEPENDENCY" for each module its
-    # modinfo names as a dependency, and "softdep MODULE DEPENDENCY" for each soft dependency.
+    # For each module file read from stdin, prints "depends MODULE DEPENDENCY" for each dependency
+    # in its modinfo, and "softdep MODULE DEPENDENCY" for each soft dependency.
     dependencies() {
       xargs -r modinfo | awk '
         $1 == "filename:" { module = $2; sub(".*/", "", module); sub("[.]ko([.][a-z]+)?$", "", module); gsub("-", "_", module) }
@@ -71,15 +75,15 @@ writeShellApplication {
         $1 == "softdep:" { for (i = 2; i <= NF; i++) if ($i != "pre:" && $i != "post:") print "softdep", module, $i }'
     }
 
-    # Writes modules.order and modules.cer of the modules the file SELECTED lists to the directory
-    # OUT, from those of the tree at ROOT. nixpkgs's modules.cer holds the certificate each module
-    # is signed with, one DER certificate for each line of modules.order, in its order; NixOS adds
-    # those of the out-of-tree modules when it joins the trees.
+    # Writes modules.order and modules.cer for the modules listed in the file SELECTED to the
+    # directory OUT, from those of the tree at ROOT. nixpkgs's modules.cer has the DER certificate
+    # of each module, in the order of the lines in modules.order. NixOS adds those of the
+    # out-of-tree modules when it joins the trees.
     certificates() {
       local root=$1 selected=$2 out=$3 work offset length
       work=$(mktemp -d)
-      # The offset and length of each certificate: a DER SEQUENCE, whose length takes one byte
-      # below 128 and otherwise the number of bytes the first one's low bits give.
+      # Finds the offset and length of each certificate, a DER SEQUENCE. A length below 128 takes
+      # one byte. Otherwise the low bits of the first byte are the number of length bytes.
       od -An -v -tu1 "$root/modules.cer" | awk '
         { for (i = 1; i <= NF; i++) b[n++] = $i }
         END {
@@ -130,8 +134,8 @@ writeShellApplication {
         fi
       done <"$names"
 
-      # What the out-of-tree modules depend on, unless they bring it themselves: from the kernel's
-      # tree, as modprobe would load it.
+      # Add what the out-of-tree modules depend on from the kernel's tree, except for modules that
+      # they bring themselves.
       for extra in "''${extras[@]}"; do
         if [[ -d $extra/lib/modules/$version ]]; then moduleFiles "$extra/lib/modules/$version"; fi
       done >"$work/extra"
@@ -146,8 +150,8 @@ writeShellApplication {
       done <"$work/extraDependencies"
       if [[ $failed != 0 ]]; then exit 1; fi
 
-      # What the selected modules depend on, which modules.dep lists in full, and their soft
-      # dependencies, until nothing is added.
+      # Add the dependencies of the selected modules, which modules.dep lists in full, and their
+      # soft dependencies, until the selection stops growing.
       sort -u "$work/selected" -o "$work/selected"
       while :; do
         before=$(wc -l <"$work/selected")
@@ -156,7 +160,7 @@ writeShellApplication {
         moduleNames <"$work/selected" >"$work/loaded"
         awk 'NR == FNR { want[$0] = 1; next } $1 == "softdep" { m = $2; gsub("-", "_", m); if (m in want) for (i = 3; i <= NF; i++) if ($i != "pre:" && $i != "post:") print $i }' \
           "$work/loaded" "$root/modules.softdep" | sort -u | while read -r name; do
-          # A soft dependency the tree does not have is skipped, as modprobe skips it.
+          # Skip a soft dependency that the tree does not have, like modprobe does.
           resolve "$source" "$version" "$name" || true
         done >>"$work/added"
         sort -u "$work/selected" "$work/added" -o "$work/selected"
@@ -169,9 +173,8 @@ writeShellApplication {
       cp --no-preserve=mode "$root"/modules.builtin "$root"/modules.builtin.modinfo "$out/lib/modules/$version/"
       certificates "$root" "$work/selected" "$out/lib/modules/$version"
 
-      # The out-of-tree modules, as files of the tree, and the certificates they are signed with,
-      # which modules.cer takes after depmod. cp follows the links of a package that links its
-      # modules.
+      # Copy the out-of-tree modules into the tree, following links. Collect the certificates they
+      # are signed with, which are appended to modules.cer after depmod.
       mkdir "$work/certificates"
       for extra in "''${extras[@]}"; do
         [[ -d $extra/lib/modules/$version ]] || continue
@@ -188,8 +191,9 @@ writeShellApplication {
       done
 
       depmod -b "$out" -C no-config "$version"
-      # modules.cer goes on with the certificates of the out-of-tree modules, in the order of
-      # modules.dep, as NixOS joins them; a module without one adds none.
+      # Append the certificates of the out-of-tree modules to modules.cer in the order of
+      # modules.dep, like NixOS does when it joins the trees. Modules without a certificate are
+      # skipped.
       awk -F: '{ print $1 }' "$out/lib/modules/$version/modules.dep" | while read -r module; do
         if [[ -f $work/certificates/''${module%.ko*}.ko.cer ]]; then cat "$work/certificates/''${module%.ko*}.ko.cer"; fi
       done >>"$out/lib/modules/$version/modules.cer"
@@ -211,7 +215,8 @@ writeShellApplication {
         failed=1
       fi
 
-      # depmod leaves a dependency it cannot find out of modules.dep, so modinfo tells.
+      # depmod omits a dependency it cannot find from modules.dep, so read the dependencies with
+      # modinfo.
       work=$(mktemp -d)
       moduleFiles "$root" >"$work/modules"
       {

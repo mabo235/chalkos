@@ -17,11 +17,13 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 )
 
-// Contract is what an image accepts as config and how it lays out a disk: its metadata.json, and
-// the JSON Schemas of its kinds and its repart definitions of the system region by file name. A
-// flavored image may carry its flavor's facts, flavor-facts.json, its orchestration descriptor,
-// orchestration.json, its hook table, hooks.json, and the material declarations of its flavor,
-// secrets.json; nil without them.
+// Contract describes which config an image accepts and how it lays out a disk. It has the image's
+// metadata.json, the JSON Schemas of its kinds, and its repart definitions of the system region,
+// the latter two by file name.
+//
+// A flavored image may also have its flavor's facts (flavor-facts.json), its orchestration
+// descriptor (orchestration.json), its hook table (hooks.json) and its flavor's material
+// declarations (secrets.json). Each is nil if missing.
 type Contract struct {
 	Metadata      []byte
 	Schemas       map[string][]byte
@@ -32,7 +34,7 @@ type Contract struct {
 	Secrets       []byte
 }
 
-// The contract's optional files at its root.
+// The optional files in the contract's root directory.
 const (
 	flavorFactsFile   = "flavor-facts.json"
 	orchestrationFile = "orchestration.json"
@@ -40,17 +42,18 @@ const (
 	secretsFile       = "secrets.json"
 )
 
-// optional are the contract's optional files at its root, by name.
+// optional returns pointers to the contract's optional files, by file name.
 func (c *Contract) optional() map[string]*[]byte {
 	return map[string]*[]byte{flavorFactsFile: &c.FlavorFacts, orchestrationFile: &c.Orchestration, hooksFile: &c.Hooks, secretsFile: &c.Secrets}
 }
 
-// maxContract is the largest contract layer ReadContract reads; a real one is a few hundred KiB.
+// maxContract is the largest contract layer that ReadContract reads. Real ones are a few hundred
+// KiB.
 const maxContract = 16 << 20
 
-// ReadContractDir reads the contract of an image directory, as nix build makes it: metadata.json,
-// schemas/*.json, repart.d/*.conf, and flavor-facts.json, orchestration.json, hooks.json and
-// secrets.json when the directory holds them.
+// ReadContractDir reads the contract from an image directory made by nix build: metadata.json,
+// schemas/*.json, repart.d/*.conf, and if present flavor-facts.json, orchestration.json, hooks.json
+// and secrets.json.
 func ReadContractDir(dir string) (Contract, error) {
 	var c Contract
 	var err error
@@ -76,8 +79,8 @@ func ReadContractDir(dir string) (Contract, error) {
 	return c, nil
 }
 
-// checkDeclared compares the decoded contract to the files Nix declared. Directory
-// entries outside the contract are deliberately ignored, as in ReadContractDir.
+// checkDeclared compares the decoded contract with the files that Nix declared. Like
+// ReadContractDir, it deliberately ignores directory entries outside the contract.
 func (c Contract) checkDeclared(declared map[string]string) error {
 	if len(declared) == 0 {
 		return nil
@@ -93,7 +96,7 @@ func (c Contract) checkDeclared(declared map[string]string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", option, err)
 		}
-		// One extra byte detects a longer source without reading an unbounded file.
+		// Reading one extra byte detects a longer source without reading a file of unlimited size.
 		want, _, err := v1.SHA256(io.LimitReader(source, int64(len(data))+1))
 		source.Close()
 		if err != nil {
@@ -107,7 +110,8 @@ func (c Contract) checkDeclared(declared map[string]string) error {
 	return nil
 }
 
-// readFiles reads the files of dir whose names match pattern, by name. A missing dir has none.
+// readFiles reads the files in dir whose names match pattern, by name. It returns none if dir does
+// not exist.
 func readFiles(dir, pattern string) (map[string][]byte, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -132,7 +136,7 @@ func readFiles(dir, pattern string) (map[string][]byte, error) {
 }
 
 // check refuses a contract without metadata.json or schemas. A node image's contract also needs
-// repart definitions, which the disk format checks (see checkDefinitions).
+// repart definitions, which the Resolve method of DiskFormat checks.
 func (c Contract) check() error {
 	switch {
 	case len(c.Metadata) == 0:
@@ -143,9 +147,9 @@ func (c Contract) check() error {
 	return nil
 }
 
-// Tar is the contract as its layer holds it: a tar of metadata.json, the optional files at its
-// root when the contract has them, schemas/ and repart.d/ in name order, of regular files of mode 0644, owned by 0:0 and modified at the epoch,
-// so that the same contract always makes the same layer.
+// Tar returns the contract layer as a tar with metadata.json, the optional files that are present,
+// schemas/ and repart.d/, in name order. All entries are regular files with mode 0644, owner 0:0
+// and the epoch as modification time, so the same contract always gives the same layer.
 func (c Contract) Tar() ([]byte, error) {
 	files := c.Files()
 	var buf bytes.Buffer
@@ -165,7 +169,7 @@ func (c Contract) Tar() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Files are the contract's files by their path in its layer and in an image directory: the root
+// Files returns the contract's files by their path in the layer and in an image directory: the root
 // files, schemas/<name> and repart.d/<name>.
 func (c Contract) Files() map[string][]byte {
 	files := c.rootFiles()
@@ -178,8 +182,8 @@ func (c Contract) Files() map[string][]byte {
 	return files
 }
 
-// rootFiles are the files at the contract's root by name: metadata.json, and flavor-facts.json,
-// orchestration.json, hooks.json and secrets.json when the contract has them.
+// rootFiles returns the files in the contract's root directory by name: metadata.json and the
+// optional files that are present.
 func (c Contract) rootFiles() map[string][]byte {
 	files := map[string][]byte{"metadata.json": c.Metadata}
 	for name, data := range c.optional() {
@@ -190,8 +194,8 @@ func (c Contract) rootFiles() map[string][]byte {
 	return files
 }
 
-// ParseContract reads a contract layer. It skips directories and files outside the contract and
-// refuses links, other special files and a name it has already read.
+// ParseContract parses a contract layer. It skips directories and files that do not belong to the
+// contract. It refuses links, other special files and duplicate names.
 func ParseContract(r io.Reader) (Contract, error) {
 	c := Contract{Schemas: map[string][]byte{}, Definitions: map[string][]byte{}}
 	var haveMetadata bool
@@ -249,11 +253,11 @@ func ParseContract(r io.Reader) (Contract, error) {
 
 // ReadContract reads the contract layer of a chalkos image.
 //
-//   - It refuses a layer larger than a contract may be by its descriptor's size, before reading it.
-//   - It reads a smaller layer to its end and checks it against its descriptor's digest and size
-//     before parsing it. go-containerregistry checks a remote blob's digest only at end of
-//     stream, an OCI layout's blob store checks none, and archive/tar stops at its end-of-archive
-//     marker, so parsing straight from the layer's reader would accept a tampered layer.
+//   - It refuses a layer whose descriptor gives a size above the limit, before reading it.
+//   - It reads a smaller layer to its end and checks its digest and size before parsing it. Parsing
+//     directly from the layer's reader would accept a tampered layer: go-containerregistry checks a
+//     remote blob's digest only at the end of the stream, the blob store of an OCI layout does not
+//     check it at all, and archive/tar stops at its end-of-archive marker.
 func ReadContract(img v1.Image) (Contract, error) {
 	m, err := img.Manifest()
 	if err != nil {

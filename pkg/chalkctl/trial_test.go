@@ -28,13 +28,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// timeSync is a TimeSync document of the server given, to make n1's config another version.
+// timeSync returns a TimeSync document with the server host. Adding it gives n1's config another
+// version.
 func timeSync(host string) string {
 	return "apiVersion: time.chalkos.dev/v1alpha1\nkind: TimeSync\nmetadata: {name: default}\nspec: {servers: [{host: " + host + "}]}\n"
 }
 
-// rewriteTrial changes the fields of the trial record of a node installedNode made, as chalkd
-// writes them, such as one a rollback at the deadline left.
+// rewriteTrial changes fields in the trial record of a node made by installedNode. Tests use it to
+// create records that chalkd writes in other situations, for example after a rollback at the
+// deadline.
 func rewriteTrial(t *testing.T, s *chalkd.Server, fields map[string]any) {
 	t.Helper()
 	path := filepath.Join(s.Paths.StateDir, "chalkd", "trial")
@@ -54,8 +56,9 @@ func rewriteTrial(t *testing.T, s *chalkd.Server, fields map[string]any) {
 	writeFile(t, path, string(data))
 }
 
-// TestApplyConfigOnTrial confirms a config on trial once the node is healthy, and a trial left open
-// with --no-confirm holds back other deliveries until config confirm or config rollback ends it.
+// TestApplyConfigOnTrial checks that a config on trial is confirmed once the node is healthy. A
+// trial left open with --no-confirm blocks other deliveries until config confirm or config rollback
+// ends it.
 func TestApplyConfigOnTrial(t *testing.T) {
 	ta := newTestApp(t)
 	ta.pollInterval = 20 * time.Millisecond
@@ -83,7 +86,7 @@ func TestApplyConfigOnTrial(t *testing.T) {
 		"n1 runs config "+second+" on trial; it rolls back to config "+first+" by itself unless confirmed within 1m0s",
 		"n1: waiting for a new connection and the node's health to confirm config "+second,
 		"n1 keeps config "+second+": the trial is confirmed")
-	// The confirmation came over a connection of its own, not the delivery's.
+	// The confirmation must use a new connection, not the one of the delivery.
 	applied, confirmed := ta.remotes("ApplyConfig"), ta.remotes("ConfirmConfig")
 	if len(applied) != 2 || len(confirmed) == 0 || slices.Contains(applied, confirmed[len(confirmed)-1]) {
 		t.Errorf("deliveries from %q, confirmations from %q", applied, confirmed)
@@ -136,8 +139,9 @@ func TestApplyConfigOnTrial(t *testing.T) {
 	}
 }
 
-// recordedTrialEnd fails unless the cluster's run record has the node called name in state and the run in
-// run, as config confirm or config rollback leave the run that left the node's trial open.
+// recordedTrialEnd checks the cluster's run record after config confirm or config rollback ended a
+// trial that a run left open. The node called name must have the given state, and the run must have
+// the state run.
 func recordedTrialEnd(t *testing.T, ta *testApp, name string, state engine.NodeState, run engine.RunState) {
 	t.Helper()
 	rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab")
@@ -155,8 +159,9 @@ func recordedTrialEnd(t *testing.T, ta *testApp, name string, state engine.NodeS
 	}
 }
 
-// TestApplyConfigOnTrialUnconfirmed: a node not found healthy within its trial rolls the config
-// back by itself at the deadline; chalkctl says so and fails with the reason.
+// TestApplyConfigOnTrialUnconfirmed checks a node that is not found healthy within its trial. The
+// node rolls the config back by itself at the deadline. chalkctl reports that and fails with the
+// reason.
 func TestApplyConfigOnTrialUnconfirmed(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = time.Second
@@ -184,9 +189,9 @@ func TestApplyConfigOnTrialUnconfirmed(t *testing.T) {
 	}
 }
 
-// holdAnswer has the node carry out each request for the procedure, then drop the connection
-// without an answer, as a config that cuts chalkctl off does, or, with late, answer only once
-// chalkctl stopped waiting for it.
+// holdAnswer makes the node carry out each request for the procedure and then drop the connection
+// without an answer. This is what happens if a config cuts off chalkctl. With late set, the node
+// answers only after chalkctl has stopped waiting.
 func holdAnswer(procedure string, late bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +212,7 @@ func holdAnswer(procedure string, late bool) func(http.Handler) http.Handler {
 	}
 }
 
-// refuse has the node refuse each request for the procedure with err.
+// refuse makes the node refuse each request for the procedure with err.
 func refuse(procedure string, err *connect.Error) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,9 +225,9 @@ func refuse(procedure string, err *connect.Error) func(http.Handler) http.Handle
 	}
 }
 
-// trialNode serves n1, which runs the cluster files' config, lets --try take a second, and has
-// the cluster files give n1 a second config. It returns the node, a run of chalkctl against it,
-// and the versions of the first config and the second.
+// trialNode serves n1, which runs the first config of the cluster files. It then changes the
+// cluster files to give n1 a second config, and allows --try to be as short as a second. It returns
+// the node, a function that runs chalkctl against it, and the versions of both configs.
 func trialNode(t *testing.T, ta *testApp) (s *chalkd.Server, run func(ctx context.Context, args ...string) error, first, second string) {
 	t.Helper()
 	m := minTrial
@@ -243,8 +248,8 @@ func trialNode(t *testing.T, ta *testApp) (s *chalkd.Server, run func(ctx contex
 	return s, run, first, ta.configVersion(t)
 }
 
-// TestApplyConfigOnTrialAnswerLost: a delivery on trial whose answer is lost or late is not
-// confirmed; chalkctl waits for the node to roll it back and fails.
+// TestApplyConfigOnTrialAnswerLost checks a delivery on trial whose answer is lost or late.
+// chalkctl does not confirm it. It waits for the node to roll the config back and then fails.
 func TestApplyConfigOnTrialAnswerLost(t *testing.T) {
 	for name, late := range map[string]bool{"dropped": false, "late": true} {
 		t.Run(name, func(t *testing.T) {
@@ -270,9 +275,10 @@ func TestApplyConfigOnTrialAnswerLost(t *testing.T) {
 	}
 }
 
-// TestTrialRolledBackBeforeTheRun: a node that rolled its trial back by itself at the deadline,
-// just before chalkctl's own rollback reached it, refuses that rollback. chalkctl says the trial
-// was rolled back, without a warning, and the run ends RolledBack, with nothing to resume.
+// TestTrialRolledBackBeforeTheRun checks a node that rolls its trial back at the deadline just
+// before chalkctl's own rollback arrives, and therefore refuses that rollback. chalkctl reports
+// that the trial was rolled back, without a warning. The run ends as RolledBack, with nothing to
+// resume.
 func TestTrialRolledBackBeforeTheRun(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, first, second := trialNode(t, ta)
@@ -282,12 +288,12 @@ func TestTrialRolledBackBeforeTheRun(t *testing.T) {
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/ApplyConfig"):
 				defer delivered.Store(true)
-			// After the delivery, the flavor's check never finds the node serving, so chalkctl
-			// waits until the deadline and then rolls the trial back itself.
+			// After the delivery the flavor's check never finds the node serving. chalkctl waits
+			// until the deadline and then rolls the trial back itself.
 			case strings.HasSuffix(r.URL.Path, "/Info") && delivered.Load():
 				connecthttp.NewErrorWriter().Write(w, r, connect.NewError(connect.CodeUnavailable, "not serving"))
 				return
-			// The node rolls back first, as at its own deadline.
+			// The node rolls back first, as it would at its own deadline.
 			case strings.HasSuffix(r.URL.Path, "/RollbackConfig"):
 				body, err := io.ReadAll(r.Body)
 				if err != nil {
@@ -324,8 +330,9 @@ func TestTrialRolledBackBeforeTheRun(t *testing.T) {
 	}
 }
 
-// TestConfirmAnswerLate: a confirmation the node carried out, whose answer came after chalkctl
-// stopped waiting at the deadline, is found in the node's status and reported as confirmed.
+// TestConfirmAnswerLate checks a confirmation that the node carried out but answered only after
+// chalkctl stopped waiting at the deadline. chalkctl finds it in the node's status and reports it
+// as confirmed.
 func TestConfirmAnswerLate(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, _, second := trialNode(t, ta)
@@ -341,12 +348,13 @@ func TestConfirmAnswerLate(t *testing.T) {
 	}
 }
 
-// TestConfirmInterrupted: chalkctl stopped while it waits to confirm leaves the trial open, and
-// says until when and how to end it.
+// TestConfirmInterrupted checks that the trial stays open if chalkctl is stopped while it waits to
+// confirm. chalkctl says when the trial ends and how to end it earlier.
 func TestConfirmInterrupted(t *testing.T) {
 	ta := newTestApp(t)
 	_, run, _, second := trialNode(t, ta)
-	// chalkctl is interrupted once it asks for the confirmation, which the node refuses meanwhile.
+	// Interrupt chalkctl as soon as it asks for the confirmation, which the node refuses for the
+	// moment.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	unhealthy := refuse("ConfirmConfig", connect.NewError(connect.CodeUnavailable, "the node is not healthy: units failed: demo.service"))
@@ -365,9 +373,9 @@ func TestConfirmInterrupted(t *testing.T) {
 	}
 }
 
-// TestConfirmRefused: a confirmation the node refuses for good, or fails with an internal error
-// other than an unreadable record, ends the attempts and leaves the trial open; chalkctl says when
-// the node rolls back and how to end the trial before.
+// TestConfirmRefused checks a confirmation that the node refuses permanently, or that fails with an
+// internal error other than an unreadable record. chalkctl stops trying and leaves the trial open.
+// It says when the node rolls back and how to end the trial earlier.
 func TestConfirmRefused(t *testing.T) {
 	for _, err := range []*connect.Error{
 		connect.NewError(connect.CodeFailedPrecondition, "the trial is of config x, not y"),
@@ -383,9 +391,9 @@ func TestConfirmRefused(t *testing.T) {
 	}
 }
 
-// spoilTrial has the node carry out each request for the procedure after it made the record of
-// its trial unreadable; with drop, it does so after the request and drops the connection without
-// an answer.
+// spoilTrial makes the node's trial record unreadable before each request for the procedure is
+// carried out. With drop set, it does so after the request and then drops the connection without an
+// answer.
 func spoilTrial(s *chalkd.Server, procedure string, drop bool) func(http.Handler) http.Handler {
 	spoil := func() { os.WriteFile(filepath.Join(s.Paths.StateDir, "chalkd", "trial"), []byte("{"), 0o600) }
 	return func(next http.Handler) http.Handler {
@@ -405,8 +413,8 @@ func spoilTrial(s *chalkd.Server, procedure string, drop bool) func(http.Handler
 	}
 }
 
-// TestUnreadableTrialAfterDelivery: a lost answer followed by an unreadable trial record is not
-// reported as confirmed.
+// TestUnreadableTrialAfterDelivery checks that a delivery is not reported as confirmed if its
+// answer is lost and the trial record is then unreadable.
 func TestUnreadableTrialAfterDelivery(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, _, second := trialNode(t, ta)
@@ -420,8 +428,9 @@ func TestUnreadableTrialAfterDelivery(t *testing.T) {
 	}
 }
 
-// TestConfirmUnreadableTrial: a confirmation the node refuses because it cannot read the record of
-// the trial names the rollback that ends it, and no deadline or config confirm.
+// TestConfirmUnreadableTrial checks a confirmation that the node refuses because it cannot read the
+// trial record. The error recommends the rollback that ends the trial. It mentions neither a
+// deadline nor config confirm.
 func TestConfirmUnreadableTrial(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, _, second := trialNode(t, ta)
@@ -435,8 +444,9 @@ func TestConfirmUnreadableTrial(t *testing.T) {
 	}
 }
 
-// TestTrialRollbackWaitInterrupted: chalkctl stopped while it waits for the node to end a trial
-// whose delivery did not answer leaves the trial open, and says until when and how to end it.
+// TestTrialRollbackWaitInterrupted checks a delivery without an answer, where chalkctl is stopped
+// while it waits for the node to end the trial. The trial stays open. chalkctl says when it ends
+// and how to end it earlier.
 func TestTrialRollbackWaitInterrupted(t *testing.T) {
 	ta := newTestApp(t)
 	_, run, _, second := trialNode(t, ta)
@@ -462,8 +472,8 @@ func TestTrialRollbackWaitInterrupted(t *testing.T) {
 	}
 }
 
-// TestUnreadableTrialRecord: a trial whose record the node cannot read shows in status, holds back
-// deliveries, and config rollback warns which config it delivers, which ends it.
+// TestUnreadableTrialRecord checks a trial whose record the node cannot read. status shows it and
+// it blocks deliveries. config rollback ends it, with a warning about which config it delivers.
 func TestUnreadableTrialRecord(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, first, _ := trialNode(t, ta)
@@ -496,8 +506,9 @@ func TestUnreadableTrialRecord(t *testing.T) {
 	}
 }
 
-// TestUnreadableTrialAfterDeadlineRollback: after a rollback at the deadline, a rollback past an
-// unreadable record delivers the config on trial, and a second undoes it.
+// TestUnreadableTrialAfterDeadlineRollback checks a record that becomes unreadable after the node
+// has already rolled back at the deadline. config rollback then delivers the config that was on
+// trial, and a second one undoes that.
 func TestUnreadableTrialAfterDeadlineRollback(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, first, second := trialNode(t, ta)
@@ -526,8 +537,8 @@ func TestUnreadableTrialAfterDeadlineRollback(t *testing.T) {
 	}
 }
 
-// TestUnreadableTrialWithoutPreviousConfig: without a previous config, a rollback past an
-// unreadable record redelivers the running config.
+// TestUnreadableTrialWithoutPreviousConfig checks config rollback with an unreadable record on a
+// node without a previous config. It delivers the running config again.
 func TestUnreadableTrialWithoutPreviousConfig(t *testing.T) {
 	ta := newTestApp(t)
 	s, run, first, _ := trialNode(t, ta)
@@ -560,8 +571,8 @@ func TestUnreadableTrialWithoutPreviousConfig(t *testing.T) {
 	}
 }
 
-// TestConfirmAfterAFailedRollback confirms a trial whose rollback past the deadline failed until
-// the rollback changed the node.
+// TestConfirmAfterAFailedRollback checks a trial whose rollback at the deadline failed. It can
+// still be confirmed, unless the rollback has already changed the node.
 func TestConfirmAfterAFailedRollback(t *testing.T) {
 	ta := newTestApp(t)
 	ta.pollInterval = 20 * time.Millisecond
@@ -576,7 +587,8 @@ func TestConfirmAfterAFailedRollback(t *testing.T) {
 	if err := run("config", "apply", "n1", "--try", "1m", "--no-confirm"); err != nil {
 		t.Fatal(err)
 	}
-	// The armed deadline is of the record as written, so it leaves the rewritten one alone.
+	// The timer is set for the deadline in the original record, so it does not act on the rewritten
+	// one.
 	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	rewriteTrial(t, s, map[string]any{"deadline": past, "error": "output demo failed", "attempts": 1})
 	if err := run("status", "n1"); err != nil || !strings.Contains(ta.stdout.String(), "; an attempt to roll the config back failed and is tried again each minute: output demo failed") {
@@ -606,7 +618,8 @@ func TestConfirmAfterAFailedRollback(t *testing.T) {
 	}
 }
 
-// TestTrialThatEnded: a trial whose slot runs the config from before it holds back no delivery.
+// TestTrialThatEnded checks that a trial no longer blocks deliveries once its slot runs the
+// previous config again.
 func TestTrialThatEnded(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -621,7 +634,7 @@ func TestTrialThatEnded(t *testing.T) {
 	if err := run("config", "apply", "n1"); err != nil {
 		t.Fatal(err)
 	}
-	// The slot runs second with first as its previous config: the trial of first ended.
+	// The slot runs second and has first as its previous config, so the trial of first has ended.
 	ended := map[string]any{"slot": filepath.Base(slotOf(t, s)), "version": first, "previous": second, "deadline": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano), "error": "restart demo.service failed", "changed": true}
 	rewriteTrial(t, s, ended)
 	if err := run("config", "rollback", "n1"); err != nil {
@@ -641,8 +654,8 @@ func TestTrialThatEnded(t *testing.T) {
 	}
 }
 
-// TestApplyConfigOnTrialPartlyFailed: a delivery on trial that failed after it wrote the slot
-// leaves the trial open, and chalkctl says how to end it.
+// TestApplyConfigOnTrialPartlyFailed checks a delivery on trial that fails after it wrote the slot.
+// The trial stays open, and chalkctl says how to end it.
 func TestApplyConfigOnTrialPartlyFailed(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -667,7 +680,7 @@ func TestApplyConfigOnTrialPartlyFailed(t *testing.T) {
 	}
 }
 
-// The flags of a trial refuse what they do not go with before any node is reached.
+// Invalid combinations and values of the trial flags are refused before any node is contacted.
 func TestApplyConfigTrialUsage(t *testing.T) {
 	ta := newTestApp(t)
 	for _, tc := range []struct {
@@ -699,8 +712,8 @@ func TestFailedUnitsWarning(t *testing.T) {
 	}
 }
 
-// TestApplyConfigOnTrialIgnoresUnits warns of a unit that failed before the trial unless
-// --ignore-unit leaves it out of the health check.
+// TestApplyConfigOnTrialIgnoresUnits checks that a unit that had failed before the trial causes a
+// warning. --ignore-unit excludes a unit from the health check.
 func TestApplyConfigOnTrialIgnoresUnits(t *testing.T) {
 	ta := newTestApp(t)
 	ta.pollInterval = 20 * time.Millisecond
@@ -743,14 +756,15 @@ func TestApplyConfigOnTrialIgnoresUnits(t *testing.T) {
 	if !strings.Contains(ta.stderr.String(), warning) {
 		t.Errorf("stderr lacks %q:\n%s", warning, ta.stderr)
 	}
-	// The trial's health check cannot pass: it ends with a rollback on request.
+	// The health check of this trial cannot pass, so end the trial with a rollback.
 	if err := run("config", "rollback", "n1"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestTrialOpen refuses a change to a node with an open trial or a trial record it cannot read,
-// but not to one that runs the config from before its trial again, which the node finishes.
+// TestTrialOpen checks that a node with an open trial or an unreadable trial record cannot be
+// changed. A node that already runs the config from before its trial can be, because the node
+// finishes that trial itself.
 func TestTrialOpen(t *testing.T) {
 	tr := &nodev1.ConfigTrial{Version: "v2", PreviousVersion: "v1", Deadline: timestamppb.New(time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC))}
 	for _, tc := range []struct {
@@ -769,8 +783,8 @@ func TestTrialOpen(t *testing.T) {
 	}
 }
 
-// runner runs chalkctl against the node at addr with the cluster files, each run with stdout
-// emptied.
+// runner returns a function that runs chalkctl against the node at addr with the cluster files. It
+// empties stdout before each run.
 func (ta *testApp) runner(addr string) func(args ...string) error {
 	return func(args ...string) error {
 		ta.stdout.Reset()
@@ -778,9 +792,9 @@ func (ta *testApp) runner(addr string) func(args ...string) error {
 	}
 }
 
-// A run whose trial of one node was interrupted resumes it: the node runs the config the run's
-// own trial delivered, which the refusal of a new single-node trial of the running config does
-// not apply to, and the resume confirms it.
+// A run whose single-node trial was interrupted can be resumed, which confirms the trial. A new
+// single-node trial of the config that is already running would be refused, but that does not apply
+// here because the run delivered it itself.
 func TestResumeAnInterruptedSingleNodeTrial(t *testing.T) {
 	ta := newTestApp(t)
 	_, run, _, second := trialNode(t, ta)

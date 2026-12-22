@@ -11,17 +11,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// MaxBusyWait bounds how long ApplyConfigWaiting calls a node again whose delivery check answers
+// MaxBusyWait limits how long ApplyConfigWaiting keeps retrying while a node's delivery check says
 // that it is busy.
 const MaxBusyWait = 2 * time.Minute
 
-// ConfigApplier is what ApplyConfigWaiting delivers through, as a Conn does.
+// ConfigApplier is the part of a Conn that ApplyConfigWaiting needs.
 type ConfigApplier interface {
 	ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error)
 }
 
-// Busy reports whether err is a node's refusal of a delivery its image's delivery check found it
-// too busy for, chalkos.dev/DELIVERY_BUSY, and how long to wait before delivering again.
+// Busy reports whether a node refused a delivery because its image's delivery check found it too
+// busy (chalkos.dev/DELIVERY_BUSY). It also returns how long to wait before the next attempt.
 func Busy(err error) (time.Duration, bool) {
 	r, md := ReasonOf(err)
 	if r != reason.DeliveryBusy {
@@ -34,9 +34,10 @@ func Busy(err error) (time.Duration, bool) {
 	return after, true
 }
 
-// ApplyConfigWaiting delivers req through conn, and again after the delay the node names while its
-// delivery check answers busy, up to MaxBusyWait in all. waiting is told why before each wait. It
-// returns the last answer: a busy node's refusal once MaxBusyWait has passed.
+// ApplyConfigWaiting delivers req through conn. While the node's delivery check answers that it is
+// busy, it tries again after the delay given by the node, for at most MaxBusyWait in total. Before
+// each wait it calls waiting with the reason. It returns the last answer, which is the refusal if
+// the node stayed busy.
 func ApplyConfigWaiting(ctx context.Context, conn ConfigApplier, req *nodev1.ApplyConfigRequest, waiting func(why string, after time.Duration)) (*nodev1.ApplyConfigResponse, error) {
 	until := time.Now().Add(MaxBusyWait)
 	for {

@@ -1,6 +1,6 @@
-// Package repartdef reads the systemd-repart definitions of an image's system region: the ESP,
-// the hash tree and data partitions of two store slots, and STATE. An install checks them before
-// it writes a disk, and a pull lays out slot A by them.
+// Package repartdef reads the systemd-repart definitions of an image's system region. The region
+// has the ESP, two store slots, each with a hash tree and a data partition, and STATE. An install
+// checks the definitions before it writes a disk. A pull uses them to lay out slot A.
 package repartdef
 
 import (
@@ -20,35 +20,40 @@ import (
 // StateLabel is the label of STATE.
 const StateLabel = "state"
 
-// definitionKeys are the keys of repart's [Partition] section a definition of the system region
-// may set, by the kind of partition: what chalkos's definitions set, and AddValidateFS on STATE.
-// repart runs as root on the installer, so any key not listed, such as one that copies files or
-// blocks from the host or makes directories, is refused. Encrypt on STATE is replaced with the
-// node's policy.
+// definitionKeys lists the keys that a definition of the system region may set in repart's
+// [Partition] section, by kind of partition. These are the keys in chalkos's own definitions, plus
+// AddValidateFS on STATE.
+//
+// repart runs as root on the installer. All other keys are refused, because some of them copy files
+// or blocks from the host or create directories. Encrypt on STATE is replaced with the node's
+// policy.
 var definitionKeys = map[string]map[string]bool{
 	"esp":   {"Type": true, "Label": true, "Format": true, "SizeMinBytes": true, "SizeMaxBytes": true},
 	"store": {"Type": true, "Label": true, "SizeMinBytes": true, "SizeMaxBytes": true},
 	"state": {"Type": true, "Label": true, "Format": true, "Encrypt": true, "AddValidateFS": true, "SizeMinBytes": true, "SizeMaxBytes": true},
 }
 
-// Partition is a partition of the system region as a repart definition describes it.
+// Partition is a partition of the system region, as described by a repart definition.
 type Partition struct {
-	// File is the definition's file name, and Type the partition's GPT type.
+	// File is the file name of the definition. Type is the GPT type of the partition.
 	File, Type, Label, Format string
-	// Size is the partition's size in bytes when the definition fixes it, and 0 otherwise.
+	// Size is the size in bytes if the definition fixes it, and 0 otherwise.
 	Size int64
-	// MaxSize is the most bytes the definition gives the partition, and 0 when it sets no limit.
+	// MaxSize is the maximum size in bytes, or 0 if the definition sets no limit.
 	MaxSize int64
 }
 
-// Layout is the system region the image's definitions lay out, in their order: the ESP, store
-// slots A and B, and STATE.
+// Layout is the system region in the order of the image's definitions: the ESP, store slots A and
+// B, and STATE.
 type Layout []Partition
 
-// ParseLayout reads the image's definitions of the system region and checks that they lay out
-// exactly what an install writes: an ESP formatted as vfat, the data and hash tree partitions of
-// two store slots for arch, and STATE formatted as ext4, each with no keys but those
-// definitionKeys allows.
+// ParseLayout reads the image's definitions of the system region. They must describe exactly what
+// an install writes:
+//   - an ESP formatted as vfat
+//   - the data and hash tree partitions of two store slots for the architecture
+//   - STATE formatted as ext4
+//
+// Each definition may only set keys that definitionKeys allows.
 func ParseLayout(defs map[string]string, archName string) (Layout, error) {
 	var l Layout
 	for _, name := range slices.Sorted(maps.Keys(defs)) {
@@ -77,9 +82,9 @@ func ParseLayout(defs map[string]string, archName string) (Layout, error) {
 	return l, nil
 }
 
-// SlotASizes reads the image's definitions of the system region, by file name, as an install
-// checks them, and returns the sizes they fix for the ESP and for slot A's hash tree and store
-// partitions: 0 for a size they leave to the partition's content.
+// SlotASizes returns the sizes of the ESP and of slot A's hash tree and store partitions. A size is
+// 0 if the definition leaves it to the partition's content. defs has the image's definitions by
+// file name, which are checked as in an install.
 func SlotASizes(defs map[string][]byte, archName string) (esp, hashTree, store int64, err error) {
 	texts := map[string]string{}
 	for name, data := range defs {
@@ -89,7 +94,8 @@ func SlotASizes(defs map[string][]byte, archName string) (esp, hashTree, store i
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	// ParseLayout checked that the ESP and both slots are there; slot A's partitions come first.
+	// ParseLayout made sure that the ESP and both slots exist. Slot A's partitions come first, so
+	// going backwards leaves their sizes.
 	for i := len(l) - 1; i >= 0; i-- {
 		switch _, verity, ok := arch.ByStoreType(l[i].Type); {
 		case l[i].Type == gpt.TypeESP:
@@ -103,8 +109,9 @@ func SlotASizes(defs map[string][]byte, archName string) (esp, hashTree, store i
 	return esp, hashTree, store, nil
 }
 
-// repartType is the GPT partition type of a name repart's Type= takes that the system region
-// uses, the ESP's or a store slot's partition's, and typ itself for any other.
+// repartType translates a name for repart's Type= to a GPT partition type. It knows the names used
+// in the system region: the ESP's and those of the store slots. Any other value is returned
+// unchanged.
 func repartType(typ string) string {
 	if typ == "esp" {
 		return gpt.TypeESP
@@ -119,9 +126,9 @@ func repartType(typ string) string {
 	return typ
 }
 
-// ParseDefinition reads one definition of the system region, which must hold a [Partition]
-// section alone, of an ESP, a store slot's partition or STATE, with no keys but those
-// definitionKeys allows for it, each once.
+// ParseDefinition reads one definition of the system region, for an ESP, a store slot's partition
+// or STATE. It must have only a [Partition] section, and each key may appear once and must be
+// allowed by definitionKeys.
 func ParseDefinition(name, text string) (Partition, error) {
 	if strings.ContainsRune(name, '/') || !strings.HasSuffix(name, ".conf") {
 		return Partition{}, fmt.Errorf("invalid definition file name %q", name)
@@ -200,7 +207,7 @@ func ParseDefinition(name, text string) (Partition, error) {
 			return Partition{}, fmt.Errorf("%s: %s: %w", name, s.key, err)
 		}
 	}
-	// repart rounds the minimum up to a multiple of 4096 and the maximum down.
+	// repart rounds the minimum up to a multiple of 4096, and the maximum down.
 	minSize = (minSize + grain - 1) / grain * grain
 	maxSize = maxSize / grain * grain
 	if minSize > 0 && maxSize > 0 && minSize > maxSize {
@@ -213,18 +220,18 @@ func ParseDefinition(name, text string) (Partition, error) {
 	return d, nil
 }
 
-// grain is what repart rounds partition sizes to.
+// grain is the unit in bytes to which repart rounds partition sizes.
 const grain = 4096
 
-// sizeUnits are the units repart's sizes take, largest first, as systemd's parse_size reads them
-// to the base of 1024; a number without one counts bytes.
+// sizeUnits are the units of repart's sizes, largest first. As in systemd's parse_size, they are
+// powers of 1024, and a number without a unit is in bytes.
 var sizeUnits = []struct {
 	suffix string
 	factor uint64
 }{{"E", 1 << 60}, {"P", 1 << 50}, {"T", 1 << 40}, {"G", 1 << 30}, {"M", 1 << 20}, {"K", 1 << 10}, {"B", 1}, {"", 1}}
 
-// parseSize reads a size as repart does: one or more numbers, each with an optional fraction
-// and a unit smaller than the one before, such as 4096, 1.5G, 512B or 1G 512M.
+// parseSize reads a size as repart does. It is one or more numbers, each with an optional fraction
+// and a smaller unit than the one before. Examples are 4096, 1.5G, 512B and 1G 512M.
 func parseSize(s string) (int64, error) {
 	bad := fmt.Errorf("%q is not a size", s)
 	var total uint64

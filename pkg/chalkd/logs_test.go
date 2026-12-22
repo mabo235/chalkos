@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Zero lines starts from the whole boot, also when following, which journalctl otherwise starts
-// from its last ten entries.
+// Zero lines means the whole boot, even when following. journalctl would otherwise start at the
+// last ten entries.
 func TestJournalArgs(t *testing.T) {
 	base := []string{"--boot", "--no-pager", "--output=short-iso"}
 	for _, tc := range []struct {
@@ -35,8 +35,8 @@ func TestJournalArgs(t *testing.T) {
 	}
 }
 
-// journald keys entries by the kernel's boot ID, which is the host's in a container: "this boot"
-// there is the entries since the container started.
+// journald stores entries under the kernel's boot ID, which in a container is the host's. There,
+// "this boot" means the entries since the container started.
 func TestThisBoot(t *testing.T) {
 	if got := thisBoot(time.Time{}); !slices.Equal(got, []string{"--boot"}) {
 		t.Errorf("thisBoot on a node = %q", got)
@@ -50,8 +50,8 @@ func TestThisBoot(t *testing.T) {
 	}
 }
 
-// The container started when container-init wrote its boot ID; a node, whose boot ID is the
-// kernel's, and a container without one have no start.
+// A container started when container-init wrote its boot ID. There is no start time for a node,
+// whose boot ID is the kernel's, or for a container without a boot ID.
 func TestStarted(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	s.Container = true

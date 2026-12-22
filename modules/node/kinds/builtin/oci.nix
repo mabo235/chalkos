@@ -1,12 +1,11 @@
-# The OCI registries chalkd pulls from: their credentials, transport and mirrors.
+# The OCI registries that chalkd pulls from: their credentials, transport and mirrors.
 { chalkosLib, lib, ... }:
 let
   inherit (lib) mkOption types;
   inherit (chalkosLib.internal) builtin dnsName;
   inherit (chalkosLib.internal.api) groups;
-  # A host as registries are named: a DNS name, an IPv4 address or an IPv6 address in brackets.
-  # The closing bracket stays unescaped: POSIX ERE has no \], and a lone ] is literal in ERE,
-  # ECMA-262 and Go alike.
+  # A registry host: a DNS name, an IPv4 address or an IPv6 address in brackets. The closing bracket
+  # is not escaped, because POSIX ERE has no \], and a lone ] is literal in ERE, ECMA-262 and Go.
   host = "(${dnsName}|\\[[0-9A-Fa-f:.]+])";
 in
 {
@@ -14,7 +13,7 @@ in
     Registry = builtin groups.oci // {
       multiple = true;
       description = "The credentials and transport of an OCI registry host, with which chalkd pulls OS images. A flavor that runs containers may hand them to its container runtime too.";
-      # chalkd sends a user and a password together, so a Registry gives both or neither.
+      # chalkd sends the user and the password together, so a Registry must have both or neither.
       rules = [
         {
           description = "A Registry gives username and password together, or neither.";
@@ -24,15 +23,15 @@ in
         {
           description = "A Registry's ca is cluster or PEM certificates.";
           rule = ''documents.all(n, documents[n].spec.ca == null || documents[n].spec.ca == "cluster" || documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----"))'';
-          # The message quotes only a value without a PEM block, which is short.
+          # The message only quotes values without a PEM block, which are short.
           messageExpression = ''documents.filter(n, documents[n].spec.ca != null && documents[n].spec.ca != "cluster" && !documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----")).map(n, "Registry " + n + ": ca is " + documents[n].spec.ca).join(", ") + "; give cluster, or the PEM certificates that verify the host"'';
         }
       ];
       spec = {
-        # chalkd authenticates a pull with the Registry of the image's host, so a host has one,
-        # whichever way the documents name it: docker.io is index.docker.io, in any case.
-        # RegistriesOf checks it again for an upgrade's config, which chalkd reads before the new
-        # image's schemas check it.
+        # chalkd authenticates a pull with the Registry of the image's host, so a host may have only
+        # one. Different spellings count as the same host: docker.io is index.docker.io, in any
+        # case. RegistriesOf repeats the check for the config of an upgrade, which chalkd reads
+        # before the new image's schemas check it.
         host = chalkosLib.mkOption {
           type = types.strMatching "${host}(:[0-9]+)?";
           unique = {
@@ -75,8 +74,8 @@ in
       multiple = true;
       description = "The mirror endpoints that chalkd tries, in order, before a registry itself.";
       spec = {
-        # chalkd tries one list of endpoints for a registry, so a registry has one,
-        # whichever way the documents name it, as for a Registry's host.
+        # chalkd tries one list of endpoints per registry, so a registry may have only one.
+        # Different spellings count as the same registry, as for a Registry's host.
         registry = chalkosLib.mkOption {
           type = types.strMatching "${host}(:[0-9]+)?";
           unique = {

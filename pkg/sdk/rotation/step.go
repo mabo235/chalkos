@@ -18,92 +18,95 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// DefaultTimeout bounds each call of a Step to a node when Driver.Timeout is zero.
+// DefaultTimeout is the limit for each call of a Step to a node if Driver.Timeout is zero.
 const DefaultTimeout = 10 * time.Minute
 
 // NodeRequeue is the RequeueAfter of a Step that waits for nodes.
 const NodeRequeue = 5 * time.Second
 
-// GuardRequeue is the RequeueAfter of a Step at a guard without Until or RETRY delay, which only a
-// change in the cluster passes.
+// GuardRequeue is the RequeueAfter of a Step at a guard that has neither Until nor a RETRY delay.
+// Only a change in the cluster can pass such a guard.
 const GuardRequeue = time.Minute
 
-// Node is a node that takes part in a rotation, as the caller knows it.
+// Node is a node of the rotation, as the caller describes it.
 type Node struct {
-	// Name is the node's name, which its certificate carries.
+	// Name is the node's name, as in its certificate.
 	Name string
-	// Address is where its chalkd answers, host:port; a Driver.Call of its own may ignore it.
+	// Address is the host:port of its chalkd. A custom Driver.Call may ignore it.
 	Address string
-	// Documents are the node's config documents, which the flavors read the node's part from,
-	// such as its Kubernetes type, and its materials are cut for.
+	// Documents are the node's config documents. Flavors read their part of the node from them,
+	// such as its Kubernetes type. They also decide which materials the node gets.
 	Documents []config.Document
-	// Declarations are what the node's image declares of its managed materials, which its
-	// materials are cut by, as the caller reads them from the image itself, never from the node;
-	// nil cuts none.
+	// Declarations are the managed materials that the node's image declares. They decide which
+	// materials the node gets, and with nil it gets none. The caller must read them from the image
+	// itself, never from the node.
 	Declarations *materials.Declarations
 }
 
-// Request is what a Step is to do.
+// Request says what a Step should do.
 type Request struct {
-	// Target is what rotates: the cluster CA, the node issuer, or a material or group, of the
-	// cluster the nodes passed are of. A Step refuses with *clustersecrets.ErrRotationRuns while the
-	// secrets record a rotation of another target in that cluster.
+	// Target is what rotates: the cluster CA, the node issuer, or a material or group. It belongs
+	// to the cluster of the passed nodes. A Step fails with *clustersecrets.ErrRotationRuns while
+	// the secrets record a rotation of another target in that cluster.
 	Target clustersecrets.Target
-	// Declarations are what the images of the target's cluster declare, which a begin generates
-	// the new values from; nil for the cluster CA and the node issuer.
+	// Declarations are the materials that the images of the target's cluster declare. The begin
+	// uses them to generate the new values. Nil for the cluster CA and the node issuer.
 	Declarations *materials.Declarations
-	// Bundle is the orchestration descriptor and hook table of the images of the target's
-	// cluster: a rotation its descriptor declares of the target runs as declared, and the target
-	// rotates generically without one. Nil for an image without a descriptor.
+	// Bundle has the orchestration descriptor and the hook table of the cluster's images. If the
+	// descriptor declares a rotation of the target, the target rotates that way. Otherwise it
+	// rotates generically. Nil for an image without a descriptor.
 	Bundle *orchestration.Bundle
-	// Begin starts a rotation of Target when the secrets record none; without it such a Step
+	// Begin starts a rotation of Target if the secrets record none. Without Begin, the Step then
 	// fails with ErrNoRotation.
 	Begin bool
-	// FinishNow finishes without waiting for an overridable guard, as the cluster CA's old client
-	// certificates or the service-account key's token lifetime after a leak of the key. A guard
-	// that protects data, as an encryption key's that etcd still holds objects under, is not
-	// overridable and still holds. It may be set on any Step, also the one that begins.
+	// FinishNow finishes without waiting for overridable guards. Examples are the cluster CA's old
+	// client certificates, or the token lifetime after a leak of the service-account key. A guard
+	// that protects data is not overridable and still holds, such as that of an encryption key
+	// while etcd has objects encrypted with it. FinishNow may be set on any Step, including the one
+	// that begins.
 	FinishNow bool
-	// Outputs, when set, has the finish wait while an output derived from the rotation's
-	// materials is stale, as a kubeconfig issued by the old CA. Nil tracks none.
+	// Outputs, when set, makes the finish wait while an output derived from the rotation's
+	// materials is stale, such as a kubeconfig issued by the old CA. With nil, no outputs are
+	// checked.
 	Outputs Outputs
-	// IgnoreRevoked has every node passed take part, the revoked and retired ones too.
+	// IgnoreRevoked makes every passed node take part, including revoked and retired ones.
 	IgnoreRevoked bool
 }
 
-// Progress is what a Step did and what the rotation waits for.
+// Progress describes what a Step did and what the rotation waits for.
 type Progress struct {
-	// Rotation is the rotation the secrets record of the target's cluster after the Step; nil
-	// once it ended.
+	// Rotation is the rotation in the secrets of the target's cluster after the Step. Nil once it
+	// ended.
 	Rotation *clustersecrets.Rotation
-	// Saved is the transition the Step saved; TransitionNone when it saved nothing. A Step saves
+	// Saved is the transition that the Step saved, or TransitionNone if it saved none. A Step saves
 	// at most one.
 	Saved Transition
-	// WaitingFor is what keeps the rotation from moving on; zero when the next Step moves on.
+	// WaitingFor is what stops the rotation from moving on. If it is zero, the next Step moves on.
 	WaitingFor WaitingFor
-	// RequeueAfter is how long to wait before the next Step: NodeRequeue while nodes are waited
-	// for; at the guards, the earliest Until of a Time guard, the earliest After of a RETRY, and
-	// GuardRequeue for any other guard, as an Outputs guard. Zero with WaitingFor zero and Finished nil: step again now.
+	// RequeueAfter is how long to wait before the next Step. While the rotation waits for nodes, it
+	// is NodeRequeue. At the guards it is the shortest of these: the time to a Time guard's Until,
+	// a RETRY's After, and GuardRequeue for any other guard. If it is zero and Finished is nil,
+	// step again now.
 	RequeueAfter time.Duration
-	// Passed are the guards Request.FinishNow passed, on the Step that saved the finish.
+	// Passed are the guards that Request.FinishNow skipped. Set on the Step that saved the finish.
 	Passed []Guard
-	// Finished is set by the Step that ended the rotation.
+	// Finished is set on the Step that ended the rotation.
 	Finished *Finished
-	// Warnings are what the Step warns of without failing, such as a node's warnings of a
+	// Warnings are problems that did not fail the Step, such as the warnings of a node about a
 	// delivery, as "<node>: <warning>".
 	Warnings []string
 }
 
-// WaitingFor is what keeps the rotation from moving on: nodes that have not confirmed the phase,
+// WaitingFor lists what stops the rotation from moving on: nodes that have not confirmed the phase,
 // or the guards of its finish.
 type WaitingFor struct {
-	// Guards are the guards of the finish that hold, in the order their rotation gives them.
+	// Guards are the guards that hold the finish, in the order in which the rotation returned them.
 	Guards []Guard
-	// Nodes are the nodes that have not confirmed the phase yet, in the order passed.
+	// Nodes are the nodes that have not confirmed the phase yet, in the order the caller passed.
 	Nodes []NodeWait
 }
 
-// GuardKind is what a guard waits for.
+// GuardKind says what a guard waits for.
 type GuardKind string
 
 const (
@@ -115,39 +118,39 @@ const (
 	GuardOutputs GuardKind = "Outputs"
 )
 
-// Guard is a wait a rotation's finish asks for: the time in which the old cluster CA's client
-// certificates expire, a flavor's hook that says whether its cluster stopped using the old
-// value, or the tracked outputs the old value issued.
+// Guard delays the finish of a rotation. It waits for the old cluster CA's client certificates to
+// expire, for a flavor's hook to say that its cluster stopped using the old value, or for tracked
+// outputs that the old value issued.
 type Guard struct {
 	Target clustersecrets.Target
 	Kind   GuardKind
-	// Name tells the guards of one rotation apart: clientCertificates, finishAfter, outputs, or
-	// the key of the descriptor's finishGuards, such as tokensCurrent.
+	// Name is unique among the guards of one rotation: clientCertificates, finishAfter, outputs, or
+	// the key in the descriptor's finishGuards, such as tokensCurrent.
 	Name string
-	// Reason says what is waited for, as one line; "not asked" for a hook guard finishNow passed
-	// without asking it.
+	// Reason says in one line what the guard waits for. It is "not asked" for a hook guard that
+	// finishNow passed without calling its hook.
 	Reason string
 	// Until is when a Time guard passes by itself.
 	Until time.Time
-	// Overridable is set when Request.FinishNow goes past it.
+	// Overridable says that Request.FinishNow passes the guard.
 	Overridable bool
-	// Hook is a Hook guard's last answer; nil when it was not asked.
+	// Hook is the last answer of a Hook guard. Nil if the hook was not asked.
 	Hook *HookAnswer
-	// Outputs are an Outputs guard's stale outputs.
+	// Outputs are the stale outputs of an Outputs guard.
 	Outputs []StaleOutput
-	// Overdue is set once a guard with expectWithin has held longer than that since the refresh
-	// was applied.
+	// Overdue is set if the guard still holds although its expectWithin has passed since the
+	// refresh was applied.
 	Overdue bool
 }
 
-// HookAnswer is what a guard's hook answered, and where.
+// HookAnswer is the answer of a guard's hook, and the node that gave it.
 type HookAnswer struct {
 	Hook, Node string
-	// Answer is RETRY, DENIED <reason>, the reason without its domain, or UNANSWERED, for a hook
-	// that failed, ran out of time or did not reach a node.
+	// Answer is RETRY, "DENIED <reason>" with the reason's domain removed, or UNANSWERED. The last
+	// one means that the hook failed, ran out of time or did not reach a node.
 	Answer  string
 	Message string
-	// After is a RETRY's delay.
+	// After is the delay of a RETRY.
 	After time.Duration
 }
 
@@ -155,34 +158,36 @@ type HookAnswer struct {
 type NodeWait struct {
 	// Node is the node's name.
 	Node string
-	// What is what is waited for, as it follows "waiting for ", such as "w1 to trust the cluster
-	// CAs" or "etcd's members to be healthy".
+	// What says what the rotation waits for, as it reads after "waiting for ", such as "w1 to trust
+	// the cluster CAs" or "etcd's members to be healthy".
 	What string
-	// Err is why the last look did not pass, or the failed delivery's error.
+	// Err is why the last check did not pass, or the error of the failed delivery.
 	Err error
-	// Failed is set when a delivery to the node failed, rather than not being confirmed yet.
+	// Failed is set if a delivery to the node failed. Otherwise the node has only not confirmed
+	// yet.
 	Failed bool
-	// Unanswered is set when the node's chalkd did not answer a look the driver needs before
-	// it sends the node anything, as a control plane's etcd members before its turn.
+	// Unanswered is set if the node's chalkd did not answer a question that the driver must ask
+	// before it sends anything, such as the state of a control plane's etcd members before its
+	// turn.
 	Unanswered bool
 }
 
-// Finished is what the end of a rotation leaves.
+// Finished describes the state after a rotation has ended.
 type Finished struct {
 	Target clustersecrets.Target
-	// State is the state of the nodes, which follows "rotation <target> is finished: ".
+	// State is the state of the nodes, as it reads after "rotation <target> is finished: ".
 	State string
-	// Advice is what the finish cannot reach, such as client files to issue again; empty
-	// without any.
+	// Advice describes what the finish cannot reach, such as client files that have to be issued
+	// again. Empty if there is none.
 	Advice string
 }
 
-// PhaseError is a Step's failure within the phase the rotation is in. A later Step continues
-// the phase: what the failed Step delivered stays delivered.
+// PhaseError is a failure of a Step within the current phase. A later Step continues the phase.
+// What the failed Step delivered stays delivered.
 type PhaseError struct {
 	Target   clustersecrets.Target
 	Rotation clustersecrets.Rotation
-	// Started is false when the phase stopped before the Step sent any node anything.
+	// Started is false if the phase stopped before the Step sent anything to a node.
 	Started bool
 	Err     error
 }
@@ -190,87 +195,92 @@ type PhaseError struct {
 func (e *PhaseError) Error() string { return e.Err.Error() }
 func (e *PhaseError) Unwrap() error { return e.Err }
 
-// ErrNoRotation is the error of a Step without Request.Begin while the secrets record no rotation.
+// ErrNoRotation is returned by a Step without Request.Begin while the secrets record no rotation.
 var ErrNoRotation = errors.New("the secrets record no rotation")
 
-// Driver runs the Steps of rotations. Between calls it remembers, for the phase the rotation is
-// in, which nodes it delivered to and what it said, so a Step neither sends a node a delivery it
-// is still applying nor repeats a line, and which nodes it skips as revoked. A caller that loses
-// its Driver, as a controller that restarts, loses no progress: the next Step finds the phase on
-// the nodes and in the Store. Calls on one Driver run one at a time.
+// Driver runs the Steps of rotations. Calls on one Driver run one at a time.
 //
-// A Driver serves one cluster, the one of its target: keep one Driver per cluster and never share
-// it between clusters. It forgets what
-// it remembers once the Store records another rotation than the one it remembers, told apart by
-// the Rotation's Target and Begun, as when a rotation ended and another began without the Driver.
+// For the current phase, the Driver remembers which nodes it sent a delivery and what it reported.
+// A Step thus neither repeats a delivery that a node is still applying nor a line. It also
+// remembers which nodes it skipped as revoked. Losing the Driver, for example when a controller
+// restarts, loses no progress: the next Step finds the phase on the nodes and in the Store.
 //
-// One Driver at a time may step a cluster's rotation, as chalkctl holds the cluster's run lock and
-// a provider steps only while it holds its leader election: two writers that step one rotation at
-// once are not supported, since a Step delivers what it issued from its Load before its Save finds the
-// conflict. As a defence, a Step loads the Store again before each batch of deliveries, and once
-// the version moved on since its Load it delivers nothing more and fails with ErrConflict.
+// A Driver serves only the cluster of its target. Keep one Driver per cluster and never share it.
+// When the Store records another rotation, the Driver forgets what it remembered. It recognises a
+// rotation by its Target and Begun, so this also works if a rotation ended and another began
+// without this Driver.
+//
+// Only one Driver may step a cluster's rotation at a time. chalkctl holds the cluster's run lock
+// for this, and a provider only steps while it holds its leader election. Two concurrent writers
+// are not supported, because a Step delivers what it issued before its Save can find the conflict.
+// As a safeguard, a Step loads the Store again before each batch of deliveries. If the version
+// changed since its Load, it delivers nothing more and fails with ErrConflict.
 type Driver struct {
-	// Flavors are the flavors the caller knows: they give the nodes' roles their materials are
-	// cut for and say which nodes hold the node issuer.
+	// Flavors are the flavors that the caller knows. They decide the nodes' roles, and so which
+	// materials the nodes get, and report which nodes hold the node issuer.
 	Flavors flavor.Set
-	// Client names the caller in the admin certificates the driver issues from the secrets, as
-	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
+	// Client is the caller's name in the admin certificates that the driver issues from the
+	// secrets, such as the name of a provider. chalkd's logs show it. It is not needed if Call is
+	// set.
 	Client string
-	// Timeout bounds each call to a node and each step a control plane runs for a rotation, such
-	// as the rewrite of the encrypted objects; zero is DefaultTimeout. A delivery a node has not
-	// confirmed within it is sent again.
+	// Timeout is the limit for each call to a node, and for each step that a control plane runs for
+	// a rotation, such as rewriting the encrypted objects. A delivery that a node has not confirmed
+	// within it is sent again. Zero means DefaultTimeout.
 	Timeout time.Duration
 	// Say, when set, receives each line of the rotation's progress.
 	Say func(format string, args ...any)
-	// Call, when set, runs fn on a connection to the installed node n, verified by the cluster CAs
-	// s trusts and with an admin certificate of s, and closes it; its error names the node, as
-	// flavor.Named does. It runs fn without calling the node first, so that fn reads the
-	// certificate of a node that refuses the admin certificate. Nil dials n.Address with sdk.Dial,
-	// verified for n.Name by sdk.TrustOf(s). Run.Converge calls it for up to eight nodes at once,
-	// so it must be safe for concurrent use.
+	// Call, when set, runs fn on a connection to the installed node n and then closes the
+	// connection. It must verify the node against the cluster CAs that s trusts, and use an admin
+	// certificate of s. Its error must include the node's name, as with flavor.Named. It must not
+	// call the node before fn, so that fn can read the certificate of a node that refuses the admin
+	// certificate.
+	//
+	// With nil, the driver dials n.Address with sdk.Dial and verifies n.Name with sdk.TrustOf(s).
+	// Run.Converge calls Call for up to eight nodes at once, so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error
 
 	mu sync.Mutex
 	m  memo
-	// fake, when set, runs every target in place of its rotation, as the tests' fakes of the
-	// rotation machinery set it.
+	// fake, when set, runs every target in place of its real rotation. Only tests set it.
 	fake rotations
 }
 
-// memo is what a Driver remembers between Steps, of one rotation. A Driver that lost it sends a
-// node that has not confirmed a phase the delivery again, which the node applies as before. What
-// it lost of the deliveries to nodes added late, when the Driver was replaced between such a
-// delivery and its confirmation, lets the rotation move on from an applied phase without recording
-// it applied again, and without asking ConvergeInTurn's ready about the node once more; the switch
-// time does not depend on it, since the secrets record a late switch before it is sent.
+// memo is what a Driver remembers about one rotation between Steps.
+//
+// A Driver that lost its memo repeats deliveries to nodes that have not confirmed the phase, and
+// the nodes apply them again. If a Driver is replaced between a delivery to a late node and its
+// confirmation, the rotation moves on from the applied phase without recording it as applied again.
+// ConvergeInTurn then also does not ask ready about that node once more. The switch time is still
+// right, because the secrets record a late switch before it is sent.
 type memo struct {
-	// rotation is the rotation the memo is of; the zero key stands for none.
+	// rotation is the rotation that the memo is about. The zero key means none.
 	rotation rotationKey
-	// phase is the phase delivered, once and late belong to, and said the one whose first line
-	// was said.
+	// phase is the phase that delivered, once and late belong to. said is the last phase whose
+	// first line was reported.
 	phase, said phaseKey
-	// late is set once the Driver sent a node something of the phase after it was applied, as
-	// one added since: the Step at which every node confirms it records it applied again.
+	// late is set once the Driver sent something of the phase to a node after the phase was
+	// applied, for example to a node added since. The Step at which every node confirms then
+	// records it as applied again.
 	late bool
-	// lateSent are the deliveries, by deliveryKey, the Driver sent after the phase was applied.
+	// lateSent has the deliveries, by deliveryKey, that were sent after the phase was applied.
 	lateSent map[string]bool
-	// revoked are the nodes skipped as revoked or retired in the rotation, by why, as a node a
-	// Step skipped stays skipped: it missed the earlier phases. named are those of them said to
-	// be skipped.
+	// revoked are the nodes that the rotation skips as revoked or retired, with the reason. A
+	// skipped node stays skipped, because it missed the earlier phases. named are those that were
+	// already reported.
 	revoked map[string]string
 	named   map[string]bool
-	// checked are the nodes with a cutoff whose node certificate was read and found issued after
-	// it, in the rotation.
+	// checked are the nodes with a cutoff whose certificate was read in this rotation and was
+	// issued after the cutoff.
 	checked map[string]bool
-	// delivered is when the driver last sent a node a convergence's delivery, by what and node.
+	// delivered is when the driver last sent each delivery, by deliveryKey.
 	delivered map[string]time.Time
-	// once are the lines said once in the phase.
+	// once are the lines that were already reported in this phase.
 	once map[string]bool
-	// done is when a flavor last did what, by what, as Run.Done records it.
+	// done is the time that Run.Done recorded for each action.
 	done map[string]time.Time
 }
 
-// rotationKey tells a rotation from the next: its target and when it began, in Unix nanoseconds.
+// rotationKey identifies a rotation by its target and its begin time in Unix nanoseconds.
 type rotationKey struct {
 	target string
 	begun  int64
@@ -283,7 +293,8 @@ func rotationKeyOf(r *clustersecrets.Rotation) rotationKey {
 	return rotationKey{r.Target, r.Begun.UnixNano()}
 }
 
-// phaseKey is a rotation's target and phase; the zero key stands for no rotation.
+// phaseKey identifies a phase by its rotation's target and its name. The zero key means no
+// rotation.
 type phaseKey struct {
 	target string
 	phase  clustersecrets.Phase
@@ -309,18 +320,21 @@ func (d *Driver) timeout() time.Duration {
 	return DefaultTimeout
 }
 
-// Step does one bounded unit of the rotation req names on nodes, the nodes that take part in the
-// order to take them, coordinators first: it begins the rotation, converges the phase on one
-// control plane in turn or on the other nodes side by side, records the phase applied once every
-// node confirms it, or moves to the next phase, saving at most one transition through store. It
-// checks every node against the secrets as they are now, so a node added mid-phase is converged
-// and one that does not answer keeps the phase from being applied. It never polls: Progress says
-// what it waits for and when to step again.
+// Step does one bounded unit of work on the rotation in req, and saves at most one transition to
+// store. It does one of these:
+//   - begin the rotation
+//   - bring nodes to the phase, one control plane in turn or the other nodes side by side
+//   - record the phase as applied once every node confirms it
+//   - move to the next phase
 //
-// Pass nodes in the same order on every Step, as chalkctl passes the cluster files' and a
-// provider sorts them by name: control planes take a phase in turn in that order, and a control
-// plane still applying what an earlier Step sent it holds back only those after it, so two could
-// restart at once if their order changed.
+// Every Step checks every node against the current secrets. A node added during a phase is
+// therefore brought to it too, and a node that does not answer stops the phase from being applied.
+// Step never polls. Progress says what it waits for and when to step again.
+//
+// Pass the coordinators first in nodes, and keep the same order on every Step. chalkctl uses the
+// order of the cluster files, and a provider sorts by name. Control planes take a phase in this
+// order, and one that is still applying an earlier delivery only holds back those after it. If the
+// order changed, two control planes could restart at once.
 func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Request) (Progress, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -332,7 +346,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	if err := s.CheckCluster(cluster); err != nil {
 		return Progress{}, err
 	}
-	// rot is the rotation as loaded, which the Step's changes to s leave as it is.
+	// rot is a copy of the loaded rotation. Later changes to s do not affect it.
 	rot := progressOf(s).Rotation
 	switch {
 	case rot == nil && !req.Begin:
@@ -355,15 +369,14 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		d.m.phase, d.m.delivered, d.m.once, d.m.lateSent = key, map[string]time.Time{}, map[string]bool{}, map[string]bool{}
 		d.m.late = false
 	}
-	// A node whose name is retired, or whose node certificate was issued before its name's
-	// cutoff, takes no part; one whose certificate can't be read while its name has a cutoff
-	// waits until it can.
+	// Skip a node if its name is retired, or if its certificate was issued before its name's
+	// cutoff. If the name has a cutoff but the certificate cannot be read, wait until it can.
 	var held []NodeWait
 	if !req.IgnoreRevoked {
 		held = d.skipRevoked(ctx, s, cluster, nodes)
 	} else {
-		// Every node passed takes part, also those an earlier Step skipped; a later Step that
-		// does not ignore the revocations checks them again.
+		// Every passed node takes part, even those that an earlier Step skipped. A later Step
+		// without IgnoreRevoked checks them again.
 		d.m.revoked, d.m.named, d.m.checked = nil, nil, nil
 	}
 	d.nameSkipped(nodes)
@@ -375,8 +388,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 	}
 	r.hold(held)
-	// A node issuer holder whose image cannot be delivered the node issuer is refused at every
-	// Step, also one that joined the rotation's nodes since its begin.
+	// Check this on every Step, since a node issuer holder may join after the begin with an image
+	// that cannot receive the node issuer.
 	if rot == nil {
 		names, _ := t.Materials(req.Declarations)
 		r.rot = clustersecrets.Rotation{Target: t.Name, Materials: names, Phase: clustersecrets.PhaseAccept}
@@ -397,7 +410,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		if err := store.Save(ctx, s, version, TransitionBegin); err != nil {
 			return Progress{}, err
 		}
-		// The memo, as the revoked nodes checked before the begin, is of the rotation begun.
+		// Keep the memo for the new rotation, as it has the revoked nodes that were just checked.
 		d.m.rotation = rotationKeyOf(s.Rotation)
 		p := r.progress(s, TransitionBegin)
 		for _, name := range s.Rotation.Materials {
@@ -415,15 +428,15 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	}
 	waits, err := rotator.Converge(ctx, r)
 	if err := r.staleErr(); err != nil {
-		// The Store moved on since the Load, or did not load: the Step delivered nothing more.
+		// The Store changed since the Load, or could not be loaded, so the Step stopped delivering.
 		return r.progress(s, TransitionNone), err
 	}
 	if err != nil {
 		return r.progress(s, TransitionNone), &PhaseError{Target: t, Rotation: *rot, Started: true, Err: err}
 	}
 	if r.wantsLateSwitch() {
-		// A node is to be sent the switch in the refresh: the secrets record that first, so the
-		// switch time moves once it confirms, whichever Driver sees that.
+		// A node needs the switch during the refresh. Record that in the secrets before sending it.
+		// Any Driver then moves the switch time once the node confirms.
 		p := r.progress(s, TransitionNone)
 		if err := s.MarkLateSwitch(); err != nil {
 			return p, err
@@ -433,17 +446,16 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 		return progressOf(s), nil
 	}
-	// A node whose certificate was not checked against its cutoff yet keeps the phase from being
-	// applied.
+	// The phase cannot be applied while a node's certificate is not yet checked against its cutoff.
 	waits = append(waits, held...)
 	if len(waits) > 0 {
 		p := r.progress(s, TransitionNone)
 		p.WaitingFor.Nodes, p.RequeueAfter = waits, NodeRequeue
 		return p, nil
 	}
-	// An applied phase a node confirmed only since, as one added late, is recorded applied again
-	// before the rotation moves on, as is a refresh in which a node was sent the switch: the
-	// switch's time is then when every node last applied it.
+	// Record an applied phase again if a node confirmed it only since, such as one added late. Do
+	// the same for a refresh in which a node was sent the switch, so that the switch time is when
+	// every node last applied it.
 	if !rot.Applied || d.m.late || rot.LateSwitch {
 		p := r.progress(s, TransitionNone)
 		if !rot.Applied {
@@ -513,9 +525,9 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	return p, nil
 }
 
-// requeueOf is how long to wait before asking the guards again: until the earliest Until of a
-// Time guard, the earliest After of a RETRY, at least a second, and GuardRequeue for any other
-// guard, which only a change in the cluster passes.
+// requeueOf returns how long to wait before asking the guards again. It is the shortest wait of all
+// guards: the time to a Time guard's Until, a RETRY's After, or GuardRequeue for any other guard.
+// The first two are at least a second. Only a change in the cluster passes the other guards.
 func requeueOf(guards []Guard) time.Duration {
 	var wait time.Duration
 	for _, g := range guards {
@@ -533,12 +545,15 @@ func requeueOf(guards []Guard) time.Duration {
 	return wait
 }
 
-// skipRevoked leaves out of the rotation the nodes passed whose names are retired, and those
-// whose node certificate, as they present it, was issued before their name's cutoff, also when
-// they refuse the run's admin certificate; it remembers each with why. A node whose name has a
-// cutoff and whose certificate can't be read, or that refuses the run with a certificate issued
-// after its cutoff, is returned to wait, as no phase may hand a revoked node a certificate. nameSkipped names those
-// skipped.
+// skipRevoked decides which nodes the rotation skips, and remembers each with the reason.
+// nameSkipped reports them.
+//
+// A node is skipped if its name is retired, or if the certificate it presents was issued before its
+// name's cutoff. This also works if the node refuses the run's admin certificate.
+//
+// skipRevoked returns the nodes to wait for. Their name has a cutoff, but their certificate cannot
+// be read, or it is newer than the cutoff and the node refuses the run. Waiting makes sure that no
+// phase gives a revoked node a new certificate.
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) []NodeWait {
 	if d.m.revoked == nil {
 		d.m.revoked, d.m.checked = map[string]string{}, map[string]bool{}
@@ -571,12 +586,14 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, clus
 	return held
 }
 
-// issuedAt is when the node certificate the node presents was issued. A node presents its
-// certificate before it checks the client's, so a node that refuses the run's admin certificate,
-// as a revoked node that trusts only the cluster CA before a rotation's switch does, still tells
-// it: issuedAt then returns it with the call's error. Only a certificate that passed the run's
-// verification of the node counts; one that failed it, as anyone at the node's address may
-// present, leaves issuedAt zero.
+// issuedAt returns when the certificate that the node presents was issued.
+//
+// A node presents its certificate before it checks the client's. issuedAt can therefore return the
+// time together with the call's error if the node refuses the run's admin certificate. A revoked
+// node that only trusts the old cluster CA does that after a rotation's switch.
+//
+// The certificate only counts if it passed the run's verification of the node. Otherwise the time
+// is zero, since anyone at the node's address could present such a certificate.
 func (d *Driver) issuedAt(ctx context.Context, r *Run, name string) (time.Time, error) {
 	var issued time.Time
 	ctx, cancel := context.WithTimeout(ctx, r.LookTimeout())
@@ -591,8 +608,7 @@ func (d *Driver) issuedAt(ctx context.Context, r *Run, name string) (time.Time, 
 	return issued, err
 }
 
-// nameSkipped names each node passed that the rotation skips as revoked, the first time it is
-// passed.
+// nameSkipped reports each passed node that the rotation skips as revoked, once per node.
 func (d *Driver) nameSkipped(nodes []Node) {
 	var names []string
 	for _, n := range nodes {
@@ -610,7 +626,7 @@ func (d *Driver) nameSkipped(nodes []Node) {
 	}
 }
 
-// progressOf is the progress of a Step that changed nothing in the rotation of the cluster.
+// progressOf returns the Progress of a Step that changed nothing.
 func progressOf(s clustersecrets.Secrets) Progress {
 	p := Progress{}
 	if r := s.Rotation; r != nil {

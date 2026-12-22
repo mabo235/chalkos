@@ -9,14 +9,14 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// imageContract reads the contract of an image directory, as sdk.DirectoryContract does.
+// imageContract reads the contract of an image directory.
 func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
 	return sdk.DirectoryContract(flavors, dir)
 }
 
-// sameImageFlavor refuses an image a flag names, as flag gives it, such as "--pool w=./image",
-// when it carries another flavor than the cluster's Cluster document declares: the flavor the
-// metadata.json beside its raw image names. A partial cluster has no flavor to compare.
+// sameImageFlavor refuses an image from a flag when its flavor differs from the one in the Cluster
+// document. The image's flavor is in the metadata.json beside its raw image. flag is the flag as
+// given, such as "--pool w=./image". A partial cluster has no flavor to compare.
 func (c *cluster) sameImageFlavor(flag string, img *diskImage) error {
 	if c.Partial() {
 		return nil
@@ -32,8 +32,8 @@ func (c *cluster) sameImageFlavor(flag string, img *diskImage) error {
 		c.name, flag, cmp.Or(md.Flavor, "none"), cmp.Or(c.Fleet().Spec.Flavor, "none"))
 }
 
-// warnUnpinned prints the image references of the node's config that name a tag but no digest,
-// which every command that checks or delivers config warns about.
+// warnUnpinned warns about image references in the node's config that have a tag but no digest.
+// Every command that checks or delivers config calls it.
 func (a *app) warnUnpinned(name string, d sdk.Delivery) {
 	for _, w := range d.Unpinned {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", name, w)

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// write writes a file below dir, making its directory.
+// write writes a file below dir and creates its directory.
 func write(t *testing.T, dir, name, content string) {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -20,7 +20,7 @@ func write(t *testing.T, dir, name, content string) {
 	}
 }
 
-// smallestCluster is the documents of a cluster of three nodes on one metal image.
+// smallestCluster contains the documents of a cluster with three nodes on one metal image.
 const smallestCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
@@ -43,10 +43,11 @@ spec:
     cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
 `
 
-// host is a node's file of a Host document.
+// host is a node's config file with a Host document.
 const host = "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {}\n"
 
-// smallest writes the smallest cluster with its files into a new directory and returns it.
+// smallest writes the smallest cluster and its files into a new directory and returns the
+// directory.
 func smallest(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -82,7 +83,7 @@ func TestLoadTheSmallestCluster(t *testing.T) {
 	}
 }
 
-// clusterDoc, poolDoc and machineDoc are documents of the kinds for the refusal cases.
+// clusterDoc returns a Cluster document for the refusal cases.
 func clusterDoc(name, spec string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
@@ -91,28 +92,29 @@ func poolDoc(name, cluster, image, machines string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: " + name + "}\nspec: {clusterRef: {name: " + cluster + "}, imageName: " + image + ", machines: " + machines + "}\n"
 }
 
-// machineDoc is a standalone Machine document of the cluster and pool.
+// machineDoc returns a standalone Machine document for the cluster and pool.
 func machineDoc(name, cluster, pool, spec string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Machine\nmetadata: {name: " + name +
 		"}\nspec:\n  clusterRef: {name: " + cluster + "}\n  poolRef: {name: " + pool + "}\n" + spec
 }
 
-// nodeMetal is the images of a Cluster with the image node-metal.
+// nodeMetal is the images map of a Cluster with only the image node-metal.
 const nodeMetal = "{node-metal: {source: {directory: images/node-metal}}}"
 
-// images is a Cluster spec with the image node-metal.
+// images is a Cluster spec with only the image node-metal.
 const images = "{images: " + nodeMetal + "}"
 
 func join(docs ...string) string { return strings.Join(docs, "---\n") }
 
-// machineConfigDoc is a MachineConfig of the name with a Host document of the same name.
+// machineConfigDoc returns a MachineConfig with the given name that holds a Host document of the
+// same name.
 func machineConfigDoc(name string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: " + name + "}\nspec:\n  documents:\n    - {apiVersion: chalkos.dev/v1alpha1, kind: Host, metadata: {name: " + name + "}, spec: {}}\n"
 }
 
-// TestLoadRefuses refuses each set of documents the checks do not accept. Each case's files are
-// written into a directory that is the test's working directory; chalkos.yaml is loaded when the
-// case has it, else the directory.
+// TestLoadRefuses checks that Load refuses each of these sets of documents. Each case's files are
+// written into a directory that becomes the working directory. The case loads chalkos.yaml if it
+// has one, else the directory.
 func TestLoadRefuses(t *testing.T) {
 	lab := clusterDoc("lab", images)
 	for name, tc := range map[string]struct {
@@ -206,8 +208,8 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
-// TestLoadReadsMachineDocuments merges a Machine document into the pool it names, its paths
-// relative to its own file.
+// TestLoadReadsMachineDocuments checks that a Machine document is merged into the pool it names,
+// with its paths relative to its own file.
 func TestLoadReadsMachineDocuments(t *testing.T) {
 	dir := homelabDir(t)
 	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
@@ -247,8 +249,8 @@ func TestLoadReadsMachineDocuments(t *testing.T) {
 	}
 }
 
-// TestDeclarationOfAMachineBesideItsPool names a Machine document as such when the file of its
-// pool holds it too.
+// TestDeclarationOfAMachineBesideItsPool checks that a Machine document is reported as such even
+// when it is in the same file as its pool.
 func TestDeclarationOfAMachineBesideItsPool(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", join(clusterDoc("lab", images),
@@ -270,8 +272,8 @@ func TestDeclarationOfAMachineBesideItsPool(t *testing.T) {
 	}
 }
 
-// TestLoadDirectoryRefusesADanglingYAMLFile reports a *.yaml file that cannot be read, here a
-// symlink to nothing, instead of reading the documents without it, and still skips directories.
+// TestLoadDirectoryRefusesADanglingYAMLFile checks that a *.yaml file that cannot be read, here a
+// dangling symlink, is an error instead of being left out. Directories are still skipped.
 func TestLoadDirectoryRefusesADanglingYAMLFile(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "lab.yaml", join(clusterDoc("lab", images), poolDoc("cp", "lab", "node-metal", "{n1: {}}")))
@@ -286,7 +288,7 @@ func TestLoadDirectoryRefusesADanglingYAMLFile(t *testing.T) {
 	}
 }
 
-// TestClustersInNameOrder names the clusters in name order.
+// TestClustersInNameOrder checks that the clusters are returned in name order.
 func TestClustersInNameOrder(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", join(clusterDoc("lab", "{}"), clusterDoc("edge", "{}"), clusterDoc("db", "{}"), clusterDoc("aa", "{}")))
@@ -299,8 +301,8 @@ func TestClustersInNameOrder(t *testing.T) {
 	}
 }
 
-// TestPathsAreRelativeToTheDeclaringFile resolves each document's paths against its own file's
-// directory.
+// TestPathsAreRelativeToTheDeclaringFile checks that each document's paths resolve against its own
+// file's directory.
 func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "site/lab.yaml", clusterDoc("lab", "{images: "+nodeMetal+", files: [../lab/*.yaml]}"))
@@ -326,8 +328,8 @@ func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	}
 }
 
-// TestBootstrapClients reads the bootstrap clients of a Cluster in order, the paths of files
-// relative to the declaring file; BootstrapClientFiles gives the files alone, which chalkctl reads.
+// TestBootstrapClients reads a Cluster's bootstrap clients in order, with file paths relative to
+// the declaring file. BootstrapClientFiles returns only the files, which are what chalkctl reads.
 func TestBootstrapClients(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "site/lab.yaml", clusterDoc("lab", "{bootstrapClients: [{file: {path: ../bootstrap/prod-installer.pem}}, {secretRef: {name: prod-installer}}, {file: {path: new.pem}}]}"))
@@ -345,7 +347,7 @@ func TestBootstrapClients(t *testing.T) {
 	}
 }
 
-// TestRollout narrows a cluster's rollout by its pool's.
+// TestRollout checks that a pool's rollout narrows its cluster's.
 func TestRollout(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", join(
@@ -365,7 +367,7 @@ func TestRollout(t *testing.T) {
 	}
 }
 
-// A Cluster without a rotationPolicy rotates on its own; its own policy says otherwise.
+// Rotation is automatic for a Cluster without a rotationPolicy. A policy can turn it off.
 func TestRotationPolicyDefaultsToAuto(t *testing.T) {
 	dir := smallest(t)
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
@@ -417,8 +419,8 @@ metadata: {name: db2}
 spec: {clusterRef: {name: db}, poolRef: {name: db}, address: 192.0.2.12}
 `
 
-// One file of documents holds two Clusters; each is built on its own, with its images, secrets,
-// pools and machines, and gives none of the other's.
+// A file can hold two Clusters. Each is built separately, with only its own images, secrets, pools
+// and machines.
 func TestLoadAFileOfTwoClusters(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", twoClustersYAML)
@@ -463,8 +465,8 @@ func TestLoadAFileOfTwoClusters(t *testing.T) {
 	}
 }
 
-// A folder of documents loads its *.yaml and *.yml files in name order and merges them; it does
-// not descend into subfolders, which hold the config files Clusters name, and skips other files.
+// Loading a folder merges its *.yaml and *.yml files in name order. Other files and subfolders are
+// skipped; subfolders hold the config files that Clusters name.
 func TestLoadAFolder(t *testing.T) {
 	dir := t.TempDir()
 	parts := strings.Split(twoClustersYAML, "\n---\n")
@@ -494,7 +496,7 @@ func TestLoadAFolder(t *testing.T) {
 	}
 }
 
-// An object declared twice, in two files of a folder, is refused naming both.
+// An object declared in two files of a folder is refused, and the error names both.
 func TestLoadRefusesDuplicatesNamingBothFiles(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.yaml", "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: db}\nspec: {}\n")
@@ -505,8 +507,8 @@ func TestLoadRefusesDuplicatesNamingBothFiles(t *testing.T) {
 	}
 }
 
-// References to an unknown Cluster or pool are refused on load, whichever cluster a command
-// later builds; so is a Machine whose clusterRef is not its pool's, and a pool's imageName that
+// Load checks every reference, whichever cluster a command builds later. It refuses an unknown
+// Cluster or pool, a Machine whose clusterRef differs from its pool's, and a pool's imageName that
 // its own Cluster does not define.
 func TestLoadChecksEveryReference(t *testing.T) {
 	a := clusterDoc("a", "{images: {x: {source: {directory: x}}}}")

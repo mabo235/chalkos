@@ -14,8 +14,8 @@ import (
 	"testing"
 )
 
-// TestOpenImageForInstall reads an image with its boot loader, as an install sends it; an
-// upgrade's image brings no boot loader.
+// TestOpenImageForInstall proves that an image for an install is read with its boot loader, and one
+// for an upgrade without.
 func TestOpenImageForInstall(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 
@@ -58,10 +58,10 @@ func TestOpenImageForInstall(t *testing.T) {
 	}
 }
 
-// TestOpenImageTrustsOnlyItsOwnMetadata names the revision and tag of the metadata.json next to
-// the raw image only when it names the image's root hash: a raw image copied next to another
-// image's metadata, of whatever schema version, is opened without provenance and with a warning
-// naming the file. Without metadata.json it is opened silently.
+// TestOpenImageTrustsOnlyItsOwnMetadata proves that the revision and tag are taken from the
+// metadata.json beside a raw image only if it has the image's root hash. A raw image copied next to
+// another image's metadata, of any schema version, opens without them, and a warning names the
+// file. Without a metadata.json there is no warning.
 func TestOpenImageTrustsOnlyItsOwnMetadata(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 	root := hex.EncodeToString(rootOf(t, path))
@@ -116,7 +116,7 @@ func TestImageContractNeedsSchemas(t *testing.T) {
 	}
 }
 
-// An image's size is in MiB below a GiB and in GiB from there on.
+// An image's size is shown in MiB below 1 GiB and in GiB from there on.
 func TestBinarySize(t *testing.T) {
 	for n, want := range map[uint64]string{0: "0.0 MiB", 312 << 20: "312.0 MiB", 1536 << 20: "1.5 GiB", 1<<30 - 1: "1024.0 MiB"} {
 		if got := binarySize(n); got != want {
@@ -125,7 +125,7 @@ func TestBinarySize(t *testing.T) {
 	}
 }
 
-// The progress of a send is a line for each tenth of it passed, once, short of the whole.
+// Sending prints one line for each tenth that is passed, but none for the last.
 func TestTenths(t *testing.T) {
 	var lines []string
 	progress := tenths(func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }, "w1", 100<<20)

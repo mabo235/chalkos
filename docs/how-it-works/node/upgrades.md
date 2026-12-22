@@ -449,6 +449,13 @@ chalkctl: the nodes of the acmedb flavor run different orchestration descriptors
   chalkctl upgrade
 ```
 
+Nodes of different architectures have different hook programs, so their digests differ even if their
+images come from the same revision. Between architectures, a run only requires the same descriptor
+and the same hooks apart from the paths and arguments of their programs. Within an architecture the
+digests must match. Nodes that run an older chalkd do not report their architecture. While a cluster
+has such a node, reboots and deliveries need the same digest on every node, and a rollback needs the
+same image.
+
 With a descriptor, the plan reads every node of the cluster: its status, its config, its image's
 facts and the answer of the descriptor's facts hook, which the node's roles come from. The engine
 reads them again before each wave, so a step sees the cluster as it is.

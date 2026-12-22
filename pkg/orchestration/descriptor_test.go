@@ -41,7 +41,7 @@ func TestDecodeRefuses(t *testing.T) {
 		"duration": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "phases": {"ready": {"timeout": "2 minutes"}}}`,
 			`time: unknown unit " minutes"`},
 		"no flavor": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1"}`, "orchestration.json names no flavor"},
-		// A rotation no longer pauses: a descriptor that still says so does not load.
+		// Rotations no longer pause, so a descriptor that still has pauseAfter does not load.
 		"pauseAfter": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"pauseAfter": ["refresh"]}}}`,
 			`unknown field "pauseAfter"`},
 		"notes": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"notes": {"hook": "h", "on": {"anyOf": "true"}}}}}`,
@@ -85,8 +85,8 @@ func TestDurations(t *testing.T) {
 	}
 }
 
-// A finish guard is a step with its own durations and switches; overridable is true unless set
-// false.
+// A finish guard is a step with its own durations and switches. overridable is true unless it is
+// set to false.
 func TestDecodeFinishGuards(t *testing.T) {
 	d, err := Decode([]byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"finishGuards": {
 		"drained": {"hook": "drained", "on": {"anyOf": "true"}, "expectWithin": "30m", "timeout": "5m", "refreshOnRetry": true, "overridable": false},

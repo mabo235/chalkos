@@ -25,42 +25,44 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// IndexFile is the file of a node's materials directory that names their cluster, the store
-// version they were cut from, and what each material is, without its secret bytes. Rules read it
-// as the built-in fact materials.
+// IndexFile is a file in a node's materials directory. It has the cluster of the materials, the
+// version of the store they come from, and a description of each material without its secret bytes.
+// Rules read it as the built-in fact materials.
 const IndexFile = "materials.json"
 
-// Index is what a node's materials directory holds: the cluster and store version of the
-// delivery that wrote it, and each material's public description by name.
+// Index describes the content of a node's materials directory. It has the cluster and store version
+// of the delivery that wrote it, and each material's public description by name.
 type Index struct {
 	Cluster      string                `json:"cluster"`
 	StoreVersion uint64                `json:"storeVersion"`
 	Materials    map[string]IndexEntry `json:"materials"`
 }
 
-// IndexEntry is a material of an Index: what a node may tell about it, never its secret bytes.
+// IndexEntry describes a material in an Index. It only has what a node may disclose about the
+// material and never its secret bytes.
 type IndexEntry struct {
 	Type   Type   `json:"type"`
 	Digest string `json:"digest"`
-	// Key is whether the node holds the private key of an x509-ca, a signing-key or a leaf; nil
-	// for the other types, whose value is the secret itself.
+	// Key says whether the node has the private key of an x509-ca, a signing-key or a leaf. It is
+	// nil for the other types, whose value is the secret itself.
 	Key *bool `json:"key,omitempty"`
-	// NotBefore and NotAfter are the validity of an x509-ca's current certificate and of a leaf.
+	// NotBefore and NotAfter are the validity of a leaf or of an x509-ca's current certificate.
 	NotBefore *time.Time `json:"notBefore,omitempty"`
 	NotAfter  *time.Time `json:"notAfter,omitempty"`
-	// KeyName is a named-symmetric-key's current name, such as the name an encryption config
-	// gives the key.
+	// KeyName is the current name of a named-symmetric-key, such as the key's name in an encryption
+	// config.
 	KeyName string `json:"keyName,omitempty"`
-	// Accepted is how many values the node accepts besides the current one, more than none while
-	// the material rotates.
+	// Accepted is the number of values that the node accepts besides the current one. It is more
+	// than zero while the material rotates.
 	Accepted int `json:"accepted"`
-	// CrossSigned is whether the node holds an x509-ca's cross certificate, while a rotation of
-	// it records one.
+	// CrossSigned says whether the node has the cross certificate of an x509-ca. It only exists
+	// during a rotation that records one.
 	CrossSigned bool `json:"crossSigned,omitempty"`
 }
 
-// Describe is what m, a delivered material, is without its secret bytes; it refuses a material
-// FilesOf refuses. A certificate that does not parse as X.509 has no validity.
+// Describe returns the description of the delivered material m without its secret bytes. It refuses
+// the same materials as FilesOf. A certificate that is not valid X.509 has no validity in the
+// description.
 func Describe(m *nodev1.Material) (IndexEntry, error) {
 	f, err := FilesOf(m)
 	if err != nil {
@@ -86,16 +88,21 @@ func Describe(m *nodev1.Material) (IndexEntry, error) {
 	return e, nil
 }
 
-// NamedKey is an accepted value of a named-symmetric-key: its name and its key's bytes.
+// NamedKey is an accepted value of a named-symmetric-key, with its name and the bytes of its key.
 type NamedKey struct {
 	Name string `json:"name"`
 	Key  []byte `json:"key"`
 }
 
-// Files is one material as a node holds it. An x509-ca holds Cert, Key when shared with its key,
-// Accepted, PEM certificates, and Cross, its cross certificate while it rotates; a signing-key Key or, shared as trust, Public, and Accepted, PEM
-// public keys; a named-symmetric-key Name, KeyBytes and Accepted, the JSON of its NamedKeys; a
-// random value Value and Accepted, the JSON of its old values; a leaf Cert and Key.
+// Files is a material in the form in which a node stores it. The fields that are set depend on the
+// type:
+//
+//   - x509-ca: Cert, Key if it is shared with its key, Accepted with PEM certificates, and Cross with
+//     its cross certificate during a rotation;
+//   - signing-key: Key, or Public if it is shared as trust, and Accepted with PEM public keys;
+//   - named-symmetric-key: Name, KeyBytes, and Accepted with the JSON of its NamedKeys;
+//   - random: Value, and Accepted with the JSON of its old values;
+//   - leaf: Cert and Key.
 type Files struct {
 	Type                        Type
 	Cert, Key, Public, Accepted []byte
@@ -104,13 +111,13 @@ type Files struct {
 	Name                        string
 }
 
-// String names the material's type and never prints a key or a value.
+// String returns the material's type. It never prints a key or a value.
 func (f Files) String() string { return fmt.Sprintf("materials.Files{type: %s, redacted}", f.Type) }
 
 // GoString redacts like String.
 func (f Files) GoString() string { return f.String() }
 
-// files are the material's files by name, the empty ones left out.
+// files returns the material's files by name, without the empty ones.
 func (f Files) files() map[string][]byte {
 	out := map[string][]byte{}
 	add := func(name string, data []byte) {
@@ -134,8 +141,8 @@ func (f Files) files() map[string][]byte {
 	return out
 }
 
-// FilesOf reads a delivered material into the files a node holds of it, refusing one that holds
-// what its type does not.
+// FilesOf converts a delivered material into the files that a node stores for it. It refuses a
+// material with content that its type does not have.
 func FilesOf(m *nodev1.Material) (Files, error) {
 	f := Files{Type: Type(m.GetType())}
 	fail := func(format string, args ...any) (Files, error) {
@@ -233,7 +240,7 @@ func splitPEM(data []byte) (certs, key []byte, err error) {
 	}
 }
 
-// AcceptedKeys are a named-symmetric-key's accepted keys.
+// AcceptedKeys returns the accepted keys of a named-symmetric-key.
 func (f Files) AcceptedKeys() ([]NamedKey, error) {
 	if len(f.Accepted) == 0 {
 		return nil, nil
@@ -243,7 +250,7 @@ func (f Files) AcceptedKeys() ([]NamedKey, error) {
 	return keys, err
 }
 
-// Digest identifies a delivered material: the sha256 of its deterministic protobuf encoding.
+// Digest identifies a delivered material by the SHA-256 of its deterministic protobuf encoding.
 func Digest(m *nodev1.Material) string {
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
@@ -253,8 +260,8 @@ func Digest(m *nodev1.Material) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// Status is what the node's Status reports of the materials of the index, in name order, without
-// the pending units, which only chalkd knows.
+// Status returns what the node's Status reports about the materials in the index, in name order.
+// The pending units are missing, because only chalkd knows them.
 func (i Index) Status() *nodev1.MaterialsStatus {
 	st := &nodev1.MaterialsStatus{Cluster: i.Cluster, StoreVersion: i.StoreVersion}
 	for _, name := range slices.Sorted(maps.Keys(i.Materials)) {
@@ -271,7 +278,7 @@ func (i Index) Status() *nodev1.MaterialsStatus {
 	return st
 }
 
-// IndexOf is the index Write writes of ms.
+// IndexOf returns the index that Write writes for ms.
 func IndexOf(ms *nodev1.Materials) (Index, error) {
 	index := Index{Cluster: ms.GetCluster(), StoreVersion: ms.GetStoreVersion(), Materials: map[string]IndexEntry{}}
 	for _, m := range ms.GetMaterials() {
@@ -284,9 +291,10 @@ func IndexOf(ms *nodev1.Materials) (Index, error) {
 	return index, nil
 }
 
-// Write replaces the materials below dir with ms: a directory of each material's files, readable
-// by root alone, and IndexFile. The new set is written next to dir and exchanged with it in one
-// rename, so a reader or a power cut finds either set whole.
+// Write replaces the materials below dir with ms. It writes IndexFile and a directory with the
+// files of each material, which only root can read. The new set is written next to dir and then
+// exchanged with it in one rename. A reader therefore always finds a complete set, even after a
+// power cut.
 func Write(dir string, ms *nodev1.Materials) error {
 	index := Index{Cluster: ms.GetCluster(), StoreVersion: ms.GetStoreVersion(), Materials: map[string]IndexEntry{}}
 	sets := map[string]map[string][]byte{}
@@ -346,7 +354,7 @@ func Write(dir string, ms *nodev1.Materials) error {
 	if err := atomicfile.SyncDir(tmp); err != nil {
 		return err
 	}
-	// The old set ends up at tmp, which the deferred RemoveAll removes.
+	// The old set is now at tmp, and the deferred RemoveAll removes it.
 	err = unix.Renameat2(unix.AT_FDCWD, tmp, unix.AT_FDCWD, dir, unix.RENAME_EXCHANGE)
 	if errors.Is(err, unix.ENOENT) {
 		err = os.Rename(tmp, dir)
@@ -357,7 +365,7 @@ func Write(dir string, ms *nodev1.Materials) error {
 	return atomicfile.SyncDir(parent)
 }
 
-// removeStale removes the sets an interrupted Write left next to dir.
+// removeStale removes sets that an interrupted Write left next to dir.
 func removeStale(dir string) error {
 	stale, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-*"))
 	if err != nil {
@@ -371,8 +379,8 @@ func removeStale(dir string) error {
 	return nil
 }
 
-// ReadIndex reads the index of the materials below dir; an error wrapping fs.ErrNotExist when the
-// node holds none.
+// ReadIndex reads the index of the materials below dir. The error wraps fs.ErrNotExist if the node
+// has no materials.
 func ReadIndex(dir string) (Index, error) {
 	data, err := os.ReadFile(filepath.Join(dir, IndexFile))
 	if err != nil {
@@ -385,19 +393,19 @@ func ReadIndex(dir string) (Index, error) {
 	return index, nil
 }
 
-// Snapshot is one generation of the materials below a directory, read whole.
+// Snapshot is a complete generation of the materials below a directory.
 type Snapshot struct {
 	Index Index
 	files map[string]Files
 }
 
-// readHook, when set, is called before each file of a material is read, with its path relative
-// to the materials directory; a test writes a new generation there.
+// readHook, when set, is called before each file of a material is read, with the file's path
+// relative to the materials directory. A test uses it to write a new generation during a read.
 var readHook func(file string)
 
-// Open reads the materials below dir, one generation whole: a Write that exchanges the directory
-// while Open reads it makes Open read the new one. An error wrapping fs.ErrNotExist when the node
-// holds none.
+// Open reads one complete generation of the materials below dir. If a Write exchanges the directory
+// during the read, Open reads the new one. The error wraps fs.ErrNotExist if the node has no
+// materials.
 func Open(dir string) (Snapshot, error) {
 	for range 10 {
 		s, replaced, err := open(dir)
@@ -408,8 +416,9 @@ func Open(dir string) (Snapshot, error) {
 	return Snapshot{}, fmt.Errorf("the materials below %s changed each time they were read", dir)
 }
 
-// open reads the materials below dir through one handle of the directory; replaced is true when
-// a Write exchanged the directory meanwhile, which then removes what open read from.
+// open reads the materials below dir through one handle of the directory. replaced is true if a
+// Write exchanged the directory in the meantime. That Write then removes the files that open was
+// reading.
 func open(dir string) (_ Snapshot, replaced bool, _ error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -417,8 +426,8 @@ func open(dir string) (_ Snapshot, replaced bool, _ error) {
 	}
 	defer root.Close()
 	s, err := read(root, dir)
-	// The generation open read stays at dir as long as no Write exchanged it, and one exchanged
-	// away never returns: the handle keeps its inode from being reused.
+	// If dir is still the same directory, no Write has exchanged it. An old generation cannot come
+	// back, because the open handle prevents its inode from being reused.
 	held, statErr := root.Stat(".")
 	now, nowErr := os.Stat(dir)
 	if statErr != nil || nowErr != nil || !os.SameFile(held, now) {
@@ -427,7 +436,7 @@ func open(dir string) (_ Snapshot, replaced bool, _ error) {
 	return s, false, err
 }
 
-// read reads the index and every material it names below root, whose path is dir.
+// read reads the index and all its materials below root, whose path is dir.
 func read(root *os.Root, dir string) (Snapshot, error) {
 	data, err := root.ReadFile(IndexFile)
 	if err != nil {
@@ -440,7 +449,8 @@ func read(root *os.Root, dir string) (Snapshot, error) {
 	for _, name := range slices.Sorted(maps.Keys(s.Index.Materials)) {
 		f, err := readMaterial(root, name, s.Index.Materials[name].Type)
 		if err != nil {
-			// A material the index names is no material the node lacks.
+			// Do not wrap the error. With fs.ErrNotExist, a caller would think that the node does
+			// not have the material, although it is in the index.
 			return Snapshot{}, fmt.Errorf("material %s: %s", name, err)
 		}
 		s.files[name] = f
@@ -448,7 +458,7 @@ func read(root *os.Root, dir string) (Snapshot, error) {
 	return s, nil
 }
 
-// readMaterial reads the files of the material name of the type below root.
+// readMaterial reads the files of the material name, which has the type typ, below root.
 func readMaterial(root *os.Root, name string, typ Type) (Files, error) {
 	f := Files{Type: typ}
 	fields := map[string]*[]byte{
@@ -482,8 +492,8 @@ func readMaterial(root *os.Root, name string, typ Type) (Files, error) {
 	return f, nil
 }
 
-// Read is the material of the name in the snapshot; an error wrapping fs.ErrNotExist when the
-// snapshot holds none of the name.
+// Read returns the material name from the snapshot. The error wraps fs.ErrNotExist if the snapshot
+// does not have it.
 func (s Snapshot) Read(name string) (Files, error) {
 	f, ok := s.files[name]
 	if !ok {
@@ -492,8 +502,8 @@ func (s Snapshot) Read(name string) (Files, error) {
 	return f, nil
 }
 
-// Read reads one material below dir, from a snapshot of them; an error wrapping fs.ErrNotExist
-// when the node holds no material of the name.
+// Read reads one material below dir from a snapshot. The error wraps fs.ErrNotExist if the node
+// does not have the material.
 func Read(dir, name string) (Files, error) {
 	s, err := Open(dir)
 	if err != nil {
@@ -502,24 +512,23 @@ func Read(dir, name string) (Files, error) {
 	return s.Read(name)
 }
 
-// GrantDir is the directory below runDir that Grant gives the unit its files in.
+// GrantDir returns the directory below runDir in which Grant puts the unit's files.
 func GrantDir(runDir, unit string) string { return filepath.Join(runDir, "materials", unit) }
 
-// changedFile is the file below runDir that holds when Grant last changed the unit's files.
+// changedFile returns the file below runDir with the time when Grant last changed the unit's files.
 func changedFile(runDir, unit string) string {
 	return filepath.Join(runDir, "materials-changed", unit)
 }
 
-// copyingFile is the file below runDir that marks a copy of the unit's files that Grant began and
-// has not finished. A unit may start while the copy is under way and read files from before, so
-// the mark stays until Grant records when the copy finished, also across a failed Grant and a
-// retry that finds the files already copied.
+// copyingFile returns the file below runDir that marks an unfinished copy of the unit's files by
+// Grant. A unit may start during the copy and read old files. The mark therefore stays until Grant
+// has recorded when the copy finished. It also stays after a failed Grant, even if the retry finds
+// that the files are already copied.
 func copyingFile(runDir, unit string) string {
 	return filepath.Join(runDir, "materials-copying", unit)
 }
 
-// copying reports whether Grant began a copy of the unit's files below runDir and has not
-// finished it.
+// copying reports whether Grant began to copy the unit's files below runDir and has not finished.
 func copying(runDir, unit string) (bool, error) {
 	_, err := os.Stat(copyingFile(runDir, unit))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -528,8 +537,8 @@ func copying(runDir, unit string) (bool, error) {
 	return err == nil, err
 }
 
-// MarkChanged records at, a time on CLOCK_MONOTONIC, as when the unit's granted files below runDir
-// last changed.
+// MarkChanged records at as the time when the unit's granted files below runDir last changed. at is
+// a time on CLOCK_MONOTONIC.
 func MarkChanged(runDir, unit string, at time.Duration) error {
 	path := changedFile(runDir, unit)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -538,9 +547,9 @@ func MarkChanged(runDir, unit string, at time.Duration) error {
 	return atomicfile.WriteFile(path, []byte(strconv.FormatInt(at.Microseconds(), 10)), 0o600)
 }
 
-// Changed is when Grant last finished changing the unit's files below runDir, on CLOCK_MONOTONIC,
-// to the microsecond as systemd keeps its monotonic times; zero when it never did since boot. The
-// monotonic clock does not step with the wall clock.
+// Changed returns when Grant last finished changing the unit's files below runDir, or zero if it
+// has not done so since boot. The time is on CLOCK_MONOTONIC, which does not jump when the wall
+// clock is set. It has microsecond precision, like systemd's monotonic times.
 func Changed(runDir, unit string) (time.Duration, error) {
 	data, err := os.ReadFile(changedFile(runDir, unit))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -556,7 +565,7 @@ func Changed(runDir, unit string) (time.Duration, error) {
 	return time.Duration(us) * time.Microsecond, nil
 }
 
-// monotonic is the time on CLOCK_MONOTONIC.
+// monotonic returns the time on CLOCK_MONOTONIC.
 func monotonic() (time.Duration, error) {
 	var ts unix.Timespec
 	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
@@ -565,8 +574,8 @@ func monotonic() (time.Duration, error) {
 	return time.Duration(ts.Nano()), nil
 }
 
-// NodeFiles are the node's own certificate as the pseudo-material Node: its chain and its key, from
-// data, which holds both in PEM, as chalkd keeps them.
+// NodeFiles returns the node's own certificate chain and key as the pseudo-material Node. data has
+// both in PEM, the form in which chalkd stores them.
 func NodeFiles(data []byte) (Files, error) {
 	cert, key, err := splitPEM(data)
 	switch {
@@ -578,15 +587,17 @@ func NodeFiles(data []byte) (Files, error) {
 	return Files{Type: Leaf, Cert: cert, Key: key}, nil
 }
 
-// Grant gives each unit of grants the files of the materials it names, copied from the materials
-// below dir, and of node, the node's own certificate, for a unit granted Node, to
-// runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit loads with
-// LoadCredential=material:<that directory>. node is read only when a unit is granted Node. Every
-// granted unit gets its directory, empty while the node holds none of its materials, as systemd
-// refuses to start a unit whose credential path is missing; the directory of a unit no longer
-// granted is removed. It returns the units whose copies changed, in name order: they read their
-// credentials when they start, so the caller restarts them. Changed tells when each unit's copies
-// last changed.
+// Grant copies to each unit in grants the files of its materials from the materials below dir. The
+// copies are at runDir/materials/<unit>/<material>.<file>, and only root can read them. The unit
+// loads them with LoadCredential=material:<that directory>.
+//
+// A unit that is granted Node also gets the node's own certificate from node, which is only called
+// for such a unit. Every granted unit gets a directory, even if the node has none of its materials,
+// because systemd refuses to start a unit whose credential path is missing. The directory of a unit
+// that is no longer granted is removed.
+//
+// Grant returns the units whose copies changed, in name order. Units read their credentials when
+// they start, so the caller must restart them. Changed returns when a unit's copies last changed.
 func Grant(runDir string, grants map[string][]string, dir string, node func() (Files, error)) (changed []string, err error) {
 	want, err := grantFiles(grants, dir, node)
 	if err != nil {
@@ -621,8 +632,8 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 			continue
 		}
 		if !same {
-			// Marked before the files change, so the unit is pending until the copy finished,
-			// also when the copy is interrupted.
+			// Set the mark before the files change. The unit is then pending until the copy has
+			// finished, even if the copy is interrupted.
 			if err := os.MkdirAll(filepath.Dir(copyingFile(runDir, unit)), 0o700); err != nil {
 				return nil, err
 			}
@@ -633,8 +644,8 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 				return nil, err
 			}
 		}
-		// Recorded once the copy finished: a unit that started before, even while the copy was
-		// under way, may have read the files from before.
+		// Record the time after the copy has finished. A unit that started earlier, even during the
+		// copy, may have read the old files.
 		now, err := monotonic()
 		if err != nil {
 			return nil, err
@@ -650,9 +661,10 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 	return changed, nil
 }
 
-// Stale are the units of grants whose directory below runDir does not hold the files Grant gives
-// them from the materials below dir now, as after a Grant interrupted once the materials changed,
-// and those whose copy Grant began and has not finished, in name order.
+// Stale returns the units in grants whose files below runDir are not up to date, in name order.
+// Either the files differ from those that Grant would copy from the materials below dir now, for
+// example because Grant was interrupted after the materials changed, or Grant has not finished
+// copying them.
 func Stale(runDir string, grants map[string][]string, dir string, node func() (Files, error)) ([]string, error) {
 	want, err := grantFiles(grants, dir, node)
 	if err != nil {
@@ -675,8 +687,8 @@ func Stale(runDir string, grants map[string][]string, dir string, node func() (F
 	return stale, nil
 }
 
-// grantFiles are the files Grant gives each unit of grants, by unit and file name, all from one
-// generation of the materials below dir.
+// grantFiles returns the files that Grant gives each unit in grants, by unit and file name. All are
+// from one generation of the materials below dir.
 func grantFiles(grants map[string][]string, dir string, node func() (Files, error)) (map[string]map[string][]byte, error) {
 	held, err := Open(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -711,7 +723,7 @@ func grantFiles(grants map[string][]string, dir string, node func() (Files, erro
 	return want, nil
 }
 
-// holdsFiles reports whether dir holds files and nothing else; false when dir is missing.
+// holdsFiles reports whether dir contains exactly files. It returns false if dir is missing.
 func holdsFiles(dir string, files map[string][]byte) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -733,7 +745,7 @@ func holdsFiles(dir string, files map[string][]byte) (bool, error) {
 	return true, nil
 }
 
-// syncFiles makes dir hold files and nothing else.
+// syncFiles makes dir contain exactly files.
 func syncFiles(dir string, files map[string][]byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -764,7 +776,7 @@ func syncFiles(dir string, files map[string][]byte) error {
 	return nil
 }
 
-// Reader reads delivered materials as Read reads those a node holds.
+// Reader returns a function that reads delivered materials like Read reads those on a node.
 func Reader(ms *nodev1.Materials) func(name string) (Files, error) {
 	return func(name string) (Files, error) {
 		for _, m := range ms.GetMaterials() {

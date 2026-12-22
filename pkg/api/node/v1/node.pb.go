@@ -4,9 +4,9 @@
 // 	protoc        (unknown)
 // source: chalkos/node/v1/node.proto
 
-// The API of chalkd, the agent on every chalkos node and on the installer. chalkd serves it on
-// TCP port 50000 over TLS, whose client is chalkctl, and to the console on the machine's screen
-// through a local socket.
+// The API of chalkd, the agent on every chalkos node and on the installer. chalkd serves it to
+// chalkctl on TCP port 50000 over TLS. It also serves it through a local socket to the console on
+// the machine's screen.
 
 package nodev1
 
@@ -80,7 +80,7 @@ func (Mode) EnumDescriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{0}
 }
 
-// The state of Secure Boot, as the firmware's EFI variables SecureBoot and SetupMode give it.
+// The state of Secure Boot, from the firmware's EFI variables SecureBoot and SetupMode.
 type SecureBoot int32
 
 const (
@@ -190,8 +190,8 @@ func (GateKind) EnumDescriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{2}
 }
 
-// What the node makes of the image's module policy, the IPE policy that lets the kernel load
-// modules from the image's verity store and its initrd alone.
+// The state of the image's module policy. This is the IPE policy that lets the kernel load modules
+// only from the image's verity store and its initrd.
 type ModulePolicyState int32
 
 const (
@@ -207,8 +207,8 @@ const (
 	ModulePolicyState_MODULE_POLICY_STATE_TAMPERED ModulePolicyState = 4
 	// The image leaves the module policy out.
 	ModulePolicyState_MODULE_POLICY_STATE_OFF ModulePolicyState = 5
-	// The node runs on the kernel of its container's host, whose modules and module policy are the
-	// host's: the container platform.
+	// The node runs on its container host's kernel, so the modules and the module policy are the
+	// host's. This is the case on the container platform.
 	ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE ModulePolicyState = 6
 )
 
@@ -267,12 +267,12 @@ type SlotState int32
 const (
 	// No image is staged.
 	SlotState_SLOT_STATE_UNSPECIFIED SlotState = 0
-	// The image's store is written and its own checker accepted its config, which STATE keeps in
-	// its config slot; its UKI is on the ESP under a name the boot loader does not boot.
-	// ActivateImage makes it boot next; a reboot boots the running image again.
+	// The image's store is written, and its own checker accepted its config, which is in its config
+	// slot on STATE. Its UKI is on the ESP under a name the boot loader does not boot, so a reboot
+	// boots the running image again. ActivateImage makes the staged image boot next.
 	SlotState_SLOT_STATE_STAGED SlotState = 1
-	// The image boots next: its UKI has its boot entry's name, counted after an upgrade and
-	// uncounted after a rollback from a boot that was not found healthy.
+	// The image boots next: its UKI has its boot entry's name. The entry is counted after an upgrade,
+	// and uncounted after a rollback from a boot that was not found healthy.
 	SlotState_SLOT_STATE_ACTIVE SlotState = 2
 )
 
@@ -323,13 +323,14 @@ type PendingFate int32
 const (
 	// No fate; chalkd never reports it.
 	PendingFate_PENDING_FATE_UNSPECIFIED PendingFate = 0
-	// The image boots next with it, which it checked first, and the node dropped it.
+	// The image checked the pending config and boots next with it. The node dropped it.
 	PendingFate_PENDING_FATE_TAKEN PendingFate = 1
-	// The image boots next with the config the upgrade carried, and the node dropped it.
+	// The image boots next with the config the upgrade carried. The node dropped the pending config.
 	PendingFate_PENDING_FATE_REPLACED PendingFate = 2
-	// The node keeps it for a later upgrade: the upgrade wrote no config slot, as for an image the
-	// node runs already or the known-good image a rollback staged with the config it last ran, or
-	// the node failed to remove it, which its journal records.
+	// The node keeps the pending config for a later upgrade, for one of two reasons. Either the
+	// upgrade wrote no config slot, because the node already runs the image or because the image is
+	// the known-good one a rollback staged with the config it last ran. Or the node failed to remove
+	// the pending config, which its journal records.
 	PendingFate_PENDING_FATE_KEPT PendingFate = 3
 )
 
@@ -388,7 +389,7 @@ const (
 	ActivationState_ACTIVATION_STATE_UNRECORDED ActivationState = 2
 	// chalkd is activating the target version now.
 	ActivationState_ACTIVATION_STATE_IN_PROGRESS ActivationState = 3
-	// The activation stopped part way, as when chalkd or the node stopped during it.
+	// The activation stopped part way, for example because chalkd or the node stopped during it.
 	ActivationState_ACTIVATION_STATE_INTERRUPTED ActivationState = 4
 	// The activation failed at its failed step.
 	ActivationState_ACTIVATION_STATE_FAILED ActivationState = 5
@@ -493,44 +494,46 @@ type InfoResponse struct {
 	Installer bool `protobuf:"varint,3,opt,name=installer,proto3" json:"installer,omitempty"`
 	// Device of the disk the node booted from; empty on the installer booted from a CD.
 	BootDisk string `protobuf:"bytes,4,opt,name=boot_disk,json=bootDisk,proto3" json:"boot_disk,omitempty"`
-	// Whether the kernel found a TPM, as /sys/class/tpm lists one.
+	// Whether the kernel found a TPM, that is, whether /sys/class/tpm lists one.
 	Tpm bool `protobuf:"varint,5,opt,name=tpm,proto3" json:"tpm,omitempty"`
 	// State of Secure Boot.
 	SecureBoot SecureBoot `protobuf:"varint,6,opt,name=secure_boot,json=secureBoot,proto3,enum=chalkos.node.v1.SecureBoot" json:"secure_boot,omitempty"`
 	// SHA-256 of the certificate chalkd serves, in lower-case hex.
 	Fingerprint string `protobuf:"bytes,7,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
-	// Host name of the node, as the kernel holds it.
+	// Host name of the node, from the kernel.
 	Hostname string `protobuf:"bytes,8,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	// The name of the running image, as its os-release names it; empty on the installer.
+	// The name of the running image, from its os-release; empty on the installer.
 	Image string `protobuf:"bytes,9,opt,name=image,proto3" json:"image,omitempty"`
 	// The platform the running image was built for, such as metal or kvm; empty on the installer,
 	// which installs images of every platform.
 	Platform string `protobuf:"bytes,10,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The verity root hash of the store the node runs, as its kernel command line's usrhash= names
-	// it, which identifies the running image; empty when it could not be read.
+	// The verity root hash of the store the node runs, from usrhash= on its kernel command line. It
+	// identifies the running image. Empty when it could not be read.
 	RootHash []byte `protobuf:"bytes,11,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
-	// The git revision the running image was built from, as the node's record of the images it
-	// installed names it; empty when it does not know it.
+	// The git revision the running image was built from, according to the node's record of the images
+	// it installed; empty when unknown.
 	Revision string `protobuf:"bytes,12,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The git tag the running image was built from, as the node's record of the images it
-	// installed names it; empty when it does not know it.
+	// The git tag the running image was built from, according to the node's record of the images it
+	// installed; empty when unknown.
 	Tag string `protobuf:"bytes,13,opt,name=tag,proto3" json:"tag,omitempty"`
 	// The flavor the running image carries, such as "chalktest"; empty on the installer and on a
 	// plain image.
 	Flavor string `protobuf:"bytes,14,opt,name=flavor,proto3" json:"flavor,omitempty"`
-	// The node's name, as its node certificate names it; empty in maintenance mode and on the
-	// installer.
+	// The node's name from its node certificate; empty in maintenance mode and on the installer.
 	NodeName string `protobuf:"bytes,15,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	// Whether the kernel loads modules from the running image alone.
+	// Whether the kernel loads modules only from the running image.
 	ModulePolicy *ModulePolicyStatus `protobuf:"bytes,16,opt,name=module_policy,json=modulePolicy,proto3" json:"module_policy,omitempty"`
-	// The release of chalkos that chalkd belongs to, as its version command prints it, such as 0.6.0;
-	// chalkctl of another release warns, as the two keep no compatibility between releases. A build
-	// without a release, whose version reads unknown, on either side draws no warning.
+	// The release of chalkos that chalkd belongs to, as its version command prints it, such as 0.6.0.
+	// chalkctl warns when its own release differs, because there is no compatibility between
+	// releases. There is no warning when either side is a build without a release, whose version
+	// reads unknown.
 	ChalkosVersion string `protobuf:"bytes,17,opt,name=chalkos_version,json=chalkosVersion,proto3" json:"chalkos_version,omitempty"`
 	// Whom the node accepts in maintenance mode; unset in normal mode.
 	MaintenanceGate *MaintenanceGate `protobuf:"bytes,18,opt,name=maintenance_gate,json=maintenanceGate,proto3" json:"maintenance_gate,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The architecture the node runs on, x86-64 or arm64. Older releases of chalkd leave it empty.
+	Architecture  string `protobuf:"bytes,19,opt,name=architecture,proto3" json:"architecture,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InfoResponse) Reset() {
@@ -689,12 +692,20 @@ func (x *InfoResponse) GetMaintenanceGate() *MaintenanceGate {
 	return nil
 }
 
+func (x *InfoResponse) GetArchitecture() string {
+	if x != nil {
+		return x.Architecture
+	}
+	return ""
+}
+
 // Whom a node in maintenance mode accepts.
 type MaintenanceGate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// ANY, or BOOTSTRAP when the image carries a Bootstrap CA.
 	Kind GateKind `protobuf:"varint,1,opt,name=kind,proto3,enum=chalkos.node.v1.GateKind" json:"kind,omitempty"`
-	// With BOOTSTRAP: the image's Bootstrap CAs, whose client certificates alone the node accepts.
+	// With BOOTSTRAP: the image's Bootstrap CAs. The node accepts only client certificates they
+	// issued.
 	BootstrapCas  []*BootstrapCA `protobuf:"bytes,2,rep,name=bootstrap_cas,json=bootstrapCas,proto3" json:"bootstrap_cas,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -952,7 +963,7 @@ type Disk struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Device node, such as /dev/nvme0n1.
 	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
-	// Model, from udev's ID_MODEL with spaces for underscores, or else from sysfs.
+	// Model, from udev's ID_MODEL with underscores replaced by spaces, or else from sysfs.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// Size in bytes.
 	Size uint64 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
@@ -1176,8 +1187,7 @@ func (x *Partition) GetContent() string {
 // The request of Contract.
 type ContractRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Serve the contract of the image staged in the inactive slot, as GetConfig serves its config.
-	// NOT_FOUND without a staged image.
+	// Return the contract of the image staged in the inactive slot. NOT_FOUND without a staged image.
 	Staged        bool `protobuf:"varint,1,opt,name=staged,proto3" json:"staged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1223,14 +1233,14 @@ func (x *ContractRequest) GetStaged() bool {
 // The response of Contract: the config contract of the image the node runs.
 type ContractResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The image's schemas by file name, as /etc/chalkos/schemas holds them.
+	// The image's schemas by file name, from /etc/chalkos/schemas.
 	Schemas map[string][]byte `protobuf:"bytes,1,rep,name=schemas,proto3" json:"schemas,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The image's name, as its os-release names it.
+	// The image's name, from its os-release.
 	Image string `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
-	// The platform the image was built for, as its os-release names it.
+	// The platform the image was built for, from its os-release.
 	Platform string `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The facts of the image's flavor, its flavor-facts.json: a JSON object that orchestration
-	// expressions read as node.image. Empty for an image whose flavor has none and for a plain image.
+	// The flavor's facts, from the image's flavor-facts.json: a JSON object that orchestration
+	// expressions read as node.image. Empty for a plain image and for a flavor without facts.
 	FlavorFacts []byte `protobuf:"bytes,4,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
 	// The flavor the image carries, such as "chalktest"; empty for a plain image.
 	Flavor string `protobuf:"bytes,5,opt,name=flavor,proto3" json:"flavor,omitempty"`
@@ -1238,11 +1248,12 @@ type ContractResponse struct {
 	Orchestration []byte `protobuf:"bytes,6,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
 	// The image's hooks.json; empty without hooks.
 	Hooks []byte `protobuf:"bytes,7,opt,name=hooks,proto3" json:"hooks,omitempty"`
-	// sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty without either.
+	// "sha256:" followed by the hex SHA-256 of orchestration.json and hooks.json, concatenated in
+	// that order; empty without either.
 	DescriptorDigest string `protobuf:"bytes,8,opt,name=descriptor_digest,json=descriptorDigest,proto3" json:"descriptor_digest,omitempty"`
 	// The image's secrets.json: the managed materials its flavor declares, which chalkctl keeps in
-	// the secrets file. Unset for an image without one; set and empty for an empty one, which
-	// chalkctl refuses.
+	// the secrets file. Unset if the image has no such file. Set but empty if the file is empty,
+	// which chalkctl refuses.
 	Secrets       []byte `protobuf:"bytes,9,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1433,11 +1444,11 @@ type InstallHeader struct {
 	NodeCertificate []byte `protobuf:"bytes,1,opt,name=node_certificate,json=nodeCertificate,proto3" json:"node_certificate,omitempty"`
 	// PEM key of node_certificate.
 	NodeKey []byte `protobuf:"bytes,2,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
-	// What the node trusts: its cluster's CAs, the cluster and its node issuers. The cluster CAs
-	// verify node_certificate, and a node issuer issues it.
+	// What the node trusts: its cluster's CAs, the cluster and its node issuers. node_certificate
+	// must be issued by one of the node issuers and verify against the cluster CAs.
 	Trust *TrustBundle `protobuf:"bytes,3,opt,name=trust,proto3" json:"trust,omitempty"`
-	// Recovery key or password enrolled as the second keyslot of every encrypted volume; empty
-	// when the node's fallback is none.
+	// Recovery key or password enrolled as the second keyslot of every encrypted volume; empty when
+	// the node's fallback is none.
 	FallbackSecret string `protobuf:"bytes,4,opt,name=fallback_secret,json=fallbackSecret,proto3" json:"fallback_secret,omitempty"`
 	// Types that are valid to be assigned to Target:
 	//
@@ -1445,18 +1456,19 @@ type InstallHeader struct {
 	//	*InstallHeader_Disk
 	Target isInstallHeader_Target `protobuf_oneof:"target"`
 	// The image the install writes. From the installer it must name the boot loader, which goes to
-	// the target's ESP. In place it comes from the image source and names no boot loader: the node
-	// keeps its own, and the disk layout of the image it booted from.
+	// the target's ESP. In place it comes from the image source and names no boot loader, because the
+	// node keeps its own boot loader and the disk layout of the image it booted from.
 	Image *ImageHeader `protobuf:"bytes,7,opt,name=image,proto3" json:"image,omitempty"`
 	// Whether the installer may replace what the target disk holds, including an installed node.
 	WipeDisk bool `protobuf:"varint,8,opt,name=wipe_disk,json=wipeDisk,proto3" json:"wipe_disk,omitempty"`
-	// The node's config: YAML documents separated by ---. The image the node boots checks them as a
-	// set, fills in their defaults and translates them into what the node applies at boot, which
-	// STATE keeps with them: in place the running image, or the pulled image's own checker once
-	// its store is in the inactive slot, and from the installer the image's own checker, once its
-	// store is on the target disk. Required.
+	// The node's config: YAML documents separated by ---. Required. The image the node will boot
+	// checks them as a set, fills in their defaults and translates them into what the node applies at
+	// boot. STATE keeps the result with the documents. In place without a source, the running image
+	// does this. For a pulled image, that image's own checker does it once its store is in the
+	// inactive slot. From the installer, the image's own checker does it once its store is on the
+	// target disk.
 	Config string `protobuf:"bytes,9,opt,name=config,proto3" json:"config,omitempty"`
-	// Where the install takes the contract and the parts of the image it writes from.
+	// Where the image's contract and parts come from.
 	//
 	// Types that are valid to be assigned to Origin:
 	//
@@ -1601,9 +1613,9 @@ type isInstallHeader_Target interface {
 }
 
 type InstallHeader_InPlace struct {
-	// Target of a node in maintenance mode on its boot disk, which runs an image already. The
-	// node installs the image it runs or, with an image source, the image it pulls, which goes
-	// into its inactive slot as an upgrade's does and boots once the node is installed.
+	// Installs a node in maintenance mode onto its own boot disk, which already runs an image. The
+	// node installs the image it runs. With an image source it instead pulls that image into its
+	// inactive slot, as an upgrade does, and boots it once the node is installed.
 	InPlace *InPlace `protobuf:"bytes,5,opt,name=in_place,json=inPlace,proto3,oneof"`
 }
 
@@ -1621,16 +1633,16 @@ type isInstallHeader_Origin interface {
 }
 
 type InstallHeader_Contract struct {
-	// The contract of an image whose parts follow the header as chunks. Installer only: in place,
-	// chalkd checks the config against the running image or the pulled one.
+	// The contract of an image whose parts follow the header as chunks. Only for the installer: in
+	// place, chalkd checks the config against the running image or the pulled one.
 	Contract *ImageContract `protobuf:"bytes,10,opt,name=contract,proto3,oneof"`
 }
 
 type InstallHeader_Source struct {
-	// An image in a registry by digest, which the node pulls with the credentials of the
-	// Registry of its host in config. Its contract layer holds the image's contract, and the
-	// request carries nothing after the header. In place, an image the node runs already is
-	// installed as without a source.
+	// An image in a registry, by digest. The node pulls it with the credentials that config's
+	// Registry document sets for that host. The image's contract is in its contract layer, and
+	// nothing follows the header in the request. In place, if the node already runs the image, it
+	// is installed as without a source.
 	Source *ImageSource `protobuf:"bytes,11,opt,name=source,proto3,oneof"`
 }
 
@@ -1638,24 +1650,23 @@ func (*InstallHeader_Contract) isInstallHeader_Origin() {}
 
 func (*InstallHeader_Source) isInstallHeader_Origin() {}
 
-// The contract of the image an installer writes, as its image directory holds it.
+// The contract of the image an installer writes, from the image's directory.
 type ImageContract struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The image's repart definitions of the system region (ESP, slots A and B, STATE) by file
-	// name, which the installer lays out the target disk with. Each image chooses its partition
-	// sizes, so the installer's own may not fit.
+	// The image's repart definitions of the system region (ESP, slots A and B, STATE), by file name.
+	// The installer lays out the target disk with them. Each image chooses its partition sizes, so
+	// the installer's own definitions may not fit.
 	SystemDefinitions map[string]string `protobuf:"bytes,1,rep,name=system_definitions,json=systemDefinitions,proto3" json:"system_definitions,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The image's schemas by file name, as its image directory's schemas/ holds them, which the
-	// installer translates the config with to lay out the target disk.
+	// The image's schemas by file name, from schemas/ in the image's directory. The installer
+	// translates the config with them to lay out the target disk.
 	Schemas map[string][]byte `protobuf:"bytes,2,rep,name=schemas,proto3" json:"schemas,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The facts of the image's flavor, its flavor-facts.json; empty for an image whose flavor has
-	// none.
+	// The flavor's facts, from the image's flavor-facts.json; empty for a flavor without facts.
 	FlavorFacts []byte `protobuf:"bytes,3,opt,name=flavor_facts,json=flavorFacts,proto3" json:"flavor_facts,omitempty"`
 	// The image's orchestration.json; empty without a descriptor.
 	Orchestration []byte `protobuf:"bytes,4,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
 	// The image's hooks.json; empty without hooks.
 	Hooks []byte `protobuf:"bytes,5,opt,name=hooks,proto3" json:"hooks,omitempty"`
-	// The image's secrets.json, as ContractResponse.secrets.
+	// The image's secrets.json, as in ContractResponse.secrets.
 	Secrets       []byte `protobuf:"bytes,6,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1733,7 +1744,7 @@ func (x *ImageContract) GetSecrets() []byte {
 	return nil
 }
 
-// The target of an install in place, which the node's own image runs from its boot disk.
+// The target of an install in place: the boot disk the node's own image runs from.
 type InPlace struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1775,13 +1786,14 @@ type DiskReference struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Path of the disk below /dev, such as /dev/disk/by-id/…; set without the selector fields.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	// Glob the disk's model matches, such as "Samsung SSD 870*".
+	// Glob that the disk's model must match, such as "Samsung SSD 870*".
 	Model string `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	// The disk's serial number.
 	Serial string `protobuf:"bytes,3,opt,name=serial,proto3" json:"serial,omitempty"`
 	// The disk's World Wide Name.
 	Wwn string `protobuf:"bytes,4,opt,name=wwn,proto3" json:"wwn,omitempty"`
-	// Comparison the disk's size meets, such as ">= 1T"; without an operator, the size it equals.
+	// Comparison that the disk's size must meet, such as ">= 1T". Without an operator the size must
+	// be equal.
 	Size string `protobuf:"bytes,5,opt,name=size,proto3" json:"size,omitempty"`
 	// Kind of disk: nvme, ssd or hdd.
 	Type          string `protobuf:"bytes,6,opt,name=type,proto3" json:"type,omitempty"`
@@ -1861,12 +1873,12 @@ func (x *DiskReference) GetType() string {
 	return ""
 }
 
-// An image as install and upgrade send it. Its parts follow the header as chunks, in this order:
-// the store data, the hash tree, the UKI and, when the header names one, the boot loader, unless
-// the request's source names where the node pulls them from.
+// An image as install and upgrade send it. Unless the request's source says where to pull the image
+// from, its parts follow the header as chunks in this order: the store data, the hash tree, the UKI
+// and, if the header names one, the boot loader.
 type ImageHeader struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The image's ID, as its os-release names it.
+	// The image's ID, from its os-release.
 	ImageId string `protobuf:"bytes,1,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
 	// The verity root hash of the image's store.
 	RootHash []byte `protobuf:"bytes,2,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
@@ -1878,19 +1890,19 @@ type ImageHeader struct {
 	Uki *ImagePart `protobuf:"bytes,5,opt,name=uki,proto3" json:"uki,omitempty"`
 	// The signed systemd-boot, which firmware starts from the ESP's removable-media path.
 	BootLoader *ImagePart `protobuf:"bytes,6,opt,name=boot_loader,json=bootLoader,proto3" json:"boot_loader,omitempty"`
-	// The architecture the image runs on, as systemd and os-release name it: x86-64 or arm64. A
-	// node refuses an image of another architecture than its own.
+	// The architecture the image runs on, in the spelling of systemd and os-release: x86-64 or arm64.
+	// A node refuses an image for another architecture.
 	Architecture string `protobuf:"bytes,7,opt,name=architecture,proto3" json:"architecture,omitempty"`
-	// The platform the image is built for, as its os-release names it, such as metal or kvm. A node
-	// refuses an upgrade to an image of another platform than its own, and the installer
-	// translates the config for the platform the image names.
+	// The platform the image is built for, from its os-release, such as metal or kvm. A node refuses
+	// an upgrade to an image for another platform. The installer translates the config for this
+	// platform.
 	Platform string `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The git revision the image was built from, as its directory's metadata.json names it; empty
-	// when the build named none. The node records it to show beside the image's root hash; nothing
-	// compares it.
+	// The git revision the image was built from, from metadata.json in its directory; empty when the
+	// build named none. The node records it only to show it beside the image's root hash. It is never
+	// compared.
 	Revision string `protobuf:"bytes,9,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The git tag the image was built from, as its directory's metadata.json names it; empty when
-	// the build named none. The node records it as it does revision.
+	// The git tag the image was built from, from metadata.json in its directory; empty when the build
+	// named none. The node records it only for display, like revision.
 	Tag           string `protobuf:"bytes,10,opt,name=tag,proto3" json:"tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2051,7 +2063,7 @@ func (x *ImagePart) GetSha256() []byte {
 	return nil
 }
 
-// Where a node takes an image's parts from when they do not follow the header as chunks.
+// Where a node takes an image's parts from if they do not follow the header as chunks.
 type ImageSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Source:
@@ -2122,14 +2134,14 @@ func (*ImageSource_Oci) isImageSource_Source() {}
 // A chalkos image in an OCI registry.
 type RegistryImage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The image's repository and manifest digest, repository@sha256:…, as chalkctl resolved the
-	// reference of the cluster files. The node pulls that manifest and refuses it unless its config
-	// is the image the header describes and its store, hash-tree, UKI and, for an install,
-	// boot-loader layers have the header's sizes and SHA-256 sums. An upgrade pulls through the
-	// Mirror and authenticates with the Registry documents of the config the request delivers, or
-	// without one of the running config; an install through those of the config the request delivers.
-	// It tries each endpoint of the Mirror of the reference's host, then the host, each with the
-	// Registry of its own host, and pulls anonymously from a host without one.
+	// The image's repository and manifest digest, repository@sha256:…, which chalkctl resolved from
+	// the reference in the cluster files. The node pulls that manifest and checks it against the
+	// header. The manifest's config must be the image the header describes. Its store, hash-tree and
+	// UKI layers, and for an install its boot-loader layer, must have the header's sizes and SHA-256
+	// sums. The node tries each endpoint of the Mirror for the reference's host, then the host
+	// itself. It authenticates to each with the Registry document for that endpoint's own host, or
+	// pulls anonymously if there is none. The Mirror and Registry documents come from the config the
+	// request delivers. An upgrade that delivers no config uses the running config's.
 	Reference     string `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2172,10 +2184,10 @@ func (x *RegistryImage) GetReference() string {
 	return ""
 }
 
-// A piece of an image's parts, which follow the header back to back in the header's order.
+// A piece of an image's parts. The parts follow the header back to back, in the header's order.
 type ImageChunk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The next bytes of the parts; a chunk may end inside a part or span two. chalkctl sends 1 MiB
+	// The next bytes of the parts. A chunk may end inside a part or span two. chalkctl sends 1 MiB
 	// per chunk.
 	Data          []byte `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2257,28 +2269,28 @@ func (*InstallResponse) Descriptor() ([]byte, []int) {
 }
 
 // What a node trusts and refuses: its cluster's CAs, the cluster, its node issuers, and the
-// cluster's lists. chalkd accepts a node peer only with a certificate from a node issuer.
+// cluster's lists. chalkd accepts a node as a peer only if a node issuer issued its certificate.
 type TrustBundle struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// PEM, the cluster CA that issues first, then those accepted while it rotates.
+	// PEM. The cluster CA that issues comes first, then those still accepted during its rotation.
 	ClusterCa []byte `protobuf:"bytes,1,opt,name=cluster_ca,json=clusterCa,proto3" json:"cluster_ca,omitempty"`
 	// The cluster the node belongs to; every cluster CA and node issuer names it.
 	Cluster string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	// PEM, the node issuer first, then those accepted while it rotates.
+	// PEM. The current node issuer comes first, then those still accepted during its rotation.
 	NodeIssuer []byte `protobuf:"bytes,3,opt,name=node_issuer,json=nodeIssuer,proto3" json:"node_issuer,omitempty"`
-	// The cluster's trust generation: it moves with every rotation phase of the cluster CA or the
-	// node issuer and every list update. Installers compare it with what nodes hold to refuse a
+	// The cluster's trust generation. It rises with every rotation phase of the cluster CA or the
+	// node issuer and with every list update. Installers compare it with what nodes hold to refuse a
 	// stale secrets file.
 	Generation uint64 `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
-	// The revocation list: certificates refused by name and issuance time. It is signed by a
-	// cluster CA of cluster_ca; a node keeps the highest version it has seen.
+	// The revocation list: certificates refused by name and issuance time. It is signed by a cluster
+	// CA in cluster_ca. A node keeps the highest version it has seen.
 	Revocations *SignedList `protobuf:"bytes,5,opt,name=revocations,proto3" json:"revocations,omitempty"`
-	// The retired names, refused for good and never issued again; signed and kept like
-	// revocations.
+	// The retired names, which are refused for good and never issued again. The list is signed and
+	// kept like revocations.
 	Retired *SignedList `protobuf:"bytes,6,opt,name=retired,proto3" json:"retired,omitempty"`
-	// PEM, during a rotation of the cluster CA until its finish: the new cluster CA of cluster_ca
-	// cross-signed by the old one. chalkd serves it after its certificate's chain, so a client that
-	// trusts the old cluster CA alone verifies the node through it.
+	// PEM, set during a rotation of the cluster CA until it finishes: the new cluster CA from
+	// cluster_ca, cross-signed by the old one. chalkd serves it after its certificate's chain, so
+	// that a client that trusts only the old cluster CA can still verify the node.
 	CrossSigned   []byte `protobuf:"bytes,7,opt,name=cross_signed,json=crossSigned,proto3" json:"cross_signed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2366,7 +2378,7 @@ func (x *TrustBundle) GetCrossSigned() []byte {
 // A list and a cluster CA's signature over its bytes.
 type SignedList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The list's version, which every change raises; the list's JSON names it too.
+	// The list's version, which every change raises. The list's JSON contains it too.
 	Version uint64 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
 	// {"version", "names": [...]}.
@@ -2431,7 +2443,7 @@ func (x *SignedList) GetSignature() []byte {
 // The request of UpdateTrust.
 type UpdateTrustRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The bundle of the node's cluster, as a delivery carries it.
+	// The trust bundle for the node's cluster, as in a delivery.
 	Trust         *TrustBundle `protobuf:"bytes,1,opt,name=trust,proto3" json:"trust,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2474,10 +2486,10 @@ func (x *UpdateTrustRequest) GetTrust() *TrustBundle {
 	return nil
 }
 
-// The response of UpdateTrust.
+// The request of IssueNodeCertificate.
 type IssueNodeCertificateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A PKCS #10 certificate request, DER, for an ECDSA P-256 key, signed with it.
+	// A PKCS #10 certificate request in DER, for an ECDSA P-256 key and signed with that key.
 	CertificateRequest []byte `protobuf:"bytes,1,opt,name=certificate_request,json=certificateRequest,proto3" json:"certificate_request,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -2520,9 +2532,10 @@ func (x *IssueNodeCertificateRequest) GetCertificateRequest() []byte {
 	return nil
 }
 
+// The response of IssueNodeCertificate.
 type IssueNodeCertificateResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The certificate, then the node issuer that issued it, PEM.
+	// PEM. The certificate comes first, then the node issuer that issued it.
 	CertificateChain string `protobuf:"bytes,1,opt,name=certificate_chain,json=certificateChain,proto3" json:"certificate_chain,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -2565,11 +2578,13 @@ func (x *IssueNodeCertificateResponse) GetCertificateChain() string {
 	return ""
 }
 
+// The response of UpdateTrust.
 type UpdateTrustResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What the node holds once it took the bundle: the higher of each list it held and was given.
+	// What the node holds after taking the bundle. For each list, it is the higher version of the one
+	// it had and the one it was given.
 	State *TrustState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	// Connections closed because the lists now refuse their peer, as "cp2 (2 connections)".
+	// Connections closed because the lists now refuse their peer, such as "cp2 (2 connections)".
 	Closed        []string `protobuf:"bytes,2,rep,name=closed,proto3" json:"closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2619,7 +2634,7 @@ func (x *UpdateTrustResponse) GetClosed() []string {
 	return nil
 }
 
-// What a node trusts and refuses, as it holds it.
+// What a node currently trusts and refuses.
 type TrustState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The cluster the node belongs to.
@@ -2701,12 +2716,12 @@ func (x *TrustState) GetNodeIssuerFingerprint() string {
 	return ""
 }
 
-// The managed materials a node of a cluster receives, as its image's shares declare them.
+// The managed materials a node of a cluster receives, according to the shares its image declares.
 type Materials struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The cluster the materials are of.
+	// The cluster the materials belong to.
 	Cluster string `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	// The store version of the secrets file they were cut from, which the node reports.
+	// The store version of the secrets file the materials came from. The node reports it.
 	StoreVersion uint64 `protobuf:"varint,2,opt,name=store_version,json=storeVersion,proto3" json:"store_version,omitempty"`
 	// The materials, in name order.
 	Materials     []*Material `protobuf:"bytes,3,rep,name=materials,proto3" json:"materials,omitempty"`
@@ -2770,23 +2785,24 @@ type Material struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The material's name, as the image declares it, such as "ca", "client" or "nodeIssuer".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// x509-ca, signing-key, named-symmetric-key, random or leaf.
+	// The material's type: x509-ca, signing-key, named-symmetric-key, random or leaf.
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	// An x509-ca's PEM certificate, followed by its PEM key when shared with its key; a
-	// signing-key's PEM private key, or its PEM public key when shared as trust; a
-	// named-symmetric-key's key bytes; a random value. Empty for a leaf.
+	// The current value; empty for a leaf. For an x509-ca it is the PEM certificate, followed by the
+	// PEM key when it is shared with its key. For a signing-key it is the PEM private key, or the PEM
+	// public key when it is shared as trust. For a named-symmetric-key it is the key bytes, and for
+	// random the value.
 	Current []byte `protobuf:"bytes,3,opt,name=current,proto3" json:"current,omitempty"`
-	// The values still accepted besides current while the material rotates: PEM certificates of an
-	// x509-ca, PEM public keys of a signing-key, the JSON {"name": …, "key": …} of a
-	// named-symmetric-key, or random values.
+	// The values still accepted besides current while the material rotates. These are PEM
+	// certificates for an x509-ca, PEM public keys for a signing-key, the JSON {"name": …, "key":
+	// …} for a named-symmetric-key, or random values.
 	Accepted [][]byte `protobuf:"bytes,4,rep,name=accepted,proto3" json:"accepted,omitempty"`
 	// A leaf's PEM certificate followed by its PEM key.
 	Leaf []byte `protobuf:"bytes,5,opt,name=leaf,proto3" json:"leaf,omitempty"`
 	// A named-symmetric-key's name.
 	CurrentName string `protobuf:"bytes,6,opt,name=current_name,json=currentName,proto3" json:"current_name,omitempty"`
-	// An x509-ca's new CA cross-signed by its old one, PEM, while a rotation of the material
-	// records one: served after the holder's chain, it lets a client that trusts the old CA alone
-	// verify a certificate of the new one. Empty otherwise.
+	// For an x509-ca, the new CA cross-signed by the old one, PEM, while a rotation of the material
+	// records one; empty otherwise. When it is served after the holder's chain, a client that trusts
+	// only the old CA can verify a certificate of the new one.
 	CrossSigned   []byte `protobuf:"bytes,7,opt,name=cross_signed,json=crossSigned,proto3" json:"cross_signed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2871,21 +2887,20 @@ func (x *Material) GetCrossSigned() []byte {
 	return nil
 }
 
-// The materials a node holds: their cluster, the store version they were cut from, and what each
-// is, without its secret bytes.
+// The materials a node holds, without their secret bytes: the cluster, the store version they came
+// from, and what each material is.
 type MaterialsStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The cluster the materials are of.
+	// The cluster the materials belong to.
 	Cluster string `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	// The store version of the secrets file they were cut from: the generation of the materials.
+	// The store version of the secrets file the materials came from. It serves as their generation.
 	StoreVersion uint64 `protobuf:"varint,2,opt,name=store_version,json=storeVersion,proto3" json:"store_version,omitempty"`
 	// Each material, in name order.
 	Materials []*MaterialDigest `protobuf:"bytes,3,rep,name=materials,proto3" json:"materials,omitempty"`
-	// The units granted materials that do not run with the files granted to them now, in name
-	// order: those that started before their files last changed, those that failed, and those
-	// whose files differ from the ones the held materials give them or were not copied to the end.
-	// An inactive unit with its current files is not listed. A delivery of materials restarts the
-	// listed units.
+	// The units that were granted materials but do not run with their current files, in name order. A
+	// unit is listed if it started before its files last changed, if it failed, or if its files
+	// differ from what the held materials give it or were not copied completely. An inactive unit
+	// with its current files is not listed. A delivery of materials restarts the listed units.
 	PendingUnits  []string `protobuf:"bytes,4,rep,name=pending_units,json=pendingUnits,proto3" json:"pending_units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2954,20 +2969,20 @@ type MaterialDigest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The material's name.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// sha256: of the material's deterministic protobuf encoding, as delivered.
+	// "sha256:" and the hash of the material's deterministic protobuf encoding, as delivered.
 	Digest string `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
-	// x509-ca, signing-key, named-symmetric-key, random or leaf.
+	// The material's type: x509-ca, signing-key, named-symmetric-key, random or leaf.
 	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
-	// Whether the node holds the private key of an x509-ca, a signing-key or a leaf; unset for the
-	// other types, whose value is the secret itself.
+	// Whether the node holds the private key of an x509-ca, a signing-key or a leaf. Unset for the
+	// other types, where the value itself is the secret.
 	Key *bool `protobuf:"varint,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
 	// The validity of an x509-ca's current certificate and of a leaf; unset for the other types.
 	NotBefore *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
 	NotAfter  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
 	// A named-symmetric-key's current name.
 	KeyName string `protobuf:"bytes,7,opt,name=key_name,json=keyName,proto3" json:"key_name,omitempty"`
-	// How many values the node accepts besides the current one: more than none while the material
-	// rotates.
+	// How many values the node accepts besides the current one. It is above zero only while the
+	// material rotates.
 	Accepted      uint32 `protobuf:"varint,8,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3062,77 +3077,76 @@ func (x *MaterialDigest) GetAccepted() uint32 {
 // The request of ApplyConfig: a config, or materials, a node certificate or cluster CAs to deliver.
 type ApplyConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Recovery key or password enrolled on the encrypted volumes the config adds; required when it
+	// Recovery key or password enrolled on the encrypted volumes the config adds. Required when it
 	// adds one and the node's fallback is not none.
 	FallbackSecret string `protobuf:"bytes,1,opt,name=fallback_secret,json=fallbackSecret,proto3" json:"fallback_secret,omitempty"`
 	// A new node certificate for the node, followed by the certificate of the node issuer that issued
-	// it (PEM), which chalkd serves from then on; empty keeps the node's.
+	// it, both PEM. chalkd serves it from then on. Empty keeps the node's current one.
 	NodeCertificate []byte `protobuf:"bytes,2,opt,name=node_certificate,json=nodeCertificate,proto3" json:"node_certificate,omitempty"`
-	// PEM key of node_certificate; empty keeps the node's.
+	// PEM key of node_certificate; empty keeps the node's current one.
 	NodeKey []byte `protobuf:"bytes,3,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
-	// A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its
-	// cluster CAs must verify the node's certificate, the caller's and the node issuer of the node
-	// that issues; it names the node's cluster, and a node issuer of it issues the node's
-	// certificate. The delivery refuses one together with a node certificate.
+	// A new trust bundle for the node, in the form of InstallHeader.trust; unset keeps the node's
+	// current one. It must name the node's cluster, and one of its node issuers must have issued the
+	// node's certificate. Its cluster CAs must verify the node's certificate, the caller's, and the
+	// node issuer that the node issues with. It cannot be delivered together with a node certificate.
 	Trust *TrustBundle `protobuf:"bytes,4,opt,name=trust,proto3" json:"trust,omitempty"`
-	// The node's config, as InstallHeader.config holds it, checked against the running image's
-	// schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-	// storage, for a request that delivers only materials, a node certificate or cluster CAs.
-	//
-	// Without staged, the config is for the running image and for the image staged in the inactive
-	// slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
-	// one a rollback staged, which keeps the config it last ran. Both images check the config, the
-	// staged one with its own checker as for staged, before anything changes, and a refusal of
-	// either refuses the request. The running image applies the config, and then the staged image's
-	// config slot is written. When that write fails, the slot keeps its earlier config and the
-	// request fails naming it; the request sent again writes it. On a node without a staged image
-	// that holds a pending config, the config replaces the pending config, unchecked, once the
-	// running image applied it, so the next upgrade boots the config delivered last. With try, the
-	// staged image's slot or the pending config is written once ConfirmConfig confirms the trial.
+	// The node's config, in the form of InstallHeader.config, checked against the running image's
+	// schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage,
+	// for a request that delivers only materials, a node certificate or cluster CAs. Without staged,
+	// the config is for the running image and also for the image in the inactive slot,
+	// BootStatus.staged, whether that is staged or active. The exception is a known-good image that a
+	// rollback staged, which keeps the config it last ran. Both images check the config before
+	// anything changes, the staged one with its own checker. If either refuses it, the request is
+	// refused. The running image applies the config first, and then the staged image's config slot is
+	// written. If that write fails, the slot keeps its earlier config and the request fails with an
+	// error that names the slot. Sending the request again writes it. If there is no staged image but
+	// the node holds a pending config, this config replaces the pending one, unchecked, once the
+	// running image applied it. The next upgrade then boots the config that was delivered last. With
+	// try, the staged image's slot or the pending config is written only when ConfirmConfig confirms
+	// the trial.
 	Config string `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
-	// Whether the config is for the image in the inactive slot, staged or active, as
-	// BootStatus.staged names it: chalkd checks it against that image
-	// and keeps it in that image's config slot, changing nothing the running image runs but the
-	// machine's storage. The config meets that image's change rules, compared with the running
-	// slot's config and the machine as for the running image, and the storage changes they accept
-	// are made at once, with fallback_secret. It takes the config and the fallback secret alone.
-	// Without an image staged, chalkd parses the config and keeps it as the node's pending config,
-	// unchecked, in place of any it held: the next upgrade checks it against its image and boots
-	// that image with it, unless the upgrade carries config of its own. A pending config takes no
-	// fallback secret; the upgrade that adds an encrypted volume carries it.
+	// Whether the config is only for the image in the inactive slot, BootStatus.staged, whether that
+	// is staged or active. chalkd checks the config against that image and keeps it in that image's
+	// config slot. For the running image, only the machine's storage changes. The config must meet
+	// that image's change rules, which compare it with the running slot's config and the machine.
+	// Storage changes the rules accept are made at once, with fallback_secret. Only the config and
+	// the fallback secret can be sent with staged. Without a staged image, chalkd parses the config
+	// and keeps it as the node's pending config, unchecked, replacing any earlier one. The next
+	// upgrade checks it against its image and boots that image with it, unless the upgrade carries
+	// its own config. A pending config takes no fallback secret. If it adds an encrypted volume, the
+	// upgrade must carry the secret.
 	Staged bool `protobuf:"varint,6,opt,name=staged,proto3" json:"staged,omitempty"`
-	// The node's materials, cut from the secrets file for its role, which replace those it holds;
-	// unset keeps them. The node refuses a material its image does not declare and the materials of
-	// another cluster than those it holds.
+	// The node's materials, cut from the secrets file for its role. They replace those the node
+	// holds; unset keeps them. The node refuses a material its image does not declare, and materials
+	// of a cluster other than the one its current materials belong to.
 	Materials *Materials `protobuf:"bytes,7,opt,name=materials,proto3" json:"materials,omitempty"`
-	// How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
-	// unless ConfirmConfig confirms it within the duration, and a boot before that restores the
-	// config from before it. A trial takes config for the running image alone, without staged,
-	// materials, a node certificate or cluster CAs, and lasts at most 24 hours. The node refuses it
-	// with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
-	// undo, for the config it runs already and on a node without config. Unset applies the config
-	// for good.
+	// How long the config is on trial, at most 24 hours. Unset applies the config for good. Unless
+	// ConfirmConfig confirms the config within this time, the node rolls it back by itself, as
+	// RollbackConfig does. A reboot before the confirmation also restores the config from before the
+	// trial. Only config for the running image can be on trial, so try cannot be combined with
+	// staged, materials, a node certificate or cluster CAs. The node refuses a trial with
+	// FAILED_PRECONDITION if it has no config yet, if it already runs this config, or if the config
+	// changes the node's storage, which a rollback cannot undo.
 	Try *durationpb.Duration `protobuf:"bytes,8,opt,name=try,proto3" json:"try,omitempty"`
-	// With try, systemd units the health check that ConfirmConfig waits for leaves out, besides those
-	// the image ignores, such as demo.service: a unit that failed before the trial and is not the
-	// trial's concern. Each must be a unit name. The node keeps them with the trial.
+	// With try, systemd units that ConfirmConfig's health check skips, in addition to those the image
+	// ignores. Use it for a unit that failed before the trial and has nothing to do with it, such as
+	// demo.service. Each must be a unit name. The node keeps them with the trial.
 	IgnoreUnits []string `protobuf:"bytes,9,rep,name=ignore_units,json=ignoreUnits,proto3" json:"ignore_units,omitempty"`
-	// Whether the node only checks the request: it runs every check a delivery runs, the image's
-	// renderers and their checks among them, refuses the request as the delivery would, and otherwise
-	// answers with the delivery's plan and storage changes. With try, it checks the trial's
-	// conditions too. It changes nothing: no config, storage, material, certificate, effect or fence,
-	// and the node admits it without checking its fencing token. With staged, the staged image checks
-	// the config; without an image staged, the response names the config it would hold pending, and
-	// nothing is kept. Without staged, the staged image checks the config too, and the response names
-	// its slot as the delivery would write it, or the pending config the delivery would replace.
+	// Whether the node only checks the request and changes nothing: no config, storage, material,
+	// certificate, effect or fence. The node runs every check a delivery runs, including the image's
+	// renderers and their checks, and with try also the trial's conditions. It refuses the request as
+	// the delivery would, or answers with the delivery's plan and storage changes. The fencing token
+	// is not checked. With staged, the staged image checks the config. If no image is staged, the
+	// response names the config that would become the pending config. Without staged, the staged
+	// image checks the config too. The response then names its slot as the delivery would write it,
+	// or the pending config the delivery would replace.
 	DryRun bool `protobuf:"varint,10,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
-	// Whether chalkd drops the node's pending config, which staged without an image staged keeps.
-	// It goes with staged alone, without config. The response names the config dropped.
+	// Whether chalkd drops the node's pending config, which a request with staged stores when no
+	// image is staged. Requires staged and no config. The response names the config that was dropped.
 	DiscardPending bool `protobuf:"varint,11,opt,name=discard_pending,json=discardPending,proto3" json:"discard_pending,omitempty"`
-	// For a config delivery to the running image, ignore failed runtime readiness probes: an
-	// ignored readiness failure is a warning, and its effect continues. Validation, prerequisite
-	// actions and the trial's confirmation still apply, and a later rollback runs its readiness
-	// probes as usual.
+	// For a config delivery to the running image: treat a failed runtime readiness probe as a warning
+	// and continue its effect. Validation, prerequisite actions and the trial's confirmation still
+	// apply. A later rollback runs its readiness probes as usual.
 	IgnoreReadiness bool `protobuf:"varint,12,opt,name=ignore_readiness,json=ignoreReadiness,proto3" json:"ignore_readiness,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -3255,11 +3269,11 @@ func (x *ApplyConfigRequest) GetIgnoreReadiness() bool {
 // The request of GetConfig.
 type GetConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the response holds the staged image's config instead of the running one's; without
-	// an image staged, the node's pending config.
+	// Return the staged image's config instead of the running one's. If no image is staged, return
+	// the node's pending config.
 	Staged bool `protobuf:"varint,1,opt,name=staged,proto3" json:"staged,omitempty"`
-	// Whether the response holds the running image's previous config, which RollbackConfig delivers
-	// again, instead of the one it runs. Not together with staged.
+	// Return the running image's previous config, the one RollbackConfig delivers again, instead of
+	// the current one. Cannot be combined with staged.
 	Previous      bool `protobuf:"varint,2,opt,name=previous,proto3" json:"previous,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3309,15 +3323,14 @@ func (x *GetConfigRequest) GetPrevious() bool {
 	return false
 }
 
-// The response of GetConfig: the config one slot keeps.
+// The response of GetConfig: the config of one slot.
 type GetConfigResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The slot's documents as delivered, one JSON document each separated by ---, as
-	// ApplyConfigRequest.config holds them. The values of Secrets and of the Secret objects a
-	// document embeds are replaced by the lower-case hex SHA-256 of
-	// the value. config_version is the hash of these documents.
+	// The slot's documents as delivered, each one JSON document, separated by --- as in
+	// ApplyConfigRequest.config. The values of Secrets, and of Secret objects embedded in a document,
+	// are replaced by their lower-case hex SHA-256. config_version is the hash of these documents.
 	Documents string `protobuf:"bytes,1,opt,name=documents,proto3" json:"documents,omitempty"`
-	// The slot's version, as StatusResponse.config_version gives it.
+	// The slot's version, in the form of StatusResponse.config_version.
 	Version       string `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3372,23 +3385,24 @@ type ApplyConfigResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Storage changes that were applied; for a dry run, those the delivery would apply.
 	Changes []*StorageChange `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
-	// Units the delivery restarted, as the image's effects say.
+	// Units the delivery restarted because of the image's effects.
 	RestartedUnits []string `protobuf:"bytes,2,rep,name=restarted_units,json=restartedUnits,proto3" json:"restarted_units,omitempty"`
-	// Why an effect ran with an unevaluated rule or a forced readiness failure,
-	// without the values the rule or probe read.
+	// Warnings about effects that ran although their rule could not be evaluated, or although their
+	// readiness probe failed and was ignored. They do not contain the values the rule or probe read.
 	Warnings []string `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	// For a dry run, what the delivery would do; unset otherwise.
 	Plan *Plan `protobuf:"bytes,4,opt,name=plan,proto3" json:"plan,omitempty"`
-	// The node's pending config: the config a request with staged keeps, or for a dry run would
-	// keep, on a node without an image staged; for discard_pending, the config dropped, unset when
-	// the node held none. For config to the running image on a node without an image staged that
-	// holds a pending config, the config that replaced it, or without since the one a dry run or a
-	// trial's confirmation would replace it with. Unset for other requests.
+	// The node's pending config. If a request with staged finds no staged image, this is the config
+	// that is now pending, or for a dry run would be. For discard_pending it is the config that was
+	// dropped, or unset when the node held none. For config to the running image, when no image is
+	// staged and the node holds a pending config, it is the config that replaced it. A dry run or a
+	// trial returns the config that would replace it, without since. Unset for other requests.
 	Pending *PendingConfig `protobuf:"bytes,5,opt,name=pending,proto3" json:"pending,omitempty"`
-	// For config to the running image while an image other than the known-good one is staged in
-	// the inactive slot: that image's config slot, which its checker passed, as the delivery wrote
-	// it, as a dry run would write it, or as a trial's confirmation writes it. The storage changes
-	// its config makes on top of the running image's are among changes. Unset otherwise.
+	// The staged image's config slot, for config delivered to the running image while an image other
+	// than the known-good one is staged in the inactive slot. That image's checker has accepted the
+	// config. This is the slot as the delivery wrote it, as a dry run would write it, or as a trial's
+	// confirmation will write it. Storage changes the staged image's config makes beyond the running
+	// image's are included in changes. Unset otherwise.
 	Staged        *StagedSlot `protobuf:"bytes,6,opt,name=staged,proto3" json:"staged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3466,12 +3480,12 @@ func (x *ApplyConfigResponse) GetStaged() *StagedSlot {
 	return nil
 }
 
-// The config slot of the image staged in the inactive slot, as config delivered to the running
-// image writes it.
+// The config slot of the image staged in the inactive slot, as written by a delivery of config to
+// the running image.
 type StagedSlot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version of the config the slot holds once written, as
-	// StatusResponse.staged_config_version gives it.
+	// The version of the config the slot holds once written, in the form of
+	// StatusResponse.staged_config_version.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	// The version of the config the slot held before; empty when it held none.
 	Replaces      string `protobuf:"bytes,2,opt,name=replaces,proto3" json:"replaces,omitempty"`
@@ -3523,11 +3537,11 @@ func (x *StagedSlot) GetReplaces() string {
 	return ""
 }
 
-// Config a node holds for its next upgrade, kept unchecked until that upgrade checks it against
+// Config a node holds for its next upgrade. It is unchecked until that upgrade checks it against
 // the image it installs.
 type PendingConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The config's version, as StatusResponse.config_version gives the running one's.
+	// The config's version, in the form of StatusResponse.config_version.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	// When the node stored it; unset for a dry run, which stores nothing.
 	Since         *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
@@ -3582,18 +3596,18 @@ func (x *PendingConfig) GetSince() *timestamppb.Timestamp {
 // What a delivery would do, as a dry run plans it before anything changes.
 type Plan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version of the config the delivery would run, as StatusResponse.config_version gives it;
+	// The version of the config the delivery would run, in the form of StatusResponse.config_version;
 	// empty for a request without config.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	// The version of the config the delivery would replace; empty for a request without config or
-	// a node without one.
+	// The version of the config the delivery would replace; empty for a request without config or a
+	// node without one.
 	Replaces string `protobuf:"bytes,2,opt,name=replaces,proto3" json:"replaces,omitempty"`
-	// Names of the image's outputs whose rendered files, or the Secrets their documents reference,
-	// would change, sorted.
+	// Names of the image's outputs that would change, sorted. An output changes when its rendered
+	// files change, or a Secret its documents reference.
 	Outputs []string `protobuf:"bytes,3,rep,name=outputs,proto3" json:"outputs,omitempty"`
-	// The effects the delivery would take, by name. An effect whose rule compares the node's facts
-	// after the delivery with those before it is planned with the facts as they are, which the
-	// delivery has not changed yet.
+	// The effects the delivery would take, by name. Some effects have a rule that compares the node's
+	// facts before and after the delivery. Those are planned with the current facts, because the
+	// delivery has not changed them yet.
 	Effects []*PlannedEffect `protobuf:"bytes,4,rep,name=effects,proto3" json:"effects,omitempty"`
 	// One entry per unit, combining the actions of all due effects in its batch.
 	Units         []*PlannedUnit `protobuf:"bytes,5,rep,name=units,proto3" json:"units,omitempty"`
@@ -3666,8 +3680,8 @@ func (x *Plan) GetUnits() []*PlannedUnit {
 	return nil
 }
 
-// How the node would act on a unit if its prerequisites pass. The node checks
-// the unit's state at execution time. A failed unit is reset and restarted.
+// How the node would act on a unit if its prerequisites pass. The node checks the unit's state at
+// execution time. A failed unit is reset and restarted.
 type PlannedUnit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The systemd unit name.
@@ -3743,7 +3757,7 @@ func (x *PlannedUnit) GetEffects() []string {
 // An effect a delivery would take.
 type PlannedEffect struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name of the effect, as the image declares it.
+	// Name of the effect, from the image's declaration.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// What fires it: "output <name>", "kind <name>" or "rule".
 	FiredBy []string `protobuf:"bytes,2,rep,name=fired_by,json=firedBy,proto3" json:"fired_by,omitempty"`
@@ -3918,11 +3932,11 @@ type ResetVolumeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of the volume to reset.
 	Volume string `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
-	// Recovery key or password enrolled on the volume when it is encrypted; required then, unless
-	// the node's fallback is none.
+	// Recovery key or password enrolled on the volume if it is encrypted. Required then, unless the
+	// node's fallback is none.
 	FallbackSecret string `protobuf:"bytes,2,opt,name=fallback_secret,json=fallbackSecret,proto3" json:"fallback_secret,omitempty"`
-	// The node's config, as ApplyConfigRequest.config holds it, checked against the running
-	// image's schemas; the volume is created as it defines. Required.
+	// The node's config, in the form of ApplyConfigRequest.config, checked against the running
+	// image's schemas. The volume is created as this config defines it. Required.
 	Config        string `protobuf:"bytes,3,opt,name=config,proto3" json:"config,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3979,7 +3993,7 @@ func (x *ResetVolumeRequest) GetConfig() string {
 	return ""
 }
 
-// The response of ResetVolume, once the volume is created again.
+// The response of ResetVolume, sent once the volume has been created again.
 type ResetVolumeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -4019,10 +4033,10 @@ func (*ResetVolumeResponse) Descriptor() ([]byte, []int) {
 // The request of RollbackConfig.
 type RollbackConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version of the previous config to deliver again, as
-	// StatusResponse.previous_config_version gives it, or during a trial its
-	// ConfigTrial.previous_version. The node refuses another with FAILED_PRECONDITION, so a request
-	// sent twice rolls back once. Required.
+	// The version of the previous config to deliver again, from
+	// StatusResponse.previous_config_version, or during a trial from ConfigTrial.previous_version.
+	// The node refuses any other version with FAILED_PRECONDITION, so a request sent twice rolls back
+	// once. Required.
 	Version       string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4065,16 +4079,16 @@ func (x *RollbackConfigRequest) GetVersion() string {
 	return ""
 }
 
-// The response of RollbackConfig: what delivering the previous config changed, as
-// ApplyConfigResponse says it.
+// The response of RollbackConfig: what delivering the previous config changed, in the terms of
+// ApplyConfigResponse.
 type RollbackConfigResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Storage changes that were applied.
 	Changes []*StorageChange `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
-	// Units the delivery restarted, as the image's effects say.
+	// Units the delivery restarted because of the image's effects.
 	RestartedUnits []string `protobuf:"bytes,2,rep,name=restarted_units,json=restartedUnits,proto3" json:"restarted_units,omitempty"`
-	// Why the rule of an effect could not be evaluated, without the values it read; the delivery
-	// took the effect all the same.
+	// Why the rule of an effect could not be evaluated, without the values it read. The delivery ran
+	// the effect anyway.
 	Warnings      []string `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4134,11 +4148,11 @@ func (x *RollbackConfigResponse) GetWarnings() []string {
 // The request of RollbackImage.
 type RollbackImageRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The verity root hash of the previous image's store, as BootStatus.previous gives it. The node
-	// refuses another, and answers already_installed while it runs the image and already_staged
-	// while the image boots next, so a request sent twice rolls back once. Required.
+	// The verity root hash of the previous image's store, from BootStatus.previous. The node refuses
+	// any other. It answers already_installed while it runs the image and already_staged while the
+	// image boots next, so a request sent twice rolls back once. Required.
 	RootHash []byte `protobuf:"bytes,1,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
-	// Whether the node reboots into the image once it boots next.
+	// Whether the node then reboots into the image.
 	Reboot        bool `protobuf:"varint,2,opt,name=reboot,proto3" json:"reboot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4193,11 +4207,12 @@ type RollbackImageResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether the node runs the image already, so nothing changed.
 	AlreadyInstalled bool `protobuf:"varint,1,opt,name=already_installed,json=alreadyInstalled,proto3" json:"already_installed,omitempty"`
-	// The file name of the UKI that boots the image next, with its tries while it has them.
+	// The file name of the UKI that boots the image next, including its tries if it has any.
 	Entry string `protobuf:"bytes,2,opt,name=entry,proto3" json:"entry,omitempty"`
 	// Whether the node reboots into the image.
 	Rebooting bool `protobuf:"varint,3,opt,name=rebooting,proto3" json:"rebooting,omitempty"`
-	// Whether the image boots next already, from entry, as a rollback without a reboot left it.
+	// Whether the image was already set to boot next, from entry, by an earlier rollback without a
+	// reboot.
 	AlreadyStaged bool `protobuf:"varint,4,opt,name=already_staged,json=alreadyStaged,proto3" json:"already_staged,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4264,8 +4279,8 @@ func (x *RollbackImageResponse) GetAlreadyStaged() bool {
 // The request of ActivateImage.
 type ActivateImageRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The verity root hash of the staged image's store, as BootStatus.staged gives it. The node
-	// refuses another. Required.
+	// The verity root hash of the staged image's store, from BootStatus.staged. The node refuses any
+	// other. Required.
 	RootHash      []byte `protobuf:"bytes,1,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4311,9 +4326,9 @@ func (x *ActivateImageRequest) GetRootHash() []byte {
 // The response of ActivateImage.
 type ActivateImageResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The file name of the UKI that boots the image next, with its tries.
+	// The file name of the UKI that boots the image next, including its tries.
 	Entry string `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
-	// Whether the image boots next already, from entry, so nothing changed.
+	// Whether the image was already set to boot next, from entry, so nothing changed.
 	AlreadyActive bool `protobuf:"varint,2,opt,name=already_active,json=alreadyActive,proto3" json:"already_active,omitempty"`
 	// Whether the node runs the image already, so nothing changed.
 	AlreadyInstalled bool `protobuf:"varint,3,opt,name=already_installed,json=alreadyInstalled,proto3" json:"already_installed,omitempty"`
@@ -4375,7 +4390,7 @@ func (x *ActivateImageResponse) GetAlreadyInstalled() bool {
 // The request of DeactivateImage.
 type DeactivateImageRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The verity root hash of the staged image's store, which must be the one in the inactive slot.
+	// The verity root hash of the staged image's store. It must match the image in the inactive slot.
 	// Required.
 	RootHash      []byte `protobuf:"bytes,1,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -4422,7 +4437,7 @@ func (x *DeactivateImageRequest) GetRootHash() []byte {
 // The response of DeactivateImage.
 type DeactivateImageResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the staged image did not boot next already, so nothing changed.
+	// Whether the staged image was not set to boot next in the first place, so nothing changed.
 	AlreadyInactive bool `protobuf:"varint,1,opt,name=already_inactive,json=alreadyInactive,proto3" json:"already_inactive,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -4468,7 +4483,7 @@ func (x *DeactivateImageResponse) GetAlreadyInactive() bool {
 // The request of ConfirmConfig.
 type ConfirmConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version of the config on trial, as ConfigTrial.version gives it. Required.
+	// The version of the config on trial, from ConfigTrial.version. Required.
 	Version       string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4514,9 +4529,9 @@ func (x *ConfirmConfigRequest) GetVersion() string {
 // The response of ConfirmConfig, once the trial ended.
 type ConfirmConfigResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What the confirmation could not write of what the trial's delivery held back: the config slot
-	// of the staged image or the pending config, and why. The trial ended all the same, and the
-	// config delivered again writes it.
+	// What the confirmation could not write, and why: the staged image's config slot or the pending
+	// config, which the trial's delivery held back. The trial has ended regardless. Delivering the
+	// config again writes it.
 	Warnings      []string `protobuf:"bytes,1,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4562,9 +4577,9 @@ func (x *ConfirmConfigResponse) GetWarnings() []string {
 // The request of Status.
 type StatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether to check the health of the boot the node runs and report it in BootStatus.health. The
-	// node runs the checks a boot's health check runs, the image's flavor included, which may take
-	// a few seconds; a client that waits for a node it rebooted asks for it.
+	// Whether to check the health of the current boot and report it in BootStatus.health. The node
+	// runs the same checks as a boot's health check, including the flavor's, which may take a few
+	// seconds. A client uses this to wait for a node it rebooted.
 	CheckHealth   bool `protobuf:"varint,1,opt,name=check_health,json=checkHealth,proto3" json:"check_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4616,47 +4631,47 @@ type StatusResponse struct {
 	Volumes []*VolumeStatus `protobuf:"bytes,2,rep,name=volumes,proto3" json:"volumes,omitempty"`
 	// Names of the systemd units that failed.
 	FailedUnits []string `protobuf:"bytes,3,rep,name=failed_units,json=failedUnits,proto3" json:"failed_units,omitempty"`
-	// Every certificate the node holds or issues, with its expiry and what needs doing about it.
+	// Every certificate the node holds or issues with, its expiry and any action it needs.
 	Certificates []*CertificateStatus `protobuf:"bytes,4,rep,name=certificates,proto3" json:"certificates,omitempty"`
 	// How the node keeps its clock.
 	Time *TimeStatus `protobuf:"bytes,5,opt,name=time,proto3" json:"time,omitempty"`
 	// What the node trusts and issues with, by fingerprint.
 	Trust []*TrustStatus `protobuf:"bytes,6,rep,name=trust,proto3" json:"trust,omitempty"`
-	// The image the node booted, and what upgrades installed beside it.
+	// The image the node booted, and the images upgrades installed beside it.
 	Boot *BootStatus `protobuf:"bytes,7,opt,name=boot,proto3" json:"boot,omitempty"`
 	// The platform the running image was built for.
 	Platform string `protobuf:"bytes,8,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The version of the config stored in the running image's slot: SHA-256, in lower-case hex, of
-	// the documents GetConfigResponse.documents holds, in canonical JSON, ordered by apiVersion, kind
+	// The version of the config stored in the running image's slot. It is the lower-case hex SHA-256
+	// of the documents in GetConfigResponse.documents, in canonical JSON, ordered by apiVersion, kind
 	// and name. Empty on a node that runs no config.
 	ConfigVersion string `protobuf:"bytes,9,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
-	// The version of the config kept for the image in the inactive slot, BootStatus.staged, as
-	// config_version gives the running one's; empty without a staged image or config for it.
+	// The version of the config kept for the image in the inactive slot, BootStatus.staged, in the
+	// form of config_version. Empty without a staged image or config for it.
 	StagedConfigVersion string `protobuf:"bytes,10,opt,name=staged_config_version,json=stagedConfigVersion,proto3" json:"staged_config_version,omitempty"`
 	// The image's outputs, by name.
 	Outputs []*OutputStatus `protobuf:"bytes,11,rep,name=outputs,proto3" json:"outputs,omitempty"`
-	// The version of the running image's previous config, which RollbackConfig delivers again, as
-	// config_version gives the running one's; empty while the node keeps none, as after an install
-	// or an upgrade.
+	// The version of the running image's previous config, which RollbackConfig delivers again, in the
+	// form of config_version. Empty while the node keeps none, for example after an install or an
+	// upgrade.
 	PreviousConfigVersion string `protobuf:"bytes,12,opt,name=previous_config_version,json=previousConfigVersion,proto3" json:"previous_config_version,omitempty"`
-	// The config on trial, while one is; unset otherwise.
+	// The config on trial; unset when there is none.
 	Trial *ConfigTrial `protobuf:"bytes,13,opt,name=trial,proto3" json:"trial,omitempty"`
-	// Why the record of a config's trial cannot be read, while it cannot; trial is unset then. The
-	// node refuses every other change until RollbackConfig rolls the config back, which removes the
-	// record. Empty otherwise.
+	// Why the trial's record cannot be read; empty when there is no such problem. When it is set,
+	// trial is unset. The node then refuses every other change until RollbackConfig rolls the config
+	// back, which removes the record.
 	TrialError string `protobuf:"bytes,14,opt,name=trial_error,json=trialError,proto3" json:"trial_error,omitempty"`
-	// The config the node holds pending for its next upgrade, unchecked; unset without one.
+	// The unchecked config the node holds for its next upgrade; unset without one.
 	PendingConfig *PendingConfig `protobuf:"bytes,15,opt,name=pending_config,json=pendingConfig,proto3" json:"pending_config,omitempty"`
 	// Progress of live activation for the running image. Older nodes omit this field.
 	ConfigActivation *ConfigActivation `protobuf:"bytes,16,opt,name=config_activation,json=configActivation,proto3" json:"config_activation,omitempty"`
-	// The sections of the status the node could not read, each with why: their fields are left
-	// empty, and the other sections answer all the same. Empty while every section was read.
+	// The sections of the status the node could not read, each with the reason. Their fields are left
+	// empty; the other sections are complete. Empty when every section was read.
 	Errors []*SectionError `protobuf:"bytes,17,rep,name=errors,proto3" json:"errors,omitempty"`
 	// The newest fence the node accepted; unset until the first.
 	Fence *Fence `protobuf:"bytes,18,opt,name=fence,proto3" json:"fence,omitempty"`
 	// The materials the node holds; unset when it holds none.
 	Materials *MaterialsStatus `protobuf:"bytes,19,opt,name=materials,proto3" json:"materials,omitempty"`
-	// What the node trusts and refuses; unset on an installer and on a node of no cluster.
+	// What the node trusts and refuses; unset on an installer and on a node without a cluster.
 	TrustState    *TrustState `protobuf:"bytes,20,opt,name=trust_state,json=trustState,proto3" json:"trust_state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4832,31 +4847,31 @@ func (x *StatusResponse) GetTrustState() *TrustState {
 	return nil
 }
 
-// A config on trial, which the node rolls back by itself at the deadline unless ConfirmConfig
-// confirms it first.
+// A config on trial. The node rolls it back by itself at the deadline unless ConfirmConfig confirms
+// it first.
 type ConfigTrial struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The version of the config on trial, as StatusResponse.config_version gives it.
+	// The version of the config on trial, in the form of StatusResponse.config_version.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	// The version of the config the node ran before, which the rollback delivers again.
 	PreviousVersion string `protobuf:"bytes,2,opt,name=previous_version,json=previousVersion,proto3" json:"previous_version,omitempty"`
 	// When the node rolls the config back, unless it is confirmed first.
 	Deadline *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=deadline,proto3" json:"deadline,omitempty"`
-	// Why the last attempt to roll the config back failed, which the node tries again each minute:
-	// the rollback at the deadline, or a delivery of previous_version, which the node runs already,
-	// that finishes a rollback or a trial whose delivery failed before it wrote the config. It also
-	// holds why the node could not read the trial's config slot at the deadline, which it tries again
-	// as well. Empty while none failed. While it is set, ConfirmConfig still confirms the config and
-	// stops the retries, unless rollback_changed is set.
+	// Why the last attempt to roll the config back failed; empty if none failed. The node tries again
+	// every minute. The attempt is either the rollback at the deadline or a delivery of
+	// previous_version while the node already runs it. Such a delivery finishes a rollback, or a
+	// trial whose delivery failed before it wrote the config. error is also set when the node could
+	// not read the trial's config slot at the deadline. While error is set, ConfirmConfig still
+	// confirms the config and stops the retries, unless rollback_changed is set.
 	Error string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	// The units the trial's health check leaves out besides those the image ignores, as
-	// ApplyConfigRequest.ignore_units named them.
+	// The units from ApplyConfigRequest.ignore_units, which the trial's health check skips in
+	// addition to those the image ignores.
 	IgnoreUnits []string `protobuf:"bytes,5,rep,name=ignore_units,json=ignoreUnits,proto3" json:"ignore_units,omitempty"`
-	// Whether an attempt to roll the config back failed after it changed the node, as when a
-	// rollback at the deadline wrote the config and a restart failed after. A failed delivery of
-	// previous_version that finishes a rollback sets it too. ConfirmConfig refuses then; the node
-	// keeps trying to finish the rollback each minute, and RollbackConfig to previous_version
-	// finishes it at once.
+	// Whether an attempt to roll the config back failed after it changed the node, for example
+	// because the rollback at the deadline wrote the config and then a restart failed. A failed
+	// delivery of previous_version that finishes a rollback sets it too. ConfirmConfig then refuses.
+	// The node keeps trying to finish the rollback every minute, and RollbackConfig to
+	// previous_version finishes it at once.
 	RollbackChanged bool `protobuf:"varint,6,opt,name=rollback_changed,json=rollbackChanged,proto3" json:"rollback_changed,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -4937,13 +4952,13 @@ func (x *ConfigTrial) GetRollbackChanged() bool {
 // The state of one output of the running image.
 type OutputStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The output's name, as the image declares it.
+	// The output's name, from the image's declaration.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The SHA-256 of the names and contents of the files the node serves, in lower-case hex; empty
-	// while it serves none, as after a render that failed at boot.
+	// The lower-case hex SHA-256 of the names and contents of the files the node serves. Empty while
+	// it serves none, for example after a render that failed at boot.
 	Hash string `protobuf:"bytes,2,opt,name=hash,proto3" json:"hash,omitempty"`
 	// Why the output's last render or check failed, at a delivery or at boot; empty once one passed.
-	// What the program wrote to standard error is in the node's journal alone.
+	// What the program wrote to standard error is only in the node's journal.
 	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5005,47 +5020,48 @@ type BootStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The image the node runs.
 	Running *BootImage `protobuf:"bytes,1,opt,name=running,proto3" json:"running,omitempty"`
-	// File name of the UKI the node booted, in the ESP's /EFI/Linux, with its tries counter while
-	// it has one.
+	// File name of the UKI the node booted, in the ESP's /EFI/Linux. It includes the tries counter
+	// while there is one.
 	Entry string `protobuf:"bytes,2,opt,name=entry,proto3" json:"entry,omitempty"`
-	// Whether the boot was found healthy and marked good, or not counted by the boot loader at
-	// all; false while the boot loader counts the boot's tries.
+	// Whether the boot was found healthy and marked good, or was never counted by the boot loader.
+	// False while the boot loader counts the boot's tries.
 	Blessed bool `protobuf:"varint,3,opt,name=blessed,proto3" json:"blessed,omitempty"`
-	// The image in the inactive slot that an upgrade staged, or that an upgrade or a rollback made
-	// boot next, as staged_state tells; unset without one.
+	// The image in the inactive slot that an upgrade staged, or that an upgrade or a rollback set to
+	// boot next. staged_state says which. Unset without one.
 	Staged *BootImage `protobuf:"bytes,4,opt,name=staged,proto3" json:"staged,omitempty"`
-	// The image whose boots used up their tries without being found healthy, from which the node
-	// fell back; unset without one. The failed UKI stays until the next upgrade.
+	// The image whose boots used up their tries without being found healthy, so the node fell back
+	// from it. Unset without one. Its UKI stays until the next upgrade.
 	Failed *BootImage `protobuf:"bytes,5,opt,name=failed,proto3" json:"failed,omitempty"`
-	// The last lines chalkd and the health check logged during the failed image's last boot, as
-	// the check recorded them on VAR; empty without that record.
+	// The last lines chalkd and the health check logged during the failed image's last boot. The
+	// check recorded them on VAR. Empty without that record.
 	Journal []string `protobuf:"bytes,6,rep,name=journal,proto3" json:"journal,omitempty"`
-	// Why the boot could not be read; empty when it was. The running image's root hash is set when
-	// the kernel command line could be read.
+	// Why the boot could not be read; empty when it was. The running image's root hash is still set
+	// if the kernel command line could be read.
 	Error string `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
 	// The image RollbackImage boots: the one an upgrade replaced, whose UKI is on the ESP and whose
-	// config slot STATE keeps; unset without one, as after an install, while another image is
-	// staged, or after a fallback.
+	// config slot is on STATE. Unset without one, for example after an install, while another image
+	// is staged, or after a fallback.
 	Previous *BootImage `protobuf:"bytes,8,opt,name=previous,proto3" json:"previous,omitempty"`
-	// The image the last RollbackImage rolled back to, while the node runs it or boots it next; unset
+	// The image the last RollbackImage rolled back to, while the node runs it or boots it next. Unset
 	// otherwise, and once an upgrade replaced it. A client that rolls back several nodes to one image
-	// knows by it which of them a rollback got there already.
+	// can tell from it which nodes a rollback has already brought there.
 	Rollback *BootImage `protobuf:"bytes,9,opt,name=rollback,proto3" json:"rollback,omitempty"`
-	// Whether the image staged boots next; unspecified without one.
+	// Whether the staged image boots next; unspecified without one.
 	StagedState SlotState `protobuf:"varint,10,opt,name=staged_state,json=stagedState,proto3,enum=chalkos.node.v1.SlotState" json:"staged_state,omitempty"`
-	// The ID of the boot the node runs, as the kernel's random boot_id gives it, another for each
-	// boot: a client that rebooted the node tells the new boot from the one before by it, also when
-	// both run one image. Empty when it could not be read.
+	// The ID of the current boot, from the kernel's random boot_id. It differs for each boot, so a
+	// client that rebooted the node can recognise the new boot even when both run the same image.
+	// Empty when it could not be read.
 	BootId string `protobuf:"bytes,11,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
-	// The health of the boot the node runs, as the health check of a boot finds the node now; unset
-	// unless the request asked for it. blessed tells of the boot entry, which stays blessed across
-	// boots and is not counted again; this tells of the boot itself, also of an uncounted one.
+	// The health of the current boot, as the health check of a boot finds the node now. Unset unless
+	// the request asked for it. It differs from blessed, which is about the boot entry: an entry
+	// stays blessed across boots and is not counted again. health is about this boot, even an
+	// uncounted one.
 	Health *BootHealth `protobuf:"bytes,12,opt,name=health,proto3" json:"health,omitempty"`
-	// Whether the image staged is the node's known-good image: active and uncounted, as a rollback
-	// from a boot that was not found healthy stages it, while the boot the node runs is counted.
-	// Until that boot is found healthy the node falls back to that image, which keeps the config it
-	// last ran: a delivery leaves its config slot as it is, and config apply --staged refuses other
-	// config for it. False without an image staged.
+	// Whether the staged image is the node's known-good image; false without a staged image. This
+	// happens when a rollback stages an image, active and uncounted, during a boot that was not found
+	// healthy and is still counted. Until that boot is found healthy, the node falls back to the
+	// known-good image. The image keeps the config it last ran. A delivery does not change its config
+	// slot, and config apply --staged refuses other config for it.
 	StagedKnownGood bool `protobuf:"varint,13,opt,name=staged_known_good,json=stagedKnownGood,proto3" json:"staged_known_good,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -5175,17 +5191,18 @@ func (x *BootStatus) GetStagedKnownGood() bool {
 // The health of the boot a node runs.
 type BootHealth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the node passes the checks of a boot's health check: chalkd serves, and the check of
-	// the image's flavor decides where it has one, or else the config was applied and no unit of
-	// the boot failed, besides those the image ignores.
+	// Whether the node passes a boot's health check. chalkd must serve. If the image's flavor has its
+	// own check, that check decides the rest. Otherwise the config must be applied, and no unit of
+	// the boot may have failed except those the image ignores.
 	Healthy bool `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	// Why the node is not healthy; empty when it is.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	// Whether the boot has settled: systemd finished starting it, the system running or degraded,
-	// and the image's health timeout, the time a counted boot has to become healthy, passed since.
-	// Until then the image's flavor may still be starting; a boot that is not healthy once it
-	// settled is likely to stay so, and a client stops waiting for it once it stays unhealthy for a
-	// while, as a single check of the flavor's services may fail on a healthy node.
+	// Whether the boot has settled. That means systemd has finished starting (running or degraded)
+	// and the image's health timeout has passed since. The health timeout is the time a counted boot
+	// has to become healthy. Before the boot settles, the image's flavor may still be starting. A
+	// boot that is unhealthy after it settled is likely to stay so. A client should stop waiting only
+	// once the boot stays unhealthy for a while, because a single check of the flavor's services may
+	// fail on a healthy node.
 	Settled       bool `protobuf:"varint,3,opt,name=settled,proto3" json:"settled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5242,20 +5259,20 @@ func (x *BootHealth) GetSettled() bool {
 	return false
 }
 
-// An image a UKI on the ESP boots.
+// An image that a UKI on the ESP boots.
 type BootImage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The verity root hash of the image's store, from the usrhash= of the UKI or, for the running
-	// image, of the kernel command line; it identifies the image.
+	// The verity root hash of the image's store, which identifies the image. It comes from usrhash=
+	// in the UKI or, for the running image, on the kernel command line.
 	RootHash []byte `protobuf:"bytes,1,opt,name=root_hash,json=rootHash,proto3" json:"root_hash,omitempty"`
-	// The generation of the UKI's boot entry, from its file name, <image ID>_<generation>.efi;
-	// systemd-boot boots the highest first. Zero when the name gives none or the entry is unknown.
+	// The generation of the UKI's boot entry, from its file name, <image ID>_<generation>.efi.
+	// systemd-boot boots the highest first. Zero when the name has none or the entry is unknown.
 	Generation uint64 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
-	// The git revision the image was built from, as the node's record of the images it installed
-	// names it; empty when it does not know it.
+	// The git revision the image was built from, according to the node's record of the images it
+	// installed; empty when unknown.
 	Revision string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The git tag the image was built from, as the node's record of the images it installed names
-	// it; empty when it does not know it.
+	// The git tag the image was built from, according to the node's record of the images it
+	// installed; empty when unknown.
 	Tag           string `protobuf:"bytes,4,opt,name=tag,proto3" json:"tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5322,15 +5339,15 @@ func (x *BootImage) GetTag() string {
 // What the node trusts of one kind, and what it issues with.
 type TrustStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What is trusted: "cluster CA" on every node and "node issuer" on a node of a cluster; a
-	// flavor adds what it trusts, such as a CA its images declare.
+	// What is trusted: "cluster CA" on every node and "node issuer" on a node of a cluster. A flavor
+	// adds what it trusts, such as a CA its images declare.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public
-	// keys in DER, and of encryption keys hashed apart from both. The one that issues or signs
-	// comes first.
+	// The SHA-256 fingerprints of what is trusted, in lower-case hex. Certificates and public keys
+	// are hashed in DER. Encryption keys are hashed in their own way, separate from both. The one
+	// that issues or signs comes first.
 	Fingerprints []string `protobuf:"bytes,2,rep,name=fingerprints,proto3" json:"fingerprints,omitempty"`
-	// The fingerprint of the value the node issues, signs or encrypts with; empty where it does
-	// none of these.
+	// The fingerprint of the value the node issues, signs or encrypts with; empty if it does none of
+	// these.
 	Issuing       string `protobuf:"bytes,3,opt,name=issuing,proto3" json:"issuing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5391,25 +5408,25 @@ func (x *TrustStatus) GetIssuing() string {
 type CertificateStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// What the certificate is: "node" and "cluster CA" on every node, "node issuer" on a node that
-	// issues node certificates; a flavor adds its own, such as a leaf its images declare.
+	// issues node certificates. A flavor adds its own, such as a leaf its images declare.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When the certificate expires; unset when the expiry is unknown.
 	NotAfter *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
-	// Why a renewal fails, such as "renewal failing: <reason>; expires <date>", or a warning, such
-	// as "less than a third of its lifetime remains" or "the node certificate expires on <date>;
-	// this image cannot renew it on its own; run chalkctl node renew <node>"; empty when there is
-	// nothing to do. A command it advises names the node, or says <node> when the node cannot tell
-	// its name.
+	// Why a renewal fails, or a warning; empty when there is nothing to do. Examples are "renewal
+	// failing: <reason>; expires <date>", "less than a third of its lifetime remains" and "the node
+	// certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew
+	// <node>". A command in the text names the node, or says <node> when the node cannot tell its own
+	// name.
 	Problem string `protobuf:"bytes,3,opt,name=problem,proto3" json:"problem,omitempty"`
 	// The SHA-256 fingerprint of the certificate, in lower-case hex.
 	Fingerprint string `protobuf:"bytes,4,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
-	// The SHA-256 fingerprint of the certificate that issued it, in lower-case hex; empty when the
-	// node does not hold that one.
+	// The SHA-256 fingerprint of the issuer's certificate, in lower-case hex; empty when the node
+	// does not hold it.
 	Issuer string `protobuf:"bytes,5,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	// When the certificate starts to be valid; unset when unknown.
 	NotBefore *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
-	// When the certificate was issued, NotBefore plus the hour every chalkos issuer backdates it by;
-	// unset when unknown.
+	// When the certificate was issued; unset when unknown. This is NotBefore plus one hour, because
+	// every chalkos issuer backdates certificates by an hour.
 	IssuedAt      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5494,7 +5511,7 @@ func (x *CertificateStatus) GetIssuedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// How the node keeps its clock, as chrony reports it.
+// How the node keeps its clock, from chrony.
 type TimeStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether chrony synchronises the clock with a server.
@@ -5505,8 +5522,8 @@ type TimeStatus struct {
 	OffsetSeconds float64 `protobuf:"fixed64,3,opt,name=offset_seconds,json=offsetSeconds,proto3" json:"offset_seconds,omitempty"`
 	// Why chrony's state could not be read; empty when it was.
 	Error string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	// Whether the node keeps its host's clock and sets none, as on the container platform: chrony's
-	// state is not read, and the other fields are unset.
+	// Whether the node uses its host's clock and does not set it, as on the container platform.
+	// chrony's state is then not read, and the other fields are unset.
 	HostClock     bool `protobuf:"varint,5,opt,name=host_clock,json=hostClock,proto3" json:"host_clock,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5647,9 +5664,9 @@ type VolumeStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The volume's name: var for VAR, or the name of its Volume document.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Name of the disk the volume is on, as DiskStatus.name gives it.
+	// Name of the disk the volume is on, from DiskStatus.name.
 	Disk string `protobuf:"bytes,2,opt,name=disk,proto3" json:"disk,omitempty"`
-	// Where the config mounts the volume; empty for a volume it leaves unmounted.
+	// Where the config mounts the volume; empty if the config does not mount it.
 	MountPoint string `protobuf:"bytes,3,opt,name=mount_point,json=mountPoint,proto3" json:"mount_point,omitempty"`
 	// Whether the volume's partition exists.
 	Present bool `protobuf:"varint,4,opt,name=present,proto3" json:"present,omitempty"`
@@ -5756,13 +5773,13 @@ type LogsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Unit whose journal to stream; empty streams the whole boot.
 	Unit string `protobuf:"bytes,1,opt,name=unit,proto3" json:"unit,omitempty"`
-	// Whether the stream goes on with new entries until the client cancels it.
+	// Whether the stream continues with new entries until the client cancels it.
 	Follow bool `protobuf:"varint,2,opt,name=follow,proto3" json:"follow,omitempty"`
-	// How many of the boot's last entries the stream starts with, as journalctl --lines takes it;
-	// zero starts with the boot's first entry.
+	// How many of the boot's last entries the stream starts with, like journalctl --lines. Zero
+	// starts with the boot's first entry.
 	Lines uint32 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
-	// Only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
-	// digits; with it, unit is ignored.
+	// Return only the lines of the hook call with this ID (CHALKOS_CALL_ID), 8 to 32 lower-case hex
+	// digits. unit is then ignored.
 	CallId        string `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5875,9 +5892,9 @@ func (x *LogsResponse) GetLine() string {
 // The request of Reboot.
 type RebootRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Reboot at once, even while a change of the node runs, such as an upgrade, a config delivery or
-	// an install, which the reboot interrupts. Without it the node waits a few seconds for the
-	// change to end and otherwise refuses the reboot with ABORTED, naming the change.
+	// Reboot at once, even if that interrupts a change of the node, such as an upgrade, a config
+	// delivery or an install. Without force, the node waits a few seconds for the change to end. If
+	// it does not end, the node refuses the reboot with ABORTED and names the change.
 	Force         bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6045,31 +6062,32 @@ func (*UpgradeRequest_Chunk) isUpgradeRequest_Message() {}
 // What an upgrade delivers: the image and, optionally, the node's config for it.
 type UpgradeHeader struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The image to install. The node refuses another ID or platform than its own, and an image that
-	// names a boot loader: an upgrade leaves the boot loader as it is.
+	// The image to install. The node refuses an image with another ID or platform than its own. It
+	// also refuses an image that names a boot loader, because an upgrade does not change the boot
+	// loader.
 	Image *ImageHeader `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
 	// Whether the node reboots into the image once it is installed.
 	Reboot bool `protobuf:"varint,2,opt,name=reboot,proto3" json:"reboot,omitempty"`
-	// The node's config for the image, as ApplyConfigRequest.config holds it. The node checks it
-	// against the image's schemas and change rules as ApplyConfig does: it refuses what the rules
-	// refuse, such as a storage change that takes a reset or a reinstall, makes the storage changes
-	// they accept, such as a new volume, at once, and keeps the config in the image's config slot.
-	// Empty takes the node's pending config, which ApplyConfigRequest.staged keeps, or without one
-	// carries the running image's config over, checked against the image the same way. Once the
-	// upgrade staged the image, and activated it unless stage_only is set, the node drops its pending
-	// config, used or not; an upgrade that fails keeps it. Only the admin role may set it.
+	// The node's config for the image, in the form of ApplyConfigRequest.config. Only the admin role
+	// may set it. The node checks it against the image's schemas and change rules as ApplyConfig
+	// does, and keeps it in the image's config slot. Storage changes the rules accept, such as a new
+	// volume, are made at once. Those they refuse, such as a change that needs a reset or a
+	// reinstall, refuse the upgrade. If empty, the image gets the node's pending config, which
+	// ApplyConfigRequest.staged stores. Without one it gets the running image's config. Either is
+	// checked against the image the same way. The node drops its pending config, used or not, once
+	// the image is staged and, unless stage_only is set, activated. An upgrade that fails keeps it.
 	Config string `protobuf:"bytes,3,opt,name=config,proto3" json:"config,omitempty"`
-	// Recovery key or password enrolled on the encrypted volumes the config adds, as
-	// ApplyConfigRequest.fallback_secret is; required when it adds one and the node's fallback is
-	// not none. Only the admin role may set it.
+	// Recovery key or password enrolled on the encrypted volumes the config adds, like
+	// ApplyConfigRequest.fallback_secret. Required when it adds one and the node's fallback is not
+	// none. Only the admin role may set it.
 	FallbackSecret string `protobuf:"bytes,4,opt,name=fallback_secret,json=fallbackSecret,proto3" json:"fallback_secret,omitempty"`
-	// Where the node takes the image's parts from. Absent, they follow the header as chunks; for
-	// an image in a registry, the node pulls them and the request carries nothing after the header.
+	// Where the node takes the image's parts from. If absent, they follow the header as chunks. For
+	// an image in a registry, the node pulls them and nothing follows the header in the request.
 	Source *ImageSource `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
-	// Whether the node stops once the image is staged: its store written, its config checked by
-	// the image's own checker and kept in its config slot, its UKI on the ESP under a name the
-	// boot loader does not boot. ActivateImage makes it boot next. An image that boots next
-	// already stays so. The node refuses it together with reboot.
+	// Whether the node stops once the image is staged. Its store is then written, its own checker has
+	// accepted its config, which is in its config slot, and its UKI is on the ESP under a name the
+	// boot loader does not boot. ActivateImage makes it boot next. If the image is already set to
+	// boot next, that does not change. Cannot be combined with reboot.
 	StageOnly     bool `protobuf:"varint,6,opt,name=stage_only,json=stageOnly,proto3" json:"stage_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6152,19 +6170,18 @@ type UpgradeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether the node runs the image already, so nothing changed.
 	AlreadyInstalled bool `protobuf:"varint,1,opt,name=already_installed,json=alreadyInstalled,proto3" json:"already_installed,omitempty"`
-	// The file name of the UKI that boots the image next, with its tries; while the image is
-	// staged alone, the name its UKI has until ActivateImage.
+	// The file name of the UKI that boots the image next, including its tries. If the image is only
+	// staged, this is the name its UKI has until ActivateImage.
 	Entry string `protobuf:"bytes,2,opt,name=entry,proto3" json:"entry,omitempty"`
 	// Whether the node reboots into the image.
 	Rebooting bool `protobuf:"varint,3,opt,name=rebooting,proto3" json:"rebooting,omitempty"`
-	// Whether the inactive slot held the image already, staged or active, as an earlier upgrade
-	// with stage_only or without a reboot left it; the image was not written again, and the config
-	// the upgrade carries, or the running image's, replaced the config kept for it.
+	// Whether the inactive slot already held the image, staged or active, because of an earlier
+	// upgrade with stage_only or without a reboot. The image was not written again. Its config was
+	// replaced by the one the upgrade carries, or by the running image's.
 	AlreadyStaged bool `protobuf:"varint,4,opt,name=already_staged,json=alreadyStaged,proto3" json:"already_staged,omitempty"`
-	// What the upgrade did with the config the node held pending as it began; unset when it held
-	// none.
+	// What the upgrade did with the config that was pending when it began; unset when there was none.
 	Pending *PendingOutcome `protobuf:"bytes,5,opt,name=pending,proto3" json:"pending,omitempty"`
-	// Whether the image boots next; false while it is staged alone, as stage_only leaves it.
+	// Whether the image boots next; false while it is only staged, as with stage_only.
 	Active        bool `protobuf:"varint,6,opt,name=active,proto3" json:"active,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6247,7 +6264,8 @@ type PendingOutcome struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The pending config's version.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	// Whether the image took it, the upgrade's config replaced it, or the node keeps it.
+	// Whether the image took the pending config, the upgrade's config replaced it, or the node keeps
+	// it.
 	Fate          PendingFate `protobuf:"varint,2,opt,name=fate,proto3,enum=chalkos.node.v1.PendingFate" json:"fate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6383,14 +6401,14 @@ func (x *DiagnosticsResponse) GetDiagnostics() []*Diagnostic {
 // A diagnostic the image declares.
 type Diagnostic struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name RunDiagnostic takes, such as "route-get".
+	// The name to pass to RunDiagnostic, such as "route-get".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// One sentence on what the diagnostic shows.
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// Its parameters: those a call must give, then the others, each in the order its command names
-	// them.
+	// Its parameters. Required ones come first, then the others, each group in the order the command
+	// uses them.
 	Parameters []*DiagnosticParameter `protobuf:"bytes,3,rep,name=parameters,proto3" json:"parameters,omitempty"`
-	// Least role that runs it: reader, operator or admin.
+	// Least role that may run it: reader, operator or admin.
 	Role string `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"`
 	// How long it may run before systemd stops it, such as "10s".
 	Timeout       string `protobuf:"bytes,5,opt,name=timeout,proto3" json:"timeout,omitempty"`
@@ -6466,16 +6484,16 @@ func (x *Diagnostic) GetTimeout() string {
 // A parameter of a diagnostic.
 type DiagnosticParameter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name the arguments of RunDiagnostic give it by.
+	// The parameter's name, used as the key in RunDiagnostic's arguments.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// What its value is: address, prefix, hostname, interface, int, enum or pattern.
+	// The type of its value: address, prefix, hostname, interface, int, enum or pattern.
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	// One sentence on the value.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// Whether a call may leave it out.
 	Optional bool `protobuf:"varint,4,opt,name=optional,proto3" json:"optional,omitempty"`
-	// The value it takes when a call leaves it out; empty when leaving it out drops the arguments
-	// of the command that name it.
+	// The value used when a call leaves the parameter out. If it is empty, the command's arguments
+	// that use the parameter are dropped.
 	DefaultValue string `protobuf:"bytes,5,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
 	// Least value of an int parameter, when it has one.
 	Min *int64 `protobuf:"varint,6,opt,name=min,proto3,oneof" json:"min,omitempty"`
@@ -6483,7 +6501,7 @@ type DiagnosticParameter struct {
 	Max *int64 `protobuf:"varint,7,opt,name=max,proto3,oneof" json:"max,omitempty"`
 	// The values of an enum parameter.
 	Values []string `protobuf:"bytes,8,rep,name=values,proto3" json:"values,omitempty"`
-	// The RE2 regular expression a pattern parameter's value matches whole.
+	// The RE2 regular expression that the whole value of a pattern parameter must match.
 	Regex         string `protobuf:"bytes,9,opt,name=regex,proto3" json:"regex,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6744,9 +6762,9 @@ type DiagnosticExit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Its exit status, while stopped is empty.
 	Code int32 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
-	// Why the command ended without exiting by itself, else empty: "timeout" once it ran longer
-	// than the diagnostic's timeout, "output-limit" once it printed more than 1 MiB, of which the
-	// stream holds the first 1 MiB, or systemd's result of its unit, such as "signal".
+	// Why the command was stopped; empty if it exited by itself. It is "timeout" if it ran longer
+	// than the diagnostic's timeout, and "output-limit" if it printed more than 1 MiB, of which the
+	// stream holds the first 1 MiB. Otherwise it is systemd's result for the unit, such as "signal".
 	Stopped       string `protobuf:"bytes,2,opt,name=stopped,proto3" json:"stopped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6796,20 +6814,20 @@ func (x *DiagnosticExit) GetStopped() string {
 	return ""
 }
 
-// The request of EnrollSecureBoot: the signed updates of db, KEK and PK, each an
-// EFI_VARIABLE_AUTHENTICATION_2 descriptor followed by EFI signature lists, as SetVariable takes
-// it without the attributes.
+// The request of EnrollSecureBoot: the signed updates of db, KEK and PK. Each is an
+// EFI_VARIABLE_AUTHENTICATION_2 descriptor followed by EFI signature lists, which is the data
+// SetVariable takes, without the attributes.
 type EnrollSecureBootRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The update of db, appended, signed by a certificate of the KEK update: certificates, and
-	// SHA-256 digests of images such as option ROMs.
+	// The update appended to db, signed by a certificate from the KEK update. It holds certificates,
+	// and SHA-256 digests of images such as option ROMs.
 	Db []byte `protobuf:"bytes,1,opt,name=db,proto3" json:"db,omitempty"`
-	// The update of KEK, appended, signed by the PK update's certificate.
+	// The update appended to KEK, signed by the PK update's certificate.
 	Kek []byte `protobuf:"bytes,2,opt,name=kek,proto3" json:"kek,omitempty"`
 	// The update of PK, signed by its own certificate.
 	Pk []byte `protobuf:"bytes,3,opt,name=pk,proto3" json:"pk,omitempty"`
-	// Write the keys even if Secure Boot would refuse the boot loader or UKI the node booted, or a
-	// driver measured into PCR 2, under them.
+	// Write the keys even if, under them, Secure Boot would refuse the boot loader or UKI the node
+	// booted, or a driver measured into PCR 2.
 	Force         bool `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6886,9 +6904,9 @@ type EnrollSecureBootResponse struct {
 	KekBefore []string `protobuf:"bytes,3,rep,name=kek_before,json=kekBefore,proto3" json:"kek_before,omitempty"`
 	// The subjects of the X.509 certificates in KEK after the update.
 	KekAfter []string `protobuf:"bytes,4,rep,name=kek_after,json=kekAfter,proto3" json:"kek_after,omitempty"`
-	// Why the node did not check that Secure Boot allows the drivers measured into PCR 2 under the
-	// new db, else empty: as a rule, the machine has no TPM, so no event log lists them, or its
-	// event log holds no SHA-256 digests.
+	// Why the node did not check that the new db allows the drivers measured into PCR 2; empty if it
+	// did. Usually the machine has no TPM, so there is no event log that lists them, or its event log
+	// holds no SHA-256 digests.
 	DriversUnchecked string `protobuf:"bytes,5,opt,name=drivers_unchecked,json=driversUnchecked,proto3" json:"drivers_unchecked,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -7001,8 +7019,8 @@ type SecureBootDriversResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The drivers measured into PCR 2, in the order the firmware loaded them.
 	Drivers []*SecureBootDriver `protobuf:"bytes,1,rep,name=drivers,proto3" json:"drivers,omitempty"`
-	// Why the node has no event log to read the drivers from, else empty: as a rule, the machine
-	// has no TPM, or its event log holds no SHA-256 digests.
+	// Why the node has no event log to read the drivers from; empty if it has one. Usually the
+	// machine has no TPM, or its event log holds no SHA-256 digests.
 	NoEventLog    string `protobuf:"bytes,2,opt,name=no_event_log,json=noEventLog,proto3" json:"no_event_log,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7057,8 +7075,9 @@ type SecureBootDriver struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The SHA-256 Authenticode digest of the driver's image.
 	Sha256 []byte `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	// Where the firmware found the image, as UEFI writes device paths, such as
-	// PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff), or the size of a path of other nodes.
+	// Where the firmware found the image, as a UEFI device path such as
+	// PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff). For a path with other kinds of nodes, this
+	// is only the path's size.
 	DevicePath    string `protobuf:"bytes,2,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7111,7 +7130,7 @@ func (x *SecureBootDriver) GetDevicePath() string {
 // The request of Shutdown.
 type ShutdownRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Power off at once, even while a change of the node runs, as RebootRequest.force reboots.
+	// Power off at once, even while a change of the node runs, like RebootRequest.force.
 	Force         bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7191,10 +7210,10 @@ func (*ShutdownResponse) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{88}
 }
 
-// The request of Fence: the token is the chalkos-fence header.
+// The request of Fence. The token is in the chalkos-fence header.
 type FenceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Remove the node's fence instead of raising it. Only the console may.
+	// Remove the node's fence instead of raising it. Only the console may do this.
 	Clear         bool `protobuf:"varint,1,opt,name=clear,proto3" json:"clear,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7240,7 +7259,7 @@ func (x *FenceRequest) GetClear() bool {
 // The response of Fence.
 type FenceResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The fence the node holds once it admitted the request.
+	// The fence the node holds after it admitted the request.
 	Fence         *Fence `protobuf:"bytes,1,opt,name=fence,proto3" json:"fence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7283,11 +7302,12 @@ func (x *FenceResponse) GetFence() *Fence {
 	return nil
 }
 
-// The newest fencing token a node accepted: calls that change it with an older one are refused.
+// The newest fencing token a node accepted. Calls that change the node with an older one are
+// refused.
 type Fence struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The cluster the token's executor runs, such as "lab"; for messages. Generations alone order
-	// tokens, so a newer token of another cluster replaces it.
+	// The cluster the token's executor runs, such as "lab". It is only used in messages: generations
+	// order tokens, so a newer token of another cluster replaces it.
 	Cluster string `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
 	// The token's generation; higher is newer.
 	Generation uint64 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
@@ -7375,8 +7395,8 @@ type ConfigActivation struct {
 	FromEarlierBoot bool `protobuf:"varint,6,opt,name=from_earlier_boot,json=fromEarlierBoot,proto3" json:"from_earlier_boot,omitempty"`
 	// The latest attempted delivery was recorded before this boot.
 	AttemptFromEarlierBoot bool `protobuf:"varint,7,opt,name=attempt_from_earlier_boot,json=attemptFromEarlierBoot,proto3" json:"attempt_from_earlier_boot,omitempty"`
-	// chalkd could not write the record the last time it tried, so it may tell of an earlier
-	// delivery or of none; the journal says why.
+	// chalkd could not write the record the last time it tried. The record may therefore describe an
+	// earlier delivery, or none. The journal says why.
 	Unwritten     bool `protobuf:"varint,8,opt,name=unwritten,proto3" json:"unwritten,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7471,7 +7491,7 @@ func (x *ConfigActivation) GetUnwritten() bool {
 // A section of the status the node could not read.
 type SectionError struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The section, in a few words, such as "storage" or "failed units".
+	// The section's name, such as "storage" or "failed units".
 	Section string `protobuf:"bytes,1,opt,name=section,proto3" json:"section,omitempty"`
 	// Why the node could not read it.
 	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
@@ -7523,60 +7543,61 @@ func (x *SectionError) GetMessage() string {
 	return ""
 }
 
-// Why the node refused a request, where a client acts on more than the code. chalkd attaches it to
-// the error. Clients match on domain and reason, never on the message. The node's own reasons:
+// Why the node refused a request, for cases where the error code does not tell a client enough.
+// chalkd attaches it to the error. Clients match on domain and reason, never on the message. The
+// node's own reasons:
 //
 //   - chalkos.dev/TRIAL_RECORD_UNREADABLE: the record of the config's trial cannot be read. The
 //     node refuses other changes until RollbackConfig restores the previous config, which removes
 //     the record. The code is FAILED_PRECONDITION.
-//   - chalkos.dev/CONFIG_REFUSED: the image refused the config itself, and the request fails the
-//     same way until the config or the image changes: the image's schemas or translation do not
-//     accept the set, its change rules are not met, or one of its validators or outputs reports
-//     refusals of the documents. The code is INVALID_ARGUMENT for a set the schemas or translation
-//     refuse and FAILED_PRECONDITION otherwise.
-//   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it.
-//     Install and EnrollSecureBoot refuse so with FAILED_PRECONDITION until the node answers from
-//     the installed image.
+//   - chalkos.dev/CONFIG_REFUSED: the image refused the config itself. The request fails the same
+//     way until the config or the image changes. Either the image's schemas or translation do not
+//     accept the set, or its change rules are not met, or one of its validators or outputs refuses
+//     the documents. The code is INVALID_ARGUMENT if the schemas or translation refuse the set, and
+//     FAILED_PRECONDITION otherwise.
+//   - chalkos.dev/INSTALLED_AND_REBOOTS: the node accepted an install and reboots into it. Until
+//     the node answers from the installed image, Install and EnrollSecureBoot are refused with this
+//     reason. The code is FAILED_PRECONDITION.
 //   - chalkos.dev/STALE_FENCE: the call's chalkos-fence header names an older token than the node
 //     accepted, or the same token from another executor or without a chalkos-executor header.
+//     Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC 3339). The code
+//     is FAILED_PRECONDITION.
+//   - chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
+//     while the node holds a token. Metadata: accepted and acceptedAt. The code is
+//     FAILED_PRECONDITION.
+//   - chalkos.dev/HOOK_FAILED: a hook failed without giving a valid answer. Its program exited
+//     non-zero, timed out, printed more than 1 MiB or no response, or its answer does not match its
+//     schema. Metadata: hook and callId. The code is INTERNAL.
+//   - chalkos.dev/HOOK_ARGS: the call itself is wrong. The hook is not in the image's hook table,
+//     the call ID is not 8 to 32 lower-case hex digits, or the arguments do not match the hook's
+//     schema. For a write hook, the run or step is missing, too long or not a valid name, or the
+//     step holds the result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
+//   - chalkos.dev/NOT_AN_ISSUER: the node holds no node issuer its trust issues with, so it cannot
+//     sign node certificates. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
+//     with its key, or is for a key other than ECDSA P-256. The code is INVALID_ARGUMENT.
+//   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name, because it is
+//     retired or its revocation cutoff is in the future. The code is PERMISSION_DENIED.
+//   - chalkos.dev/UNSUPPORTED_ON_PLATFORM: the node's platform cannot do what the call asks. For
+//     example, the container platform cannot install, upgrade or reboot, which need a disk,
+//     firmware or a reboot of the node's own. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
+//     the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
+//     to deliver again. The code is ABORTED.
+//   - storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
+//     secret, and the request sent none.
 //
-// Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
+// Some refusals carry the metadata configRefused "true": every refusal by an image's own checks,
+// and by chalkd's own check that a new encrypted volume has the fallback secret. Their reason is
+// CONFIG_REFUSED or the one the failed change rule names, such as
+// storage.chalkos.dev/NO_FALLBACK_SECRET.
 //
-//	  3339). The code is FAILED_PRECONDITION.
-//	- chalkos.dev/FENCE_REQUIRED: the call changes the node and carries no chalkos-fence header
-//	  while the node holds a token. Metadata: accepted and acceptedAt. The code is
-//	  FAILED_PRECONDITION.
-//	- chalkos.dev/HOOK_FAILED: a hook failed rather than answered: its program exited non-zero,
-//	  timed out, printed more than 1 MiB or no response, or answered against its schema.
-//	  Metadata: hook and callId. The code is INTERNAL.
-//	- chalkos.dev/HOOK_ARGS: a call named no hook of the image's hook table, its call ID is not 8
-//	  to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
-//	  call names no run or step, or one too long or not valid as a name, or the step holds the
-//	  result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
-//	- chalkos.dev/NOT_AN_ISSUER: the node holds no node issuer its trust issues with, so it signs
-//	  no node certificate. The code is FAILED_PRECONDITION.
-//	- chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
-//	  with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
-//	- chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is
-//	  retired, or its revocation cutoff lies after now. The code is PERMISSION_DENIED.
-//	- chalkos.dev/UNSUPPORTED_ON_PLATFORM: the node's platform cannot do what the call asks, such
-//	  as install, upgrade or reboot on the container platform, which need a disk, firmware or a
-//	  reboot of the node's own. The code is FAILED_PRECONDITION.
-//	- chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
-//	  the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
-//	  to deliver again. The code is ABORTED.
-//	- storage.chalkos.dev/NO_FALLBACK_SECRET: a new TPM2-encrypted volume needs the fallback
-//	  secret, and the request sent none.
-//
-// Every refusal by an image's own checks, and by chalkd's own check that a new encrypted volume
-// has the fallback secret, carries the metadata configRefused "true": its reason is CONFIG_REFUSED
-// or the one its failed change rule names, such as storage.chalkos.dev/NO_FALLBACK_SECRET. A rule
-// that cannot be evaluated, a fact that cannot be loaded and a program that fails without saying
-// what it refuses carry no reason.
+// There is no reason when a rule cannot be evaluated, a fact cannot be loaded, or a program fails
+// without saying what it refuses.
 type ReasonDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// chalkos.dev for the node's own reasons, a flavor's API group for its reasons, and a kind's API
-	// group for the reasons of its change rules.
+	// chalkos.dev for the node's own reasons, a flavor's API group for the flavor's reasons, and a
+	// kind's API group for the reasons of its change rules.
 	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
 	// UPPER_SNAKE_CASE, unique within the domain, such as TRIAL_RECORD_UNREADABLE.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -7642,7 +7663,7 @@ var File_chalkos_node_v1_node_proto protoreflect.FileDescriptor
 const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"\x1achalkos/node/v1/node.proto\x12\x0fchalkos.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1egoogle/protobuf/duration.proto\"\r\n" +
-	"\vInfoRequest\"\x8f\x05\n" +
+	"\vInfoRequest\"\xb3\x05\n" +
 	"\fInfoResponse\x12)\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x15.chalkos.node.v1.ModeR\x04mode\x12\x19\n" +
 	"\bimage_id\x18\x02 \x01(\tR\aimageId\x12\x1c\n" +
@@ -7663,7 +7684,8 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\tnode_name\x18\x0f \x01(\tR\bnodeName\x12H\n" +
 	"\rmodule_policy\x18\x10 \x01(\v2#.chalkos.node.v1.ModulePolicyStatusR\fmodulePolicy\x12'\n" +
 	"\x0fchalkos_version\x18\x11 \x01(\tR\x0echalkosVersion\x12K\n" +
-	"\x10maintenance_gate\x18\x12 \x01(\v2 .chalkos.node.v1.MaintenanceGateR\x0fmaintenanceGate\"\x83\x01\n" +
+	"\x10maintenance_gate\x18\x12 \x01(\v2 .chalkos.node.v1.MaintenanceGateR\x0fmaintenanceGate\x12\"\n" +
+	"\farchitecture\x18\x13 \x01(\tR\farchitecture\"\x83\x01\n" +
 	"\x0fMaintenanceGate\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.chalkos.node.v1.GateKindR\x04kind\x12A\n" +
 	"\rbootstrap_cas\x18\x02 \x03(\v2\x1c.chalkos.node.v1.BootstrapCAR\fbootstrapCas\"I\n" +

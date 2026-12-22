@@ -38,7 +38,7 @@ func TestParseRecipientRejectsSecretKey(t *testing.T) {
 	if strings.Contains(err.Error(), input) {
 		t.Errorf("err = %v, want an error that does not repeat the input", err)
 	}
-	// Case-insensitive, as age itself prints the prefix upper-case only.
+	// Upper and lower case must both be refused, though age itself prints the prefix in upper case.
 	if _, err := ParseRecipient(strings.ToLower(input), nil); err == nil {
 		t.Error("accepted a lower-case secret key as a recipient")
 	}
@@ -144,8 +144,8 @@ func TestParseRecipientPostQuantum(t *testing.T) {
 		t.Fatalf("Decrypt = %q, %v, want secret", plain, err)
 	}
 
-	// A hybrid tag recipient's identity lives in a hardware key's plugin, so the file is only
-	// encrypted.
+	// The identity of a hybrid tag recipient lives in a hardware key's plugin, so the test can only
+	// encrypt.
 	dk, err := mlkem.GenerateKey768()
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func ui() *plugin.ClientUI {
 	return plugin.NewTerminalUI(func(string, ...any) {}, func(string, ...any) {})
 }
 
-// compressP256 compresses an uncompressed P-256 point, as tag recipients carry it.
+// compressP256 compresses an uncompressed P-256 point into the form used in tag recipients.
 func compressP256(point []byte) []byte {
 	x, y := point[1:33], point[33:]
 	return append([]byte{2 | y[31]&1}, x...)

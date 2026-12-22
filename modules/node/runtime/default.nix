@@ -1,5 +1,5 @@
-# Runtime access to config and what a delivery does to services; each part is a file beside this
-# one. chalkcfg prints the documents, on the system path of every image.
+# Access to config at runtime, and what a delivery does to services. Each part has its own file in
+# this directory. chalkcfg prints the documents and is on the system path of every image.
 {
   config,
   lib,
@@ -15,7 +15,7 @@
     ./tests.nix
   ];
 
-  # The installer is no node image and never has config to query.
+  # The installer is not a node image and never has config to query.
   environment.systemPackages = lib.mkIf (config.chalkos.image.name != null) [
     pkgs.chalkos.chalkcfg
   ];

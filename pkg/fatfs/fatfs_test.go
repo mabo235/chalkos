@@ -16,11 +16,11 @@ import (
 	"testing"
 )
 
-// offset puts the file system after room for a partition table, as an ESP is.
+// offset leaves room for a partition table before the file system, as on a real disk.
 const offset = 1 << 20
 
-// disk makes a sparse file of offset plus size bytes, filled with junk where the file system
-// goes when junk is set, as a reused disk would be.
+// disk creates a sparse file of offset plus size bytes. If junk is set, the area of the file system
+// is filled with junk, like on a reused disk.
 func disk(t *testing.T, size int64, junk bool) string {
 	t.Helper()
 	name := filepath.Join(t.TempDir(), "disk.raw")
@@ -43,12 +43,12 @@ func disk(t *testing.T, size int64, junk bool) string {
 	return name
 }
 
-// content is n bytes that differ from those of other seeds.
+// content returns n bytes that are different for each seed.
 func content(seed string, n int) []byte {
 	return bytes.Repeat([]byte(seed), n/len(seed)+1)[:n]
 }
 
-// write formats the file system and writes files onto it in the order of their paths, making
+// write formats the file system and writes the files in the order of their paths. It also creates
 // their directories.
 func write(t *testing.T, name string, size int64, files map[string][]byte) {
 	t.Helper()
@@ -93,8 +93,8 @@ func read(t *testing.T, name string) map[string][]byte {
 	return got
 }
 
-// TestWriteRead writes an ESP's files, with long and mixed-case names, onto a file system of an
-// ESP's smallest size and of a test's, over zeros and over junk, and reads them back.
+// TestWriteRead checks that an ESP's files, with long and mixed-case names, read back the same. It
+// uses the smallest size of an ESP and that of a test's ESP, on an empty disk and on one with junk.
 func TestWriteRead(t *testing.T) {
 	files := map[string][]byte{
 		"/EFI/BOOT/BOOTX64.EFI":    content("loader", 200<<10),
@@ -122,8 +122,8 @@ func TestWriteRead(t *testing.T) {
 	}
 }
 
-// TestFormatIsReproducible formats a new disk and writes the same files onto it twice, into the
-// same bytes, with the label and the volume ID asked for.
+// TestFormatIsReproducible checks that formatting two disks and writing the same files gives the
+// same bytes, with the given label and volume ID.
 func TestFormatIsReproducible(t *testing.T) {
 	const size = 260 << 20
 	files := map[string][]byte{"/EFI/BOOT/BOOTX64.EFI": content("loader", 1000), "/EFI/Linux/chalkos_1.efi": content("uki", 5000)}
@@ -149,8 +149,8 @@ func TestFormatIsReproducible(t *testing.T) {
 	}
 }
 
-// TestReplace replaces files in place with longer and shorter content, as signing a UKI does,
-// and leaves the other files and the bytes around the file system as they were.
+// TestReplace checks that files can be replaced with longer and shorter content, as when a UKI is
+// signed. The other files and the bytes around the file system stay the same.
 func TestReplace(t *testing.T) {
 	const size = 260 << 20
 	name := disk(t, size, false)
@@ -192,8 +192,8 @@ func TestReplace(t *testing.T) {
 	checkTools(t, name, size, files)
 }
 
-// TestRefusals refuses a file where a directory goes, a missing file and a file system that
-// Open cannot read.
+// TestRefusals checks the errors for a file in place of a directory, a missing file, and a file
+// system that Open cannot read.
 func TestRefusals(t *testing.T) {
 	const size = 64 << 20
 	name := disk(t, size, false)
@@ -217,8 +217,8 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
-// checkTools checks the file system with fsck.vfat and reads it with mtools, when they are on
-// PATH: fsck finds nothing to fix, and mtools sees the label, the volume ID and the files.
+// checkTools checks the file system with fsck.vfat and reads it with mtools, if they are on PATH.
+// fsck must find nothing to fix. mtools must see the label, the volume ID and the files.
 func checkTools(t *testing.T, name string, size int64, files map[string][]byte) {
 	t.Helper()
 	for _, tool := range []string{"fsck.vfat", "mdir", "mcopy"} {
@@ -227,7 +227,7 @@ func checkTools(t *testing.T, name string, size int64, files map[string][]byte) 
 			return
 		}
 	}
-	// fsck.vfat checks a whole file, so it gets a copy of the file system's bytes.
+	// fsck.vfat only checks whole files, so give it a copy of the file system.
 	in, err := os.Open(name)
 	if err != nil {
 		t.Fatal(err)

@@ -1,15 +1,19 @@
 # pkgs.chalkos.containerDisk: a KubeVirt containerDisk of an image directory, as an OCI image
-# layout. Its one layer is an uncompressed tar of disk/chalkos.qcow2, the image's raw disk raw
-# converted to qcow2 and grown to size bytes, owned by 107:107, the qemu user that KubeVirt runs a
-# containerDisk's VM as. The raw disk holds the ESP and slot A alone, and a first boot adds slot B
-# and STATE behind them, so size is the whole system region, chalkos.disk.systemRegionSize. When
-# that is null, as a store size is, the disk makes room for slot B as large as slot A and for
-# STATE as its repart.d definition sizes it. The qcow2 stays sparse, so the room costs the layer
-# nothing. The entries are in name order with the modification time 0, so the same image always
-# makes the same layout. The manifest carries the image's annotations from its metadata.json, with
-# dev.chalkos.image.name and dev.chalkos.image.root-hash naming the image the disk holds. The
-# layout is written straight into $out, so the multi-gigabyte disk never passes through the build
-# directory.
+# layout.
+#
+# The only layer is an uncompressed tar with disk/chalkos.qcow2, the image's raw disk converted to
+# qcow2 and grown to size bytes. The file is owned by 107:107, the qemu user that KubeVirt runs the
+# VM as.
+#
+# The raw disk only has the ESP and slot A, and the first boot adds slot B and STATE after them.
+# size is therefore the whole system region, chalkos.disk.systemRegionSize. It is null if a store
+# size is null. The disk then gets room for a slot B as large as slot A, and for STATE with the size
+# in its repart.d definition. The qcow2 is sparse, so this room does not enlarge the layer.
+#
+# The build is reproducible: entries are in name order with modification time 0. The manifest has
+# the annotations from the image's metadata.json. dev.chalkos.image.name and
+# dev.chalkos.image.root-hash identify the image on the disk. The layout is written directly to
+# $out, so that the multi-gigabyte disk does not pass through the build directory.
 {
   gnutar,
   jq,
@@ -48,8 +52,8 @@ runCommand "chalkos-${name}-container-disk"
       -cf $out/layer.tar -C $out/stage disk
     rm -rf $out/stage
 
-    # blob <file> moves the file to the blobs by its digest and prints its descriptor's digest and
-    # size.
+    # blob <file> moves the file to the blobs, named by its digest, and prints the digest and size
+    # for its descriptor.
     blob() {
       digest=$(sha256sum "$1" | cut -d' ' -f1)
       size=$(stat -c %s "$1")

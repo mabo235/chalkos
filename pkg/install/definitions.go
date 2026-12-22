@@ -30,9 +30,9 @@ func readDefinitions(dir string) (map[string]string, error) {
 	return defs, nil
 }
 
-// writeDefinitions writes the system region's definitions to dir with STATE encrypted as the
-// policy says. The image's definition always encrypts STATE. It refuses a definition with a key
-// repartdef.ParseDefinition does not allow, before it writes any.
+// writeDefinitions writes the system region's definitions to dir and sets the encryption of STATE
+// to the policy. The image's own definition always encrypts STATE. If a definition has a key that
+// repartdef.ParseDefinition does not allow, nothing is written.
 func writeDefinitions(dir string, defs map[string]string, policy string) error {
 	parsed := make(map[string]repartdef.Partition, len(defs))
 	for name, text := range defs {
@@ -78,8 +78,8 @@ func withEncryption(text, policy string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// createSystemRegion writes the definitions with STATE encrypted as policy says and runs
-// systemd-repart with them on dev, with the extra arguments before dev.
+// createSystemRegion writes the definitions with STATE encrypted as policy says. It then runs
+// systemd-repart with them on dev. extra are further arguments that come before dev.
 func (i *Installer) createSystemRegion(ctx context.Context, dev string, defs map[string]string, policy string, extra ...string) error {
 	dir := filepath.Join(i.WorkDir, "system")
 	if err := writeDefinitions(dir, defs, policy); err != nil {
@@ -90,9 +90,9 @@ func (i *Installer) createSystemRegion(ctx context.Context, dev string, defs map
 	return err
 }
 
-// layOut creates the system region on the wiped target with the image's definitions, STATE
-// encrypted as the node's policy says. Partition UUIDs are random: a disk written from the same
-// image must not share them.
+// layOut creates the system region on the wiped target from the image's definitions, with STATE
+// encrypted as the node's policy says. The partition UUIDs are random, because disks written from
+// the same image must not share them.
 func (i *Installer) layOut(ctx context.Context, target storage.BlockDisk, defs map[string]string, policy string) error {
 	if err := i.change("lay out the target disk"); err != nil {
 		return err

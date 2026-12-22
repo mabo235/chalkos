@@ -12,7 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// An artifact's contract carries the image's orchestration.json and hooks.json and their digest.
+// TestArtifactContractOrchestration proves that an artifact's contract carries the image's
+// orchestration.json and hooks.json, and their digest.
 func TestArtifactContractOrchestration(t *testing.T) {
 	a := &ociimage.Artifact{Reference: "r.io/x@sha256:00", Contract: ociimage.Contract{
 		Schemas:       map[string][]byte{"fixed.example.org_v1_Net.json": []byte(netSchema)},
@@ -46,15 +47,15 @@ func TestContractDeclarations(t *testing.T) {
 	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
 		t.Errorf("Declarations of an invalid secrets.json = %v, want an error naming secrets.json", err)
 	}
-	// A secrets.json that is there but empty declares nothing only by mistake.
+	// An empty secrets.json can only be a mistake.
 	c.Secrets = []byte{}
 	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
 		t.Errorf("Declarations of an empty secrets.json = %v, want an error naming secrets.json", err)
 	}
 }
 
-// TestDirectoryContract reads an image directory's schemas, and refuses a directory without
-// schemas/.
+// TestDirectoryContract proves that DirectoryContract reads the schemas of an image directory and
+// refuses a directory without schemas/.
 func TestDirectoryContract(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := sdk.DirectoryContract(nil, dir); err == nil || !strings.Contains(err.Error(), dir+" has no schemas/") {
@@ -67,8 +68,8 @@ func TestDirectoryContract(t *testing.T) {
 	}
 }
 
-// RegistryImageHeader refuses an image of the container format, naming it: a node installs
-// images of the disk format alone.
+// TestRegistryImageHeaderRefusesAContainerImage proves that RegistryImageHeader refuses an image of
+// the container format and names that format. A node installs only images of the disk format.
 func TestRegistryImageHeaderRefusesAContainerImage(t *testing.T) {
 	a := &ociimage.Artifact{Format: ociimage.ContainerFormat, Reference: "r.io/x@sha256:00", Header: ociimage.Header{RootHash: strings.Repeat("cd", 32)}}
 	if _, err := sdk.RegistryImageHeader(a, true); err == nil || !strings.Contains(err.Error(), "it is an image of the container format; a node installs images of the disk format") {

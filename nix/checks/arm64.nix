@@ -1,5 +1,5 @@
-# Checks of the finished arm64 disks: their partition table, EFI binaries, store and A/B layout.
-# They need an arm64 builder.
+# Checks the partition table, EFI binaries, store and A/B layout of the finished arm64 disks. The
+# checks need an arm64 builder.
 { pkgs, images }:
 let
   types = pkgs.lib.importJSON ../../pkg/arch/gpt-types.json;
@@ -55,7 +55,7 @@ in
   '';
 
   raspberry-pi = mediaCheck "raspberry-pi" ''
-    # The files of a raw image's ESP.
+    # Copies the files of a raw image's ESP to a directory.
     esp() {
       local offset
       offset=$(jq -er '.[] | select(.type == "esp") | .offset' "$1/repart-output.json")
@@ -65,8 +65,9 @@ in
     check ${board} ""
     check ${images.raspberry-pi-4} raspberry-pi-4
 
-    # The board loads its firmware from the ESP. The installer copies the same files from PIBOOT to
-    # the node's disk. Without them, the ESP must equal that of the installer it was made from.
+    # The board loads its firmware from the ESP. PIBOOT has a second copy, which the installer
+    # writes to the node's disk. Apart from the firmware, the ESP must equal that of the installer
+    # it was made from.
     cmp ${board.installer}/metadata.json ${board}/metadata.json
     esp ${board.installer} installer
     esp ${board} board

@@ -20,8 +20,8 @@ type nodeArgs struct {
 	Node string `json:"node"`
 }
 
-// runner is a runner of the db flavor's descriptor desc on the nodes a, b and c, a and b
-// coordinators, whose drain and revoke hooks the nodes answer from their scripts.
+// runner returns a Runner for the db flavor's descriptor desc on the nodes a, b and c. a and b are
+// coordinators. The nodes answer the drain and revoke hooks from their scripts.
 func runner(t *testing.T, desc string) (*phase.Runner, *simnode.Cluster) {
 	t.Helper()
 	drain := hook.Write("drain", func(context.Context, hook.Call, nodeArgs) hook.Result[hook.None] { return hook.OK(hook.None{}, "") }, hook.Reasons("GONE"))
@@ -42,9 +42,9 @@ func runner(t *testing.T, desc string) (*phase.Runner, *simnode.Cluster) {
 	return r, c
 }
 
-// The remove phase's actions run in order: on the first other coordinator that answers, about the
-// target, and on the target when its role says so; a RETRY is asked again after its delay, and a
-// DENIED of a done reason counts as OK.
+// The actions of the remove phase run in order. The first runs about the target on the first other
+// coordinator that answers. The second runs on the target if its role says so. A RETRY is asked
+// again after its delay, and a DENIED with a reason in done counts as OK.
 func TestRemoveActions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, c := runner(t, `"phases": {"remove": {"actions": [
@@ -72,7 +72,7 @@ func TestRemoveActions(t *testing.T) {
 	})
 }
 
-// The revoke phase sees entry; a DENIED of a reason not done stops it.
+// The revoke phase can read entry. A DENIED whose reason is not in done stops it.
 func TestRevokeActions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, c := runner(t, `"phases": {"revoke": {"actions": [
@@ -85,7 +85,7 @@ func TestRevokeActions(t *testing.T) {
 		if calls := c.Calls(); len(calls) != 1 || !strings.Contains(calls[0], `revoke on a with {"node":"w5"}`) {
 			t.Errorf("calls %q", calls)
 		}
-		// Another run, as the same one would get the answer the node kept, replayed.
+		// This needs another run ID: the same one would get the answer the node kept.
 		c.Nodes["a"].Script, r.Run = map[string][]string{"revoke": {"DENIED BUSY not now"}}, "revoke-w5-again"
 		if err := r.Actions(fenced(t), "revoke", orchestration.PlaceRevoke, actions, "", entry); err == nil || !strings.Contains(err.Error(), "revoke denied it: db/BUSY: not now") {
 			t.Errorf("a DENIED: %v", err)
@@ -93,7 +93,7 @@ func TestRevokeActions(t *testing.T) {
 	})
 }
 
-// fenced is the test's context with a fence of lab, which write hooks need.
+// fenced returns the test's context with a fence of the cluster lab, which write hooks need.
 func fenced(t *testing.T) context.Context {
 	return client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1})
 }

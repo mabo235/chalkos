@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// addPartition adds a partition of the disk to the fixture trees, with a udev link to it.
+// addPartition adds a partition of the disk to the fixture trees, and a udev link to it.
 func addPartition(t *testing.T, h Host, disk, name, devnum string, number int, sectors uint64, props map[string]string, link string) {
 	t.Helper()
 	dir := filepath.Join(h.SysRoot, "block", disk, name)

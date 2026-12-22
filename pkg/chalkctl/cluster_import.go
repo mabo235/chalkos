@@ -35,7 +35,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// undoTimeout bounds the release and the delete of a failed import, each.
+// undoTimeout limits the release and the deletion of a failed import, each separately.
 const undoTimeout = 3 * time.Minute
 
 type clusterImportFlags struct {
@@ -67,9 +67,10 @@ func (a *app) clusterImportCommand() *cobra.Command {
 	return cmd
 }
 
-// clusterImport creates the cluster's objects in the location, paused, waits until the controller
-// read every node and found no drift, unpauses the Cluster and records the handover. On drift or
-// timeout it releases and deletes what it created. With --out it writes the objects instead.
+// clusterImport creates the cluster's objects in the location, paused. It waits until the
+// controller has read every node without finding drift, then unpauses the Cluster and records the
+// handover. After drift or a timeout it releases and deletes what it created. With --out it only
+// writes the objects to files.
 func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
 	var loc kube.Location
 	if f.out == "" {
@@ -154,7 +155,8 @@ func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
 	return a.sayOutputs(store.Dir(), fc.Name())
 }
 
-// directoryImages refuses an image of a directory, naming the commands that push it.
+// directoryImages refuses images that are directories. The error gives the commands that push them
+// to a registry.
 func directoryImages(fc *fleet.Cluster) error {
 	for _, name := range slices.Sorted(maps.Keys(fc.Spec.Images)) {
 		dir := fc.Spec.Images[name].Source.Directory
@@ -171,8 +173,8 @@ func directoryImages(fc *fleet.Cluster) error {
 	return nil
 }
 
-// checkTarget refuses a namespace without the controller's kinds, and one that holds an object of
-// the import's names already.
+// checkTarget refuses a namespace that lacks the controller's kinds or already has an object with a
+// name the import uses.
 func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, im *kube.Import) error {
 	gk := schema.GroupKind{Group: v1.GroupVersion.Group, Kind: fleet.KindCluster}
 	if _, err := kc.RESTMapper().RESTMapping(gk, v1.GroupVersion.Version); apimeta.IsNoMatchError(err) {
@@ -205,10 +207,12 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 	return nil
 }
 
-// writeImport writes the objects of the import of fc into the directory --out, and creates
-// nothing: <cluster>.yaml the Cluster, paused, its pools, Machines and MachineConfigs, and
-// <cluster>-secrets.yaml, readable by its owner alone, the Secrets, the secrets store among them.
-// It records no handover.
+// writeImport writes the objects of the import of fc into the directory --out and creates nothing
+// in Kubernetes. It also records no handover. It writes two files:
+//
+//   - <cluster>.yaml has the paused Cluster, its pools, Machines and MachineConfigs.
+//   - <cluster>-secrets.yaml has the Secrets, including the secrets store. Only its owner can read
+//     it.
 func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.Cluster) error {
 	secrets, err := a.loadSecrets(ctx, f.node.Secrets)
 	if err != nil {
@@ -255,8 +259,8 @@ func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.C
 	return nil
 }
 
-// writeObjects writes the objects to a new file as YAML documents, after the header, each with
-// its kind and without the fields the API server fills in.
+// writeObjects writes the header and then the objects as YAML documents to a new file. Each object
+// has its kind but not the fields the API server fills in.
 func writeObjects(path string, perm os.FileMode, header string, objs []ctrlclient.Object) error {
 	var values []any
 	for _, o := range objs {
@@ -296,7 +300,7 @@ func writeObjects(path string, perm os.FileMode, header string, objs []ctrlclien
 	return file.Close()
 }
 
-// sayRead says what import read of the cluster files and the run record.
+// sayRead prints what import read from the cluster files and the run record.
 func (a *app) sayRead(docs *fleet.Documents, fc *fleet.Cluster, im kube.Import, rec *engine.Record, runsFile string) {
 	images := slices.Sorted(maps.Keys(fc.Spec.Images))
 	fmt.Fprintf(a.stdout, "read cluster %s of %s: %s, %s, %s, image %s\n", fc.Name(), docs.Display(fc.Path),
@@ -305,15 +309,16 @@ func (a *app) sayRead(docs *fleet.Documents, fc *fleet.Cluster, im kube.Import, 
 	switch {
 	case rec != nil && rec.ID != "":
 		last = fmt.Sprintf("no unfinished run (last: %s %s, %s)", rec.Kind, rec.ID, rec.State)
-	// An export writes the fence and the handover alone: the runs went on in the controller.
+	// A record written by an export has only the fence and the handover, because the runs happened
+	// in the controller.
 	case rec != nil && rec.Handover != nil && rec.Handover.From != "":
 		last = fmt.Sprintf("no run since the cluster came back from %s (fence %s)", rec.Handover.From, rec.Fence)
 	}
 	fmt.Fprintf(a.stdout, "run record %s: %s\n", runsFile, last)
 }
 
-// sayOutputs names the outputs chalkctl tracks of the cluster, which the controller does not
-// know.
+// sayOutputs lists the outputs chalkctl tracks for the cluster, because the controller does not
+// know them.
 func (a *app) sayOutputs(dir, cluster string) error {
 	rec, err := readOutputs(dir, cluster)
 	if err != nil || len(rec.Outputs) == 0 {
@@ -330,7 +335,7 @@ func (a *app) sayOutputs(dir, cluster string) error {
 	return nil
 }
 
-// createImport creates the secrets store and the import's objects, in order, and says what it
+// createImport creates the secrets store and then the import's objects in order, and prints what it
 // created.
 func (a *app) createImport(ctx context.Context, kc ctrlclient.Client, loc kube.Location, im *kube.Import, secrets clustersecrets.Secrets) error {
 	if _, err := secretsourcekube.ImportStore(ctx, kc, &im.Cluster, secrets); err != nil {
@@ -360,8 +365,8 @@ func (a *app) createImport(ctx context.Context, kc ctrlclient.Client, loc kube.L
 	return w.Flush()
 }
 
-// waitImported polls the objects until the controller read every node and the store with no
-// drift. It fails at once on drift, and after timeout with what it waits for.
+// waitImported polls the objects until the controller has read the store and every node without
+// drift. It fails at once on drift. After timeout it fails with what it was still waiting for.
 func (a *app) waitImported(ctx context.Context, kc ctrlclient.Client, loc kube.Location, fc *fleet.Cluster, trust uint64, timeout time.Duration) error {
 	fmt.Fprintf(a.stdout, "waiting for the controller to read the nodes (timeout %s)\n", durationWords(timeout))
 	shown := map[string]string{}
@@ -400,7 +405,7 @@ func (a *app) waitImported(ctx context.Context, kc ctrlclient.Client, loc kube.L
 	return timeoutError(fc, waiting, timeout, err)
 }
 
-// importRow is a node's line in the wait.
+// importRow returns a node's line in the progress output of the wait.
 func importRow(r kube.NodeRead) string {
 	if r.Image == "" && r.Config == "" {
 		return r.Name + "  " + r.Waiting
@@ -423,8 +428,9 @@ func importRow(r kube.NodeRead) string {
 	return fmt.Sprintf("%s  name ✓  image %s %s  config %s %s  trust %d  %s", r.Name, short(r.Image), image, short(r.Config), cfg, r.Trust, state)
 }
 
-// short is a root hash or version as the wait shows it: a root hash's first 8 characters, an
-// algorithm's digest's first 4 after the algorithm, as sha256:51aa…; "-" when empty.
+// short abbreviates a root hash or version for the wait's output. It keeps the first 8 characters
+// of a root hash. For a digest it keeps the algorithm and the first 4 characters, such as
+// sha256:51aa…. An empty value becomes "-".
 func short(v string) string {
 	n, prefix, rest := 8, "", v
 	if algo, digest, ok := strings.Cut(v, ":"); ok {
@@ -439,7 +445,7 @@ func short(v string) string {
 	return v
 }
 
-// durationWords is d as messages give it, without zero units at its end: "10m", "1h30m".
+// durationWords formats d for messages without trailing zero units, such as "10m" or "1h30m".
 func durationWords(d time.Duration) string {
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {
@@ -451,7 +457,7 @@ func durationWords(d time.Duration) string {
 	return s
 }
 
-// driftError says what the controller would do to the node r and how to set it right.
+// driftError describes what the controller would do to the node r and how to fix it.
 func driftError(fc *fleet.Cluster, r kube.NodeRead) error {
 	switch r.Drift {
 	case kube.DriftNewerTrust:
@@ -462,8 +468,9 @@ func driftError(fc *fleet.Cluster, r kube.NodeRead) error {
 	return fmt.Errorf("the controller would deliver config to %s: the files differ from what it runs.\n  Deliver them with chalkctl config apply -c %s, or put them back, then import again", r.Name, fc.Name())
 }
 
-// timeoutError names the nodes the controller did not read within timeout and what pods need to
-// reach them; without such a node, what the wait waited for, last.
+// timeoutError lists the nodes the controller did not read within timeout, and what pods need to
+// reach them. If all nodes were read, it reports last, the condition the wait was still waiting
+// for.
 func timeoutError(fc *fleet.Cluster, waiting []string, timeout time.Duration, last error) error {
 	var unread []string
 	for _, w := range waiting {
@@ -482,9 +489,11 @@ func timeoutError(fc *fleet.Cluster, waiting []string, timeout time.Duration, la
 		strs.And(unread), durationWords(timeout), strs.And(at))
 }
 
-// undoImport releases and deletes what the import created, and returns cause with what it did.
+// undoImport releases and deletes what the import created. It returns cause with the result of the
+// cleanup added.
 func (a *app) undoImport(ctx context.Context, kc ctrlclient.Client, loc kube.Location, im kube.Import, cause error) error {
-	// Bounds the two polls of undoTimeout each and the calls outside them, as Release's patch.
+	// Allow for the two polls, each up to undoTimeout, and the calls around them, such as Release's
+	// patch.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*undoTimeout)
 	defer cancel()
 	key := ctrlclient.ObjectKeyFromObject(&im.Cluster)
@@ -503,7 +512,7 @@ func (a *app) undoImport(ctx context.Context, kc ctrlclient.Client, loc kube.Loc
 	return fmt.Errorf("%w\nreleased and deleted what the import created; the nodes, the files and the run record are as before", cause)
 }
 
-// deleteCommand is the kubectl command that deletes the objects of im and its secrets store.
+// deleteCommand returns the kubectl command that deletes the objects of im and its secrets store.
 func deleteCommand(loc kube.Location, im kube.Import) string {
 	words := []string{kubectl(loc), "delete"}
 	for _, o := range append(im.Create(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kube.StoreSecretName(im.Cluster.Name)}}) {
@@ -512,7 +521,7 @@ func deleteCommand(loc kube.Location, im kube.Import) string {
 	return strings.Join(words, " ")
 }
 
-// setPaused sets spec.paused of the Cluster.
+// setPaused sets the Cluster's spec.paused.
 func setPaused(ctx context.Context, kc ctrlclient.Client, c *v1.Cluster, paused bool) error {
 	var now v1.Cluster
 	if err := kc.Get(ctx, ctrlclient.ObjectKeyFromObject(c), &now); err != nil {

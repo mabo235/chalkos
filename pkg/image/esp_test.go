@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// newESP makes an empty ESP with /EFI/BOOT and /EFI/Linux in dir and returns it opened, with an
-// EFI binary to copy onto it.
+// newESP creates an ESP with /EFI/BOOT and /EFI/Linux in dir and returns it opened, together with
+// an EFI binary to copy onto it.
 func newESP(t *testing.T, dir string) (esp *fatfs.FS, efi []byte) {
 	t.Helper()
 	raw := filepath.Join(dir, "disk.raw")
@@ -49,7 +49,8 @@ func put(t *testing.T, esp *fatfs.FS, name string, data []byte) {
 	}
 }
 
-// TestExtractUKI copies the one UKI off an ESP and refuses an ESP with none or two.
+// TestExtractUKI checks that the only UKI on an ESP is copied, and that an ESP with none or two is
+// refused.
 func TestExtractUKI(t *testing.T) {
 	dir := t.TempDir()
 	esp, efi := newESP(t, dir)
@@ -68,8 +69,9 @@ func TestExtractUKI(t *testing.T) {
 	}
 }
 
-// TestExtractBootLoader copies systemd-boot off an ESP, as an install sends it, and leaves the
-// other binaries of /EFI/BOOT, another architecture's boot loader among them, and the UKIs alone.
+// TestExtractBootLoader checks that only systemd-boot for the requested architecture is copied. The
+// UKIs and the other binaries in /EFI/BOOT, such as the boot loader of another architecture, are
+// ignored.
 func TestExtractBootLoader(t *testing.T) {
 	dir := t.TempDir()
 	esp, efi := newESP(t, dir)

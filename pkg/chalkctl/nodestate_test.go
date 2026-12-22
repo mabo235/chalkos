@@ -11,11 +11,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// node state writes a container node's installed state from the cluster files and the secrets
-// file, without the node, and names what it wrote. The node starts with the cluster's last fence.
+// node state writes a container node's installed state from the cluster files and the secrets file,
+// without contacting the node, and prints what it wrote. The node starts with the cluster's last
+// fence.
 func TestNodeState(t *testing.T) {
 	ta := newTestApp(t)
-	// A container node's SystemDisk encrypts nothing: it names a disk the container has none of.
+	// A container has no disk of its own. Its SystemDisk therefore refers to a dummy disk and
+	// encrypts nothing.
 	writeFleet(t, ta.dir, "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {path: /dev/null}, encryption: {mode: none, fallback: none}}\n", n1Network)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "test-metal"), "test-metal", "container", testRootHash, false)
 	saveRecord(t, ta, &engine.Record{APIVersion: engine.APIVersion, Cluster: "lab", Fence: engine.RecordFence{Cluster: "lab", Generation: 7}})
@@ -34,7 +36,7 @@ func TestNodeState(t *testing.T) {
 	}
 }
 
-// node state writes no state for a node whose image an install reaches.
+// node state refuses a node whose image is for another platform, because install can reach it.
 func TestNodeStateRefusesOtherPlatforms(t *testing.T) {
 	ta := newTestApp(t)
 	err := ta.run(context.Background(), []string{"node", "state", "n1", "--file", ta.fleetFile, "--out", filepath.Join(ta.dir, "state")})

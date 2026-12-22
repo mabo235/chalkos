@@ -7,10 +7,12 @@ import (
 	"testing"
 )
 
-// Each refused document is reported at its first line, and a syntax error at its line; the
-// documents the check passes over (a valid one, an object of another API, a fragment, a list, the
-// plan's, one that takes a valid section of a file) are not. A cluster file's guard is skipped. A document after a section of several
-// lines is reported at its page's line.
+// Each refused document is reported at its first line on the page, and a syntax error at its own
+// line. That also holds after an included section of several lines.
+//
+// These are not reported: valid documents, objects of another API, fragments, lists, documents that
+// include a valid section of a file, and everything under superpowers. A cluster file's guard is
+// skipped.
 func TestCheckYAML(t *testing.T) {
 	err := checkYAML("testdata/snippets/docs", "testdata/snippets/schemas")
 	if err == nil {
@@ -45,9 +47,9 @@ func TestCheckYAML(t *testing.T) {
 	}
 }
 
-// A block titled with a .nix file is written as a whole file and the other as a fragment, under
-// the page's path and its first line; the plan's, and a block that only includes a section of a
-// file, are not written.
+// A block whose title is a .nix file is written as a whole file and another block as a fragment.
+// The file name has the page's path and the block's first line. Blocks under superpowers and blocks
+// that only include a section of a file are not written.
 func TestWriteNix(t *testing.T) {
 	out := t.TempDir()
 	if err := writeNix("testdata/snippets/docs", out); err != nil {

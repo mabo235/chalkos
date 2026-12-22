@@ -12,7 +12,7 @@ var (
 	unitShift    = map[string]uint{"": 0, "K": 10, "M": 20, "G": 30, "T": 40, "P": 50}
 )
 
-// ParseSize parses a size such as 512M or 2T in bytes; suffixes are powers of 1024, as in repart.
+// ParseSize returns a size such as 512M or 2T in bytes. Suffixes are powers of 1024, as in repart.
 func ParseSize(s string) (uint64, error) {
 	m := sizeRE.FindStringSubmatch(s)
 	if m == nil {
@@ -29,7 +29,8 @@ func ParseSize(s string) (uint64, error) {
 	return n << shift, nil
 }
 
-// matchSize reports whether size satisfies a comparison such as ">= 1T"; no operator means equal.
+// matchSize reports whether size satisfies a comparison such as ">= 1T". Without an operator the
+// sizes must be equal.
 func matchSize(comparison string, size uint64) (bool, error) {
 	m := comparisonRE.FindStringSubmatch(comparison)
 	if m == nil {

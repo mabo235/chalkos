@@ -24,8 +24,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// importFleetYAML is the test cluster lab with its image in a registry and a file of a Secret
-// document, whose values import moves into a Secret.
+// importFleetYAML is the test cluster lab. Its image is in a registry, and it includes a file with
+// a Secret document whose values import moves into a Secret.
 const importFleetYAML = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -44,11 +44,11 @@ spec:
     n1: {address: 10.0.0.11, files: [nodes/n1.yaml]}
 `
 
-// bgpSecret is the Secret document of bgp.yaml with the spec given.
+// bgpSecret is the Secret document of bgp.yaml without its spec.
 const bgpSecret = "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: bgp}\n"
 
-// importApp is a test app with importFleetYAML, its Secret document, and a fake API server whose
-// fake controller reads n1 as behaving.
+// importApp is a test app with importFleetYAML, its Secret document and a fake API server. The fake
+// controller reads n1 as n1 describes.
 func importApp(t *testing.T, n1 nodeBehaviour) (*testApp, *fakeKube) {
 	t.Helper()
 	ta := newTestApp(t)
@@ -65,7 +65,7 @@ func importArgs(ta *testApp, extra ...string) []string {
 	return append([]string{"cluster", "import", "-c", "lab", "--file", ta.fleetFile, "--to", "kubernetes://admin@lab/chalkos"}, extra...)
 }
 
-// behaving is a node the controller reads running what the objects give it.
+// behaving is a node that runs what the objects give it, as the controller reads it.
 var behaving = nodeBehaviour{running: "sha256:51aa", desired: "sha256:51aa", root: "9c0e2a1f"}
 
 func TestClusterImportHandsTheClusterOver(t *testing.T) {
@@ -99,20 +99,20 @@ func TestClusterImportHandsTheClusterOver(t *testing.T) {
 			}
 		}
 
-		// The files now belong to the controller: a command that runs the cluster is refused.
+		// The files now belong to the controller, so a command that runs the cluster is refused.
 		ta.stdout.Reset()
 		if err := ta.run(t.Context(), ta.args([]string{"node", "reboot", "n1", "-c", "lab"}, "127.0.0.1:1")); err == nil || !strings.Contains(err.Error(), "is run by the chalkos controller") {
 			t.Fatalf("reboot after the import: %v", err)
 		}
-		// So is a second import.
+		// A second import is refused too.
 		if err := ta.run(t.Context(), importArgs(ta)); err == nil || !strings.Contains(err.Error(), "it is imported already") {
 			t.Fatalf("a second import: %v", err)
 		}
 	})
 }
 
-// An import of files an export wrote names the record's fence and where the cluster came back
-// from, not "no run yet".
+// Importing files that an export wrote prints the record's fence and where the cluster came back
+// from. It must not print "no run yet".
 func TestClusterImportSaysTheExportedRecord(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := importApp(t, behaving)
@@ -129,7 +129,7 @@ func TestClusterImportSaysTheExportedRecord(t *testing.T) {
 	})
 }
 
-// assertValue checks that the Secret lab-bgp-values holds the BGP password as want.
+// assertValue checks that the BGP password in the Secret lab-bgp-values is want.
 func assertValue(t *testing.T, fk *fakeKube, want string) {
 	t.Helper()
 	var values corev1.Secret
@@ -164,7 +164,7 @@ func TestClusterImportReadsSecretSources(t *testing.T) {
 			writeFile(t, filepath.Join(ta.dir, "bgp.json.age"), ciphertext.String())
 		}},
 		{"sops", "sops://./bgp.enc.json#/bgp/password", func(t *testing.T, ta *testApp) {
-			// sops decrypt <file> prints the file, which holds plaintext here.
+			// `sops decrypt <file>` prints the file, which contains plaintext here.
 			writeFile(t, filepath.Join(ta.dir, "bgp.enc.json"), `{"bgp": {"password": "example-password"}}`)
 			writeFile(t, filepath.Join(ta.dir, "bin", "sops"), "#!/bin/sh\ncat \"$2\"\n")
 			if err := os.Chmod(filepath.Join(ta.dir, "bin", "sops"), 0o700); err != nil {
@@ -210,8 +210,8 @@ func TestClusterImportCleansUpOnDrift(t *testing.T) {
 	})
 }
 
-// A node the controller does not reach keeps the wait going until --timeout, and the error carries
-// what the Machine's Ready condition says.
+// If the controller cannot reach a node, the import waits until --timeout. The error contains the
+// message of the Machine's Ready condition.
 func TestClusterImportCleansUpOnTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := importApp(t, nodeBehaviour{unreachable: "dial tcp 10.0.0.11:50000: i/o timeout"})
@@ -227,8 +227,8 @@ func TestClusterImportCleansUpOnTimeout(t *testing.T) {
 	})
 }
 
-// A controller that does not know release leaves the cleanup to the operator, with the objects to
-// delete.
+// With a controller that does not know release, the operator has to clean up. The error lists the
+// objects to delete.
 func TestClusterImportCleanupWithoutRelease(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := importApp(t, nodeBehaviour{running: "sha256:51aa", desired: "sha256:0be4", root: "9c0e2a1f", drift: "ConfigDrift"})
@@ -295,9 +295,9 @@ func TestClusterImportRefuses(t *testing.T) {
 	}
 }
 
-// import --out writes the objects as YAML and creates nothing: the Cluster, paused, its pool and
-// MachineConfigs in <cluster>.yaml, and the Secrets, the secrets store first, in a file of its own
-// that its owner alone reads.
+// import --out writes the objects as YAML and creates nothing. The paused Cluster, its pool and
+// MachineConfigs go to <cluster>.yaml. The Secrets go to a separate file that only its owner can
+// read, with the secrets store first.
 func TestClusterImportOut(t *testing.T) {
 	ta, fk := importApp(t, behaving)
 	out := filepath.Join(t.TempDir(), "objects")
@@ -341,13 +341,13 @@ func TestClusterImportOut(t *testing.T) {
 	if rec, _ := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab"); rec != nil && rec.Handover != nil {
 		t.Errorf("a handover was written: %+v", rec.Handover)
 	}
-	// The files exist now: a second --out into the directory refuses to overwrite them.
+	// The files exist now, so a second --out into the directory refuses to overwrite them.
 	if err := ta.run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "lab.yaml") {
 		t.Errorf("a second --out: %v", err)
 	}
 }
 
-// Import hands over a finished cluster and leaves its policy history on disk.
+// Import hands over a cluster with a finished run and leaves its policy history on disk.
 func TestClusterImportKeepsPolicyHistory(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		ta, fk := importApp(t, behaving)

@@ -21,7 +21,7 @@ type nodeRebootFlags struct {
 	options optionFlags
 	run     runFlags
 	timeout time.Duration
-	// resume continues the cluster's unfinished reboot; changed reports whether a flag was given.
+	// resume continues the cluster's unfinished reboot. changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
 }
@@ -50,9 +50,9 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	return cmd
 }
 
-// nodeReboot reboots an installed node through the reboot step upgrade runs, into the image it
-// boots next: the one an upgrade or a rollback activated, or else the one it runs. A node in
-// maintenance mode, reached with --fingerprint or --insecure, reboots without more.
+// nodeReboot reboots an installed node with the same step that upgrade uses. The node boots the
+// image that an upgrade or a rollback activated, or else the one it runs. A node in maintenance
+// mode, reached with --fingerprint or --insecure, is rebooted directly.
 func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) error {
 	if f.timeout <= 0 {
 		return cli.Usagef("--timeout must be positive")
@@ -89,8 +89,8 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	if err := s.cluster.Node(name); err != nil {
 		return err
 	}
-	// The node's boot and role are read under the run lock. Below the operator role the node
-	// refuses the drain or the reboot, naming the role.
+	// Read the node's boot and role under the run lock. If the role is below operator, the node
+	// refuses the drain or the reboot and names the role.
 	what := "node reboot " + name
 	var (
 		store   *engine.FileStore

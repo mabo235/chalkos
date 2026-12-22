@@ -1,6 +1,6 @@
-# What an image is: its name and its platform, which mkImage sets. One image serves every
-# node that runs it, so nothing here is a node's: a node's values reach it as
-# config documents, which units read with the kinds declared under chalkos.kinds.
+# The image's name and platform, which mkImage sets. All nodes that run the image share it, so do
+# not add settings of a single node here. Those reach the node as config documents, which units read
+# with the kinds declared in chalkos.kinds.
 { lib, ... }:
 {
   options.chalkos.image.name = lib.mkOption {

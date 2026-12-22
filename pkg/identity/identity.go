@@ -1,7 +1,7 @@
-// Package identity holds a node's identity: the form its config translates to, which the node
-// applies at boot from identity.json in its config slot. A flavor keeps no part of it: its
-// services read its own kinds. It imports only the storage section of chalkos, so every package on
-// the node may use it.
+// Package identity has the node's identity, the result of translating its config. The node applies
+// it at boot from identity.json in its config slot. It has nothing from a flavor, whose services
+// read their own kinds. Of chalkos's packages it only imports the storage section, so every package
+// on the node can use it.
 package identity
 
 import (
@@ -13,18 +13,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// Identity is the node's identity without secrets, as the node applies it.
+// Identity is the node's identity, without secrets.
 type Identity struct {
 	Hostname string `json:"hostname"`
-	// Platform is the platform the node's image is built for, which its config is translated for.
+	// Platform is the platform of the node's image. The config is translated for it.
 	Platform string         `json:"platform"`
 	Network  map[string]any `json:"network"`
-	// Storage is how the node partitions, encrypts and mounts its disks.
+	// Storage says how the node partitions, encrypts and mounts its disks.
 	Storage storage.Section `json:"storage"`
 }
 
-// StaticAddresses returns the addresses of the node's networkd networks, in network name order,
-// without prefix lengths.
+// StaticAddresses returns the addresses of the node's networkd networks without prefix lengths, in
+// the order of the networks' names.
 func (id Identity) StaticAddresses() []string {
 	var addrs []string
 	for _, a := range id.staticAddresses() {
@@ -35,7 +35,8 @@ func (id Identity) StaticAddresses() []string {
 }
 
 // StaticPrefixes returns the addresses of the node's networkd networks with their prefix lengths,
-// in network name order; an address without one, or one that does not parse, is left out.
+// in the order of the networks' names. It leaves out an address that has no prefix length or cannot
+// be parsed.
 func (id Identity) StaticPrefixes() []netip.Prefix {
 	var prefixes []netip.Prefix
 	for _, a := range id.staticAddresses() {
@@ -46,8 +47,8 @@ func (id Identity) StaticPrefixes() []netip.Prefix {
 	return prefixes
 }
 
-// staticAddresses returns the Address= values of the node's networkd networks as written, in
-// network name order.
+// staticAddresses returns the Address= values of the node's networkd networks unchanged, in the
+// order of the networks' names.
 func (id Identity) staticAddresses() []string {
 	networks, _ := id.Network["networks"].(map[string]any)
 	var addrs []string
@@ -63,9 +64,9 @@ func (id Identity) staticAddresses() []string {
 	return addrs
 }
 
-// NetworkAddresses returns the [Network] Address= values of a Network document's spec, of each
-// section in order: networkd's documents give a section, or a value, as one or a list of them.
-// They are the only addresses that count as the node's static ones.
+// NetworkAddresses returns the [Network] Address= values in the spec of a Network document, from
+// all its sections in order. A section or a value can be a single one or a list. Only these
+// addresses count as the node's static ones.
 func NetworkAddresses(spec map[string]any) []any {
 	addrs := []any{}
 	for _, n := range oneOrMany(spec["network"]) {
@@ -76,7 +77,7 @@ func NetworkAddresses(spec map[string]any) []any {
 	return addrs
 }
 
-// oneOrMany is v as a list.
+// oneOrMany returns v as a list.
 func oneOrMany(v any) []any {
 	if list, ok := v.([]any); ok {
 		return list

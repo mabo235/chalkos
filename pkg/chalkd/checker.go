@@ -17,13 +17,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 )
 
-// Check is chalkd check: the image checks config for itself before it boots, as a running chalkd
-// asks it to. It reads a chalkos.check.v1 Input on stdin, writes the Result to stdout, both as
-// protobuf JSON, and asks for facts on the Unix socket at socket. It checks with what the etc of
-// system, the image's NixOS system, holds, never the running image's /etc. Validators, renderers
-// and checks run as its children in its sandbox, with their files below dir, which it removes
-// after. A refusal and a fault of the image are part of the result; Check's own error is one of
-// its input or output.
+// Check implements the chalkd check command. A running chalkd uses it to have another image check
+// config before that image boots. Check reads a chalkos.check.v1 Input from stdin and writes the
+// Result to stdout, both as protobuf JSON. It asks for facts on the Unix socket at socket.
+//
+// system is the image's NixOS system. Check uses only the etc in it, never the running image's
+// /etc. Validators, renderers and checks run as child processes in the same sandbox. Their files
+// are below dir, which Check removes afterwards.
+//
+// Refusals and faults of the image are part of the Result. Check returns an error only when its
+// input or output fails.
 func (s *Server) Check(ctx context.Context, system, socket, dir string, stdin io.Reader, stdout io.Writer) error {
 	data, err := io.ReadAll(stdin)
 	if err != nil {
@@ -42,7 +45,7 @@ func (s *Server) Check(ctx context.Context, system, socket, dir string, stdin io
 	return err
 }
 
-// checkInput checks in with what the image at system holds.
+// checkInput checks in with the files of the image at system.
 func (s *Server) checkInput(ctx context.Context, system, dir string, in *checkv1.Input, f *imagecheck.RemoteFacts) *checkv1.Result {
 	img, err := s.systemImage(system, in.GetPlatform(), dir)
 	if err != nil {
@@ -69,7 +72,7 @@ func (s *Server) checkInput(ctx context.Context, system, dir string, in *checkv1
 	case err != nil:
 		return &checkv1.Result{Error: err.Error()}
 	}
-	// The image renders its outputs again at its boot.
+	// The rendered outputs are not needed, because the image renders them again when it boots.
 	if res.Staged != nil {
 		res.Staged.Discard()
 	}
@@ -80,10 +83,9 @@ func (s *Server) checkInput(ctx context.Context, system, dir string, in *checkv1
 	return &checkv1.Result{Documents: docs, Identity: string(res.Identity), Warnings: res.Warnings}
 }
 
-// systemImage is what the image whose NixOS system is system checks config with, read from its
-// etc: its schemas and their rules, and its validators and outputs, run and rendered below dir,
-// on platform. It plans no effects: an image that does not
-// run has none to take.
+// systemImage returns the image at system, for checking config on platform. It reads the schemas
+// with their rules, the validators and the outputs from the image's etc. Validators run and outputs
+// are rendered below dir. No effects are planned, because the image is not running.
 func (s *Server) systemImage(system, platform, dir string) (check.Image, error) {
 	c, err := contract.Load(filepath.Join(system, contract.DefaultDir))
 	if err != nil {

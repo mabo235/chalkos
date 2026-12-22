@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
-// Trails are the trails of every run that started, in the scenario's order: a run's trail alone
-// for a scenario of one run, else each preceded by "== run <name>".
+// Trails returns the trails of all runs that started, in the order of the scenario. If the scenario
+// has several runs, a line "== run <name>" precedes each trail.
 func (r *Result) Trails() string {
 	if len(r.runs) == 1 {
 		return r.trails[r.runs[0]]
@@ -24,8 +24,8 @@ func (r *Result) Trails() string {
 	return b.String()
 }
 
-// Golden compares Trails with the file at path and reports a line diff as an error of t; with
-// go test -update it writes the file instead.
+// Golden compares Trails with the file at path, and reports a line diff as an error of t. With go
+// test -update it writes the file instead.
 func (r *Result) Golden(t testing.TB, path string) {
 	t.Helper()
 	got := r.Trails()

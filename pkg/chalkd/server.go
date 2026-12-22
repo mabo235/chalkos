@@ -1,6 +1,6 @@
-// Package chalkd is the node agent's API server. In maintenance mode, before the node is
-// installed, it serves a self-signed certificate and installs the node; in normal mode it serves
-// the node certificate, requires client certificates from the cluster CA, and applies identities.
+// Package chalkd is the node agent's API server. In maintenance mode, before the node is installed,
+// it serves a self-signed certificate and installs the node. In normal mode it serves the node
+// certificate, requires client certificates from the cluster CA, and applies identities.
 package chalkd
 
 import (
@@ -53,20 +53,20 @@ const (
 )
 
 const (
-	// maxMessageBytes limits each request message, as received and after decompression. The
-	// largest is an install message: a header carries the identity or config, certificates,
-	// repart definitions and, from the installer, the target image's schemas, under 1 MiB
-	// together; an image chunk from chalkctl is 1 MiB.
+	// maxMessageBytes limits each request message, both as received and after decompression. The
+	// largest messages are those of an install. A header has the identity or config, certificates,
+	// repart definitions and, from the installer, the target image's schemas, which together stay
+	// under 1 MiB. An image chunk from chalkctl is 1 MiB.
 	maxMessageBytes = 4 << 20
-	// maxLogStreams limits concurrent Logs calls of the network's clients, each of which holds a
-	// journalctl process until the client goes away; logLimits has the others.
+	// maxLogStreams limits concurrent Logs calls from the network. Each keeps a journalctl process
+	// running until the client disconnects. See logLimits for the other limits.
 	maxLogStreams = 8
-	// maxDiagnosticRuns limits concurrent RunDiagnostic calls of the network's clients, each of
-	// which holds a transient unit until its command ends; diagnosticLimits has the others.
+	// maxDiagnosticRuns limits concurrent RunDiagnostic calls from the network. Each keeps a
+	// transient unit until its command ends. See diagnosticLimits for the other limits.
 	maxDiagnosticRuns = 4
 )
 
-// Paths are the files chalkd reads and writes; tests take those PathsUnder a temporary directory.
+// Paths are the files chalkd reads and writes. Tests use PathsUnder with a temporary directory.
 type Paths struct {
 	// StateDir is where STATE is mounted.
 	StateDir string
@@ -75,33 +75,33 @@ type Paths struct {
 	BootPartitions string
 	OSRelease      string
 	EFIVars        string
-	// TPM lists the node's TPMs, and EventLog is the event log of the firmware's measurements into
-	// the TPM.
+	// TPM is the directory that lists the node's TPMs. EventLog is the log of what the firmware
+	// measured into the TPM.
 	TPM           string
 	EventLog      string
 	StorageStatus string
 	MountInfo     string
-	// SecurityFS is where securityfs is mounted, and ModulePolicy the initrd's record of the
-	// module policy's load.
+	// SecurityFS is where securityfs is mounted. ModulePolicy is the initrd's record of loading the
+	// module policy.
 	SecurityFS   string
 	ModulePolicy string
-	// ESP is where the ESP is mounted, Cmdline the kernel's command line, and BootID the ID the
-	// kernel gives the boot.
+	// ESP is where the ESP is mounted. Cmdline is the kernel's command line, and BootID the
+	// kernel's ID of this boot.
 	ESP     string
 	Cmdline string
 	BootID  string
-	// FailedBoot, on VAR, keeps what chalkd and the health check logged during the last boot that
-	// was not found healthy.
+	// FailedBoot is the file on VAR with what chalkd and the health check logged during the last
+	// boot that was not found healthy.
 	FailedBoot string
 	// RunDir is chalkd's directory on /run, where it mounts what it checks and installs.
 	RunDir string
-	// EffectsBaseline, in RunDir, is what the effects of a delivery that failed part way
-	// compare with until a delivery is applied whole: the config, the facts and the outputs as they
-	// were before the first delivery that failed.
+	// EffectsBaseline is a file in RunDir with the config, facts and outputs from before the first
+	// delivery that failed part way. Later effects compare with it until a delivery is applied
+	// completely.
 	EffectsBaseline string
 }
 
-// DefaultPaths are the paths on a node, or in a container of the container platform.
+// DefaultPaths returns the paths on a node, or in a container on the container platform.
 func DefaultPaths() Paths {
 	if platform.Container() {
 		return containerPathsUnder("/")
@@ -109,9 +109,9 @@ func DefaultPaths() Paths {
 	return PathsUnder("/")
 }
 
-// PathsUnder are the paths of a node whose file system is below root. BootDisk and BootPartitions
-// name devices, which storage.Host resolves below its own roots, so they are a node's under any
-// root.
+// PathsUnder returns the paths of a node whose file system is below root. BootDisk and
+// BootPartitions are the same under any root, because storage.Host resolves device names below its
+// own roots.
 func PathsUnder(root string) Paths {
 	at := func(path string) string { return filepath.Join(root, path) }
 	runDir := at("/run/chalkd")
@@ -139,22 +139,23 @@ func PathsUnder(root string) Paths {
 // Server implements the node API.
 type Server struct {
 	Mode nodev1.Mode
-	// Installer is set on the installer image, which installs nodes onto other disks.
+	// Installer is set on the installer image, which installs nodes to other disks.
 	Installer bool
-	// Container is set on the container platform, which runs on its host's kernel and has no disk,
-	// firmware or boot loader of its own; chalkd's branches on it do otherwise there.
+	// Container is set on the container platform. A container runs on its host's kernel and has no
+	// disk, firmware or boot loader of its own.
 	Container bool
-	// BootstrapCAs are the image's Bootstrap CAs, whose clients alone maintenance mode accepts, as
-	// Info reports; empty in normal mode and on an image without one.
+	// BootstrapCAs are the image's Bootstrap CAs, which Info reports. If there are any, maintenance
+	// mode accepts only their clients. The list is empty in normal mode.
 	BootstrapCAs []*x509.Certificate
-	// AnyClient accepts clients without certificates, as admins. Only maintenance mode on an
-	// image without a bootstrap CA does.
+	// AnyClient accepts clients without certificates, as admins. It is set only in maintenance mode
+	// on an image without a bootstrap CA.
 	AnyClient bool
-	// Fingerprint is the SHA-256 of the certificate chalkd served when it started, in either
-	// mode; CurrentFingerprint follows renewals of the node certificate.
+	// Fingerprint is the SHA-256 of the certificate chalkd served when it started, in either mode.
+	// Use CurrentFingerprint after renewals of the node certificate.
 	Fingerprint string
-	// ClientCAs returns the CAs every call is verified by, as TLSConfig is given: the cluster CAs
-	// in normal mode, the image's bootstrap CAs in maintenance mode; nil uses those of Certificate.
+	// ClientCAs returns the CAs that every call is verified against, the same as for TLSConfig.
+	// These are the cluster CAs in normal mode and the image's bootstrap CAs in maintenance mode.
+	// If it is nil, those of Certificate are used.
 	ClientCAs func() *x509.CertPool
 	// Certificate is the node certificate chalkd serves in normal mode.
 	Certificate *NodeCertificate
@@ -163,132 +164,135 @@ type Server struct {
 	Host        storage.Host
 	// Loader applies the node's stored config, as chalkos-config.service does at boot.
 	Loader nodeconfig.Loader
-	// InPlace and FromParts install the node; tests replace them.
+	// InPlace and FromParts install the node. Tests replace them.
 	InPlace   func(ctx context.Context, req install.Request, rootHash []byte) error
 	FromParts func(context.Context, install.PartsRequest) error
-	// RemoveState deletes the STATE a node in maintenance mode booted with from its own disk, so
-	// its next boot creates STATE again; tests replace it.
+	// RemoveState deletes the STATE on a node's own disk when the node is in maintenance mode. The
+	// next boot creates it again. Tests replace it.
 	RemoveState func(ctx context.Context) error
-	// WriteEFIVariable writes the attributes and payload of an EFI variable to its file in
-	// efivarfs, path; nil writes through efivarfs. Tests replace it.
+	// WriteEFIVariable writes an EFI variable's attributes and payload to path, its file in
+	// efivarfs. If it is nil, the variable is written through efivarfs. Tests replace it.
 	WriteEFIVariable func(path string, attrs uint32, payload []byte) error
-	// CheckImage runs the checker of an image that does not run; nil runs it in the sandbox of
-	// imagecheck. Tests run it in their own process.
+	// CheckImage runs the checker of an image that is not running. If it is nil, the checker runs
+	// in imagecheck's sandbox. Tests run it in their own process.
 	CheckImage imagecheck.Runner
-	// Healthy checks the node as the health check of a boot does, the image's flavor included,
-	// which ConfirmConfig waits for before it ends a config's trial. ignore names the units the
-	// trial leaves out besides those the image ignores. nil finds the node healthy. Tests replace
-	// it.
+	// Healthy makes the same checks as the health check at boot, including the image's flavor.
+	// ConfirmConfig waits for it before it ends a trial. ignore lists units to ignore for the
+	// trial, in addition to those the image ignores. If it is nil, the node counts as healthy.
+	// Tests replace it.
 	Healthy func(ctx context.Context, ignore []string) error
-	// StatusHealthy is the same check as Status reports it of the boot when asked, which may reuse
-	// an answer of the node health hooks a few seconds old. nil finds the node healthy. Tests
-	// replace it.
+	// StatusHealthy is the same check for Status. It may reuse an answer of the node health hooks
+	// that is a few seconds old. If it is nil, the node counts as healthy. Tests replace it.
 	StatusHealthy func(ctx context.Context) error
-	// HealthTimeout is the time a counted boot of the image has to become healthy. Status reports
-	// a boot settled once it passed after systemd finished starting the boot.
+	// HealthTimeout is how long a counted boot of the image may take to become healthy. Status
+	// reports a boot as settled when this time has passed after systemd finished starting it.
 	HealthTimeout time.Duration
-	// Monotonic reads CLOCK_MONOTONIC, which systemd's timestamps of the boot count in; nil reads
-	// the kernel's. Tests replace it.
+	// Monotonic reads CLOCK_MONOTONIC, the clock of systemd's boot timestamps. If it is nil, the
+	// kernel's clock is read. Tests replace it.
 	Monotonic func() (time.Duration, error)
-	// Statfs reads the size of the file system mounted at path and the bytes it uses; nil asks
-	// the kernel. Tests replace it.
+	// Statfs returns the size and used bytes of the file system mounted at path. If it is nil, the
+	// kernel is asked. Tests replace it.
 	Statfs func(path string) (size, used uint64, err error)
-	// Journal streams the journal of the boot as the request of Logs asks: of one unit or one
-	// hook call, from its last lines entries when lines is not zero; nil runs journalctl. Tests
+	// Journal streams this boot's journal for a Logs request, of one unit or one hook call. If
+	// lines is not zero, it starts at that many last entries. If it is nil, journalctl runs. Tests
 	// replace it.
 	Journal func(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error)
-	// RebootNode starts the reboot of the node; it is called once the response has been sent.
+	// RebootNode starts the node's reboot. It is called after the response was sent.
 	RebootNode func() error
-	// PowerOffNode starts the power-off of the node; it is called once the response has been sent.
+	// PowerOffNode starts the node's power-off. It is called after the response was sent.
 	PowerOffNode func() error
-	// AfterResponse runs f once the response has had time to reach the client, as before a
-	// reboot or power-off; nil waits a second. Tests replace it to run f when they choose.
+	// AfterResponse runs f when the response has had time to reach the client, as before a reboot.
+	// If it is nil, f runs after a second. Tests replace it to choose the time.
 	AfterResponse func(f func())
-	// Facts runs the commands of facts; nil runs them with systemd-run. Tests replace it.
+	// Facts runs the commands of facts. If it is nil, they run with systemd-run. Tests replace it.
 	Facts facts.Runner
-	// Diagnose runs the diagnostics' commands; nil runs them as transient systemd units. Tests
-	// replace it.
+	// Diagnose runs the diagnostics' commands. If it is nil, they run as transient systemd units.
+	// Tests replace it.
 	Diagnose diagnostics.Runner
-	// HookTable is the image's hook table, /etc/chalkos/hooks.json; nil on an image without
-	// hooks, which HookService.Run then refuses every call of.
+	// HookTable is the image's hook table from /etc/chalkos/hooks.json. It is nil on an image
+	// without hooks, where HookService.Run refuses every call.
 	HookTable *hook.Table
-	// HookRunner runs hook programs; nil runs them as transient systemd units. Tests replace it.
+	// HookRunner runs hook programs. If it is nil, they run as transient systemd units. Tests
+	// replace it.
 	HookRunner runner.Runner
-	// HookJournal emits a hook's log lines; nil sends them to the journal. Tests replace it.
+	// HookJournal writes a hook's log lines. If it is nil, they go to the journal. Tests replace
+	// it.
 	HookJournal func(fields map[string]string) func(runner.Line)
-	// Flavor is the flavor the image carries, as its flavor file names it; imageflavor.None for
-	// an image of the base alone.
+	// Flavor is the flavor from the image's flavor file, or imageflavor.None for an image without a
+	// flavor.
 	Flavor string
-	// Renewal renews the node certificate in normal mode, through the image's issuer when it has
-	// one; nil in maintenance mode.
+	// Renewal renews the node certificate in normal mode, using the image's issuer if there is one.
+	// It is nil in maintenance mode.
 	Renewal *renewal.Renewal
 	// RenewOnApplyConfig renews the node certificate and the flavor's certificates after each
-	// ApplyConfig that delivers config, due or not. Only test images set it, to renew within a
-	// test's time.
+	// ApplyConfig with config, even if they are not due. Only test images set it, so that a test
+	// sees a renewal.
 	RenewOnApplyConfig bool
 	// ConsoleActions lets the console reboot and shut down the node, roll back its image and
-	// config, clear its fence, and run the diagnostics of operators, as the image's
-	// chalkos.console.actions.enable says.
+	// config, clear its fence, and run the diagnostics of operators. It is set by the image's
+	// option chalkos.console.actions.enable.
 	ConsoleActions bool
-	// Stopping ends once chalkd stops, and the Logs streams with it; nil never ends.
+	// Stopping ends when chalkd stops, which also ends the Logs streams. If it is nil, they are not
+	// ended.
 	Stopping context.Context
-	// CloseRefused closes the open connections whose peer certificate check refuses and names
-	// their peers with how many each lost, as "cp2 (2 connections)"; nil closes none. A trust whose
-	// lists refuse a peer cuts what the per-request check never sees again: streams already
-	// admitted and idle connections.
+	// CloseRefused closes the open connections whose peer certificate check refuses. It returns the
+	// peers with their number of closed connections, such as "cp2 (2 connections)". This is needed
+	// when a new trust refuses a peer, because the check of each request does not cover idle
+	// connections and streams that were already admitted. If it is nil, no connection is closed.
 	CloseRefused func(check func(*x509.Certificate) error) []string
 
-	// clock is the time client certificates are verified at; nil is the system clock.
+	// clock returns the time that client certificates are verified at. If it is nil, the system
+	// clock is used.
 	clock func() time.Time
-	// slots are the image slots upgrades, activations and image rollbacks change; nil is the boot
-	// disk's. Tests supply their own.
+	// slots are the image slots that upgrades, activations and image rollbacks change. If nil, the
+	// boot disk's are used. Tests set their own.
 	slots imageSlots
 
 	// mu serialises calls that change the node.
 	mu        sync.Mutex
 	installed bool
-	// fenceMu serialises the reads and writes of the fence file, and guards fence.
+	// fenceMu serialises access to the fence file and guards fence.
 	fenceMu sync.Mutex
-	// fence is the fence file's token as the last admission read or stored it, which
-	// rpc.FenceStill checks the calls it admitted against; nil without one.
+	// fence is the fence file's token at the last admission, or nil if there was none.
+	// rpc.FenceStill checks admitted calls against it.
 	fence *fencefile.Record
-	// activating identifies the live delivery whose durable record Status reads without mu.
+	// activating is the live delivery. Status reads its stored record without mu.
 	activating liveActivation
-	// upgrading is held while an upgrade runs, which changes only the inactive slot and the ESP.
+	// upgrading is held during an upgrade. An upgrade changes only the inactive slot and the ESP.
 	upgrading sync.Mutex
-	// upgradingBy and muBy name the changes that hold s.upgrading and s.mu.
+	// upgradingBy and muBy record which changes hold s.upgrading and s.mu.
 	upgradingBy, muBy changeHolder
-	// goingDown is set once a reboot or shutdown that holds s.upgrading and s.mu started, which
-	// keeps them until the node went down.
+	// goingDown is set when a reboot or shutdown has started. It holds s.upgrading and s.mu until
+	// the node is down.
 	goingDown atomic.Bool
-	// trial rolls the config on trial back at its deadline; s.mu guards it.
+	// trial rolls back the config on trial at its deadline. s.mu guards it.
 	trial trialDeadline
-	// logStreams counts the Logs calls running.
+	// logStreams counts the running Logs calls.
 	logStreams quota
-	// diagnosticRuns counts the RunDiagnostic calls running.
+	// diagnosticRuns counts the running RunDiagnostic calls.
 	diagnosticRuns quota
-	// hookSchemas are the compiled JSON Schemas of HookTable's hooks, by compiledKey.
+	// hookSchemas has the compiled JSON Schemas of HookTable's hooks, by compiledKey.
 	hookSchemas sync.Map
 	// hookSteps reserves a write hook's run and step for one call at a time.
 	hookSteps stepReservations
-	// hookGrants serialises the grants of hook materials, which concurrent calls make.
+	// hookGrants serialises granting hook materials, because concurrent calls may do it.
 	hookGrants sync.Mutex
-	// hookResultsMu is held for reading while a write hook's result is written, and for writing
+	// hookResultsMu is locked for reading while a write hook's result is written, and for writing
 	// while pruning removes a run's directory.
 	hookResultsMu sync.RWMutex
-	// streamIdle bounds how long the client of an install or an upgrade may send nothing; zero is
-	// idleStream. Tests shorten it.
+	// streamIdle limits how long the client of an install or an upgrade may send nothing. Zero
+	// means idleStream. Tests use a shorter time.
 	streamIdle time.Duration
 }
 
-// Offline is the Server of chalkd's commands that do not serve, such as check, health and the
-// flavors' own: their plugins are bound to it, and it runs commands on the node and reads its files
-// at paths, but serves nothing.
+// Offline returns a Server for commands that do not serve the API, such as check, health and the
+// flavors' own. Their plugins are bound to it. It runs commands on the node and reads the files at
+// paths.
 func Offline(paths Paths) *Server {
 	return &Server{Paths: paths, Run: tool.ExecRunner{}}
 }
 
-// permissions are the modes, least role, console access and fencing of each procedure of the node
+// permissions has the modes, least role, console access and fencing of each procedure of the node
 // API. The authorizer refuses a procedure without an entry.
 var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceInfoProcedure:              {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
@@ -307,20 +311,20 @@ var permissions = map[string]rpc.Permission{
 	nodev1connect.NodeServiceRebootProcedure:            {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	nodev1connect.NodeServiceShutdownProcedure:          {Modes: rpc.AnyMode, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	nodev1connect.NodeServiceDiagnosticsProcedure:       {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-	// RunDiagnostic also needs the diagnostic's own role, which it checks itself, as the table
-	// cannot see the request.
+	// RunDiagnostic also needs the diagnostic's own role. The handler checks that, because this
+	// table does not depend on the request.
 	nodev1connect.NodeServiceRunDiagnosticProcedure: {Modes: rpc.AnyMode, Role: pki.RoleReader, Console: rpc.ConsoleAllowed},
-	// Upgrade needs the admin role when its header carries config or a fallback secret, as
-	// ApplyConfig does; Upgrade checks that itself, as the table cannot see the header.
+	// Upgrade needs the admin role if its header has config or a fallback secret, like ApplyConfig.
+	// The handler checks that, because this table does not depend on the header.
 	nodev1connect.NodeServiceUpgradeProcedure:         {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	nodev1connect.NodeServiceActivateImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	nodev1connect.NodeServiceDeactivateImageProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Fenced: true},
 	nodev1connect.NodeServiceRollbackImageProcedure:   {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
-	// Fence raises the node's fence; the authorizer stores the token before the handler runs. The
-	// console clears it with Fence, as only the console may.
+	// Fence raises the node's fence. The authorizer stores the token before the handler runs. The
+	// console, and only the console, can also clear the fence with it.
 	nodev1connect.NodeServiceFenceProcedure:       {Modes: rpc.NormalOnly, Role: pki.RoleOperator, Console: rpc.ConsoleAction, Fenced: true},
 	nodev1connect.NodeServiceUpdateTrustProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Console: rpc.ConsoleDenied},
-	// IssueNodeCertificate changes nothing on the issuer, so it takes no fence.
+	// IssueNodeCertificate changes nothing on the issuing node, so it is not fenced.
 	nodev1connect.NodeServiceIssueNodeCertificateProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleNode, Console: rpc.ConsoleDenied},
 }
 
@@ -330,25 +334,26 @@ func dryRunRequest(req any) bool {
 	return ok && r.DryRun
 }
 
-// Permissions are the permissions of the node API's procedures, for the tests of its clients.
+// Permissions returns the permissions of the node API's procedures, for the tests of its clients.
 func Permissions() map[string]rpc.Permission { return maps.Clone(permissions) }
 
-// gate is where a procedure may be called: its permission and its flavor, imageflavor.None for the
-// node API.
+// gate says where a procedure may be called. It has the procedure's permission and its flavor,
+// which is imageflavor.None for the node API.
 type gate struct {
 	rpc.Permission
 	flavor string
-	// authorize, for a procedure with Permission.Unfenced, refuses a request its caller may not
-	// make before the authorizer admits the request's token, so the caller cannot raise the fence.
+	// authorize is for procedures with Permission.Unfenced. It refuses a request that the caller
+	// may not make before the request's token is admitted. Such a caller can then not raise the
+	// fence.
 	authorize func(ctx context.Context, req any) error
-	// nodePeers admits a node peer too, whatever Permission.Role: the handler checks what it
-	// may call, as HookService.Run admits it to hooks of the node role alone.
+	// nodePeers also admits node peers, whatever Permission.Role says. The handler checks what a
+	// node peer may call. HookService.Run, for example, lets it call only hooks of the node role.
 	nodePeers bool
 }
 
-// gates are the permissions of the node API and of every plugin's API. The authorizer
-// refuses a procedure of a flavor the image lacks as unimplemented, so the handlers of a flavor's
-// procedures run only on images with it.
+// gates returns the permissions of the node API and of every plugin's API. If the image does not
+// have a procedure's flavor, the authorizer refuses the procedure as unimplemented. A flavor's
+// handlers therefore run only on images with that flavor.
 func (s *Server) gates() map[string]gate {
 	g := map[string]gate{}
 	for procedure, p := range permissions {
@@ -356,8 +361,9 @@ func (s *Server) gates() map[string]gate {
 	}
 	g[hookv1connect.HookServiceRunProcedure] = gate{rpc.Permission{
 		Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed,
-		// A write hook is admitted by its fence once the request names it, and once its caller
-		// has the hook's role; a read hook unfenced. Run checks each hook's own role again.
+		// The request decides whether the hook reads or writes. A read hook is not fenced. A write
+		// hook is admitted by its token after its caller's role was checked. Run checks each hook's
+		// role again.
 		Fenced: true, Unfenced: s.readHook,
 	}, imageflavor.None, s.hookFenceRole, true}
 	return g
@@ -365,8 +371,8 @@ func (s *Server) gates() map[string]gate {
 
 type roleKey struct{}
 
-// consoleKey marks a call on the console's socket, which has no role: each procedure's
-// Permission.Console decides it instead.
+// consoleKey marks a call on the console's socket. Such a call has no role, so Permission.Console
+// decides.
 type consoleKey struct{}
 
 // onConsole reports whether the call came through the console's socket.
@@ -375,18 +381,19 @@ func onConsole(ctx context.Context) bool {
 	return console
 }
 
-// unverifiedKey holds why a client certificate no longer verifies.
+// unverifiedKey is the context key for why a client certificate no longer verifies.
 type unverifiedKey struct{}
 
-// refusedPeerKey holds why a verified peer is refused: a node of another cluster, or one the
-// node's lists refuse.
+// refusedPeerKey is the context key for why a verified peer is refused. The peer is a node of
+// another cluster, or the node's lists refuse it.
 type refusedPeerKey struct{}
 
-// Handler serves the node API and every plugin's API. Roles come from the client certificate's
-// chains, verified for every request against the cluster CAs the node trusts then: see
-// pki.ClientRole. The chains TLS verified when the connection was made would keep a client of a
-// root the node stopped trusting, or one whose certificate expired, authorised for as long as it
-// keeps the connection open.
+// Handler serves the node API and every plugin's API. The role comes from the chains of the client
+// certificate, see pki.ClientRole.
+//
+// The chains are verified again for every request, against the cluster CAs the node trusts at that
+// time. With only the chains from the TLS handshake, a client could keep its access as long as its
+// connection stays open, even after its certificate expired or the node stopped trusting its root.
 func (s *Server) Handler() http.Handler {
 	mux := s.mux()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -396,8 +403,8 @@ func (s *Server) Handler() http.Handler {
 		case r.TLS != nil && len(r.TLS.PeerCertificates) > 0:
 			chains, err := s.verifyClient(r.TLS.PeerCertificates)
 			if err != nil {
-				// The certificate will not verify again on this connection; the client is to
-				// make a new one, whose handshake the current cluster CAs decide.
+				// The certificate will not verify again on this connection. Make the client open a
+				// new one, whose handshake uses the current cluster CAs.
 				w.Header().Set("Connection", "close")
 				ctx = context.WithValue(ctx, unverifiedKey{}, err)
 				break
@@ -422,9 +429,9 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// checkPeer refuses a verified client the node's trust refuses besides: a node peer whose
-// certificate is not from a node issuer of the node's cluster, and any peer the revocation list or
-// the retired names refuse. A server without a node certificate, in maintenance mode, checks
+// checkPeer makes further checks on a verified client. It refuses a node peer whose certificate is
+// not from a node issuer of the node's cluster. It also refuses any peer that is in the revocation
+// list or the retired names. In maintenance mode the server has no node certificate and checks
 // neither.
 func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
 	if s.Certificate == nil {
@@ -438,9 +445,9 @@ func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
 	return s.Certificate.CheckRevoked(chain[0])
 }
 
-// ConsoleHandler serves the node API and every plugin's API to the console, on chalkd's
-// local socket: its calls have no role, and each procedure's Permission.Console grants or refuses
-// them.
+// ConsoleHandler serves the node API and every plugin's API to the console on chalkd's local
+// socket. Its calls have no role. Each procedure's Permission.Console decides whether they are
+// allowed.
 func (s *Server) ConsoleHandler() http.Handler {
 	mux := s.mux()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -448,8 +455,8 @@ func (s *Server) ConsoleHandler() http.Handler {
 	})
 }
 
-// responseKey holds the http.ResponseController of a call, through which a handler bounds its
-// reads.
+// responseKey is the context key of a call's http.ResponseController. A handler uses it to limit
+// its reads.
 type responseKey struct{}
 
 // mux serves the node API and every plugin's API behind the authorizer.
@@ -460,8 +467,8 @@ func (s *Server) mux() http.Handler {
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server,
 		connecthttp.WithReadMaxBytes(maxMessageBytes),
-		// chalkd's clients compress no request; refusing compression keeps the cost of
-		// decompressing one up to the limit off chalkd.
+		// chalkd's clients do not compress requests. Refusing compression saves chalkd the cost of
+		// decompressing up to the limit.
 		connecthttp.WithCompressors(),
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -469,7 +476,7 @@ func (s *Server) mux() http.Handler {
 	})
 }
 
-// verifyClient verifies a client's certificate with pki.VerifyClient against the cluster CAs the
+// verifyClient verifies a client's certificate with pki.VerifyClient, against the cluster CAs the
 // node trusts now.
 func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certificate, error) {
 	var roots *x509.CertPool
@@ -489,10 +496,14 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 	return pki.VerifyClient(presented, roots, now)
 }
 
-// authorizer refuses calls of a flavor the image lacks, of a client whose certificate does not
-// verify or whose node is refused, of what the node's platform cannot do (refuseOnContainer), in
-// the wrong mode, with too little a role or, on the console's socket, what the console may not
-// call, in that order, and admits a fenced call by its token.
+// authorizer decides whether a call may run. It refuses, in this order:
+//   - a procedure of a flavor the image does not have
+//   - a client whose certificate does not verify, or whose node is refused
+//   - what the node's platform cannot do, see refuseOnContainer
+//   - a call in the wrong mode
+//   - a call without the needed role or, on the console's socket, one the console may not make
+//
+// It then admits a fenced call by its token.
 type authorizer struct {
 	s     *Server
 	gates map[string]gate
@@ -509,8 +520,8 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	if err, ok := ctx.Value(refusedPeerKey{}).(error); ok {
 		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
-	// A container refuses what it cannot do in any mode and to any role, so the procedures of
-	// maintenance mode too say why.
+	// What a container cannot do is refused first, whatever the mode and role. Callers of
+	// maintenance mode's procedures then also learn the reason.
 	if err := a.s.refuseOnContainer(procedure); err != nil {
 		return domainCodes.Error(err)
 	}
@@ -530,8 +541,8 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	return nil
 }
 
-// checkConsole refuses the console a procedure its permission does not grant it, and its actions
-// while the image turns them off.
+// checkConsole refuses a procedure that the console may not call. It refuses the console's actions
+// if the image turns them off.
 func (a authorizer) checkConsole(procedure string, c rpc.Console) error {
 	switch {
 	case c == rpc.ConsoleAllowed, c == rpc.ConsoleAction && a.s.ConsoleActions:
@@ -542,22 +553,23 @@ func (a authorizer) checkConsole(procedure string, c rpc.Console) error {
 	return connect.Errorf(connect.CodePermissionDenied, "the console may not call %s", procedure)
 }
 
-// intercept checks a call before it reads the request: its gate, which refuses what a container
-// cannot do before the mode and role checks, then, for a procedure that changes the node, its
-// fence.
+// intercept checks a call before its request is read. It first checks the gate, where the refusals
+// for containers come before the mode and role checks. For a procedure that changes the node, it
+// then checks the fence.
 func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		if err := a.check(ctx, spec.Procedure); err != nil {
 			return err
 		}
-		// Maintenance mode keeps no fence, as it has no STATE to keep it on, and the console's
-		// calls are break-glass, so neither is fenced.
+		// Maintenance mode has no STATE to store a fence on. The console's calls are for
+		// emergencies. Neither is fenced.
 		g := a.gates[spec.Procedure]
 		if !g.Fenced || a.s.Mode != normal || onConsole(ctx) {
 			return next(ctx, spec, stream)
 		}
 		if g.Unfenced != nil {
-			// Admitted once the request is read, which says whether it changes anything.
+			// Only the request says whether the call changes anything, so it is admitted after the
+			// request was read.
 			r := &admitOnReceive{ServerStream: stream, a: a, ctx: ctx, unfenced: g.Unfenced, authorize: g.authorize}
 			return next(rpc.WithFenceCheck(ctx, r.still), spec, r)
 		}
@@ -569,8 +581,8 @@ func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 	}
 }
 
-// fence admits a call of a fenced procedure by its token, and returns the check rpc.FenceStill
-// makes of it.
+// fence admits a call of a fenced procedure by its token. It returns the check that rpc.FenceStill
+// makes for the call.
 func (a authorizer) fence(ctx context.Context) (still func() error, err error) {
 	admitted, err := a.s.admitFence(callFence(ctx))
 	if err != nil {
@@ -579,17 +591,17 @@ func (a authorizer) fence(ctx context.Context) (still func() error, err error) {
 	return func() error { return a.s.fenceStill(admitted) }, nil
 }
 
-// admitOnReceive admits a call of a procedure with Permission.Unfenced by its token once the
-// call's first request is read: one that changes nothing passes unfenced.
+// admitOnReceive is the stream of a procedure with Permission.Unfenced. It admits the call by its
+// token when the first request was read. A request that changes nothing passes unfenced.
 type admitOnReceive struct {
 	connect.ServerStream
 	a        authorizer
 	ctx      context.Context
 	unfenced func(req any) bool
-	// authorize, when set, refuses a request before its token is admitted.
+	// authorize, if set, can refuse a request before its token is admitted.
 	authorize func(ctx context.Context, req any) error
 	received  bool
-	// check is the fence check of the admitted call; nil for one that passed unfenced.
+	// check is the fence check of the admitted call. It is nil for a call that passed unfenced.
 	check func() error
 }
 
@@ -614,7 +626,8 @@ func (r *admitOnReceive) Receive(msg any) error {
 	return nil
 }
 
-// still is rpc.FenceStill of the call: its check once it was admitted by its token.
+// still implements rpc.FenceStill for the call. It uses the call's check once the call was admitted
+// by its token.
 func (r *admitOnReceive) still() error {
 	if r.check == nil {
 		return nil
@@ -622,10 +635,9 @@ func (r *admitOnReceive) still() error {
 	return r.check()
 }
 
-// domainCodes are the codes of the domain errors chalkd's handlers return without one of their own:
-// the refusals of an image or of its activation fail the precondition, those of config by an
-// image's check as refusalCode says, and cluster CAs the node refuses to trust are the client's to
-// fix.
+// domainCodes maps the domain errors that chalkd's handlers return without a code. A refused image
+// or activation is a failed precondition. For config refused by an image's check, see refusalCode.
+// Cluster CAs that the node refuses to trust are the client's error.
 var domainCodes = rpc.Codes{
 	rpc.CodeFor[*upgrade.RefusalError](connect.CodeFailedPrecondition),
 	rpc.CodeFor[*upgrade.CheckError](connect.CodeFailedPrecondition),
@@ -634,10 +646,10 @@ var domainCodes = rpc.Codes{
 	refusalCode,
 }
 
-// errorCodes turns the error of a handler, chalkd's or a plugin's, into the *connect.Error it
-// answers with: its whole text, with the code it carries or the code of a domain error it wraps,
-// or else CodeInternal. Handlers decide a code with rpc.Errorf and wrap everything else with
-// fmt.Errorf, which keeps the error chain.
+// errorCodes turns the error of a handler, chalkd's or a plugin's, into the *connect.Error for the
+// response. It has the whole text. The code is the error's own, that of a domain error it wraps, or
+// else CodeInternal. Handlers set a code with rpc.Errorf and wrap everything else with fmt.Errorf,
+// which keeps the error chain.
 func errorCodes(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		if err := next(ctx, spec, stream); err != nil {
@@ -647,9 +659,9 @@ func errorCodes(next connect.ServerFunc) connect.ServerFunc {
 	}
 }
 
-// TLSConfig serves the certificate getCertificate returns for each connection and, with
-// clientCAs, requires client certificates that verify against the pool it returns for each
-// connection, so the cluster CAs a node trusts change without a restart.
+// TLSConfig calls getCertificate for the certificate of each connection. If clientCAs is set, it
+// requires client certificates that verify against the pool clientCAs returns for each connection.
+// The cluster CAs a node trusts can therefore change without a restart.
 func TLSConfig(getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error), clientCAs func() *x509.CertPool) *tls.Config {
 	cfg := &tls.Config{GetCertificate: getCertificate, MinVersion: tls.VersionTLS13}
 	if clientCAs != nil {
@@ -664,7 +676,7 @@ func TLSConfig(getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, erro
 	return cfg
 }
 
-// StaticCAs verifies clients by one pool, as chalkd does in maintenance mode.
+// StaticCAs returns a function that always returns pool, for maintenance mode.
 func StaticCAs(pool *x509.CertPool) func() *x509.CertPool {
 	if pool == nil {
 		return nil
@@ -672,13 +684,13 @@ func StaticCAs(pool *x509.CertPool) func() *x509.CertPool {
 	return func() *x509.CertPool { return pool }
 }
 
-// hostOps mounts and opens volumes on the booted system with s.Run, against chalkd's mount table
-// and the host's /dev.
+// hostOps returns the tools that mount and open volumes on the booted system. They run commands
+// with s.Run and use chalkd's mount table and the host's /dev.
 func (s *Server) hostOps() hostops.Tools {
 	return hostops.Tools{Run: s.Run, MountInfo: s.Paths.MountInfo, DevRoot: s.Host.DevRoot}
 }
 
-// storage is the node's storage setup, as the booted system sees it.
+// storage returns the node's storage setup as the booted system sees it.
 func (s *Server) storage() *node.Storage {
 	return &node.Storage{
 		Run:            s.Run,
@@ -691,7 +703,7 @@ func (s *Server) storage() *node.Storage {
 	}
 }
 
-// recorded reads the storage section and pins STATE holds.
+// recorded reads the storage section and pins from STATE.
 func (s *Server) recorded() (storage.Section, storage.Pins, error) {
 	st := s.storage()
 	section, err := storage.ReadSection(st.SectionFile())
@@ -719,10 +731,10 @@ func (s *Server) Shutdown(ctx context.Context, req *nodev1.ShutdownRequest) (*no
 	return &nodev1.ShutdownResponse{}, nil
 }
 
-// rebootSoon reboots once the response has had time to reach the client.
+// rebootSoon reboots the node when the response has had time to reach the client.
 func (s *Server) rebootSoon() { s.afterResponse(func() { goDown("reboot", s.RebootNode) }) }
 
-// afterResponse calls f once the response has had time to reach the client.
+// afterResponse calls f when the response has had time to reach the client.
 func (s *Server) afterResponse(f func()) {
 	if s.AfterResponse != nil {
 		s.AfterResponse(f)
@@ -731,10 +743,10 @@ func (s *Server) afterResponse(f func()) {
 	time.AfterFunc(time.Second, f)
 }
 
-// name is the node's name: the subject of its node certificate, which chalkctl issues for the
-// node's name. chalkd keeps the name nowhere else.
-//   - In normal mode chalkd always serves its node certificate; a node without one, or with one
-//     that names no node, is broken, and no name stands in for it.
+// name returns the node's name. It is the subject of the node certificate, which chalkctl issues
+// for that name. chalkd stores the name nowhere else.
+//   - In normal mode chalkd always serves its node certificate. A node without one, or with one
+//     that has no name, is broken, and there is no fallback name.
 //   - An install takes the name from the certificate in its header instead.
 func (s *Server) name() (string, error) {
 	if s.Certificate == nil {
@@ -746,8 +758,8 @@ func (s *Server) name() (string, error) {
 	return "", errors.New("the node's node certificate names no node")
 }
 
-// nodeName is the node's name for the commands its messages advise, as name has it. A node
-// without one says <node>, which chalkctl replaces with the name it was called with.
+// nodeName returns the node's name for commands suggested in messages. If the node has none, it
+// returns <node>, which chalkctl replaces with the name it was called with.
 func (s *Server) nodeName() string {
 	if name, err := s.name(); err == nil {
 		return name
@@ -770,7 +782,7 @@ func (s *Server) Runner() tool.Runner { return s.Run }
 
 func (s *Server) Slot() (string, error) { return s.Loader.Slot() }
 
-// flavorName is the image's flavor, imageflavor.None without one.
+// flavorName returns the image's flavor, or imageflavor.None if it has none.
 func (s *Server) flavorName() string {
 	if s.Flavor == "" {
 		return imageflavor.None

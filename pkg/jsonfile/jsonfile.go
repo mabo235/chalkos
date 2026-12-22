@@ -1,5 +1,5 @@
-// Package jsonfile reads the JSON files an image may leave out, such as the facts, effects and
-// outputs it declares, and decodes JSON strictly.
+// Package jsonfile reads JSON files that may be missing from an image, such as its facts, effects
+// and outputs. It also decodes JSON strictly.
 package jsonfile
 
 import (
@@ -14,7 +14,7 @@ import (
 	"slices"
 )
 
-// Read decodes the JSON file at path into v; a missing file leaves v as it is.
+// Read decodes the JSON file at path into v. If the file is missing, v does not change.
 func Read(path string, v any) error {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -29,9 +29,9 @@ func Read(path string, v any) error {
 	return nil
 }
 
-// ReadDefs reads the definitions by name that the JSON file at path declares, decoded as
-// ParseDefs decodes them; a missing file declares none. It joins every error check returns, in
-// name order, each prefixed with path, what and the definition's name.
+// ReadDefs reads the definitions in the JSON file at path, by name, and decodes them like
+// ParseDefs. A missing file has no definitions. The returned error joins all errors of check, in
+// name order. Each starts with path, what and the definition's name.
 func ReadDefs[T any](path, what string, check func(name string, def T) error) (map[string]T, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -43,15 +43,15 @@ func ReadDefs[T any](path, what string, check func(name string, def T) error) (m
 	return ParseDefs(path, data, what, check)
 }
 
-// ParseDefs is ReadDefs of data, the content of the file at path. It decodes data with
-// DecodeStrict, so a field the image's build writes and T lacks refuses the file.
+// ParseDefs is like ReadDefs for data, the content of the file at path. It uses DecodeStrict, so a
+// file with a field that T does not have is refused.
 func ParseDefs[T any](path string, data []byte, what string, check func(name string, def T) error) (map[string]T, error) {
 	defs := map[string]T{}
 	if err := DecodeStrict(data, &defs); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if defs == nil {
-		// The file holds null.
+		// The file contains null.
 		defs = map[string]T{}
 	}
 	var errs []error
@@ -66,19 +66,20 @@ func ParseDefs[T any](path string, data []byte, what string, check func(name str
 	return defs, nil
 }
 
-// ErrTrailingData is the error of DecodeStrict and DecodeExact for data after the JSON value.
+// ErrTrailingData is returned by DecodeStrict and DecodeExact if there is data after the JSON
+// value.
 var ErrTrailingData = errors.New("data after the JSON value")
 
-// DecodeStrict decodes the JSON value data holds into v, refusing fields v lacks and, with
-// ErrTrailingData, anything after the value.
+// DecodeStrict decodes the JSON value in data into v. It refuses fields that v does not have. If
+// anything follows the value, it returns ErrTrailingData.
 func DecodeStrict(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	return decode(dec, v)
 }
 
-// DecodeExact decodes the JSON value data holds into v with its numbers exact, as json.Number,
-// as documents and facts hold them. It refuses anything after the value with ErrTrailingData.
+// DecodeExact decodes the JSON value in data into v and keeps numbers exact as json.Number, the
+// form used in documents and facts. If anything follows the value, it returns ErrTrailingData.
 func DecodeExact(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

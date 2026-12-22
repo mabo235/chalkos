@@ -29,52 +29,55 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// fakeNode answers the node API as chalkd does for the engine, keeping its fence, boot and config
-// in memory, and counts each call by its procedure's name.
+// fakeNode answers the engine's node API calls as chalkd does. It keeps its fence, boot and config
+// in memory and counts the calls by procedure name.
 type fakeNode struct {
 	fenceNode
 	name, flavor string
 
 	mu sync.Mutex
-	// running is the root hash it runs, staged the one in its inactive slot, active whether that
-	// boots next, failed the one it fell back from, previous and rollback what its status names.
+	// running, staged and failed are the root hashes of the image it runs, of the one in its
+	// inactive slot and of the one it fell back from. active says whether the staged image boots
+	// next. previous and rollback are what its status reports.
 	running, staged, failed []byte
 	previous, rollback      []byte
 	active                  bool
 	boot                    int
-	// unhealthy makes its boots settle unhealthy, blessed by an earlier check all the same;
+	// unhealthy makes its boots settle as unhealthy, although an earlier check blessed them.
 	// fallBack makes a reboot into the staged image fall back.
 	unhealthy, fallBack bool
 	config              string
 	trial               *nodev1.ConfigTrial
 	calls               map[string]int
-	// stale refuses the next call that changes the node with STALE_FENCE; block makes Upgrade wait
-	// until its caller gives up; noBoot makes Reboot answer without rebooting.
+	// stale refuses the next call that changes the node with STALE_FENCE. block makes Upgrade wait
+	// until its caller gives up. noBoot makes Reboot answer without rebooting.
 	stale, block, noBoot bool
-	// unfenced are the calls that changed the node without a fencing token.
+	// unfenced lists the calls that changed the node without a fencing token.
 	unfenced []string
-	// noBootID makes its status give no boot ID, and lateBootID makes it so from its next reboot
-	// on; bootError makes its status's boot section unknown, and loseBoot makes it so once an
-	// activation failed; activateFails fails each activation; unconfirmed
-	// fails as many confirmations as UNAVAILABLE.
+	// These change what the status and the calls return:
+	//
+	//   - noBootID leaves out the boot ID, and lateBootID does so from the next reboot on.
+	//   - bootError makes the boot section unknown, and loseBoot does so once an activation failed.
+	//   - activateFails fails each activation.
+	//   - unconfirmed is the number of confirmations that fail as UNAVAILABLE.
 	noBootID, lateBootID, loseBoot, activateFails bool
 	bootError                                     string
 	unconfirmed                                   int
-	// bootsOnFailure makes a failed activation boot the staged image all the same, as a node that
-	// restarted before it answered; blockRollback makes RollbackConfig wait until its caller gives
-	// up; rebootFails fails each Reboot without rebooting.
+	// bootsOnFailure makes a failed activation boot the staged image anyway, like a node that
+	// restarted before it answered. blockRollback makes RollbackConfig wait until its caller gives
+	// up. rebootFails fails each Reboot without rebooting.
 	bootsOnFailure, blockRollback, rebootFails bool
-	// activation is the live activation its status reports; a delivery completes it.
+	// activation is the live activation in its status. A delivery completes it.
 	activation *nodev1.ConfigActivation
-	// onStatus, when set, hears each status call, whether it checks the boot's health, with the
-	// node locked; its error fails the call.
+	// onStatus, if set, is called on each status call while the node is locked. health says whether
+	// the call checks the boot's health. An error from onStatus fails the call.
 	onStatus func(health bool) error
-	// onChange, when set, hears each call that changes the node, before the node answers it.
+	// onChange, if set, is called on each call that changes the node, before the node answers.
 	onChange func(procedure string)
-	// cert is the node certificate its status reports; a delivered one replaces it.
+	// cert is the node certificate in its status. A delivered certificate replaces it.
 	cert *nodev1.CertificateStatus
-	// installed makes Upgrade answer that the node runs the image already, which it then does,
-	// without taking the config it is sent, as a node that booted it meanwhile.
+	// installed makes Upgrade answer that the node already runs the image, as if it had booted it
+	// in the meantime. The node then runs it, but does not take the config sent with it.
 	installed bool
 }
 
@@ -84,7 +87,7 @@ func (f *fakeNode) count(procedure string) {
 	f.calls[procedure]++
 }
 
-// changes refuses a change while stale is set, and notes one that carries no fencing token.
+// changes refuses a change while stale is set, and records a change without a fencing token.
 func (f *fakeNode) changes(ctx context.Context, procedure string) error {
 	f.count(procedure)
 	f.mu.Lock()
@@ -103,14 +106,14 @@ func (f *fakeNode) changes(ctx context.Context, procedure string) error {
 	return nil
 }
 
-// called is how often the node got procedure.
+// called returns how often the node got procedure.
 func (f *fakeNode) called(procedure string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls[procedure]
 }
 
-// changed are the procedures that change the node it got, other than Fence.
+// changed lists the procedures the node got that change it, except Fence.
 func (f *fakeNode) changed() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,7 +157,7 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 		Running: bootImage(f.running), BootId: map[bool]string{false: fmt.Sprint(f.boot)}[f.noBootID], Blessed: true, Error: f.bootError,
 		Previous: bootImage(f.previous), Rollback: bootImage(f.rollback),
 	}
-	// As chalkd, the node checks its boot's health only when asked to.
+	// Like chalkd, check the boot's health only when asked to.
 	if req.GetCheckHealth() {
 		b.Health = &nodev1.BootHealth{Healthy: !f.unhealthy, Settled: true, Error: map[bool]string{true: "kubelet not running"}[f.unhealthy]}
 	}
@@ -174,7 +177,7 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	return st, nil
 }
 
-// Contract answers for an image that carries no orchestration.
+// Contract answers for an image without orchestration.
 func (f *fakeNode) Contract(context.Context, *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
 	f.count("Contract")
 	return &nodev1.ContractResponse{}, nil
@@ -249,7 +252,7 @@ func (f *fakeNode) ActivateImage(ctx context.Context, req *nodev1.ActivateImageR
 	return &nodev1.ActivateImageResponse{Entry: "chalkos_2+3.efi"}, nil
 }
 
-// DeactivateImage has the running image boot next again.
+// DeactivateImage makes the running image boot next again.
 func (f *fakeNode) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
 	if err := f.changes(ctx, "DeactivateImage"); err != nil {
 		return nil, err
@@ -264,7 +267,7 @@ func (f *fakeNode) DeactivateImage(ctx context.Context, req *nodev1.DeactivateIm
 	return &nodev1.DeactivateImageResponse{AlreadyInactive: inactive}, nil
 }
 
-// RollbackImage makes the image it names, its previous one, boot next.
+// RollbackImage makes the previous image, which the request names, boot next.
 func (f *fakeNode) RollbackImage(ctx context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
 	if err := f.changes(ctx, "RollbackImage"); err != nil {
 		return nil, err
@@ -291,8 +294,8 @@ func (f *fakeNode) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1
 	return &nodev1.RebootResponse{}, nil
 }
 
-// rebootLocked boots the node again, into its staged image when that boots next, with the node
-// locked.
+// rebootLocked reboots the node, into its staged image if that is active. The caller must hold the
+// lock.
 func (f *fakeNode) rebootLocked() {
 	f.boot++
 	f.noBootID = f.noBootID || f.lateBootID
@@ -306,8 +309,8 @@ func (f *fakeNode) rebootLocked() {
 	}
 }
 
-// interrupt reboots the node as its infrastructure would: a new boot of the image it runs,
-// without a Reboot call.
+// interrupt reboots the node as its infrastructure would. It boots the same image again, without a
+// Reboot call.
 func (f *fakeNode) interrupt() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -321,8 +324,8 @@ func (f *fakeNode) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReque
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(req.NodeCertificate) > 0 {
-		// As chalkd, a node keeps its own config for a delivery without config, and one that runs
-		// none has none to keep.
+		// Like chalkd, a node keeps its own config when a delivery has none. If it runs no config,
+		// there is none to keep.
 		if f.config == "" {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, "STATE holds no config for the running image, so the node has no identity to keep; deliver config with chalkctl config apply")
 		}
@@ -384,40 +387,40 @@ type lab struct {
 	t     *testing.T
 	nodes map[string]*fakeNode
 	paths map[string]string
-	// partial makes the lab's cluster a partial one, without cluster files.
+	// partial makes the lab's cluster partial, without cluster files.
 	partial bool
-	// constraints are the test policy's; undelivered fails its delivered gate, and servesWhen
-	// selects the nodes it runs for.
+	// constraints are the test policy's constraints. undelivered fails its delivered gate, and
+	// servesWhen selects the nodes that gate runs for.
 	constraints []Constraint
 	undelivered bool
 	servesWhen  func(flavor.Role) bool
-	// onDelivered runs in the delivered gate for the node; hold2 is a second beforeReboot action,
-	// after the drain, and unpause adds an ordinary afterReboot action before the uncordon.
+	// onDelivered runs in the node's delivered gate. hold2 is a second beforeReboot action, after
+	// the drain. unpause adds an ordinary afterReboot action before the uncordon.
 	onDelivered      func(node string)
 	deliveredActions []Hook
 	hold2            func(ctx context.Context, node string) error
 	unpause          bool
-	// noDrain leaves the drain out of the beforeReboot actions; onUnpause runs as the unpause
+	// noDrain removes the drain from the beforeReboot actions. onUnpause runs when the unpause
 	// action starts.
 	noDrain   bool
 	onUnpause func()
-	// onUncordon runs after each uncordon action, which fails with its error.
+	// onUncordon runs after each uncordon action. Its error fails the action.
 	onUncordon func() error
-	// gate is the test policy's beforeReboot gate and ready its ready gate, for every node; none
-	// while nil.
+	// gate and ready are the test policy's beforeReboot gate and ready gate, for every node. A nil
+	// one is left out.
 	gate, ready func(ctx context.Context, x Exec, node string) error
-	// onHoldDelivery runs in the beforeDelivery action for the node; deliveryGate makes that
-	// phase a gate alone, and refuseDelivery is the front end's error for every delivery.
+	// onHoldDelivery runs in the node's beforeDelivery action. deliveryGate makes that phase
+	// consist of only a gate. refuseDelivery is the front end's error for every delivery.
 	onHoldDelivery func(node string)
 	deliveryGate   bool
 	refuseDelivery error
-	// events are the policy's hooks as they ran, as "drain w1".
+	// events lists the policy's hooks in the order they ran, for example "drain w1".
 	mu     sync.Mutex
 	events []string
 }
 
-// newLab serves a fake node of the flavor "test" running the root hash 1… for each name; a name
-// starting with "cp" is a coordinator, the others members.
+// newLab serves one fake node per name, with the flavor "test" and the root hash 1…. Nodes whose
+// name starts with "cp" are coordinators, and the others are members.
 func newLab(t *testing.T, names ...string) *lab {
 	t.Helper()
 	l := &lab{t: t, nodes: map[string]*fakeNode{}, paths: map[string]string{}}
@@ -438,7 +441,7 @@ func newLab(t *testing.T, names ...string) *lab {
 		t.Cleanup(func() { srv.Close() })
 		l.nodes[name], l.paths[name] = f, path
 	}
-	// Every call that changes a node carries the run's fencing token.
+	// Check that every call that changed a node carried the run's fencing token.
 	t.Cleanup(func() {
 		for name, f := range l.nodes {
 			f.mu.Lock()
@@ -467,7 +470,7 @@ func (l *lab) taken() []string {
 	return slices.Clone(l.events)
 }
 
-// lab is a flavor.Nodes.
+// Cluster is part of flavor.Nodes, which lab implements.
 func (l *lab) Cluster() flavor.Cluster { return testCluster{names: l.names(), partial: l.partial} }
 
 func (l *lab) Call(ctx context.Context, name string, fn func(conn *client.Conn) error) error {
@@ -491,8 +494,9 @@ func (l *lab) dial(name string) (*client.Conn, error) {
 	return client.DialSocket(path), nil
 }
 
-// testFlavor is the flavor "test": its nodes whose names start with "cp" coordinate, the others
-// are members, held "drained". A partial cluster declares no roles, as it has no documents.
+// testFlavor is the flavor "test". Nodes whose name starts with "cp" are coordinators. The others
+// are members, whose held note is "drained". A partial cluster declares no roles, because it has no
+// documents.
 type testFlavor struct{ l *lab }
 
 func (testFlavor) Name() string { return "test" }
@@ -514,7 +518,8 @@ func (testFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (flavor.R
 
 func (f testFlavor) Policy(PolicyParams) Policy { return testPolicy(f) }
 
-// testPolicy drains members through a coordinator before their reboot and uncordons them after.
+// testPolicy drains members through a coordinator before their reboot and uncordons them
+// afterwards.
 type testPolicy struct{ l *lab }
 
 func (testPolicy) Flavor() string { return "test" }
@@ -601,7 +606,7 @@ func (testPolicy) NoCoordinator(node string) error {
 	return fmt.Errorf("%s is drained through a coordinator, but the cluster has none", node)
 }
 
-// testImage is an image the nodes pull, so nothing is streamed.
+// testImage is an image that the nodes pull, so nothing is streamed.
 type testImage struct {
 	name string
 	root []byte
@@ -618,7 +623,7 @@ func (testImage) Facts() []byte                          { return nil }
 func (testImage) Origin() string                         { return "registry.lan/test@sha256:ab" }
 func (testImage) Bundle() (*orchestration.Bundle, error) { return nil, nil }
 
-// engineOf is an engine of the lab's nodes, with its lines in out.
+// engineOf returns an engine for the lab's nodes that writes its lines to out.
 func (l *lab) engineOf(out *lines) *Engine {
 	return &Engine{
 		Nodes: l, Flavors: flavor.Set{testFlavor{l}}, Executor: "test", Say: out.say, Warn: out.say,
@@ -628,7 +633,7 @@ func (l *lab) engineOf(out *lines) *Engine {
 	}
 }
 
-// testFrontEnd gives every node config v2, unless it refuses the delivery.
+// testFrontEnd delivers config v2 to every node, or fails each delivery with refuse if that is set.
 type testFrontEnd struct{ refuse error }
 
 func (testFrontEnd) BeforeStage(context.Context, *client.Conn, string) error { return nil }
@@ -645,7 +650,7 @@ func (f testFrontEnd) Delivery(_ context.Context, _ *client.Conn, _ string, try 
 func (testFrontEnd) Applied(string, *nodev1.ApplyConfigResponse)         {}
 func (testFrontEnd) Finish(_ context.Context, _ string, err error) error { return err }
 
-// lines collects what an engine says.
+// lines collects the lines an engine prints.
 type lines struct {
 	mu  sync.Mutex
 	all []string

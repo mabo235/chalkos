@@ -17,8 +17,8 @@ func (w chanWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// The first signal stops a run that listens at its next safe point and says so; the second ends
-// the context. Without a run that listens, the first ends it.
+// The first signal stops a listening run at its next safe point and prints a message. The second
+// ends the context. If no run listens, the first signal ends the context.
 func TestNotifyContext(t *testing.T) {
 	for _, listening := range []bool{true, false} {
 		sigs := make(chan os.Signal, 2)
@@ -40,7 +40,7 @@ func TestNotifyContext(t *testing.T) {
 	}
 }
 
-// SIGTERM ends the context at once, though a run listens: no safe point is waited for.
+// SIGTERM ends the context at once, even if a run listens. It does not wait for a safe point.
 func TestNotifyContextTerminates(t *testing.T) {
 	sigs := make(chan os.Signal, 1)
 	stderr := make(chanWriter, 1)

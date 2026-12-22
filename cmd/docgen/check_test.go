@@ -55,7 +55,8 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// The good page's commands are all found, so the check passing them means they were checked.
+// Every command on the good page is found. Otherwise the page could pass because its commands were
+// never checked.
 func TestInvocationsOfTheGoodPage(t *testing.T) {
 	blocks, err := codeBlocks("testdata/docs/index.md", shellLanguages...)
 	if err != nil {
@@ -117,8 +118,8 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 	}
 }
 
-// Short flags combine as pflag combines them: booleans in a row, a flag with a value last, its
-// value the rest of the word or the next word.
+// Short flags combine as in pflag: several booleans in a row, then optionally a flag with a value,
+// which is the rest of the word or the next word.
 func TestCombinedShortFlags(t *testing.T) {
 	newRoot := func() *cobra.Command {
 		root := &cobra.Command{Use: "chalkctl"}
@@ -149,8 +150,8 @@ func TestCombinedShortFlags(t *testing.T) {
 	}
 }
 
-// The commands that need the secrets file, and disks of a machine in maintenance mode, take
-// --secrets.
+// Commands that need the secrets file may take --secrets, and so may disks for a machine in
+// maintenance mode.
 func TestSecretsOutsideReaderCommands(t *testing.T) {
 	for _, args := range []string{
 		"chalkctl config apply w1 --secrets=secrets.age",

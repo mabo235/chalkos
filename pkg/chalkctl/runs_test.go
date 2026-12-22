@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// readRun reads the lab's run record beside its secrets file.
+// readRun reads the lab's run record from the run directory beside its secrets file.
 func (l *upgradeLab) readRun() *engine.Record {
 	l.t.Helper()
 	rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab")
@@ -31,8 +31,8 @@ func (l *upgradeLab) describe(args ...string) error {
 	return l.ta.run(context.Background(), append([]string{"runs", "describe", "--file", l.fleetFile}, args...))
 }
 
-// A failed upgrade names its record; a rerun names the run it replaces; runs describe prints the
-// record and its trail, and with -o json both as stored.
+// A failed upgrade gives the ID of its run, and a rerun gives the ID of the run it replaces. runs
+// describe prints the record and its trail, and with -o json prints both as stored.
 func TestRunRecordOnTheCommandLine(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -41,7 +41,7 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 	l.ta.app.stderr = l.ta.stderr
 	failed := l.readRun()
 	secrets := filepath.Join(l.ta.dir, "secrets.json")
-	// The resume command keeps the addresses the lab passed.
+	// The resume command repeats the addresses the lab passed.
 	line := "chalkctl: run " + failed.ID + " failed at w1: ensure-activated; chalkctl upgrade --resume --file " + l.fleetFile + " --cluster lab --secrets " + secrets + " --address "
 	end := " continues it, chalkctl runs describe --cluster lab --secrets " + secrets + " shows its trail\n"
 	if status != 1 || !strings.Contains(stderr, line) || !strings.HasSuffix(stderr, end) || !strings.Contains(stderr, "chalkctl: w1: ") {
@@ -101,8 +101,8 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 	}
 }
 
-// runs describe shows a run whose trail a crash cut short: the lines before the partial one, and a
-// warning on standard error, or in "warnings" with -o json.
+// A crash can leave the last line of a run's trail incomplete. runs describe then shows the lines
+// before it, with a warning on standard error, or in "warnings" with -o json.
 func TestRunsDescribeTornTrail(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -145,8 +145,8 @@ func TestRunsDescribeTornTrail(t *testing.T) {
 	}
 }
 
-// --resume refuses a cluster without an unfinished run and flags that change the recorded inputs,
-// and continues the run it recorded under a new fence, keeping its ID.
+// --resume is refused if the cluster has no unfinished run, or if a flag would change the recorded
+// inputs. Otherwise it continues the recorded run with a new fence and the same ID.
 func TestUpgradeResume(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -202,9 +202,9 @@ func TestUpgradeResume(t *testing.T) {
 	}
 }
 
-// config apply --resume refuses a delivery that stopped at its --until, continues one a node's
-// refusal stopped with the nodes the run recorded, and refuses one that used a flag its record
-// holds no value of.
+// config apply --resume refuses a delivery that stopped at its --until, and one that used a flag
+// whose value is not in the record. If a node's refusal stopped the delivery, --resume continues it
+// with the recorded nodes.
 func TestApplyConfigResume(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -254,7 +254,7 @@ func TestApplyConfigResume(t *testing.T) {
 	}
 }
 
-// standing names the first node of the waves that is neither done nor untouched.
+// standing shows the first node in the waves that is neither done nor untouched.
 func TestStanding(t *testing.T) {
 	rec := &engine.Record{Kind: engine.KindUpgrade, State: engine.Stopped, Plan: []engine.Stage{{
 		Waves: [][]string{{"cp1"}, {"w1", "w2"}},
@@ -274,8 +274,7 @@ func TestStanding(t *testing.T) {
 	}
 }
 
-// node reboot --resume continues the reboot of the node it recorded, and refuses another node and
-// --no-drain.
+// node reboot --resume continues the recorded reboot. It refuses a different node and --no-drain.
 func TestNodeRebootResume(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.refuseReboot = "w2"
@@ -297,8 +296,8 @@ func TestNodeRebootResume(t *testing.T) {
 	}
 }
 
-// node reboot --resume of a reboot whose node did not come back healthy in time reboots it no
-// second time: it waits for the boot and releases the node.
+// If the node did not come back healthy in time, node reboot --resume does not reboot it again. It
+// waits for the boot and then releases the node.
 func TestNodeRebootResumeDoesNotRebootAgain(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -325,9 +324,8 @@ func TestNodeRebootResumeDoesNotRebootAgain(t *testing.T) {
 	}
 }
 
-// The command that resumes a run names the cluster files, credentials and run directory the run
-// was given, quoted for a shell where they need it; the one that describes it its secrets file and
-// run directory.
+// The resume command repeats the run's cluster files, credentials and run directory, with shell
+// quoting where needed. The describe command repeats the secrets file and run directory.
 func TestResumeCommand(t *testing.T) {
 	f := flavor.NodeFlags{ClusterFlags: flavor.ClusterFlags{File: "lab/chalkos.yaml"}, Secrets: flavor.SecretsFlags{Path: "lab/secrets.age"}, RunsDir: "/srv/chalkos runs"}
 	if got, want := resumeCommand("node reboot w2", f), "chalkctl node reboot w2 --resume --file lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs'"; got != want {
@@ -336,7 +334,8 @@ func TestResumeCommand(t *testing.T) {
 	if got, want := resumeCommand("upgrade", flavor.NodeFlags{Client: "it's.yaml"}), `chalkctl upgrade --resume --client 'it'\''s.yaml'`; got != want {
 		t.Errorf("resumeCommand = %q, want %q", got, want)
 	}
-	// The addresses the run used, as given, reach a node the cluster files do not address.
+	// The run's addresses are repeated as given, because the cluster files may not have an address
+	// for every node.
 	for _, v := range []string{"w2=10.0.0.12", "w3=[fd00::13]:7443"} {
 		if err := f.Address.Set(v); err != nil {
 			t.Fatal(err)
@@ -350,7 +349,7 @@ func TestResumeCommand(t *testing.T) {
 	}
 }
 
-// status without a node shows the fencing token each node holds and the cluster's unfinished run.
+// status without a node shows each node's fencing token and the cluster's unfinished run.
 func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -368,7 +367,7 @@ func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
 	if out := ta.stdout.String(); !strings.Contains(out, "  FENCE  PROBLEMS\n") || !strings.Contains(out, "  lab/1  ") || strings.Contains(out, "run lab-") {
 		t.Errorf("status after a run that succeeded:\n%s", out)
 	}
-	// The run did not end, as when its process was killed while it delivered.
+	// The run never ended, as if its process was killed during a delivery.
 	dir := filepath.Join(ta.dir, "runs")
 	rec, err := engine.ReadRecord(dir, "lab")
 	if err != nil || rec == nil {
@@ -390,7 +389,7 @@ func TestClusterStatusShowsFencesAndAnUnfinishedRun(t *testing.T) {
 	}
 }
 
-// runs describe says what paused a paused run, and since when.
+// runs describe shows why a run is paused, and since when.
 func TestRunsDescribeOfAPausedRun(t *testing.T) {
 	ta := newTestApp(t)
 	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
@@ -421,7 +420,7 @@ func TestRunsDescribeOfAPausedRun(t *testing.T) {
 	}
 }
 
-// runs describe of a run a plan hook planned lists its stages, and its nodes stage by stage.
+// For a run planned by a plan hook, runs describe lists the stages and the nodes of each stage.
 func TestRunsDescribeOfAPlannedRun(t *testing.T) {
 	ta := newTestApp(t)
 	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
@@ -454,8 +453,8 @@ func TestRunsDescribeOfAPlannedRun(t *testing.T) {
 	}
 }
 
-// A run refused for a disruptive gate names chalkctl's flag that allows it; other errors are
-// left as they are.
+// If a disruptive gate refuses a run, the error gives the chalkctl flag that allows it. Other
+// errors are unchanged.
 func TestDisruptiveNamesTheFlag(t *testing.T) {
 	refused := fmt.Errorf("plan: %w", &engine.DisruptionError{Reasons: []string{"the database loses its quorum while db-1 reboots"}})
 	if got, want := disruptive(refused).Error(), "plan: the database loses its quorum while db-1 reboots; pass --allow-disruption to go ahead"; got != want {
@@ -467,8 +466,8 @@ func TestDisruptiveNamesTheFlag(t *testing.T) {
 	}
 }
 
-// runs describe shows a disruption the chalkos controller ran, which chalkctl node reboot --resume
-// does not continue.
+// runs describe shows a disruption that the chalkos controller ran. chalkctl node reboot --resume
+// does not continue it.
 func TestRunsOfADisruption(t *testing.T) {
 	ta := newTestApp(t)
 	runs := filepath.Join(ta.dir, "runs")

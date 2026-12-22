@@ -1,5 +1,5 @@
-// Package chalkdtest holds the fixtures of the tests that run chalkd's server: an image's
-// effects. It does not import chalkd, so chalkd's own tests share it.
+// Package chalkdtest has fixtures for tests that run chalkd's server, such as an image's effects.
+// It does not import chalkd, so chalkd's own tests can use it too.
 package chalkdtest
 
 import (
@@ -8,14 +8,13 @@ import (
 	"testing"
 )
 
-// effectsFixture is a test image's effects.json, test/fixtures/kinds/effects.json,
-// relative to the directory go test runs a package's tests in, the package's own. Effects reads
-// it from there, so only the tests of a package two directories below the repository root, such
-// as pkg/chalkd or pkg/chalkctl, call it. The path is not resolved from this file's, which a
-// build with -trimpath, as Nix's, does not record.
+// effectsFixture is the path of a test image's effects.json. go test runs in the package's own
+// directory, so the path only works for packages two directories below the repository root, such as
+// pkg/chalkd or pkg/chalkctl. It cannot be derived from this source file's path, because builds
+// with -trimpath, such as Nix's, do not record that.
 const effectsFixture = "../../test/fixtures/kinds/effects.json"
 
-// Effects are the test image's effects by name.
+// Effects returns the test image's effects by name.
 func Effects(t testing.TB) map[string]json.RawMessage {
 	t.Helper()
 	data, err := os.ReadFile(effectsFixture)

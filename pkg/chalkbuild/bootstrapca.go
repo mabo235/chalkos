@@ -21,15 +21,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// The files bootstrap-ca new writes in --out.
+// The files that bootstrap-ca new writes to --out.
 const (
 	bootstrapCAFile    = "bootstrap-ca.pem"
 	bootstrapCAKeyFile = "bootstrap-ca.key.age"
 )
 
-// bootstrapClientValidity is how long a bootstrap client lives by default: a leaked one installs
-// machines in maintenance mode until it expires, as no node in maintenance mode holds a list of
-// revoked certificates.
+// bootstrapClientValidity is the default lifetime of a bootstrap client. Nodes in maintenance mode
+// have no certificate revocation list, so a leaked client can install machines until it expires.
 const bootstrapClientValidity = 365 * 24 * time.Hour
 
 func bootstrapCACommand() *cobra.Command {
@@ -75,7 +74,8 @@ func bootstrapCANew(stdout, stderr io.Writer, name, out string, recipients []str
 		return err
 	}
 	certPath, keyPath := filepath.Join(out, bootstrapCAFile), filepath.Join(out, bootstrapCAKeyFile)
-	// Images carry the certificate: a new CA would leave them without clients.
+	// Existing images trust the old CA's certificate, so clients of a replaced CA could not reach
+	// them.
 	for _, p := range []string{certPath, keyPath} {
 		if _, err := os.Stat(p); err == nil {
 			return fmt.Errorf("%s exists; a Bootstrap CA is created once, and a new one goes in a new directory", p)
@@ -163,8 +163,8 @@ func bootstrapCAClient(ctx context.Context, stdout, stderr io.Writer, f bootstra
 	if err != nil {
 		return fmt.Errorf("%s and %s: %w", f.ca, f.caKey, err)
 	}
-	// chalkd accepts a client of a Bootstrap CA as an admin, which needs the role in the
-	// certificate, as chalkctl's admin certificate has it.
+	// chalkd accepts a client of a Bootstrap CA as an admin only if its certificate has the admin
+	// role, like chalkctl's own admin certificate.
 	client, err := pki.IssueClient(ca, f.name, pki.RoleAdmin, f.ttl, time.Now())
 	if err != nil {
 		return err
@@ -180,7 +180,8 @@ func bootstrapCAClient(ctx context.Context, stdout, stderr io.Writer, f bootstra
 	return nil
 }
 
-// readCAKey reads the CA key at path: decrypted with the identities when age encrypted it, as is.
+// readCAKey reads the CA key at path. If it is encrypted with age, it is decrypted with the
+// identities.
 func readCAKey(ctx context.Context, stderr io.Writer, path string, identities []string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -196,8 +197,8 @@ func readCAKey(ctx context.Context, stderr io.Writer, path string, identities []
 	return key, nil
 }
 
-// ageIdentities parses the identity files, which must all load, or else finds identities where
-// SOPS does.
+// ageIdentities parses the identity files and fails if one does not load. Without files, it looks
+// for identities where SOPS does.
 func ageIdentities(ctx context.Context, stderr io.Writer, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
 		UI:         pluginUI(stderr),
@@ -241,7 +242,7 @@ func passphrase(_ context.Context, file string) agefile.SSHPassphrase {
 	}
 }
 
-// expiry is the day a certificate expires.
+// expiry returns the day on which the certificate expires.
 func expiry(cert *x509.Certificate) string {
 	return cert.NotAfter.UTC().Format(time.DateOnly)
 }

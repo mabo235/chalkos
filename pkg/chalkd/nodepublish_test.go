@@ -15,9 +15,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// TestPublishNode publishes the node's trust and certificate for the flavor's services, and,
-// once the certificate changes, publishes it again and renews and restarts the units granted
-// node, but not for a change of trust alone.
+// TestPublishNode checks that the node's trust and certificate are published for the flavor's
+// services, and again when the certificate changes. The units granted node then get new copies and
+// are restarted. A change of only the trust restarts nothing.
 func TestPublishNode(t *testing.T) {
 	c := newCreds(t)
 	s, r := newTestServer(t, normal, vda)

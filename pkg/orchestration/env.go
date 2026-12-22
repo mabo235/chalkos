@@ -21,7 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Place is where an expression of a descriptor sits, which decides the variables it sees.
+// Place is where an expression is in a descriptor. It decides which variables the expression can
+// read.
 type Place int
 
 const (
@@ -39,10 +40,10 @@ const (
 	PlaceNodeHealth               // a node health hook's args: node and target, the booting node's name alone
 	// An operation's steps: args, steps, materials, config, cluster, endpoints, flags.
 	PlaceOperation
-	// An operation's on.anyOf and on.each: those of PlaceOperation, node and role.
+	// An operation's on.anyOf and on.each: the variables of PlaceOperation, plus node and role.
 	PlaceOperationNode
-	// A rotation's each and its steps' and finish guards' on, when and args: node, role, target,
-	// cluster, rotation (target, phase, materials, switched, refreshed).
+	// A rotation's each, and the on, when and args of its steps and finish guards: node, role,
+	// target, cluster and rotation (target, phase, materials, switched, refreshed).
 	PlaceRotation
 	PlaceRotationFinish // a rotation's finishAfter: cluster, rotation
 	PlaceBootstrap      // bootstrap's select, its actions' on, when and args, clusterId: node, role, target, cluster, steps
@@ -51,8 +52,8 @@ const (
 	PlaceEndpoints      // join's endpoints: cluster
 )
 
-// The cost of evaluating one expression is bounded at evalCostLimit, a hundredfold of what the
-// check allows for MaxNodes nodes.
+// evalCostLimit bounds the cost of evaluating one expression. It is far above what the check allows
+// for MaxNodes nodes.
 const evalCostLimit = 10_000_000
 
 // The names of the descriptor's object types.
@@ -78,19 +79,22 @@ const (
 	typeEntry       = "chalkos.orchestration.Entry"
 )
 
-// envs are the environments of a bundle's places, which share their types.
+// envs has the CEL environment of each place in a bundle. The environments share their types.
 type envs struct {
 	provider *provider
 	vars     map[string]*types.Type
-	// clashes are the facts two health hooks give: "a and b both give facts.leader".
+	// clashes are messages about facts that two health hooks both give, such as "hooks a and b both
+	// give facts.leader".
 	clashes []string
 	byPlace map[Place]*cel.Env
-	// args are each operation's args type, and byOp the environments of its places.
+	// args is the args type of each operation. byOp has the environments of each operation's
+	// places.
 	args map[string]*types.Type
 	byOp map[placeKey]*cel.Env
 }
 
-// placeVars are the variables each place sees; the type of change and cluster differ by place.
+// placeVars lists the variables of each place. The part after a colon selects a variant of the
+// variable's type, for example for change and cluster.
 var placeVars = map[Place][]string{
 	PlaceRoles:          {"node", "flags"},
 	PlaceChanges:        {"node:running", "running", "desired", "change", "flags"},
@@ -114,8 +118,9 @@ var placeVars = map[Place][]string{
 	PlaceEndpoints:      {"cluster"},
 }
 
-// Env is the environment the expressions of place are checked and evaluated in, typed from the
-// bundle's facts and health hooks' schemas and its descriptor's changes and flags.
+// Env returns the environment in which expressions of place are checked and evaluated. Its types
+// come from the schemas of the bundle's facts and health hooks, and from the descriptor's changes
+// and flags.
 func Env(b *Bundle, place Place) (*cel.Env, error) {
 	e, err := newEnvs(b)
 	if err != nil {
@@ -183,7 +188,7 @@ func newEnvs(b *Bundle) (*envs, error) {
 	if err != nil {
 		return nil, err
 	}
-	// chalkd knows no more of the node it boots when it runs the node health hooks.
+	// When chalkd runs the node health hooks, it knows only the name of the booting node.
 	booting := obj(typeBootingNode, map[string]*types.Type{"name": types.StringType})
 	e.vars = map[string]*types.Type{
 		"node":           node,
@@ -200,7 +205,7 @@ func newEnvs(b *Bundle) (*envs, error) {
 		"facts":          factsType,
 		"flags":          obj(typeFlags, flagFields),
 		"stage":          obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
-		// An operation's node is known by its desired documents alone, its status empty.
+		// Only the desired documents of an operation's node are known. Its status is empty.
 		"node:declared": node,
 		"entry": obj(typeEntry, map[string]*types.Type{
 			"name": types.StringType, "issuedBefore": types.TimestampType, "retired": types.BoolType,
@@ -214,8 +219,8 @@ func newEnvs(b *Bundle) (*envs, error) {
 	return e, nil
 }
 
-// healthFacts is the type of facts: an object of the top-level facts of the health.cluster
-// hooks, or dyn without one.
+// healthFacts returns the type of the variable facts: an object with the top-level facts of all
+// health.cluster hooks, or dyn if there are no such hooks.
 func (e *envs) healthFacts(b *Bundle, d *Descriptor, st *rules.SchemaTypes, obj func(string, map[string]*types.Type) *types.Type) (*types.Type, error) {
 	if d.Health == nil || len(d.Health.Cluster) == 0 {
 		return types.DynType, nil
@@ -243,7 +248,7 @@ func (e *envs) healthFacts(b *Bundle, d *Descriptor, st *rules.SchemaTypes, obj 
 	return obj(typeFacts, fields), nil
 }
 
-// factsSchema is the compiled facts schema of the hook name, nil for a hook the table lacks.
+// factsSchema returns the compiled facts schema of a hook, or nil if the table has no such hook.
 func factsSchema(b *Bundle, name string) (*jsonschema.Schema, error) {
 	_, s, ok := b.Hooks.Hook(name)
 	if !ok {
@@ -252,8 +257,8 @@ func factsSchema(b *Bundle, name string) (*jsonschema.Schema, error) {
 	return compileSchema(s.Facts)
 }
 
-// compileSchema compiles a hook's JSON Schema for typing: a value that may be null is typed as
-// its other type, as CEL has no nullable lists or maps.
+// compileSchema compiles a hook's JSON Schema to derive types from it. CEL has no nullable lists or
+// maps, so a value that may be null gets its other type.
 func compileSchema(s *structpb.Struct) (*jsonschema.Schema, error) {
 	if s == nil {
 		return nil, nil
@@ -273,7 +278,7 @@ func compileSchema(s *structpb.Struct) (*jsonschema.Schema, error) {
 	return c.Compile("facts.json")
 }
 
-// withoutNull is a JSON Schema with "type": ["T", "null"] as "type": "T".
+// withoutNull returns a JSON Schema with every "type": ["T", "null"] replaced by "type": "T".
 func withoutNull(v any) any {
 	switch v := v.(type) {
 	case map[string]any:
@@ -310,7 +315,8 @@ func flagType(t string) *types.Type {
 	return types.DynType
 }
 
-// envOf is the environment of place, of the operation op for an operation's place.
+// envOf returns the environment of place. op is the operation if place belongs to one, and empty
+// otherwise.
 func (e *envs) envOf(b *Bundle, place Place, op string) (*cel.Env, error) {
 	if op != "" {
 		return e.opEnv(b, place, op)
@@ -339,8 +345,8 @@ func (e *envs) env(place Place) (*cel.Env, error) {
 	return env, nil
 }
 
-// provider declares the descriptor's object types beside the schema types. As with rules' types,
-// values stay JSON maps, which evaluation selects from by key.
+// provider adds the descriptor's object types to the schema types. As with the types of package
+// rules, values stay JSON maps, and evaluation selects from them by key.
 type provider struct {
 	*rules.SchemaTypes
 	objects map[string]map[string]*types.Type
@@ -384,10 +390,10 @@ type Program struct {
 	Place Place
 	Expr  string
 	prg   cel.Program
-	// reads are the configs whose documents the expression reads; out the type it gives.
+	// reads says which configs' documents the expression reads. out is the type of its result.
 	reads configReads
 	out   *types.Type
-	// names are the variables the expression names, the only ones an evaluation converts.
+	// names are the variables the expression uses. An evaluation converts only these.
 	names map[string]bool
 }
 
@@ -396,22 +402,23 @@ type programKey struct {
 	op, expr string
 }
 
-// Compiled are a bundle's expressions, compiled once.
+// Compiled has the compiled expressions of a bundle, each compiled once.
 type Compiled struct {
 	Bundle *Bundle
-	// ChangeOrder are the descriptor's changes in the order they are evaluated: each after the
+	// ChangeOrder is the evaluation order of the descriptor's changes. A change comes after the
 	// changes it reads.
 	ChangeOrder []string
-	// ReadsConfig is set when an expression reads the documents of a node's running config, which
-	// only the admin role may read of a node, and ReadsDesiredConfig when one reads those of its
-	// desired config, which a cluster known without its documents takes from the running one.
+	// ReadsConfig is true if an expression reads the documents of a node's running config, which
+	// only the admin role may read. ReadsDesiredConfig is true if one reads the documents of the
+	// desired config. If the cluster's documents are not given, those are taken from the running
+	// config.
 	ReadsConfig, ReadsDesiredConfig bool
 	envs                            *envs
 	byKey                           map[programKey]*Program
 }
 
-// Compile compiles every expression of the bundle's descriptor in its place. An expression that
-// does not compile is the check derivation's to refuse; Compile returns its first error.
+// Compile compiles every expression of the bundle's descriptor in its place, and returns the first
+// error. An image's check derivation already refuses expressions that do not compile.
 func Compile(b *Bundle) (*Compiled, error) {
 	e, err := newEnvs(b)
 	if err != nil {
@@ -423,13 +430,14 @@ func Compile(b *Bundle) (*Compiled, error) {
 		if err != nil {
 			return nil, fmt.Errorf("chalkos.orchestration.%s: %w", x.path, err)
 		}
-		// An operation's node is its declared one, which no run reads of the node.
+		// An operation reads a node's declared documents, so it needs no access to the node's
+		// config.
 		if x.op == "" {
 			c.ReadsConfig = c.ReadsConfig || p.reads.running
 			c.ReadsDesiredConfig = c.ReadsDesiredConfig || p.reads.desired
 		}
 	}
-	// A bundle of a hook table alone has no descriptor to order the changes of.
+	// A bundle with only a hook table has no changes to order.
 	if b.Descriptor == nil {
 		return c, nil
 	}
@@ -464,14 +472,15 @@ func (c *Compiled) program(place Place, op, expr string) (*Program, error) {
 	return p, nil
 }
 
-// Eval evaluates the expression expr of place with vars, JSON-like values (map[string]any,
-// []any, string, bool, float64, int64), and returns its value as such a value. An expression the
-// descriptor does not hold is compiled on first use.
+// Eval evaluates the expression expr of place with vars. Both vars and the result are JSON-like
+// values: map[string]any, []any, string, bool, float64 and int64. An expression that is not in the
+// descriptor is compiled on first use.
 func (c *Compiled) Eval(place Place, expr string, vars map[string]any) (any, error) {
 	return c.EvalOp(place, "", expr, vars)
 }
 
-// EvalOp is Eval of an expression of the operation op, PlaceOperation or PlaceOperationNode.
+// EvalOp is Eval for an expression of the operation op. place is PlaceOperation or
+// PlaceOperationNode.
 func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (any, error) {
 	out, err := c.eval(place, op, expr, vars)
 	if err != nil {
@@ -480,7 +489,7 @@ func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (an
 	return native(out)
 }
 
-// Duration is Eval of an expression that gives a duration, such as a rotation's finishAfter.
+// Duration is Eval for an expression that gives a duration, such as a rotation's finishAfter.
 func (c *Compiled) Duration(place Place, expr string, vars map[string]any) (time.Duration, error) {
 	out, err := c.eval(place, "", expr, vars)
 	if err != nil {
@@ -498,8 +507,8 @@ func (c *Compiled) eval(place Place, op, expr string, vars map[string]any) (ref.
 	if err != nil {
 		return nil, err
 	}
-	// Only the variables the expression names are converted: a step's "on" that does not read
-	// the cluster does not copy every node of it.
+	// Convert only the variables the expression uses. Otherwise a step's "on" that does not read
+	// the cluster would still copy every node.
 	in := make(map[string]any, len(p.names))
 	for k, v := range vars {
 		if p.names[k] {
@@ -510,12 +519,12 @@ func (c *Compiled) eval(place Place, op, expr string, vars map[string]any) (ref.
 	return out, err
 }
 
-// Bool is Eval of an expression that gives a bool.
+// Bool is Eval for an expression that gives a bool.
 func (c *Compiled) Bool(place Place, expr string, vars map[string]any) (bool, error) {
 	return c.BoolOp(place, "", expr, vars)
 }
 
-// BoolOp is EvalOp of an expression that gives a bool.
+// BoolOp is EvalOp for an expression that gives a bool.
 func (c *Compiled) BoolOp(place Place, op, expr string, vars map[string]any) (bool, error) {
 	v, err := c.EvalOp(place, op, expr, vars)
 	if err != nil {
@@ -528,7 +537,7 @@ func (c *Compiled) BoolOp(place Place, op, expr string, vars map[string]any) (bo
 	return b, nil
 }
 
-// celLeaf reads a whole number as an int, as CEL compares ints with ints.
+// celLeaf converts a whole number to an int, because CEL compares ints only with ints.
 func celLeaf(v any) any {
 	switch v := v.(type) {
 	case json.Number:
@@ -547,7 +556,7 @@ func celLeaf(v any) any {
 	return v
 }
 
-// native is a CEL value as a JSON-like value; a version is its string.
+// native converts a CEL value to a JSON-like value. A version becomes a string.
 func native(v ref.Val) (any, error) {
 	switch v := v.(type) {
 	case version:
@@ -593,25 +602,25 @@ func native(v ref.Val) (any, error) {
 	return nil, errors.New("a value of type " + v.Type().TypeName() + " has no JSON form")
 }
 
-// expression is an expression of a descriptor: where it is, as an option path below
-// chalkos.orchestration, its place, and the type it must give, any with nil. An argument's
-// names its step's hook and the argument. Expr is empty for a required expression left empty.
+// expression is an expression of a descriptor. path is its option path below chalkos.orchestration.
+// want is the type it must give, or nil for any type. For an argument, hook and arg say which hook
+// and argument it is for. expr is empty if a required expression was left empty.
 type expression struct {
 	path, expr string
 	place      Place
 	want       *types.Type
 	hook, arg  string
-	// op is the operation of an operation's expression, and earlier and later the steps before
-	// its step and from it on.
+	// For an expression of an operation, op is the operation. earlier are the steps before its
+	// step, and later are its step and those after it.
 	op             string
 	earlier, later []string
 }
 
-// errEmpty is the problem of a required expression left empty.
+// errEmpty reports a required expression that was left empty.
 var errEmpty = errors.New("the expression is empty")
 
-// expressionsOf lists the descriptor's expressions in the order of their paths: the optional
-// ones given, and every required one.
+// expressionsOf returns every required expression of the descriptor, and the optional ones that are
+// set, in the order of the options.
 func expressionsOf(d *Descriptor) []expression {
 	if d == nil {
 		return nil
@@ -653,7 +662,7 @@ func expressionsOf(d *Descriptor) []expression {
 		add(fmt.Sprintf("order[%d].when", i), w.When, PlaceOrder, types.BoolType)
 	}
 	if h := d.Health; h != nil {
-		// A node health hook takes its arguments alone, which the check refuses otherwise.
+		// A node health hook has only arguments. The check refuses its other fields.
 		for i, s := range h.Node {
 			for _, name := range slices.Sorted(maps.Keys(s.Args)) {
 				xs = append(xs, expression{path: fmt.Sprintf("health.node[%d].args.%s", i, name), expr: s.Args[name], place: PlaceNodeHealth, hook: s.Hook, arg: name})

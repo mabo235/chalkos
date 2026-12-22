@@ -24,8 +24,8 @@ func TestWriteKinds(t *testing.T) {
 	if !strings.HasPrefix(got, "---\ntitle: \"Config kinds\"\n") {
 		t.Errorf("front matter: %q", got[:min(len(got), 80)])
 	}
-	// A section per API group, chalkos.dev's first and the others by name, each kind within its
-	// group, then the files given in a section of their own.
+	// There is a section per API group, chalkos.dev's first and the others by name, with the kinds
+	// sorted inside it. The kinds of the given files follow in their own section.
 	order := []string{
 		"\n# Config kinds\n\nThis page is for operators who write",
 		"\n## chalkos.dev { #chalkos-dev }\n\nThe kinds of `chalkos.dev` ",
@@ -53,13 +53,14 @@ func TestWriteKinds(t *testing.T) {
 		"| `spec.hostname` | string | required | Host name set at boot. |\n",
 		"| `spec.type` | one of `controlplane`, `worker` or null | `null` | What the node is in its cluster. |\n",
 		"### Volume { #volume }\n\nA partition for the node's data.\n\n`apiVersion: storage.chalkos.dev/v1alpha1`\n\nA node's config may hold several, each with a name of its own. No two documents share `size` and `source` in lower case.\n\n| Field |",
-		// An object with a description keeps its row; one that only groups its fields has none.
+		// An object with a description keeps its row. One that only groups its fields has none.
 		"| `spec.disk` | object | — | The disk the volume is on. |\n| `spec.disk.path` | string | — | Path below /dev, as &lt;path>. |\n| `spec.encryption.mode` | one of `tpm2`, `none` | `\"tpm2\"` | Encryption of the volume. |\n| `spec.extra` |",
 		"| `spec.labels` | map of string | `{}` | Labels \\| with a pipe. |\n",
 		"| `spec.password` | secret reference or null | `null` |  |\n",
 		"| `spec.extra` | object, any fields | — | Any fields, as <code>a&#124;b</code>. |\n| `spec.labels` |",
 		"| `spec.mode` | `l2` | `\"l2\"` |  |\n| `spec.password` |",
-		// A list's bound and a field's uniqueness declarations end its description, a sentence each.
+		// A list's limits and a field's uniqueness declarations end its description, with a
+		// sentence each.
 		"| `spec.size` | integer from 1 to 100 | — | Unique among the Volume documents. |\n| `spec.source` | name of a Volume, or `none` | — |  |\n",
 		"| `spec.taints` | list of object | — | Holds 8 items at most. Each item is unique within the list by `key`. |\n| `spec.taints[].effect` | one of `NoSchedule`, `NoExecute` | — |  |\n| `spec.taints[].key` | string | required |  |\n",
 		"| `spec.zones` | list of string or null | — | Each item is unique within the list, compared as addresses. Each item is unique among the Volume documents. |\n",
@@ -93,8 +94,8 @@ func TestWriteKinds(t *testing.T) {
 	}
 }
 
-// fieldSchema compiles a kind whose spec has the field x of the JSON schema field, and returns
-// x's node.
+// fieldSchema compiles a kind whose spec has the field x with the JSON schema field, and returns
+// the node of x.
 func fieldSchema(t *testing.T, field string) *jsonschema.Schema {
 	t.Helper()
 	s, err := schema.LoadFiles(map[string][]byte{"a.example.org_v1_A.json": []byte(`{
@@ -113,8 +114,8 @@ func fieldSchema(t *testing.T, field string) *jsonschema.Schema {
 	return x
 }
 
-// A string of a format the kinds' schemas assert is named by what it holds; another format reads
-// as a string.
+// A string with a format that the kinds' schemas check gets the format's own words. Other formats
+// read as a string.
 func TestTypeOfFormats(t *testing.T) {
 	for _, c := range []struct {
 		schema string
@@ -133,8 +134,7 @@ func TestTypeOfFormats(t *testing.T) {
 	}
 }
 
-// A reference's type names its kind after a or an, as the kind's name is read, and the names it
-// reserves.
+// A reference's type has the kind with the right article, "a" or "an", and the reserved names.
 func TestRefType(t *testing.T) {
 	for _, c := range []struct {
 		ref  schema.Ref
@@ -172,8 +172,8 @@ func TestWriteKindsRefusesAKindWithoutADescription(t *testing.T) {
 	}
 }
 
-// Kinds of one name in two groups take their groups' first labels in their anchors and their
-// rules' links; kinds of one name in groups of one first label still share an anchor.
+// If two groups have a kind of the same name, the anchors and the links to the rules include the
+// groups' first labels. If those labels are equal too, the kinds still share an anchor.
 func TestWriteKindsAnchorsASharedNameByGroup(t *testing.T) {
 	write := func(t *testing.T, groups ...string) (string, error) {
 		dir := t.TempDir()
@@ -202,7 +202,7 @@ func TestWriteKindsAnchorsASharedNameByGroup(t *testing.T) {
 	}
 }
 
-// Every format pkg/schema asserts has a name for the strings it checks.
+// formatNames covers every format that pkg/schema checks.
 func TestFormatNames(t *testing.T) {
 	for _, f := range schema.FormatNames() {
 		if formatNames[f] == "" {

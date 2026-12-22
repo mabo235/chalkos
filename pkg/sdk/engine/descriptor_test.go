@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// An upgrade follows its images' descriptor, one per flavor: images of one flavor whose bundles
-// differ are refused before anything is sent.
+// TestUpgradeImagesCarryOneDescriptor proves that an upgrade follows the descriptor of its images.
+// If images of one flavor have different bundles, the upgrade is refused before anything is sent.
 func TestUpgradeImagesCarryOneDescriptor(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -36,7 +36,8 @@ func TestUpgradeImagesCarryOneDescriptor(t *testing.T) {
 	})
 }
 
-// A reboot follows the descriptor the flavor's nodes run, which must be one across the cluster.
+// TestRebootRefusesTwoRunningDescriptors proves that a reboot needs all nodes of the flavor in the
+// cluster to run the same descriptor.
 func TestRebootRefusesTwoRunningDescriptors(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -51,7 +52,8 @@ func TestRebootRefusesTwoRunningDescriptors(t *testing.T) {
 	})
 }
 
-// A recovering upgrade follows no descriptor: it calls no hook, not even the facts hook.
+// TestRecoverCallsNoHook proves that a recovering upgrade follows no descriptor and calls no hook,
+// including the facts hook.
 func TestRecoverCallsNoHook(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`]}}`)
@@ -71,9 +73,10 @@ func TestRecoverCallsNoHook(t *testing.T) {
 	})
 }
 
-// A rollback follows the descriptor of the image it boots: the one a node of the cluster runs
-// that runs that image already, else the one staged in an inactive slot, which nodes whose slot
-// serves none follow too, else the one the nodes run.
+// TestRollbackFollowsItsImage proves which descriptor a rollback follows. It is the one of a node
+// that already runs the image the rollback boots. Otherwise it is the one staged in an inactive
+// slot, which also counts for nodes whose slot serves none. Without either, it is the one the nodes
+// run.
 func TestRollbackFollowsItsImage(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -113,8 +116,8 @@ func TestRollbackFollowsItsImage(t *testing.T) {
 	}
 }
 
-// A recovering run reads the core API alone: an image whose orchestration does not load stops
-// neither an upgrade nor a delivery.
+// TestRecoverReadsNoContract proves that a recovering run uses only the core API. An image whose
+// orchestration does not load stops neither an upgrade nor a delivery.
 func TestRecoverReadsNoContract(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -136,8 +139,9 @@ func TestRecoverReadsNoContract(t *testing.T) {
 	})
 }
 
-// An upgrade to the first images of a flavor that carry a descriptor reads of the nodes what the
-// descriptor reads: their config, and their facts from the facts hook the images they run have.
+// TestUpgradeIntroducesADescriptor covers an upgrade to the first images of a flavor that have a
+// descriptor. The run reads the inputs of that descriptor from the nodes: their config, and their
+// facts from the facts hook of the images they run.
 func TestUpgradeIntroducesADescriptor(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`]}},
@@ -158,8 +162,8 @@ func TestUpgradeIntroducesADescriptor(t *testing.T) {
 	})
 }
 
-// Images of one flavor whose hook tables differ, and that carry no descriptor, orchestrate
-// nothing apart: an upgrade to them goes ahead.
+// TestHookTablesAloneAreNoDescriptors proves that an upgrade is allowed to images of one flavor
+// with different hook tables, as long as they have no descriptor.
 func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := simnode.New("lab", nil, acmeHooks(t), acmeNodes(2, "")...)
@@ -177,13 +181,13 @@ func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
 	})
 }
 
-// databaseDoc is a Database document of the size.
+// databaseDoc returns a Database document with this size.
 func databaseDoc(size int) string {
 	return fmt.Sprintf("apiVersion: acme.dev/v1\nkind: Database\nname: main\nspec:\n  size: %d\n", size)
 }
 
-// node.desired.image of a node an upgrade gives an image without facts has none, not the facts of
-// the image the node runs.
+// TestDesiredImageWithoutFacts proves that node.desired.image is empty when the new image has no
+// facts. It must not show the facts of the image the node runs.
 func TestDesiredImageWithoutFacts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -205,8 +209,8 @@ func TestDesiredImageWithoutFacts(t *testing.T) {
 	})
 }
 
-// An image's flavor-facts.json is node.image, numbers kept exact; facts that are no object are
-// none.
+// TestImageFacts proves that an image's flavor-facts.json becomes node.image with exact numbers.
+// Facts that are not a JSON object count as none.
 func TestImageFacts(t *testing.T) {
 	got := imageFacts([]byte(`{"kubelet": "1.36", "minors": 2}`))
 	if got["kubelet"] != "1.36" || fmt.Sprint(got["minors"]) != "2" || len(got) != 2 {
@@ -217,8 +221,8 @@ func TestImageFacts(t *testing.T) {
 	}
 }
 
-// node.materials is what the node's status reports of its materials, and a node that holds none
-// has none.
+// TestNodeMaterials proves that node.materials shows the materials in the node's status, and is
+// empty for a node without any.
 func TestNodeMaterials(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")

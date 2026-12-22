@@ -7,7 +7,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Fill checks doc against the schema of its kind and returns it with that schema's defaults.
+// Fill checks doc against the schema of its kind and returns it with the defaults of that schema.
 func (s *Schemas) Fill(doc map[string]any) (map[string]any, error) {
 	if err := s.Validate(doc); err != nil {
 		return nil, err
@@ -15,9 +15,9 @@ func (s *Schemas) Fill(doc map[string]any) (map[string]any, error) {
 	return s.Default(doc)
 }
 
-// Default returns doc with every field its kind's schema gives a default for and doc leaves out
-// set to that default, at every level: in the fields of objects doc holds, in list items and in
-// the values of maps. doc must be valid. Defaults are copied, so no two documents share them.
+// Default returns doc with the defaults of its kind's schema for all missing fields. This applies
+// at every level: in objects of doc, in list items and in map values. doc must be valid. Defaults
+// are copied, so documents do not share them.
 func (s *Schemas) Default(doc map[string]any) (map[string]any, error) {
 	apiVersion, _ := doc["apiVersion"].(string)
 	kind, _ := doc["kind"].(string)
@@ -25,7 +25,7 @@ func (s *Schemas) Default(doc map[string]any) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("does not accept kind %q of apiVersion %q", kind, apiVersion)
 	}
-	// fill keeps the shape of the value it fills, an object here.
+	// fill returns the same type it gets, which is an object here.
 	return fill(sch, doc).(map[string]any), nil
 }
 
@@ -44,8 +44,8 @@ func fill(sch *jsonschema.Schema, v any) any {
 			} else if d := defaultOf(prop); d != nil {
 				out[name] = fill(prop, DeepCopy(*d))
 			} else if isGroup(prop) {
-				// A group of options, such as encryption, has no default of its own but exists
-				// whenever its options have defaults, as in the module system.
+				// A group of options, such as encryption, has no default of its own. As in the
+				// module system, it exists whenever its options have defaults.
 				if group := fill(prop, map[string]any{}).(map[string]any); len(group) > 0 {
 					out[name] = group
 				}
@@ -76,14 +76,14 @@ func fill(sch *jsonschema.Schema, v any) any {
 	}
 }
 
-// isGroup tells whether a schema is a plain object of declared properties, as a group of options
-// converts to, and not a map or a nullable value.
+// isGroup reports whether a schema is a plain object with declared properties, which is how a group
+// of options is converted. A map or a nullable value is not a group.
 func isGroup(sch *jsonschema.Schema) bool {
 	sch = Resolve(sch)
 	return len(sch.AnyOf) == 0 && len(sch.Properties) > 0
 }
 
-// defaultOf returns the default a property's schema gives, following $ref.
+// defaultOf returns the default of a property. If the property has none itself, it follows $ref.
 func defaultOf(sch *jsonschema.Schema) *any {
 	for sch.Default == nil && sch.Ref != nil {
 		sch = sch.Ref
@@ -91,11 +91,11 @@ func defaultOf(sch *jsonschema.Schema) *any {
 	return sch.Default
 }
 
-// DeepCopy copies a decoded JSON value, its objects and arrays included.
+// DeepCopy copies a decoded JSON value, including nested objects and arrays.
 func DeepCopy(v any) any { return MapJSON(v, func(x any) any { return x }) }
 
-// MapJSON copies a decoded JSON value with leaf applied to each value that is neither an object
-// nor an array.
+// MapJSON copies a decoded JSON value and applies leaf to each value that is neither an object nor
+// an array.
 func MapJSON(v any, leaf func(any) any) any {
 	switch v := v.(type) {
 	case map[string]any:

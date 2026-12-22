@@ -51,9 +51,9 @@ metadata: {name: token}
 spec: {data: {token: n3w, kept: same}}
 `
 
-// TestDiffConfig compares a slot's documents, redacted as GetConfig returns them, with the fleet
-// documents': documents added, removed and changed, and the changed ones field by field, in order;
-// a Secret's field shows only that it changed.
+// TestDiffConfig compares a slot's documents, redacted as GetConfig returns them, with the
+// documents of the cluster files. It covers added, removed and changed documents. Changed ones are
+// listed field by field in order, and a Secret's field shows only that it changed.
 func TestDiffConfig(t *testing.T) {
 	node := config.Redact(parseDocs(t, diffNode))
 	changes := diffConfig(node, config.Redact(parseDocs(t, diffFleet)))
@@ -80,14 +80,15 @@ func TestDiffConfig(t *testing.T) {
 	if got := diffConfig(node, config.Redact(parseDocs(t, diffNode))).summary(); got != "config unchanged" {
 		t.Errorf("summary of the same config = %q", got)
 	}
-	// Two slots' documents, as a rollback compares them, are both redacted already: a Secret
-	// compares by its hashes, which are hashed no further.
+	// A rollback compares the documents of two slots, which are both already redacted. Secrets are
+	// then compared by their hashes, which must not be hashed again.
 	if got := diffConfig(node, node).summary(); got != "config unchanged" {
 		t.Errorf("summary of the same served config = %q", got)
 	}
 }
 
-// TestDiffConfigOfLists compares lists by index, and a list or object against a value as a whole.
+// TestDiffConfigOfLists proves that lists are compared by index. A list or object is compared as a
+// whole with a value of another kind.
 func TestDiffConfigOfLists(t *testing.T) {
 	node := parseDocs(t, "apiVersion: a.example.org/v1\nkind: X\nmetadata: {name: x}\nspec: {list: [1, 2], obj: {a: 1}, empty: {}}\n")
 	inv := parseDocs(t, "apiVersion: a.example.org/v1\nkind: X\nmetadata: {name: x}\nspec: {list: [1, 3, 4], obj: 5, empty: []}\n")

@@ -167,7 +167,7 @@ func TestValidate(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("the valid section was refused: %v", err)
 	}
-	// Each case breaks one rule of a copy of the valid section.
+	// Each case changes a copy of the valid section so that it breaks one rule.
 	for _, c := range []struct {
 		name   string
 		change func(s *Section)
@@ -206,8 +206,8 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// ValidName, Reserved and SafeMountPoint are the rules config holds Volume documents to and
-// Validate holds a section to.
+// config checks Volume documents with ValidName, Reserved and SafeMountPoint, and Validate checks a
+// section with them.
 func TestNameAndMountPointRules(t *testing.T) {
 	for name, want := range map[string]bool{
 		"data": true, "a": true, "0": true, "a-b": true, strings.Repeat("a", 32): true,
@@ -252,8 +252,8 @@ func TestWriteDefinitionsValidates(t *testing.T) {
 	}
 }
 
-// A selector with a key chalkos does not know is refused, so it never matches a disk by the
-// keys it knows alone.
+// A selector with an unknown key is refused. Otherwise it would match a disk by its known keys
+// only.
 func TestRefRefusesUnknownSelectorKeys(t *testing.T) {
 	var r Ref
 	if err := r.UnmarshalJSON([]byte(`{"model": "Samsung*", "vendor": "x"}`)); err == nil || !strings.Contains(err.Error(), "vendor") {

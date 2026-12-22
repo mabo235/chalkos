@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 )
 
-// The renderers and validators of jq programs, chalkosLib.render.jq and chalkosLib.validate.jq:
-// jq reads the input on standard input, and what it prints is the file or the report.
+// Renderers and validators written in jq, for chalkosLib.render.jq and chalkosLib.validate.jq. jq
+// reads the input on standard input and prints the file or the report.
 
-// renderJQ runs the jq program at program with the jq binary jq on the input on stdin, and writes
-// what it prints, a string raw, to out/file.
+// renderJQ runs the jq program at path program with the binary jq on stdin and writes the output to
+// out/file. Strings are written raw, without quotes.
 func renderJQ(jq, program, file string, stdin io.Reader, out string) error {
 	if !filepath.IsLocal(file) {
 		return fmt.Errorf("%q is no file name below $OUT", file)
@@ -32,8 +32,8 @@ func renderJQ(jq, program, file string, stdin io.Reader, out string) error {
 	return err
 }
 
-// runJQ runs the jq program at program on stdin, with the flag that sets how jq prints, and
-// prints what it prints on stdout. What jq writes to standard error goes to the journal.
+// runJQ runs the jq program at path program on stdin and prints its output on stdout. flag sets the
+// output format. jq's standard error goes to the journal.
 func runJQ(jq, flag, program string, stdin io.Reader, stdout io.Writer) error {
 	cmd := exec.Command(jq, flag, "--from-file", program)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, os.Stderr

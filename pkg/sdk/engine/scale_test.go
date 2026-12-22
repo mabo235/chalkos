@@ -1,12 +1,12 @@
 package engine
 
-// The scale benchmarks run the real engine over simnode's simulated cluster in a synctest bubble:
-// testdata/scale is three voters, one of them the leader, and workers in waves of ten, with a
-// quorum gate, a leader transfer and a drain before each reboot, an uncordon after it, and
-// cluster health that settles for a minute between waves. Each run builds a new cluster.
+// The scale benchmarks run the real engine over simnode's simulated cluster in a synctest bubble.
+// testdata/scale has three voters, one of them the leader, and workers in waves of ten. Before each
+// reboot there are a quorum gate, a leader transfer and a drain, and after it an uncordon. Cluster
+// health settles for a minute between waves. Each run builds a new cluster.
 //
 // Results of 2026-12-06 on a shared laptop (Ryzen 7 7840U, 16 threads), through the repo's test
-// wrapper (go test -p 4, memory capped at 8G), -count=3, median; expect noise:
+// wrapper (go test -p 4, memory capped at 8G), as the median of -count=3. Expect noise:
 //
 //	run              wall     virtual  allocs  bytes    rpc/node  hooks/node
 //	upgrade,  10     0.30 s    5 m     1.7 M   0.85 GB    193       43
@@ -14,42 +14,60 @@ package engine
 //	upgrade, 300     362 s    34 m     8.5 G   1.2 TB    1177      244
 //	deliver, 100     17.2 s   14 m     128 M   36 GB      492      100
 //
-// One call (BenchmarkCall): Status 32 µs and 120 allocs, Contract 78 µs, a hook call 132 µs and
-// 790 allocs, most of them the fake node parsing its hook table.
+// One call (BenchmarkCall) took 32 µs and 120 allocs for Status, 78 µs for Contract, and 132 µs
+// and 790 allocs for a hook call. Most of the hook call's allocs came from the fake node parsing
+// its hook table.
 //
-// Where the time goes, from -cpuprofile of one 100-node upgrade (91.5 s CPU in 21.3 s wall),
-// each sample put in the first class one of its frames matches: the descriptor's roles and CEL
-// variables (descriptorPolicy.rolesOver, schema.MapJSON, Compiled.EvalOp) 49 %, GC background
-// 27 %, scheduler and timers 8 %, gzip of the answers 7 %, connect, net/http, protobuf and the
-// pipe 4 %, the rest of the engine 3 %, the fake nodes 2 %. Of the bytes allocated, the roles
-// and variables are 62 % and gzip 33 %. Two things grow faster than the nodes: each gate's "on"
-// evaluates over every node with variables that hold the whole cluster, rebuilt and copied per
-// evaluation (N² per gate attempt); and between waves health reads every node again each
-// interval (Info, Contract, facts), about 7.6 reads of the cluster per wave.
+// The CPU time of one 100-node upgrade, from -cpuprofile (91.5 s CPU in 21.3 s wall), was spent as
+// follows. Each sample counts for the first class that one of its frames matches:
 //
-// The connect transport fits: without the fake nodes' gzip (chalkd answers uncompressed) the 100-node
-// upgrade takes 18.6 s, and with the roles and cluster variables cached per read of the nodes
-// as well 6.0 s (300 nodes: 73 s; delivery of 100: 4.6 s). What is left is the copy of the
-// cluster into each evaluation, not the transport. An in-memory transport would save at most
-// the transport's ~11 % CPU and its share of GC, about a fifth, and would not reach the 1 s
-// budget; the engine's variable building and call volume would.
+//	the descriptor's roles and CEL variables          49 %
+//	(descriptorPolicy.rolesOver, schema.MapJSON, Compiled.EvalOp)
+//	GC background                                     27 %
+//	scheduler and timers                               8 %
+//	gzip of the answers                                7 %
+//	connect, net/http, protobuf and the pipe           4 %
+//	the rest of the engine                             3 %
+//	the fake nodes                                     2 %
 //
-// Since the engine makes roles and cluster variables once per read of the nodes, converts only
-// the variables an expression names and asks for a contract only of a new image, the same runs
-// take: upgrade of 100 nodes 3.8 s (400 rpc/node, 16 M allocs), of 300 nodes 26.6 s (940
-// rpc/node), delivery of 100 nodes 3.5 s. The roles and CEL are 2 % of CPU now; the fake nodes'
-// gzip is 33 %, connect 24 %, GC 17 %, the fake nodes 10 %.
+// The roles and variables made 62 % of the allocated bytes, and gzip 33 %. Two costs grew faster
+// than the number of nodes:
 //
-// Since simnode answers uncompressed, as chalkd does, and parses each image's hook table once
-// rather than per hook call: upgrade of 10 nodes 0.07 s (was 0.13 s), of 100 nodes 1.30 s (was
-// 3.27 s; 1.1 GB and 9.4 M allocs, was 20 GB and 16 M), of 300 nodes 9.1 s (was 23.7 s),
-// delivery of 100 nodes 1.15 s (was 3.09 s). One call: Status 22 µs, Contract 27 µs, a hook call
-// 36 µs and 196 allocs (was 116 µs and 792).
+//   - Each gate's "on" was evaluated over every node with variables that hold the whole cluster.
+//     These were rebuilt and copied for each evaluation (N² per gate attempt).
+//   - Between waves, health reads every node again at each interval (Info, Contract, facts). This
+//     is about 7.6 reads of the cluster per wave.
 //
-// A booting upgrade (BenchmarkUpgradeBooting: 30 to 90 s per reboot, 1 to 40 ms per request)
-// of 100 nodes takes 1.76 s wall against 1.43 s for the instant one on the same day, 34 virtual
-// minutes against 14, 412 rpc/node (Status polls while nodes boot) and 85 hooks/node; of 10
-// nodes 0.10 s against 0.08 s. The draws are seeded, so every iteration makes the same calls.
+// The connect transport is fast enough. Without the fake nodes' gzip (chalkd answers uncompressed),
+// the 100-node upgrade took 18.6 s. With the roles and cluster variables also cached per read of
+// the nodes, it took 6.0 s (300 nodes: 73 s, delivery of 100: 4.6 s). The remaining cost was the
+// copy of the cluster for each evaluation. An in-memory transport would save at most the
+// transport's ~11 % CPU and its share of GC, about a fifth. This would not reach the 1 s budget,
+// but less variable building and fewer calls in the engine would.
+//
+// The engine now makes roles and cluster variables once per read of the nodes, converts only the
+// variables that an expression uses, and asks for a contract only of a new image. The same runs
+// then took 3.8 s for an upgrade of 100 nodes (400 rpc/node, 16 M allocs), 26.6 s for one of 300
+// nodes (940 rpc/node) and 3.5 s for a delivery of 100 nodes. The CPU shares were 2 % for the roles
+// and CEL, 33 % for the fake nodes' gzip, 24 % for connect, 17 % for GC and 10 % for the fake
+// nodes.
+//
+// simnode now answers uncompressed, like chalkd, and parses each image's hook table once and not
+// per hook call. Results after this change, with those before it in brackets:
+//
+//	upgrade,  10     0.07 s (0.13 s)
+//	upgrade, 100     1.30 s (3.27 s), 1.1 GB (20 GB), 9.4 M allocs (16 M)
+//	upgrade, 300     9.1 s (23.7 s)
+//	deliver, 100     1.15 s (3.09 s)
+//	Status call      22 µs
+//	Contract call    27 µs
+//	hook call        36 µs (116 µs), 196 allocs (792)
+//
+// A booting upgrade (BenchmarkUpgradeBooting: 30 to 90 s per reboot, 1 to 40 ms per request) of 100
+// nodes takes 1.76 s wall, against 1.43 s for the instant one on the same day. It takes 34 virtual
+// minutes against 14, with 412 rpc/node (Status polls while nodes boot) and 85 hooks/node. For 10
+// nodes it takes 0.10 s against 0.08 s. The draws are seeded, so every iteration makes the same
+// calls.
 
 import (
 	"context"
@@ -74,17 +92,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simrand"
 )
 
-// scaleSizes are the cluster sizes the scale benchmarks run.
+// scaleSizes are the cluster sizes that the scale benchmarks run.
 var scaleSizes = []int{10, 100, 300}
 
-// scaleNodes are the cluster sizes TestScale runs: 10 by default, which takes a fraction of a
-// second; "go test -run TestScale -v -args -scale.nodes=10,100,300" logs the others.
+// scaleNodes are the cluster sizes that TestScale runs. The default is 10, which takes a fraction
+// of a second. "go test -run TestScale -v -args -scale.nodes=10,100,300" logs the others.
 var scaleNodes = flag.String("scale.nodes", "10", "the cluster sizes TestScale runs, comma-separated")
 
-// scaleRun is one run of the scale fixture in a bubble: what it cost in calls and virtual time.
+// scaleRun is the cost of one run of the scale fixture in a bubble, in calls and virtual time.
 type scaleRun struct {
-	// Virtual is the run's virtual time; Requests the requests the nodes served, by procedure;
-	// Hooks the hook calls they answered.
+	// Virtual is the run's virtual time. Requests are the requests that the nodes served, by
+	// procedure. Hooks are the hook calls that they answered.
 	Virtual  time.Duration
 	Requests map[string]int
 	Hooks    int
@@ -98,9 +116,9 @@ func (r scaleRun) total() int {
 	return n
 }
 
-// scaleFixture is testdata/scale: a descriptor of three voters, one of them the leader, and
-// workers in waves of ten, with a quorum gate, a leader transfer and a drain before the reboot,
-// an uncordon after it, and cluster health that settles for a minute.
+// scaleFixture returns testdata/scale. Its descriptor has three voters, one of them the leader, and
+// workers in waves of ten. Before a reboot there are a quorum gate, a leader transfer and a drain,
+// and after it an uncordon. Cluster health settles for a minute.
 func scaleFixture(tb testing.TB) (orch, hooks []byte) {
 	tb.Helper()
 	orch, err := os.ReadFile(filepath.Join("testdata", "scale", "orchestration.json"))
@@ -113,16 +131,15 @@ func scaleFixture(tb testing.TB) (orch, hooks []byte) {
 	return orch, hooks
 }
 
-// booting is what the nodes of a booting run take, drawn from seed 1: 30 to 90 s per reboot and
-// 1 to 40 ms per request, as section 4 of the simulator's design assumes.
+// booting has the durations for the nodes of a booting run: 30 to 90 s per reboot and 1 to 40 ms
+// per request, drawn from seed 1. The ranges come from section 4 of the simulator's design.
 var booting = struct{ boot, latency simrand.Range }{
 	boot:    simrand.Range{Min: 30 * time.Second, Max: 90 * time.Second},
 	latency: simrand.Range{Min: time.Millisecond, Max: 40 * time.Millisecond},
 }
 
-// runScale runs kind over a cluster of n nodes of the fixture, in the bubble t is of, and fails t
-// unless the run succeeds. A booting run's reboots and requests take time; otherwise they take
-// none.
+// runScale runs kind over a cluster of n nodes of the fixture, in t's bubble, and fails t unless
+// the run succeeds. With boots, reboots and requests take time. Otherwise they take none.
 func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int, boots bool) scaleRun {
 	var nodes []*simnode.Node
 	for i := range n {
@@ -165,8 +182,8 @@ func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int, boots bool) sc
 	return r
 }
 
-// benchScale benchmarks kind over n nodes, one bubble per iteration, and reports the requests and
-// hook calls per node and the virtual seconds of a run.
+// benchScale benchmarks kind over n nodes, with one bubble per iteration. It reports the requests
+// and hook calls per node and the virtual seconds of a run.
 func benchScale(b *testing.B, kind Kind, n int, boots bool) {
 	orch, hooks := scaleFixture(b)
 	withT(b, func(t *testing.T) {
@@ -180,9 +197,9 @@ func benchScale(b *testing.B, kind Kind, n int, boots bool) {
 	})
 }
 
-// withT calls f with a *testing.T, which synctest.Test needs and a benchmark lacks: f runs as the
-// only test of a testing.RunTests, whose pattern matches any name. RunTests runs its tests
-// -count times; f runs on the first.
+// withT calls f with a *testing.T, which synctest.Test needs and a benchmark does not have. f runs
+// as the only test of a testing.RunTests whose pattern matches any name. RunTests runs its tests
+// -count times, but f runs only the first time.
 func withT(b *testing.B, f func(t *testing.T)) {
 	ran := false
 	test := testing.InternalTest{Name: b.Name(), F: func(t *testing.T) {
@@ -213,9 +230,9 @@ func BenchmarkDeliver(b *testing.B) {
 	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100, false) })
 }
 
-// BenchmarkCall is the cost of one call through the connect transport to a node of simnode, in a
-// bubble: a small answer (Status), the largest one an upgrade asks for (Contract, which carries
-// the descriptor and the hook table) and a hook call (the facts hook).
+// BenchmarkCall measures one call through the connect transport to a simnode node in a bubble. It
+// covers a small answer (Status), the largest answer in an upgrade (Contract, with the descriptor
+// and the hook table) and a hook call (the facts hook).
 func BenchmarkCall(b *testing.B) {
 	orch, hooks := scaleFixture(b)
 	const calls = 1000
@@ -258,9 +275,9 @@ func BenchmarkCall(b *testing.B) {
 	}
 }
 
-// TestScale runs an upgrade, a booting upgrade and a delivery of each size of -scale.nodes once and
-// logs its wall time, allocations, requests and virtual time, so a plain test run reports them;
-// the benchmarks give steadier numbers.
+// TestScale runs an upgrade, a booting upgrade and a delivery for each size of -scale.nodes once.
+// It logs the wall time, allocations, requests and virtual time, so that a plain test run reports
+// them. The benchmarks give steadier numbers.
 func TestScale(t *testing.T) {
 	orch, hooks := scaleFixture(t)
 	type run struct {

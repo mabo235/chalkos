@@ -8,9 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// ReasonOf is the first reason in err's tree, depth first, with its metadata: a reason.Detailed
-// error's, as within chalkd before it answers, or that of the nodev1.ReasonDetail of a node's
-// answer. It is the zero Reason without one.
+// ReasonOf returns the first reason in err's tree, depth first, and its metadata. It comes from a
+// reason.Detailed error, which exists inside chalkd before it answers, or from the
+// nodev1.ReasonDetail in a node's answer. Without a reason it returns the zero Reason.
 func ReasonOf(err error) (reason.Reason, map[string]string) {
 	for _, e := range tree(err) {
 		if d, ok := e.(reason.Detailed); ok {
@@ -33,18 +33,18 @@ func ReasonOf(err error) (reason.Reason, map[string]string) {
 	return reason.Reason{}, nil
 }
 
-// IsReason reports whether err's reason, as ReasonOf finds it, is r.
+// IsReason reports whether ReasonOf finds the reason r in err.
 func IsReason(err error, r reason.Reason) bool {
 	got, _ := ReasonOf(err)
 	return !r.IsZero() && got == r
 }
 
-// NewReasonDetail is the error detail a node attaches for r with the metadata.
+// NewReasonDetail returns the error detail that a node attaches for the reason r and its metadata.
 func NewReasonDetail(r reason.Reason, metadata map[string]string) (*connect.ErrorDetail, error) {
 	return connectproto.NewErrorDetail(&nodev1.ReasonDetail{Domain: r.Domain, Reason: r.Name, Metadata: metadata})
 }
 
-// tree is err and the errors it wraps, depth first.
+// tree returns err and all errors it wraps, depth first.
 func tree(err error) []error {
 	if err == nil {
 		return nil

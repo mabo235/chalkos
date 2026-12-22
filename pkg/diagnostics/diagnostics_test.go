@@ -18,7 +18,7 @@ func write(t *testing.T, content string) string {
 	return path
 }
 
-// Read reads each diagnostic as the image's build writes it.
+// Read reads diagnostics in the form that the image's build writes.
 func TestRead(t *testing.T) {
 	path := write(t, `{"route-get": {"description": "The route the kernel takes to an address.",
 	  "command": ["/nix/store/x-iproute2/bin/ip", "-json", "route", "get", "{address}"],
@@ -46,8 +46,8 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// Read refuses a diagnostic chalkd could not run as declared, naming the file, the diagnostic and
-// what is wrong.
+// Read refuses a diagnostic that chalkd could not run as declared. The error names the file, the
+// diagnostic and the problem.
 func TestReadRefuses(t *testing.T) {
 	const (
 		ip = `"command": ["/nix/store/x-iproute2/bin/ip", "route", "show", "table", "{table}"]`

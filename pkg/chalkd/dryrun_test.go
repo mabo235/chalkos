@@ -30,9 +30,8 @@ func dryRun(s *Server, text string) (*nodev1.ApplyConfigResponse, error) {
 	return resp, nil
 }
 
-// A dry run plans the delivery, the outputs it renders and the effects they fire, and changes
-// nothing: the slot, the outputs the node serves, the baseline and the outputs' status stay as
-// they were, and no unit restarts.
+// A dry run returns the planned outputs and effects and changes nothing. The slot, the served
+// outputs, the baseline and the outputs' status stay the same, and no unit restarts.
 func TestDryRunPlansAndChangesNothing(t *testing.T) {
 	s, r := configServer(t)
 	before := readFile(t, filepath.Join(s.Loader.Render.Root, "demo", "demo.json"))
@@ -64,7 +63,7 @@ func TestDryRunPlansAndChangesNothing(t *testing.T) {
 	if staged, _ := os.ReadDir(filepath.Join(s.Loader.Render.Root, ".staging")); len(staged) != 0 {
 		t.Errorf("a dry run left staged outputs: %v", staged)
 	}
-	// The delivery the dry run planned takes the effects it planned.
+	// The real delivery takes the effects that the dry run planned.
 	applied, err := sendConfig(s, next)
 	if err != nil || !slices.Equal(applied.RestartedUnits, []string{"demo.service"}) {
 		t.Errorf("the delivery restarted %v: %v", applied.GetRestartedUnits(), err)
@@ -113,8 +112,8 @@ func TestRuntimePrerequisitesInDryRunAndRetry(t *testing.T) {
 	}
 }
 
-// A rotated Secret a Demo references fires the effect on the demo output, whose files stay the
-// same, and the plan names the output.
+// Rotating a Secret that a Demo references fires the effect on the demo output, although its files
+// stay the same. The plan lists the output.
 func TestDryRunPlansARotatedSecret(t *testing.T) {
 	s, _ := configServer(t)
 	resp, err := dryRun(s, strings.Replace(baseConfig, "token: s3cret", "token: n3w", 1))
@@ -129,8 +128,8 @@ func TestDryRunPlansARotatedSecret(t *testing.T) {
 	}
 }
 
-// A dry run refuses what a delivery refuses, with its code and message, and records no output's
-// failure in the status.
+// A dry run refuses the same config as a delivery, with the same code and message. It does not
+// record an output's failure in the status.
 func TestDryRunRefusesAsADelivery(t *testing.T) {
 	for name, tc := range map[string]struct {
 		output bool
@@ -156,9 +155,8 @@ func TestDryRunRefusesAsADelivery(t *testing.T) {
 	}
 }
 
-// A dry run leaves the baseline an earlier delivery that failed part way recorded as it was,
-// whether it plans the delivery or refuses it, so the next delivery compares with what that
-// delivery may have changed.
+// A dry run does not change the baseline of an earlier, partly failed delivery, whether it succeeds
+// or is refused. The next delivery must still compare with what the failed one may have changed.
 func TestDryRunLeavesTheBaseline(t *testing.T) {
 	s, _ := configServer(t)
 	earlier := `{"documents":[],"facts":{}}`
@@ -178,8 +176,8 @@ func TestDryRunLeavesTheBaseline(t *testing.T) {
 	}
 }
 
-// A dry run of a config that adds a volume answers with the storage change and makes none: the
-// volume is neither created nor recorded.
+// A dry run of a config that adds a volume reports the storage change, but neither creates nor
+// records the volume.
 func TestDryRunAddsNoVolume(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -207,8 +205,8 @@ func TestDryRunAddsNoVolume(t *testing.T) {
 	}
 }
 
-// A dry run that carries a node certificate or cluster CAs checks them and keeps the certificate
-// the node serves and the cluster CAs it trusts, in memory and on STATE.
+// A dry run checks a node certificate or cluster CAs in the request, but does not use them. The
+// node keeps its certificate and trust, in memory and on STATE.
 func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 	s, _ := configServer(t)
 	clusterCA, err := testClusterCA()
@@ -243,7 +241,7 @@ func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 	}
 }
 
-// A dry run is refused while a config is on trial, as any delivery is, and leaves the trial open.
+// Like any delivery, a dry run is refused while a config is on trial. The trial stays open.
 func TestDryRunWaitsForATrial(t *testing.T) {
 	s, r := configServer(t)
 	rec := recordTrial(t, s, nextConfig)

@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// Rules refuses a change a rule refuses on the node's facts, with the rule it fails, and lets the
-// same change pass on other facts; without facts, the rule does not run.
+// Rules refuses a change if a rule refuses it with the node's facts, and returns the failed rule.
+// The same change passes with other facts. Without facts, the rule does not run.
 func TestRules(t *testing.T) {
 	img := testImage(t, `true`)
 	translate := func(text string) config.Redacted {

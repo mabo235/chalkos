@@ -11,7 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// Each refusal of preflight names what it refuses, before anything is sent.
+// TestPreflightRefusals proves that each refusal of preflight says what it refuses, before anything
+// is sent.
 func TestPreflightRefusals(t *testing.T) {
 	flags := `"flags": {"maxLag": {"type": "int", "default": 5, "help": "lag"}, "deleteEmptyDir": {"type": "bool", "default": false, "help": "pods"}}`
 	for _, tc := range []struct {
@@ -38,7 +39,7 @@ func TestPreflightRefusals(t *testing.T) {
 				req := acmeUpgrade(c, acmeImage(t, d), "db-1")
 				req.Set = tc.set
 				if tc.name == "constraint" {
-					// db-1's image carries other facts than the others run.
+					// db-1's image has other facts than the images the others run.
 					req.Images["db-1"] = factsImage{acmeImage(t, d), map[string]any{"version": "2"}}
 				}
 				_, err := e.Plan(t.Context(), req)
@@ -50,7 +51,8 @@ func TestPreflightRefusals(t *testing.T) {
 	}
 }
 
-// A consistency rule over specs equal on every node lets the run go ahead.
+// TestPreflightConsistencyHolds proves that a consistency rule over specs that are equal on every
+// node lets the run continue.
 func TestPreflightConsistencyHolds(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"consistency": [{"name": "same-db", "rule": "cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == 'Database') == cluster.nodes[0].desired.config.documents.filter(d, d.kind == 'Database'))", "message": "'the nodes describe the database differently'"}]`)
@@ -71,8 +73,9 @@ func TestPreflightConsistencyHolds(t *testing.T) {
 	})
 }
 
-// A disruptive gate whose condition holds refuses the run, naming its reason, unless the run
-// allows disruption: then its reason is said and the gate passes without its hook.
+// TestDisruptiveGate proves that a disruptive gate whose condition holds refuses the run with its
+// reason. If the run allows disruption, the reason is printed and the gate passes without running
+// its hook.
 func TestDisruptiveGate(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"},
@@ -99,7 +102,8 @@ func TestDisruptiveGate(t *testing.T) {
 	})
 }
 
-// A resume checks no disruptive gate of a node the resumed run finished, which it holds no more.
+// TestDisruptiveGateOfAFinishedNode proves that a resume does not check the disruptive gates of a
+// node that the run had finished, because it does not hold that node again.
 func TestDisruptiveGateOfAFinishedNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"},
@@ -113,7 +117,7 @@ func TestDisruptiveGateOfAFinishedNode(t *testing.T) {
 	})
 }
 
-// factsImage is an image with flavor facts of its own.
+// factsImage is an image with its own flavor facts.
 type factsImage struct {
 	Image
 	facts map[string]any
@@ -127,7 +131,8 @@ func (i factsImage) Facts() []byte {
 	return data
 }
 
-// A disruptive gate whose condition holds refuses the run also when its reason is empty.
+// TestDisruptiveGateWithoutReason proves that a disruptive gate whose condition holds refuses the
+// run even if its reason is empty.
 func TestDisruptiveGateWithoutReason(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "true", "reason": "''"}}]}}`)
@@ -138,8 +143,8 @@ func TestDisruptiveGateWithoutReason(t *testing.T) {
 	})
 }
 
-// A delivery checks the disruptive beforeDelivery gates of every node it gives its config before
-// it gives any.
+// TestDisruptiveDeliveryGateOfEveryNode proves that a delivery checks the disruptive beforeDelivery
+// gates of all its nodes before it delivers to any.
 func TestDisruptiveDeliveryGateOfEveryNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "target.name == 'db-2'", "reason": "target.name + ' restarts the database'"}}]}}`)
@@ -151,8 +156,9 @@ func TestDisruptiveDeliveryGateOfEveryNode(t *testing.T) {
 	})
 }
 
-// Constraints check the image and the config each node runs once the run ends: a run that stops
-// before the reboot leaves the image a node runs, and a reboot delivers no config.
+// TestConstraintsCheckWhatTheRunInstalls proves that constraints check the image and config that
+// each node has once the run has ended. A run that stops before the reboot does not change the
+// running image, and a reboot delivers no config.
 func TestConstraintsCheckWhatTheRunInstalls(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"constraints": [
@@ -178,8 +184,8 @@ func TestConstraintsCheckWhatTheRunInstalls(t *testing.T) {
 	})
 }
 
-// A resumed upgrade that withheld config is checked with the config the nodes run, which it does
-// not replace.
+// TestConstraintsOfAWithheldUpgrade proves that a resumed upgrade that withheld config is checked
+// with the config that the nodes run, because it does not replace it.
 func TestConstraintsOfAWithheldUpgrade(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"constraints": [{"name": "same-config", "rule": "cluster.nodes.all(n, n.after.config.documents == cluster.nodes[0].after.config.documents)", "message": "'the nodes would run different config'"}]`)
@@ -202,9 +208,9 @@ func TestConstraintsOfAWithheldUpgrade(t *testing.T) {
 	})
 }
 
-// Constraints see the config an upgrade gives a node that runs its image already, and the
-// documents a reboot leaves as they are; preflight checks such a node's disruptive
-// beforeDelivery gates.
+// TestPreflightOfConfigWithoutAnImage proves that constraints see the config that an upgrade gives
+// to a node that already runs its image, and the unchanged documents of a rebooted node. Preflight
+// also checks the disruptive beforeDelivery gates of such an upgraded node.
 func TestPreflightOfConfigWithoutAnImage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		sameConfig := `"constraints": [{"name": "same-config", "rule": "cluster.nodes.all(n, n.after.config.documents == cluster.nodes[0].after.config.documents)", "message": "'the nodes would run different config'"},
@@ -236,14 +242,15 @@ func TestPreflightOfConfigWithoutAnImage(t *testing.T) {
 	})
 }
 
-// isDisruption reports whether err is a run's refusal for a disruptive gate.
+// isDisruption reports whether err refuses a run because of a disruptive gate.
 func isDisruption(err error) bool {
 	_, ok := errors.AsType[*DisruptionError](err)
 	return ok
 }
 
-// A run that reboots a node of the container platform is refused before its beforeReboot hooks
-// drain it, with chalkd's reason; a metal node reboots through them.
+// TestPreflightRefusesContainerReboot proves that a run that reboots a node of the container
+// platform is refused with chalkd's reason before its beforeReboot hooks drain it. A metal node
+// passes these hooks and reboots.
 func TestPreflightRefusesContainerReboot(t *testing.T) {
 	for _, tc := range []struct {
 		platform, want string

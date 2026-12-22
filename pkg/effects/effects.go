@@ -1,5 +1,6 @@
-// Package effects reads what an image declares about its services: services.json, the units
-// granted config kinds, and effects.json, what a delivery does to those units and to chalkd.
+// Package effects reads what an image declares about its services. services.json lists the units
+// that are granted config kinds. effects.json says what a delivery does to those units and to
+// chalkd.
 package effects
 
 import (
@@ -14,23 +15,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// Service is a unit granted config kinds, as /etc/chalkos/services.json records it: chalkd
-// writes the documents of its kinds below /run/chalkos/config and the values their secretRefs
-// name into the unit's credentials. A grant never restarts the unit; an effect does.
+// Service is a unit in /etc/chalkos/services.json that is granted config kinds. chalkd writes the
+// documents of these kinds below /run/chalkos/config. It writes the values that their secretRefs
+// refer to into the unit's credentials. A grant never restarts the unit; only an effect does.
 type Service struct {
 	Kinds []string `json:"kinds"`
 }
 
-// Hint says why an effect's units may fail to restart: Text, followed by the content of File
-// while it holds text.
+// Hint says why an effect's units may fail to restart. The reason is Text, followed by the content
+// of File if there is one. If that file is missing or empty, the hint is not shown.
 type Hint struct {
 	Text string `json:"text"`
 	File string `json:"file"`
 }
 
-// Definition is an effect of /etc/chalkos/effects.json: when one of Outputs or Kinds changed, or
-// the CEL rule When holds, chalkd reloads Reload, runs Run and restarts Restart, starting those of
-// Start too.
+// Definition is an effect in /etc/chalkos/effects.json. It is due if one of Outputs or Kinds
+// changed or the CEL rule When is true. chalkd then reloads the units of Reload, runs Run and
+// restarts the units of Restart. With Start, it also starts those that are not running.
 type Definition struct {
 	Outputs []string   `json:"outputs"`
 	Kinds   []string   `json:"kinds"`
@@ -44,9 +45,9 @@ type Definition struct {
 	WaitFor *Readiness `json:"waitFor,omitempty"`
 }
 
-// ReadServices reads the image's services.json, refusing a grant to a name that cannot name a
-// directory of the unit's credentials and a grant of Secret; an image without one grants no unit a
-// kind. A unit granted a withheld kind gets its documents as credentials.
+// ReadServices reads the image's services.json. It refuses a grant of Secret, and a grant to a name
+// that cannot be used for the directory of the unit's credentials. If the file is missing, no unit
+// is granted a kind. A unit that is granted a withheld kind gets its documents as credentials.
 func ReadServices(path string) (map[string]Service, error) {
 	return jsonfile.ReadDefs(path, "service", func(unit string, s Service) error {
 		switch {
@@ -59,16 +60,16 @@ func ReadServices(path string) (map[string]Service, error) {
 	})
 }
 
-// Read reads the image's effects.json, refusing an effect chalkd could not carry out and two
-// effects that give one unit different hints, since chalkd looks a hint up by its unit; an image
-// without one has no effects.
+// Read reads the image's effects.json. It refuses an effect that chalkd could not run. It also
+// refuses two effects with different hints for the same unit, because chalkd looks up hints by
+// unit. If the file is missing, the image has no effects.
 func Read(path string) (map[string]Definition, error) {
 	effects, err := jsonfile.ReadDefs(path, "effect", func(_ string, d Definition) error { return d.Check() })
 	if err != nil {
 		return nil, err
 	}
 	var errs []error
-	// hinted is the effect that first gives each unit a hint, by unit.
+	// hinted has, for each unit with a hint, the first effect that gives it one.
 	hinted := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(effects)) {
 		d := effects[name]
@@ -94,10 +95,12 @@ func Read(path string) (map[string]Definition, error) {
 	return effects, nil
 }
 
-// Check refuses an effect chalkd could not carry out as declared: one nothing triggers or that does
-// nothing, a unit that is no unit name, a hint without text
-// or with a relative file, or a Run whose program is neither a bare program name nor one of the
-// image's store.
+// Check returns an error if chalkd could not run the effect as declared:
+//
+//   - nothing triggers it, or it does nothing;
+//   - a unit has an invalid name;
+//   - a hint has no text or a relative file;
+//   - the program of Run is neither a bare program name nor a path in the image's store.
 func (d Definition) Check() error {
 	if len(d.Outputs) == 0 && len(d.Kinds) == 0 && d.When == "" {
 		return errors.New("it has none of outputs, kinds and when, so nothing triggers it")

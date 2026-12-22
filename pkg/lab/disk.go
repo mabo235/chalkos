@@ -12,7 +12,7 @@ func CreateOverlay(ctx context.Context, backingRaw, path, size string) error {
 	return run(ctx, "qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw", "-b", backingRaw, path, size)
 }
 
-// CopySparse copies a disk image without materialising its holes, writable for signing and fault
+// CopySparse copies a disk image as a sparse file. The copy is writable, for signing and fault
 // injection.
 func CopySparse(ctx context.Context, src, dst string) error {
 	return filecopy.Sparse(ctx, src, dst)

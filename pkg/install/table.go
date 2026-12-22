@@ -16,7 +16,8 @@ type partitionTable struct {
 	Partitions []gpt.Partition
 }
 
-// sfdisk changes a disk's GPT with the disk's lock, as systemd-repart and udev take it.
+// sfdisk returns an Sfdisk that changes the GPT of a disk. It takes the disk's lock, like
+// systemd-repart and udev.
 func (i *Installer) sfdisk(dev string) gpt.Sfdisk {
 	return gpt.Sfdisk{Run: i.Run, Disk: dev}
 }
@@ -30,13 +31,14 @@ func (i *Installer) readTable(ctx context.Context, dev string) (partitionTable, 
 	return partitionTable{device: dev, Partitions: parts}, nil
 }
 
-// find returns the one partition with the label and the type storage.PartitionType gives it.
+// find returns the only partition with the label and with the type that storage.PartitionType gives
+// for it.
 func (t partitionTable) find(label string) (gpt.Partition, error) {
 	typ := storage.PartitionType(label)
 	return t.only(fmt.Sprintf("label %s", label), func(p gpt.Partition) bool { return p.Name == label && p.Type == typ })
 }
 
-// findType returns the one partition of a type.
+// findType returns the only partition with a type.
 func (t partitionTable) findType(typ string) (gpt.Partition, error) {
 	return t.only("type "+typ, func(p gpt.Partition) bool { return p.Type == typ })
 }

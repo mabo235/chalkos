@@ -1,6 +1,6 @@
-// Package upgradetest holds the fixtures of the tests that write an image onto a disk: a small
-// image of random data that a UKI boots, and a partition of a disk image as a file. It does not
-// import upgrade, so upgrade's own tests share it.
+// Package upgradetest provides fixtures for tests that write an image onto a disk: a small image of
+// random data with a UKI that boots it, and a partition of a disk image as a file. It does not
+// import upgrade, so that upgrade's own tests can use it.
 package upgradetest
 
 import (
@@ -21,10 +21,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
-// Options are what NewImage makes an image of.
+// Options describes the image that NewImage makes.
 type Options struct {
-	// Name seeds the store and its hash tree's salt, so images of different names differ in their
-	// root hashes.
+	// Name seeds the store and the salt of its hash tree, so images with different names have
+	// different root hashes.
 	Name string
 	// ImageID is the image ID of the UKI's os-release; empty means chalkos.
 	ImageID string
@@ -33,12 +33,12 @@ type Options struct {
 	Blocks    uint64
 	// Tries is the UKI's CHALKOS_BOOT_TRIES.
 	Tries int
-	// BootLoader gives the image a boot loader: a small PE binary stands in for systemd-boot.
+	// BootLoader adds a boot loader to the image. It is a small PE binary in place of systemd-boot.
 	BootLoader bool
 }
 
-// Image is a test image: a store, its hash tree and root hash, a UKI booting it and, if asked
-// for, a boot loader.
+// Image is a test image. It has a store, its hash tree and root hash, a UKI that boots it and, if
+// requested, a boot loader.
 type Image struct {
 	Name, ImageID   string
 	Store, HashTree []byte
@@ -47,7 +47,7 @@ type Image struct {
 	BootLoader      []byte
 }
 
-// NewImage makes the image of the options.
+// NewImage returns an image made from the options.
 func NewImage(t testing.TB, o Options) Image {
 	t.Helper()
 	if o.ImageID == "" {
@@ -75,8 +75,8 @@ func NewImage(t testing.TB, o Options) Image {
 	return img
 }
 
-// OSRelease is the os-release of a worker image of the image ID for metal whose boots get the
-// number of tries.
+// OSRelease returns the os-release of a worker image for metal with the given image ID and number
+// of boot tries.
 func OSRelease(imageID string, tries int) map[string]string {
 	return map[string]string{
 		"IMAGE_ID":           imageID,
@@ -87,23 +87,23 @@ func OSRelease(imageID string, tries int) map[string]string {
 	}
 }
 
-// UKI builds a UKI of the os-release booting the store of the root hash.
+// UKI returns a UKI with the given os-release that boots the store with the root hash root.
 func UKI(osRelease map[string]string, root []byte) []byte {
 	return ukitest.UKI(osRelease, fmt.Sprintf("init=/nix/store/x/init usrhash=%x", root))
 }
 
-// Slot describes the image's store and hash tree as a slot holds them.
+// Slot describes the image's store and hash tree for a slot.
 func (img Image) Slot() storeslot.Image {
 	return storeslot.Image{RootHash: img.Root, Store: Part(img.Store), Verity: Part(img.HashTree)}
 }
 
-// Stream is the image's parts as an install streams them: the store, the hash tree, the UKI and
-// the boot loader, if any.
+// Stream returns the image's parts in the order an install streams them: the store, the hash tree,
+// the UKI and the boot loader, if any.
 func (img Image) Stream() io.Reader {
 	return io.MultiReader(bytes.NewReader(img.Store), bytes.NewReader(img.HashTree), bytes.NewReader(img.UKI), bytes.NewReader(img.BootLoader))
 }
 
-// Sum is the SHA-256 of b.
+// Sum returns the SHA-256 of b.
 func Sum(b []byte) []byte {
 	s := sha256.Sum256(b)
 	return s[:]

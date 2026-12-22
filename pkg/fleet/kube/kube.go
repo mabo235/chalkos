@@ -1,13 +1,12 @@
-// Package kube builds one chalkos cluster of a Kubernetes namespace from its fleet.chalkos.dev
-// objects: the Cluster, the MachinePools and Machines that name it and the MachineConfigs they
-// name become the cluster documents chalkctl reads. Its Endpoint objects are Endpoint documents
-// every node of the cluster gets first. A namespace holds any number of Clusters, each built on
-// its own. It reads the objects through a controller-runtime client.Reader, such as a
+// Package kube builds a chalkos cluster from the fleet.chalkos.dev objects in a Kubernetes
+// namespace. The Cluster, the MachinePools and Machines that name it, and the MachineConfigs they
+// name become the cluster documents chalkctl reads. The cluster's Endpoint objects become Endpoint
+// documents that every node gets first. A namespace can hold any number of Clusters, and each is
+// built separately. The objects are read through a controller-runtime client.Reader, such as a
 // controller's cached client.
 //
-// FromCluster goes the other way: it turns a cluster of cluster files into the objects that hold
-// it, as chalkctl cluster import creates them. Location names the namespace of a Kubernetes
-// cluster they go to.
+// FromCluster goes the other way: it turns a cluster from cluster files into objects, as chalkctl
+// cluster import creates them. Location is the namespace and Kubernetes cluster they go to.
 package kube
 
 import (
@@ -35,10 +34,10 @@ type Objects struct {
 	Endpoints []v1.Endpoint
 }
 
-// List reads the Cluster of the name in namespace and the objects that name it: the MachinePools
-// and Machines and the Endpoints whose spec.clusterRef names it, and every MachineConfig of the
-// namespace, which the Cluster's configs may name. A Cluster that does not exist is the API
-// server's NotFound.
+// List reads the Cluster with the given name in namespace, and the MachinePools, Machines and
+// Endpoints whose spec.clusterRef names it. It also reads every MachineConfig in the namespace,
+// because the Cluster's configs may name any of them. If the Cluster does not exist, it returns the
+// API server's NotFound.
 func List(ctx context.Context, c client.Reader, namespace, cluster string) (Objects, error) {
 	var o Objects
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: cluster}, &o.Cluster); err != nil {
@@ -57,7 +56,8 @@ func List(ctx context.Context, c client.Reader, namespace, cluster string) (Obje
 		{fleet.KindMachinePool, &pools}, {fleet.KindMachine, &machines}, {"MachineConfig", &configs},
 		{"Endpoint", &endpoints},
 	} {
-		// The error names the kind, as for a CRD that is missing or a kind RBAC does not let c list.
+		// The error names the kind, for example when its CRD is missing or RBAC does not let c list
+		// it.
 		if err := c.List(ctx, l.list, client.InNamespace(namespace)); err != nil {
 			return Objects{}, fmt.Errorf("list %ss of namespace %s: %w", l.kind, namespace, err)
 		}
@@ -81,7 +81,8 @@ func List(ctx context.Context, c client.Reader, namespace, cluster string) (Obje
 	return o, nil
 }
 
-// Build lists the Cluster of the name in namespace and builds it, as Objects.Build does.
+// Build lists the objects of the Cluster with the given name in namespace and builds it with
+// Objects.Build.
 func Build(ctx context.Context, c client.Reader, namespace, cluster string, opts fleet.Options) (*fleet.Cluster, error) {
 	o, err := List(ctx, c, namespace, cluster)
 	if err != nil {
@@ -90,7 +91,7 @@ func Build(ctx context.Context, c client.Reader, namespace, cluster string, opts
 	return o.Build(ctx, opts)
 }
 
-// Build builds the Cluster of the objects with fleet.Read: its Endpoint objects become
+// Build builds the Cluster from the objects with fleet.Read. Its Endpoint objects are passed as
 // opts.Endpoints.
 func (o Objects) Build(ctx context.Context, opts fleet.Options) (*fleet.Cluster, error) {
 	located, err := o.Documents()
@@ -107,11 +108,13 @@ func (o Objects) Build(ctx context.Context, opts fleet.Options) (*fleet.Cluster,
 	return docs.Cluster(o.Cluster.Name)
 }
 
-// Documents are the cluster documents of the objects, each held by "Kind/name": the Cluster, the
-// MachinePools, the Machines that no MachinePool owns and the MachineConfigs they name. A pool's
-// inline machines declare the Machines it owns already. A Machine a pool owns that is being
-// deleted and that the pool no longer lists is a document of its own until it goes. The fields
-// only the controller reads are left out.
+// Documents returns the cluster documents of the objects, each located by "Kind/name": the Cluster,
+// the MachinePools, the Machines without an owning MachinePool, and the MachineConfigs they name.
+// Fields that only the controller reads are left out.
+//
+// A Machine owned by a pool is left out because the pool's inline machines already declare it. The
+// exception is a Machine that is being deleted and that its pool no longer lists. It is included as
+// its own document until it is gone.
 func (o Objects) Documents() ([]fleet.Located, error) {
 	var docs []fleet.Located
 	add := func(kind, name string, spec any) error {
@@ -144,7 +147,7 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 		}
 		named = append(named, m.Spec.Configs...)
 	}
-	// Only the MachineConfigs the cluster names: another cluster's are no concern of this one.
+	// Skip MachineConfigs this cluster does not name; they may belong to another cluster.
 	for _, mc := range o.MachineConfigs {
 		if slices.ContainsFunc(named, func(r v1.ConfigRef) bool { return r.Name == mc.Name }) {
 			if err := add(fleet.KindMachineConfig, mc.Name, mc.Spec); err != nil {
@@ -155,8 +158,8 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 	return docs, nil
 }
 
-// EndpointDocuments are the Endpoint documents of the cluster's Endpoint objects, which every
-// node of the cluster gets first.
+// EndpointDocuments returns the Endpoint documents from the cluster's Endpoint objects. Every node
+// of the cluster gets them first.
 func (o Objects) EndpointDocuments() ([]config.Document, error) {
 	var docs []config.Document
 	for _, e := range o.Endpoints {
@@ -183,10 +186,10 @@ func (o Objects) EndpointDocuments() ([]config.Document, error) {
 	return docs, nil
 }
 
-// removing reports whether the Machine a pool owns is being deleted and its pool no longer lists
-// it: its node stays in the cluster, as a Machine of its own, until the controller's finalizer
-// removed it, so the remove phase sees it as a node of the cluster. One whose pool is gone too is
-// left out, since its poolRef would name no pool and fail the whole cluster's build.
+// removing reports whether a Machine owned by a pool is being deleted and its pool no longer lists
+// it. Its node then stays in the cluster as a standalone Machine until the controller's finalizer
+// is removed, so that the remove phase still sees it. If the pool is gone too, the result is false:
+// the Machine's poolRef would name no pool, and the whole cluster would fail to build.
 func (o Objects) removing(m *v1.Machine) bool {
 	if m.DeletionTimestamp == nil {
 		return false
@@ -200,7 +203,7 @@ func (o Objects) removing(m *v1.Machine) bool {
 	return false
 }
 
-// OwnedByPool tells whether a MachinePool owns the Machine: the pool created it from an entry of
+// OwnedByPool reports whether a MachinePool owns the Machine, that is, created it from an entry in
 // its machines.
 func OwnedByPool(m *v1.Machine) bool {
 	for _, r := range m.OwnerReferences {
@@ -211,11 +214,12 @@ func OwnedByPool(m *v1.Machine) bool {
 	return false
 }
 
-// controllerFields are the fields of a spec, or of an entry of a pool's machines, that only the
-// controller reads.
+// controllerFields are fields that only the controller reads, in a spec or in an entry of a pool's
+// machines.
 var controllerFields = []string{"paused", "fingerprint"}
 
-// document is a cluster document of the kind, named name, with spec as chalkctl reads it.
+// document returns a cluster document of the given kind and name, with spec in the form chalkctl
+// reads.
 func document(kind, name string, spec any) (config.Document, error) {
 	raw, err := json.Marshal(map[string]any{
 		"apiVersion": fleet.APIVersion,
@@ -226,7 +230,7 @@ func document(kind, name string, spec any) (config.Document, error) {
 	if err != nil {
 		return config.Document{}, err
 	}
-	// Parsed as chalkctl parses a file, so that numbers, such as those of facts, stay exact.
+	// Parse it as chalkctl parses a file, so that numbers, such as those in facts, stay exact.
 	parsed, err := config.Parse(bytes.NewReader(raw))
 	if err != nil {
 		return config.Document{}, err
@@ -247,7 +251,7 @@ func document(kind, name string, spec any) (config.Document, error) {
 	return d, nil
 }
 
-// chalkctlFields leaves in m what chalkctl reads: no field of the controller's.
+// chalkctlFields removes the fields chalkctl does not read from m.
 func chalkctlFields(m map[string]any) {
 	for _, f := range controllerFields {
 		delete(m, f)

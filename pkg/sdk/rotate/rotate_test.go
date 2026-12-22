@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// Nodes gives every node of the cluster with its documents, in name order on a cluster that
+// Nodes returns every node of the cluster with its documents, sorted by name if the cluster
 // declares no coordinator.
 func TestNodesOfAPlainCluster(t *testing.T) {
 	nodes, err := rotate.Nodes(delivertest.Cluster(t, "n2", "n1"))
@@ -31,9 +31,9 @@ func TestNodesOfAPlainCluster(t *testing.T) {
 	}
 }
 
-// Waits ends a rotation at a failed delivery at once, at a node waited for longer than the
-// timeout, and at one that did not answer for the silence; a node that moves on to another wait
-// starts its timeout again. The bubble's clock moves only with the test's sleeps.
+// Waits ends a rotation straight away for a failed delivery, after the timeout for a node it waits
+// for, and after the silence for a node that does not answer. The timeout starts again when a node
+// moves on to another wait. The bubble's clock moves only when the test sleeps.
 func TestWaitsStop(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		w := rotate.NewWaits(10*time.Minute, time.Minute)

@@ -18,18 +18,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// expression finds ${…} in a string value of a nodeTemplate. An expression holds no }.
+// expression finds ${…} in a string value of a nodeTemplate. An expression cannot contain a }.
 var expression = regexp.MustCompile(`\$\{([^}]*)\}`)
 
 // nodeTemplate is a pool's nodeTemplate with its expressions compiled.
 type nodeTemplate struct {
 	docs []any
-	// programs are the compiled expressions by their source text.
+	// programs maps the source text of each expression to its compiled program.
 	programs map[string]cel.Program
 }
 
-// compileTemplate compiles every expression of docs, a pool's nodeTemplate as it was parsed.
-// where names the pool in errors, such as "MachinePool workers".
+// compileTemplate compiles every expression in docs, a pool's parsed nodeTemplate. where names the
+// pool in errors, such as "MachinePool workers".
 func compileTemplate(where string, docs []any) (*nodeTemplate, error) {
 	// machine is the Machine the documents are rendered for.
 	env, err := cel.NewEnv(cel.Variable("machine", cel.MapType(cel.StringType, cel.DynType)))
@@ -78,8 +78,8 @@ func compileTemplate(where string, docs []any) (*nodeTemplate, error) {
 	return t, nil
 }
 
-// render renders the documents for machine. Keys stay as written, and values other than strings
-// are copied unchanged.
+// render renders the documents for machine. Keys, and values that are not strings, are copied
+// unchanged.
 func (t *nodeTemplate) render(machine map[string]any) ([]config.Document, error) {
 	vars := map[string]any{"machine": machine}
 	var walk func(path string, v any) (any, error)
@@ -126,8 +126,8 @@ func (t *nodeTemplate) render(machine map[string]any) ([]config.Document, error)
 	return docs, nil
 }
 
-// string renders one string value: the value of its expression when it is exactly one, else the
-// text with each expression's value in place.
+// string renders one string value. If the whole string is one expression, the result is that
+// expression's value. Otherwise each expression is replaced by its value as text.
 func (t *nodeTemplate) string(path, s string, vars map[string]any) (any, error) {
 	matches := expression.FindAllStringSubmatchIndex(s, -1)
 	if len(matches) == 0 {
@@ -138,7 +138,7 @@ func (t *nodeTemplate) string(path, s string, vars map[string]any) (any, error) 
 		if err != nil {
 			return nil, err
 		}
-		// A document holds its numbers as json.Numbers, as config.Parse reads them.
+		// Documents store numbers as json.Number, as config.Parse does.
 		return schema.MapJSON(v, func(x any) any {
 			if f, ok := x.(float64); ok {
 				return json.Number(strconv.FormatFloat(f, 'f', -1, 64))
@@ -174,7 +174,7 @@ func (t *nodeTemplate) string(path, s string, vars map[string]any) (any, error) 
 	return b.String(), nil
 }
 
-// kindOf names the JSON kind of a value eval returns that text cannot take.
+// kindOf returns the JSON kind of a value from eval that cannot be inserted into text.
 func kindOf(v any) string {
 	switch v.(type) {
 	case nil:

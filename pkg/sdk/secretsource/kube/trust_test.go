@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource/kube"
 )
 
-// A new cluster's trust is its first generation, its cluster CA, empty lists of version one and
-// the expiries of its CAs.
+// The trust of a new cluster has the first generation, its cluster CA, empty lists of version one
+// and the expiries of its CAs.
 func TestTrustStatusOfNewSecrets(t *testing.T) {
 	s := secretstest.Cluster(t, "prod", time.Now())
 	got, err := kube.TrustStatus(s, secretstest.Declarations())
@@ -41,8 +41,8 @@ func TestTrustStatusOfNewSecrets(t *testing.T) {
 	}
 }
 
-// The trust names the revoked and retired names, the pending revocations, the rotation that runs
-// and every cluster CA nodes trust, the one that issues first.
+// The trust includes the revoked and retired names, the pending revocations, the running rotation
+// and every trusted cluster CA. The one that issues comes first.
 func TestTrustStatusOfAChangedCluster(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	s := secretstest.Cluster(t, "prod", now)

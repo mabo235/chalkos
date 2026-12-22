@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// allSchemas combines the built-in kinds' fixture schemas with the networkd fixture.
+// allSchemas returns the fixture schemas of the built-in kinds together with the networkd fixture.
 func allSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	return schematest.Load(t, schematest.Builtin, schematest.Networkd)
@@ -51,8 +51,8 @@ func mustParse(t *testing.T, yaml string) []Document {
 	return docs
 }
 
-// The identity names the platform its image is built for and no role: the image's schemas, not a
-// role, decide which config a node takes.
+// The identity contains the image's platform but no role. The image's schemas decide which config a
+// node accepts, not a role.
 func TestIdentityNamesNoRole(t *testing.T) {
 	s, err := NewSet(mustParse(t, minimal), allSchemas(t))
 	if err != nil {
@@ -71,7 +71,7 @@ func TestIdentityNamesNoRole(t *testing.T) {
 	}
 }
 
-// TestSwapVolume takes a swap volume: the core translation refuses none.
+// TestSwapVolume checks that the core translation accepts a swap volume.
 func TestSwapVolume(t *testing.T) {
 	s, err := parseSet(t, minimal+
 		"---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: swap}\nspec: {size: 4G, format: swap}\n")
@@ -83,13 +83,13 @@ func TestSwapVolume(t *testing.T) {
 	}
 }
 
-// hostDoc is a Host document of the hostname, given as YAML.
+// hostDoc returns a Host document. hostname is YAML.
 func hostDoc(hostname string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: " + hostname + "}\n"
 }
 
-// TestIdentityHostname sets the hostname a Host document gives, and the node's name without one
-// or for a Host whose hostname is null.
+// TestIdentityHostname checks that the hostname comes from the Host document. If there is none, or
+// its hostname is null, it is the node's name.
 func TestIdentityHostname(t *testing.T) {
 	for name, tc := range map[string]struct{ docs, want string }{
 		"a Host":                    {hostDoc("host1"), "host1"},
@@ -113,8 +113,9 @@ func TestIdentityHostname(t *testing.T) {
 	}
 }
 
-// The container platform runs no udev, which applies Link documents: translation refuses them
-// there, before the schemas, as does the check of an image's tests, and takes them elsewhere.
+// The container platform does not run udev, which applies Link documents. Translation and the check
+// used by image tests refuse them there, before the schemas are checked. On other platforms they
+// are accepted.
 func TestTranslateRefusesLinksOnTheContainerPlatform(t *testing.T) {
 	docs := mustParse(t, minimal+"---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Link\nmetadata: {name: 10-uplink}\nspec: {}\n")
 	_, _, err := Translate("n1", docs, allSchemas(t), Target{Platform: constants.ContainerPlatform})
@@ -124,7 +125,7 @@ func TestTranslateRefusesLinksOnTheContainerPlatform(t *testing.T) {
 	if _, _, err := Translate("n1", mustParse(t, minimal), allSchemas(t), Target{Platform: constants.ContainerPlatform}); err != nil {
 		t.Errorf("a config without Link documents: %v", err)
 	}
-	// An image's tests check the set as chalkd does.
+	// Image tests check the set the same way as chalkd.
 	if _, err := CheckRedacted(Redact(docs), allSchemas(t), Target{Platform: constants.ContainerPlatform}); err == nil || !strings.Contains(err.Error(), "Link documents are unsupported") {
 		t.Errorf("CheckRedacted on the container platform = %v", err)
 	}

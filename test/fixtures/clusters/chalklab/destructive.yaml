@@ -1,4 +1,5 @@
-# The main cluster with VAR of a fixed size where it filled chalklab's disk: a destructive change.
+# The main cluster with a destructive change: VAR gets a fixed size, but it already fills chalklab's
+# disk.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

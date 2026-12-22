@@ -8,18 +8,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
-// materialRotations rotates a material or group whose flavor's descriptor declares no rotation of
-// it: every phase delivers each holder its materials as the secrets have them then, one holder at
-// a time, and the rotation waits nowhere. Accept delivers the new value accepted besides the current one, switch makes it
-// current with the old one accepted, refresh delivers again, and finish drops the old one.
+// materialRotations rotates a material or group for which the flavor's descriptor declares no
+// rotation. Every phase delivers each holder its materials as the secrets have them at that point,
+// one holder at a time. There are no guards.
+//
+// Accept adds the new value as accepted. Switch makes it the current one and keeps accepting the
+// old one. Refresh delivers again. Finish drops the old value.
 type materialRotations struct{}
 
 var _ rotations = materialRotations{}
 
 func (materialRotations) CheckStart(context.Context, *Run) error { return nil }
 
-// Converge delivers the holders of the rotation's materials their materials in turn, until each
-// reports those the secrets give it now.
+// Converge delivers the materials to the holders, one at a time, until each reports what the
+// secrets have now.
 func (materialRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 	holders, err := r.holders(func(string) bool { return true })
 	if err != nil {
@@ -28,8 +30,8 @@ func (materialRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, erro
 	return r.ConvergeInTurn(ctx, holders, materialConvergence(r), func(context.Context, string) *NodeWait { return nil }), nil
 }
 
-// holders are the nodes that take part that keep hold to, in the order passed, whose cut holds
-// a material of the rotation.
+// holders returns the participating nodes that receive a material of the rotation and for which
+// keep returns true, in the order the caller passed.
 func (r *Run) holders(keep func(name string) bool) ([]string, error) {
 	rot := r.Rotation()
 	var holders []string
@@ -48,8 +50,8 @@ func (r *Run) holders(keep func(name string) bool) ([]string, error) {
 	return holders, nil
 }
 
-// materialConvergence delivers a holder its materials until it holds them as the secrets give it
-// now and its granted units run with them.
+// materialConvergence is the Convergence of a holder that has to hold its materials as the secrets
+// have them now, with its granted units restarted.
 func materialConvergence(r *Run) Convergence {
 	return Convergence{
 		What:    "to hold its materials as the secrets have them",

@@ -50,8 +50,8 @@ import (
 // installConfig is baseConfig for a node whose system disk has the serial chalk-target.
 var installConfig = strings.Replace(baseConfig, "spec: {disk: {path: /dev/vda}}", "spec: {disk: {serial: chalk-target}}", 1)
 
-// nodeChain is a node certificate for name from a node issuer of the test cluster CA, followed by
-// the node issuer's, as chalkctl issues it into an install header.
+// nodeChain returns a node certificate for name followed by its node issuer's, in the form chalkctl
+// puts into an install header. The test cluster CA signed the issuer.
 func nodeChain(t *testing.T, name string) []byte {
 	t.Helper()
 	nodeIssuer := testNodeIssuer(t)
@@ -122,7 +122,7 @@ func TestInstallInPlace(t *testing.T) {
 }
 
 // TestInstallKeepsTheLists checks that the installer writes the header's signed lists and trust
-// generation into trust.json, and refuses a list no cluster CA of the header signed.
+// generation to trust.json. A list that no cluster CA of the header signed is refused.
 func TestInstallKeepsTheLists(t *testing.T) {
 	clusterCA, err := testClusterCA()
 	if err != nil {
@@ -160,9 +160,9 @@ func TestInstallKeepsTheLists(t *testing.T) {
 	}
 }
 
-// TestInstallTakesTheNodesNameFromTheHeadersCertificate translates the config, whose documents
-// name no node, for the node the node certificate in the header names, and refuses a header whose
-// certificate names no node before it translates the config.
+// TestInstallTakesTheNodesNameFromTheHeadersCertificate checks that the config is translated for
+// the node in the header's node certificate, as the documents do not name one. A certificate
+// without a name is refused before the config is translated.
 func TestInstallTakesTheNodesNameFromTheHeadersCertificate(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	var got install.Request
@@ -198,8 +198,8 @@ func TestInstallTakesTheNodesNameFromTheHeadersCertificate(t *testing.T) {
 	}
 }
 
-// unnamedChain is a certificate without a common name from a node issuer of the test cluster CA,
-// followed by the node issuer's, which pki.IssueNode does not issue.
+// unnamedChain returns a certificate without a common name, followed by its node issuer's.
+// pki.IssueNode does not issue such a certificate.
 func unnamedChain(t *testing.T) []byte {
 	t.Helper()
 	nodeIssuer := testNodeIssuer(t)
@@ -265,14 +265,14 @@ func TestInstallFromParts(t *testing.T) {
 		!got.WipeDisk || got.SystemDefinitions["50-state.conf"] == "" {
 		t.Errorf("parts request = %+v", got)
 	}
-	// The node starts its record of installed images with the image.
+	// This image is the first entry in the node's record of installed images.
 	if want := "{\n  \"01\": {\n    \"revision\": \"a1b2c3d4e5f6\",\n    \"tag\": \"v1.5.0\"\n  }\n}\n"; string(got.Images) != want {
 		t.Errorf("the record of installed images:\n%s\nwant\n%s", got.Images, want)
 	}
 }
 
-// TestInstallImageMatchesTheTarget refuses an installer install without an image, and an install
-// in place with one.
+// TestInstallImageMatchesTheTarget checks that an install from the installer needs an image, and
+// that an install in place refuses one.
 func TestInstallImageMatchesTheTarget(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.InPlace = func(context.Context, install.Request, []byte) error {
@@ -369,8 +369,8 @@ func TestInstallInPlaceWithConfig(t *testing.T) {
 	}
 }
 
-// An install in place tried again reads every fact as null: what the attempt before it left on
-// STATE, here a storage.json the rules could not read, is not the node's.
+// When an install in place is repeated, every fact is null. Data on STATE from the earlier attempt
+// does not belong to the node. Here it is a storage.json that the rules could not read.
 func TestInstallInPlaceReadsNoFacts(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	installed := false
@@ -383,8 +383,9 @@ func TestInstallInPlaceReadsNoFacts(t *testing.T) {
 	}
 }
 
-// checkedFromParts is a FromParts that has the image whose store is st check the config, as
-// FromParts does once it wrote slot A, and keeps the request and what the check gave.
+// checkedFromParts returns a FromParts that makes the image in the store st check the config, as
+// the real one does after it wrote slot A. It stores the request in got and the check's result in
+// checked.
 func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.Checked) func(context.Context, install.PartsRequest) error {
 	return func(ctx context.Context, req install.PartsRequest) error {
 		*got = req
@@ -397,9 +398,9 @@ func checkedFromParts(st dirStore, got *install.PartsRequest, checked *install.C
 	}
 }
 
-// An install from the installer lays the target out by its own translation of the config, with
-// the flavor facts of the image's contract, and has the image's own checker check the config once
-// its store is written: the config slot written is the checker's, and the materials are kept.
+// An install from the installer first translates the config itself to lay out the target disk,
+// using the flavor facts of the image's contract. The image's own checker checks the config after
+// its store is written, and that check provides the config slot.
 func TestInstallFromPartsWithConfig(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
@@ -430,13 +431,13 @@ func TestInstallFromPartsWithConfig(t *testing.T) {
 	if checked.Config.Version != hashOf(t, endpointConfig) || len(checked.Config.Documents) == 0 {
 		t.Errorf("config = %+v", checked.Config)
 	}
-	// An install delivers no materials: the node gets them with its first config apply.
+	// An install delivers no materials. The node gets them with its first config apply.
 	if len(checked.State) != 0 {
 		t.Errorf("the check gave %d writers of STATE, want none", len(checked.State))
 	}
 }
 
-// factProbe runs the checker as run does, after reading the fact name as the checker would.
+// factProbe runs the checker with run, after it read the fact name as the checker would.
 type factProbe struct {
 	run  imagecheck.Runner
 	name string
@@ -452,9 +453,9 @@ func (p factProbe) Run(ctx context.Context, img imagecheck.Image, in *checkv1.In
 	return p.run.Run(ctx, img, in, f)
 }
 
-// An install from the installer gives the image's checker the facts of this machine that the
-// image declares, which the node reads once it runs there: unlike an install in place, which reads
-// every fact as null, as the node it installs on may hold what an earlier attempt left.
+// An install from the installer gives the image's checker the facts of this machine, because the
+// installed node will run on it. An install in place makes every fact null, because the node may
+// still have data of an earlier attempt.
 func TestInstallFromPartsGivesTheMachinesFacts(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
@@ -478,9 +479,8 @@ func TestInstallFromPartsGivesTheMachinesFacts(t *testing.T) {
 	}
 }
 
-// The image's own renderers and validators check the config an install from the installer
-// delivers, which the installer cannot run: a refusal refuses the install with the image's
-// message, and the node is not installed.
+// The installer cannot run the image's renderers and validators, so the image checks the config
+// itself. If it refuses, the install fails with the image's message and the node is not installed.
 func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
@@ -548,9 +548,9 @@ func TestInstallRefusesConfig(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceChecksTheOutputs: an install in place renders and checks the running image's
-// outputs before it installs anything, and leaves no output in place, which the boot that
-// follows renders; a render that passes clears the failure the status recorded.
+// TestInstallInPlaceChecksTheOutputs checks that an install in place renders and checks the running
+// image's outputs before it installs anything. It does not put them in place, because the next boot
+// renders them. A successful render clears an earlier failure in the status.
 func TestInstallInPlaceChecksTheOutputs(t *testing.T) {
 	for name, tc := range map[string]struct{ check, want string }{
 		"a check that passes": {`grep -q first "$OUT/demo.json"`, ""},
@@ -574,7 +574,6 @@ func TestInstallInPlaceChecksTheOutputs(t *testing.T) {
 			if _, err := os.Lstat(filepath.Join(s.Loader.Render.Root, "demo")); !os.IsNotExist(err) {
 				t.Errorf("the install swapped the output in: %v", err)
 			}
-			// A render that passes clears the failure an earlier one recorded.
 			if st, _ := outputs.ReadStatus(s.Loader.Render.Root); (st["demo"].Error == "") != (tc.want == "") {
 				t.Errorf("status = %+v", st)
 			}
@@ -582,8 +581,7 @@ func TestInstallInPlaceChecksTheOutputs(t *testing.T) {
 	}
 }
 
-// contractOf is the image contract an install header carries, which it gives one first if it
-// carries none.
+// contractOf returns the image contract of an install header, and adds one first if needed.
 func contractOf(h *nodev1.InstallHeader) *nodev1.ImageContract {
 	if h.GetContract() == nil {
 		h.Origin = &nodev1.InstallHeader_Contract{Contract: &nodev1.ImageContract{}}
@@ -591,16 +589,18 @@ func contractOf(h *nodev1.InstallHeader) *nodev1.ImageContract {
 	return h.GetContract()
 }
 
-// anonymousRegistry is a Registry of the host without credentials, which allows plain HTTP, as
-// the test registries serve it.
+// anonymousRegistry returns a Registry of the host without credentials. It allows plain HTTP, which
+// the test registries use.
 func anonymousRegistry(host string) string {
 	return fmt.Sprintf("apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: %q, insecure: true}\n", host)
 }
 
-// inPlaceFromRegistry pushes a small chalkos image with the root hash newImage, which the node does
-// not run, and a contract of the fixture schemas to the registry at host. It returns the header of
-// an install in place that pulls the image, as the SDK sends it: baseConfig with a Registry of the
-// host, and the image's store, hash tree and UKI, without the boot loader the node keeps.
+// inPlaceFromRegistry pushes a small chalkos image to the registry at host. The image has the root
+// hash newImage, which the node does not run, and a contract with the fixture schemas.
+//
+// It returns the header of an install in place that pulls the image, as the SDK sends it. The
+// header has baseConfig with a Registry of the host, and the image's store, hash tree and UKI. It
+// has no boot loader, because the node keeps its own.
 func inPlaceFromRegistry(t *testing.T, host string) *nodev1.InstallHeader {
 	t.Helper()
 	root := hex.EncodeToString(newImage)
@@ -616,20 +616,21 @@ func inPlaceFromRegistry(t *testing.T, host string) *nodev1.InstallHeader {
 	return h
 }
 
-// placement is what an install in place did to the fake inactive slot placeOn gives s: the header
-// of the image it placed there, the bytes it read for it, and the image it activated.
+// placement records what an install in place did to the fake inactive slot from placeOn: the placed
+// image's header, the bytes it read for the image, and the activated image.
 type placement struct {
 	header    upgrade.Header
 	data      []byte
 	activated []byte
 }
 
-// placeOn gives s an inactive slot whose image's store is st: Place reads the whole image, as the
-// slot writer does, and has the image's checker check the config there, and ActivatePlaced
-// activates the image once STATE keeps its config slot, as the boot disk's do. Its InPlace does
-// on STATE what install.Installer.InPlace does there: it has the request place the image, writes
-// the config slot the placed image's checker gave for the root hash, has the request activate the
-// image and marks the node installed last.
+// placeOn gives s a fake inactive slot for an image with the store st. Place reads the whole image
+// and makes the image's checker check the config. ActivatePlaced activates the image once STATE has
+// its config slot. Both follow the real boot disk.
+//
+// The fake InPlace makes the same changes on STATE as install.Installer.InPlace. It has the request
+// place the image, writes the config slot from the checker for the root hash, has the request
+// activate the image, and last marks the node installed.
 func placeOn(t *testing.T, s *Server, st dirStore) *placement {
 	t.Helper()
 	p := &placement{}
@@ -676,10 +677,10 @@ func placeOn(t *testing.T, s *Server, st dirStore) *placement {
 	return p
 }
 
-// TestInstallInPlaceFromRegistryBootsThePulledImage installs in place from an image in a registry
-// that the node does not run: the image goes into the inactive slot through the slot writer,
-// its config slot holds the delivered config with the identity its checker gave, STATE records
-// its provenance, and it boots next once STATE is written, before the node counts as installed.
+// TestInstallInPlaceFromRegistryBootsThePulledImage installs in place from a registry image that
+// the node does not run. The slot writer puts it into the inactive slot. Its config slot has the
+// delivered config and the identity from its checker, and STATE records its provenance. The image
+// is activated after STATE is written and before the node counts as installed.
 func TestInstallInPlaceFromRegistryBootsThePulledImage(t *testing.T) {
 	host := ocitest.Registry(t)
 	s, _ := newTestServer(t, maintenance, vda)
@@ -718,10 +719,10 @@ func TestInstallInPlaceFromRegistryBootsThePulledImage(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceFromRegistryCheckedByThePulledImage has the pulled image's checker check the
-// config, not the running image's: the running image has no schemas, so it would refuse every
-// document, while the pulled image's take the config. A config the pulled image's renderer
-// refuses fails with its refusal and leaves the node uninstalled and the image inactive.
+// TestInstallInPlaceFromRegistryCheckedByThePulledImage checks that the pulled image's checker
+// checks the config. The running image has no schemas and would refuse every document. If the
+// pulled image's renderer refuses a config, the install fails with that refusal. The node stays
+// uninstalled and the image inactive.
 func TestInstallInPlaceFromRegistryCheckedByThePulledImage(t *testing.T) {
 	host := ocitest.Registry(t)
 	t.Run("accepted", func(t *testing.T) {
@@ -754,9 +755,9 @@ func TestInstallInPlaceFromRegistryCheckedByThePulledImage(t *testing.T) {
 	})
 }
 
-// TestInstallInPlaceFromRegistryResumes repeats an install whose pull failed part of the way, as
-// the registry did not serve the UKI: the node is not installed and no image is activated, and
-// the install repeated once the registry serves it installs the node.
+// TestInstallInPlaceFromRegistryResumes repeats an install whose pull failed part way, because the
+// registry did not serve the UKI. After the failure the node is not installed and no image is
+// activated. Once the registry serves the UKI, the repeated install succeeds.
 func TestInstallInPlaceFromRegistryResumes(t *testing.T) {
 	var failing atomic.Bool
 	failing.Store(true)
@@ -786,9 +787,9 @@ func TestInstallInPlaceFromRegistryResumes(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceFromRegistryOfTheRunningImage installs in place as without an image when the
-// registry's image is the one the node runs: the running image checks the config, and nothing is
-// written into the inactive slot.
+// TestInstallInPlaceFromRegistryOfTheRunningImage installs a registry image that the node already
+// runs. This works like an install without an image: the running image checks the config, and
+// nothing is written to the inactive slot.
 func TestInstallInPlaceFromRegistryOfTheRunningImage(t *testing.T) {
 	host := ocitest.Registry(t)
 	s, _ := newTestServer(t, maintenance, vda)
@@ -815,11 +816,11 @@ func TestInstallInPlaceFromRegistryOfTheRunningImage(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceFromRegistryRepeatedAfterActivation repeats an install in place that lost
-// power after it activated the pulled image and before it marked the node installed: the node
-// boots the pulled image in maintenance mode, so the repeated install names the image the node
-// runs. The running image checks the config, nothing goes into the inactive slot again, and the
-// install writes the image's config slot and marks the node installed.
+// TestInstallInPlaceFromRegistryRepeatedAfterActivation repeats an install that lost power after it
+// activated the pulled image, but before it marked the node installed. The node then boots the
+// pulled image in maintenance mode, so the repeated install refers to the running image. The
+// running image checks the config, and nothing goes into the inactive slot. The install writes the
+// config slot and marks the node installed.
 func TestInstallInPlaceFromRegistryRepeatedAfterActivation(t *testing.T) {
 	host := ocitest.Registry(t)
 	s, _ := newTestServer(t, maintenance, vda)
@@ -833,7 +834,7 @@ func TestInstallInPlaceFromRegistryRepeatedAfterActivation(t *testing.T) {
 		t.Fatalf("activated %x, want the pulled image", p.activated)
 	}
 
-	// The power fails before the node is marked installed; it boots the pulled image.
+	// Simulate the power loss: the node is not marked installed and boots the pulled image.
 	if err := os.Remove(filepath.Join(s.Paths.StateDir, "installed")); err != nil {
 		t.Fatal(err)
 	}
@@ -864,9 +865,8 @@ func TestInstallInPlaceFromRegistryRepeatedAfterActivation(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceStillRefusesAStreamedImage refuses an install in place that describes an
-// image it does not name in a registry: the node pulls an image it installs in place, and takes
-// no chunks of one.
+// TestInstallInPlaceStillRefusesAStreamedImage checks that an install in place refuses an image
+// without a registry reference. In place, a node only pulls images and accepts no chunks.
 func TestInstallInPlaceStillRefusesAStreamedImage(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed in place"); return nil }
@@ -878,9 +878,9 @@ func TestInstallInPlaceStillRefusesAStreamedImage(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceFromRegistryReadsNoFacts has the pulled image's checker read every fact as
-// null, as the running image's check of an install in place does: a fact of a file this machine
-// holds reads null, as what an earlier attempt left on STATE is not the node's.
+// TestInstallInPlaceFromRegistryReadsNoFacts checks that every fact is null for the pulled image's
+// checker, as when the running image checks an install in place. The fact here is a file this
+// machine has. Data on STATE from an earlier attempt does not belong to the node.
 func TestInstallInPlaceFromRegistryReadsNoFacts(t *testing.T) {
 	host := ocitest.Registry(t)
 	s, _ := newTestServer(t, maintenance, vda)
@@ -900,8 +900,8 @@ func TestInstallInPlaceFromRegistryReadsNoFacts(t *testing.T) {
 }
 
 // TestPlaceTakesNoLockItsCallerHolds places and activates an image on the boot disk while the
-// caller holds s.mu, as Install does: the partition table is read under that lock without taking
-// it again, and the fake sfdisk, which prints no table, ends both with an error.
+// caller holds s.mu, as Install does. Reading the partition table must not take that lock again.
+// The fake sfdisk prints no table, so both calls end with an error.
 func TestPlaceTakesNoLockItsCallerHolds(t *testing.T) {
 	s, r := newTestServer(t, maintenance, vda)
 	write(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=worker-metal\nCHALKOS_PLATFORM=metal\n")

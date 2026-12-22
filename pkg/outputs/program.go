@@ -19,18 +19,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Input is what renderers and validators read: a node's redacted config set with its defaults,
-// the schemas that tell its secretRef fields, and the node's name. A hidden value's hash stands in
-// for the value, so the states still change when a secret does.
+// Input is what renderers and validators read: the node's name and its redacted config set with
+// defaults. Schemas identify the secretRef fields. A hash replaces each hidden value, so the states
+// still change when a secret changes.
 type Input struct {
 	Node      string
 	Documents config.Redacted
 	Schemas   *schema.Schemas
 }
 
-// stdin is what a renderer, a check or a validator of the kinds reads on standard input: the
-// node's name and the documents of each kind, sorted by name, as rules see them, with their schema
-// defaults, and an empty list for a kind without documents. No program sees a Secret's values.
+// stdin returns the standard input of a program that reads the kinds. It has the node's name and
+// the documents of each kind as rules see them, sorted by name and with their schema defaults. A
+// kind without documents gets an empty list. No program sees the values of a Secret.
 func (in Input) stdin(kinds []string) ([]byte, error) {
 	docs := map[string][]any{}
 	for _, kind := range kinds {
@@ -45,7 +45,7 @@ func (in Input) stdin(kinds []string) ([]byte, error) {
 	})
 }
 
-// of are the documents of the kinds, sorted by kind and name, without the Secrets.
+// of returns the documents of the kinds without the Secrets, sorted by kind and name.
 func (in Input) of(kinds []string) []config.Document {
 	var out []config.Document
 	for _, doc := range in.Documents.Documents() {
@@ -59,7 +59,7 @@ func (in Input) of(kinds []string) []config.Document {
 	return out
 }
 
-// Role is what a definition of the image is to chalkd: an output or a validator.
+// Role says whether a definition of the image is an output or a validator.
 type Role string
 
 const (
@@ -67,8 +67,8 @@ const (
 	RoleValidator Role = "validator"
 )
 
-// A Failure is an output or validator that refused the config or did not run to its end. Standard
-// error goes to the journal alone, since it can echo the documents the program read.
+// A Failure is an output or validator that refused the config or did not finish. Standard error
+// goes only to the journal, because it may contain the documents the program read.
 type Failure struct {
 	Name     string
 	Role     Role
@@ -78,9 +78,8 @@ type Failure struct {
 
 func (f Failure) Error() string { return string(f.Role) + " " + f.Name + ": " + f.Problem }
 
-// OffNode is the failure as Error says it without the pointer to the journal, for a caller that
-// runs the programs elsewhere and logs what they write to standard error itself, as an image's
-// build does.
+// OffNode returns the text of Error without the pointer to the journal. It is for callers that run
+// the programs elsewhere and log standard error themselves, such as an image's build.
 func (f Failure) OffNode() string {
 	s := f.Error()
 	if i := strings.LastIndex(s, logsHint); i >= 0 {
@@ -89,15 +88,16 @@ func (f Failure) OffNode() string {
 	return strings.TrimSuffix(s, journalHint)
 }
 
-// The endings of the problem of a program that failed, which wrote what says why to standard
-// error: in the sandbox, logsHint, the command that shows its unit's journal; else journalHint.
+// The endings of the message about a failed program, which tell where its standard error is.
+// logsHint starts the command that shows the journal of a sandbox unit. journalHint is for programs
+// that ran outside a unit.
 const (
 	logsHint    = "; see chalkctl logs "
 	journalHint = "; see the node's journal"
 )
 
-// seeJournal is the ending of the problem of a program of the node that failed in unit, or
-// outside a unit of its own where unit is empty.
+// seeJournal returns the ending of the message about a program that failed on the node. unit is
+// empty if the program did not run in a unit of its own.
 func seeJournal(node, unit string) string {
 	if unit == "" {
 		return journalHint
@@ -105,9 +105,9 @@ func seeJournal(node, unit string) string {
 	return logsHint + cmp.Or(node, "<node>") + " --unit=" + unit
 }
 
-// Message is the message a config the failures refuse is refused with: the refusals first, each
-// once, since programs that share a check can report the same one, then the other failures, all
-// joined by "; ".
+// Message returns the message for a config that the failures refuse, joined by "; ". The refusals
+// come first. Each appears once, because programs that share a check can report the same one. The
+// other failures follow.
 func Message(failures []Failure) string {
 	var refused []refusals.Refusal
 	var msgs []string
@@ -123,7 +123,7 @@ func Message(failures []Failure) string {
 	return strings.Join(msgs, "; ")
 }
 
-// Join is the failures as one error, in the order given.
+// Join returns the failures as one error, in the given order.
 func Join(failures []Failure) error {
 	errs := make([]error, len(failures))
 	for i, f := range failures {
@@ -132,7 +132,8 @@ func Join(failures []Failure) error {
 	return errors.Join(errs...)
 }
 
-// failure is the failure of the role's definition name for err, with the refusals of a *refused.
+// failure returns the Failure of the output or validator name for err. If err is a *refused, it
+// includes the refusals.
 func failure(role Role, name string, err error) Failure {
 	f := Failure{Name: name, Role: role, Problem: err.Error()}
 	if r, ok := errors.AsType[*refused](err); ok {
@@ -141,7 +142,8 @@ func failure(role Role, name string, err error) Failure {
 	return f
 }
 
-// refused is a config a program refused, with the refusals it reported; part names the program.
+// refused is the error of a program that refused the config, with the refusals it reported. part
+// says which program it was.
 type refused struct {
 	part     string
 	refusals []refusals.Refusal
@@ -155,19 +157,21 @@ func (r *refused) Error() string {
 	return "its " + r.part + " refused the config: " + strings.Join(lines, "; ")
 }
 
-// The parts of a definition, its programs as a failure names them.
+// The names of a definition's programs in failures.
 const (
 	partRenderer = "renderer"
 	partCheck    = "check"
 	partProgram  = "program"
 )
 
-// run runs p, the part of the role's definition name, with the runner and timeout of r, on the
-// node node. A
-// renderer's or validator's refusals on standard output make a *refused whatever its exit status.
-// One that exits 0 and prints anything else fails for what it printed. A check's standard output
-// is discarded, because a service's own check can echo the files. A failed program's standard
-// error, or the unit whose journal holds it, is logged.
+// run runs p, which is the given part of the output or validator name, with the runner and timeout
+// of r. node is the node's name.
+//
+// Refusals that a renderer or validator prints on standard output become a *refused, whatever the
+// exit status. If it exits 0 and prints anything else, it fails. The standard output of a check is
+// discarded, because a service's own check may print the files.
+//
+// If the program fails, its standard error is logged, or the unit whose journal has it.
 func (r Renderer) run(ctx context.Context, node string, role Role, name, part string, p Program) error {
 	p.Timeout = cmp.Or(r.Timeout, DefaultTimeout)
 	printed, err := r.Run.Run(ctx, p)
@@ -183,7 +187,7 @@ func (r Renderer) run(ctx context.Context, node string, role Role, name, part st
 		rs, perr := refusals.Parse(printed)
 		switch {
 		case perr != nil && failed != nil:
-			// A failed program's failure says more than what it printed instead of a report.
+			// The program's own failure is more useful than the error about its output.
 			log.Printf("%s %s: its %s %s printed no report of refusals: %v", role, name, part, p.Argv[0], perr)
 		case perr != nil:
 			return fmt.Errorf("its %s's standard output: %w", part, perr)
@@ -204,8 +208,8 @@ func (r Renderer) run(ctx context.Context, node string, role Role, name, part st
 	return fmt.Errorf("its %s: %w", part, err)
 }
 
-// scratch makes a directory of its own for a program of the definition name below parent, which
-// it makes first, readable by the renderers' user.
+// scratch creates a new directory below parent for a program of the definition name. It also
+// creates parent if needed. The renderers' user can read the directory.
 func scratch(parent, name string) (string, error) {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return "", err
@@ -221,13 +225,13 @@ func scratch(parent, name string) (string, error) {
 	return dir, nil
 }
 
-// plainName is the name of an output or a validator, which names it in refusals, in its directories
-// and in a validator's argv.
+// plainName matches the name of an output or a validator. The name appears in refusals, directory
+// names and a validator's arguments.
 var plainName = constants.PlainName
 
-// checkDefinition refuses a definition of the image chalkd could not run: a name that is not
-// plain, an input of Secret, or a program that is no absolute path. The image's build checks what
-// needs the store: that the programs are of it and the kinds are declared.
+// checkDefinition refuses a definition that chalkd could not run: a name that is not plain, the
+// input Secret, or a program without an absolute path. The image's build checks what needs the
+// store: that the programs are in it and the kinds are declared.
 func checkDefinition(n string, inputs []string, programs map[string][]string) error {
 	if !plainName.MatchString(n) {
 		return errors.New("the name is not lower-case letters, digits and dashes")

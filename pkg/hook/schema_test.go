@@ -25,7 +25,7 @@ type schemaArgs struct {
 	Skipped string            `json:"-"`
 }
 
-// schemaFacts are facts as encoding/json encodes them: nil slices, maps and pointers as null.
+// schemaFacts are facts with nil slices, maps and pointers, which encoding/json encodes as null.
 type schemaFacts struct {
 	Peers   []string          `json:"peers"`
 	Members map[string]int    `json:"members"`
@@ -35,9 +35,9 @@ type schemaFacts struct {
 	Address netip.Addr        `json:"address"`
 	Cert    []byte            `json:"cert"`
 	Nested  map[string][]bool `json:"nested,omitempty"`
-	// Values, when set, may point to a nil slice, which encodes as null.
+	// Values can point to a nil slice, which is encoded as null.
 	Values *[]string `json:"values,omitempty"`
-	// Note, when set, points to a string, never null.
+	// Note can only point to a string, so it is never null.
 	Note *string `json:"note,omitempty"`
 }
 
@@ -61,7 +61,8 @@ func TestSchemaOfFacts(t *testing.T) {
 	golden.Check(t, "testdata/schema.facts.golden.json", golden.JSON(t, s))
 }
 
-// TestSchemaOfEscapesPointers: a credential's JSON pointer escapes "~" and "/" in names.
+// TestSchemaOfEscapesPointers checks that "~" and "/" in names are escaped in a credential's JSON
+// pointer.
 func TestSchemaOfEscapesPointers(t *testing.T) {
 	_, creds, err := schemaOf(reflect.TypeFor[struct {
 		Auth string `json:"auth/token" chalkos:"credential"`
@@ -75,7 +76,7 @@ func TestSchemaOfEscapesPointers(t *testing.T) {
 	}
 }
 
-// schemaLoop refers to itself, which a schema cannot describe.
+// schemaLoop contains itself, which a schema cannot describe.
 type schemaLoop struct {
 	Next *schemaLoop `json:"next,omitempty"`
 }
@@ -88,19 +89,19 @@ type schemaEmbedded struct {
 	Node string `json:"node"`
 }
 
-// schemaJSON encodes itself as JSON, which its schema cannot follow.
+// schemaJSON has its own MarshalJSON, which a schema cannot describe.
 type schemaJSON struct{}
 
 func (schemaJSON) MarshalJSON() ([]byte, error) { return []byte("1"), nil }
 
-// schemaBoth marshals as text and as JSON; encoding/json uses MarshalJSON.
+// schemaBoth has MarshalText and MarshalJSON. encoding/json uses MarshalJSON.
 type schemaBoth struct{}
 
 func (schemaBoth) MarshalText() ([]byte, error) { return []byte("x"), nil }
 func (schemaBoth) MarshalJSON() ([]byte, error) { return []byte("1"), nil }
 
-// schemaPointerText marshals as text through its pointer alone, which encoding/json does not use
-// for a value.
+// schemaPointerText only has MarshalText on its pointer. encoding/json does not use that for a
+// value.
 type schemaPointerText struct{}
 
 func (*schemaPointerText) MarshalText() ([]byte, error) { return nil, nil }
@@ -115,7 +116,7 @@ func TestSchemaOfNone(t *testing.T) {
 	}
 }
 
-// An any holds any JSON value, null among them: its schema is empty.
+// An any can have every JSON value, including null, so its schema is empty.
 func TestSchemaOfAny(t *testing.T) {
 	s, _, err := schemaOf(reflect.TypeFor[struct {
 		Spec   any            `json:"spec"`

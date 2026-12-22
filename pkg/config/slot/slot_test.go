@@ -50,7 +50,7 @@ func mode(t *testing.T, path string) os.FileMode {
 	return info.Mode().Perm()
 }
 
-// leftovers lists the directories of earlier or interrupted writes next to dir.
+// leftovers lists the directories next to dir left by earlier or interrupted writes.
 func leftovers(t *testing.T, dir string) []string {
 	t.Helper()
 	found, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-*"))
@@ -60,8 +60,8 @@ func leftovers(t *testing.T, dir string) []string {
 	return found
 }
 
-// stored is a config slot of set: its Demo as delivered, the same with a default filled in, and
-// an identity.
+// stored returns a slot config for set. It has the Demo as delivered, the same Demo with a default
+// filled in, and an identity.
 func stored(t *testing.T, version string) Stored {
 	t.Helper()
 	delivered := parse(t, set)
@@ -160,7 +160,7 @@ func TestWriteRefusesANameThatIsNoFileName(t *testing.T) {
 	}
 }
 
-// interrupted leaves a directory next to dir as a write cut short would, holding a document.
+// interrupted leaves a directory with a document next to dir, like an interrupted write.
 func interrupted(t *testing.T, dir string) string {
 	t.Helper()
 	stale := filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-stale")
@@ -204,8 +204,8 @@ func TestRefusesADirectory(t *testing.T) {
 	}
 }
 
-// TestSlots keeps a slot per image below the directory of slots, each named by the image's root
-// hash and replaced on its own, and lists them.
+// TestSlots checks that each image has its own slot, named by its root hash, that slots are
+// replaced independently, and that List returns them.
 func TestSlots(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "config")
 	a, b := bytes.Repeat([]byte{0xaa}, 32), bytes.Repeat([]byte{0xbb}, 32)
@@ -237,8 +237,8 @@ func TestSlots(t *testing.T) {
 	}
 }
 
-// TestRetire removes every slot but those kept, with the directories its link named and those
-// interrupted writes left, and keeps the kept ones whole.
+// TestRetire checks that every slot except those kept is removed, including the directories its
+// link pointed to and those of interrupted writes. The kept slots stay complete.
 func TestRetire(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "config")
 	a, b, c := bytes.Repeat([]byte{0xaa}, 32), bytes.Repeat([]byte{0xbb}, 32), bytes.Repeat([]byte{0xcc}, 32)
@@ -248,7 +248,7 @@ func TestRetire(t *testing.T) {
 		}
 	}
 	interrupted(t, Dir(root, b))
-	// A first write of c cut short leaves its directory without a link.
+	// An interrupted first write of c leaves a directory without a link.
 	interrupted(t, Dir(root, c))
 	if err := Retire(root, [][]byte{a}); err != nil {
 		t.Fatal(err)
@@ -272,7 +272,8 @@ func TestRetire(t *testing.T) {
 	}
 }
 
-// TestRetireRefusesADirectory leaves a directory in place of a slot's link alone and says so.
+// TestRetireRefusesADirectory checks that a directory in place of a slot's link is reported and not
+// removed.
 func TestRetireRefusesADirectory(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "config")
 	dir := Dir(root, bytes.Repeat([]byte{0xbb}, 32))
@@ -287,8 +288,8 @@ func TestRetireRefusesADirectory(t *testing.T) {
 	}
 }
 
-// TestReadRuntime reads the documents WriteRuntime wrote for the node's services, Secrets
-// excepted, and none from a directory without them.
+// TestReadRuntime checks that it returns the documents WriteRuntime wrote for the node's services,
+// without Secrets, and none from a directory without documents.
 func TestReadRuntime(t *testing.T) {
 	dir := t.TempDir()
 	if docs, err := ReadRuntime(dir); err != nil || docs != nil {
@@ -307,9 +308,9 @@ func TestReadRuntime(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPrevious keeps the config a write replaces as the slot's previous one, one level
-// deep: the slot's directory before goes once a third write replaces the second. A write of the
-// version the slot holds keeps the previous config as it is, and Write drops it.
+// TestWriteKeepingPrevious checks that a write keeps the config it replaces as the previous one,
+// one level deep: a third write removes the first config's directory. Writing the version the slot
+// already contains does not change the previous config, and Write drops it.
 func TestWriteKeepingPrevious(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	if err := WriteKeepingPrevious(dir, stored(t, "v1")); err != nil {
@@ -336,7 +337,7 @@ func TestWriteKeepingPrevious(t *testing.T) {
 	if target, err := os.Readlink(Previous(dir)); err != nil || filepath.IsAbs(target) {
 		t.Errorf("previous link = %q, %v; want a relative link", target, err)
 	}
-	// The same version again: the previous config stays v2.
+	// Writing the same version again leaves v2 as the previous config.
 	if err := WriteKeepingPrevious(dir, stored(t, "v3")); err != nil {
 		t.Fatal(err)
 	}
@@ -354,8 +355,8 @@ func TestWriteKeepingPrevious(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPreviousRefusesADirectory leaves a directory where the previous config's link
-// would be alone and says so.
+// TestWriteKeepingPreviousRefusesADirectory checks that a directory in place of the previous
+// config's link is reported and not removed.
 func TestWriteKeepingPreviousRefusesADirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	if err := os.Mkdir(Previous(dir), 0o755); err != nil {
@@ -366,8 +367,8 @@ func TestWriteKeepingPreviousRefusesADirectory(t *testing.T) {
 	}
 }
 
-// TestRetireRemovesThePreviousConfig removes a retired slot's previous config and keeps a kept
-// slot's.
+// TestRetireRemovesThePreviousConfig checks that the previous config of a retired slot is removed
+// and that of a kept slot stays.
 func TestRetireRemovesThePreviousConfig(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "config")
 	a, b := bytes.Repeat([]byte{0xaa}, 32), bytes.Repeat([]byte{0xbb}, 32)
@@ -392,8 +393,8 @@ func TestRetireRemovesThePreviousConfig(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPreviousWithoutASlot drops a previous config that outlived its slot, as an
-// interrupted Retire may leave it, so a fresh slot never names another image's set.
+// TestWriteKeepingPreviousWithoutASlot checks that a previous config without a slot, which an
+// interrupted Retire may leave, is dropped. A new slot must never point to another image's config.
 func TestWriteKeepingPreviousWithoutASlot(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	if err := WriteKeepingPrevious(dir, stored(t, "v1")); err != nil {
@@ -416,8 +417,8 @@ func TestWriteKeepingPreviousWithoutASlot(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPreviousThatFails keeps the slot and its previous config as they were when the
-// new set cannot be written.
+// TestWriteKeepingPreviousThatFails checks that the slot and its previous config do not change if
+// the new config cannot be written.
 func TestWriteKeepingPreviousThatFails(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	for _, v := range []string{"v1", "v2"} {
@@ -443,8 +444,8 @@ func TestWriteKeepingPreviousThatFails(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPreviousThatFailsLate keeps the previous config when the slot's link cannot
-// move after the previous link did: the previous link goes back to the set it named.
+// TestWriteKeepingPreviousThatFailsLate checks that the previous config is kept if the slot's link
+// cannot move after the previous link did. The previous link is restored to its old target.
 func TestWriteKeepingPreviousThatFailsLate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	for _, v := range []string{"v1", "v2"} {
@@ -452,7 +453,7 @@ func TestWriteKeepingPreviousThatFailsLate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A directory where replace puts the slot's new link cannot be removed.
+	// Block the path of the slot's new link with a directory that cannot be removed.
 	blocked := filepath.Join(filepath.Dir(dir), ".config.link")
 	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0o755); err != nil {
 		t.Fatal(err)
@@ -471,9 +472,9 @@ func TestWriteKeepingPreviousThatFailsLate(t *testing.T) {
 	}
 }
 
-// TestWriteKeepingPreviousThatFailsAfterTheReplacement fails a write whose cleanup fails once
-// the slot's link moved, here as a stale set that cannot be removed, with a ReplacedError: the
-// slot holds the new set, and the previous config is the set before.
+// TestWriteKeepingPreviousThatFailsAfterTheReplacement checks that a write returns a ReplacedError
+// if its cleanup fails after the slot's link moved, here because of a stale directory that cannot
+// be removed. The slot contains the new config, and the previous config is the one before it.
 func TestWriteKeepingPreviousThatFailsAfterTheReplacement(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes what it cannot write")
@@ -504,9 +505,9 @@ func TestWriteKeepingPreviousThatFailsAfterTheReplacement(t *testing.T) {
 	}
 }
 
-// TestRestorePrevious makes the previous config the slot's again and the config it held the
-// previous one, so a second restore undoes the first; a slot without a previous config, or whose
-// previous link names the set it holds, as an interrupted write leaves it, is refused.
+// TestRestorePrevious checks that the slot's config and its previous config are swapped, so a
+// second restore undoes the first. It is refused if there is no previous config, or if an
+// interrupted write left the previous link pointing to the slot's own config.
 func TestRestorePrevious(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "config")
 	if err := WriteKeepingPrevious(dir, stored(t, "v1")); err != nil {
@@ -547,14 +548,15 @@ func TestRestorePrevious(t *testing.T) {
 	if err := RestorePrevious(dir); err == nil || !strings.Contains(err.Error(), "keeps no previous config") {
 		t.Errorf("with both links on one set: %v", err)
 	}
-	// A previous link whose set is gone is refused before the slot's link moves to it.
+	// If the target of the previous link is gone, the restore is refused before the slot's link
+	// moves.
 	if err := relink(Previous(dir), "missing"); err != nil {
 		t.Fatal(err)
 	}
 	if err := RestorePrevious(dir); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), dir+"'s previous config missing is gone") {
 		t.Errorf("with a dangling previous link: %v", err)
 	}
-	// One whose set cannot be read for another reason says so.
+	// If the target cannot be read for another reason, the error says so.
 	loop := filepath.Base(Previous(dir))
 	if err := relink(Previous(dir), loop); err != nil {
 		t.Fatal(err)
@@ -565,7 +567,7 @@ func TestRestorePrevious(t *testing.T) {
 	if now, err := os.Readlink(dir); err != nil || now != held {
 		t.Errorf("after a refused restore the slot links to %q, %v; want %q", now, err, held)
 	}
-	// A slot that does not exist has nothing to restore.
+	// For a slot that does not exist, the error is ErrNotExist.
 	if err := RestorePrevious(filepath.Join(filepath.Dir(dir), "none")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a slot that does not exist: %v", err)
 	}

@@ -3,21 +3,46 @@ package orchestration
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"regexp"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// Bundle is what an image carries for orchestration: its descriptor, nil without one, its hook
-// table, and their joint digest, which tells images whose orchestration differs apart.
+// Bundle is the orchestration data of an image: its descriptor, which may be nil, and its hook
+// table. Digest covers both, so it differs between images whose orchestration differs.
 type Bundle struct {
 	Descriptor *Descriptor
 	Hooks      *hook.Table
 	Digest     string
+	// PolicyDigest is a digest of the bundle without what differs between the architectures of one
+	// image version. It leaves out the hooks' programs and the hashes of Nix store paths. Two
+	// bundles with the same PolicyDigest orchestrate a run in the same way.
+	PolicyDigest string
 }
 
-// Load reads an image's orchestration.json and hooks.json; either may be empty. A bundle of
-// neither is nil. A descriptor needs a hook table of its flavor.
+// storeHash matches the hash in a Nix store path.
+var storeHash = regexp.MustCompile(`/nix/store/[0-9a-z]{32}-`)
+
+// policyDigest returns the PolicyDigest of a bundle with the descriptor and the hook table.
+func policyDigest(orchestration []byte, hooks *hook.Table) (string, error) {
+	t := *hooks
+	t.Hooks = maps.Clone(hooks.Hooks)
+	for name, h := range t.Hooks {
+		h.Program = nil
+		t.Hooks[name] = h
+	}
+	table, err := json.Marshal(t)
+	if err != nil {
+		return "", err
+	}
+	return Digest(orchestration, storeHash.ReplaceAll(table, []byte("/nix/store/"))), nil
+}
+
+// Load reads an image's orchestration.json and hooks.json. Either may be empty; if both are, the
+// bundle is nil. A descriptor needs a hook table of the same flavor.
 func Load(orchestration, hooks []byte) (*Bundle, error) {
 	if len(orchestration) == 0 && len(hooks) == 0 {
 		return nil, nil
@@ -29,6 +54,9 @@ func Load(orchestration, hooks []byte) (*Bundle, error) {
 			return nil, err
 		}
 		b.Hooks = t
+		if b.PolicyDigest, err = policyDigest(orchestration, t); err != nil {
+			return nil, err
+		}
 	}
 	if len(orchestration) > 0 {
 		d, err := Decode(orchestration)
@@ -46,8 +74,8 @@ func Load(orchestration, hooks []byte) (*Bundle, error) {
 	return b, nil
 }
 
-// Digest is sha256: and the hex SHA-256 of orchestration.json followed by hooks.json; empty
-// without either.
+// Digest returns "sha256:" and the hex SHA-256 of orchestration.json followed by hooks.json. It is
+// empty if both are.
 func Digest(orchestration, hooks []byte) string {
 	if len(orchestration) == 0 && len(hooks) == 0 {
 		return ""
@@ -58,8 +86,8 @@ func Digest(orchestration, hooks []byte) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// NodeHealth are the descriptor's node health hooks, which chalkd runs in a boot's health check;
-// none for a nil bundle.
+// NodeHealth returns the descriptor's node health hooks, which chalkd runs in the health check of a
+// boot. A nil bundle has none.
 func (b *Bundle) NodeHealth() []Step {
 	if b == nil || b.Descriptor == nil || b.Descriptor.Health == nil {
 		return nil

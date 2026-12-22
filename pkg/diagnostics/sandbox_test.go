@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// fakeSystemd puts systemd-run and systemctl first on PATH. systemd-run records its unit and runs
-// the command after --; systemctl records each call and answers show with the properties given.
-// It returns the directory they record in.
+// fakeSystemd puts a fake systemd-run and systemctl first on PATH. systemd-run records its unit and
+// runs the command after --. systemctl records each call and answers show with the given
+// properties. fakeSystemd returns the directory with the records.
 func fakeSystemd(t *testing.T, show string) string {
 	t.Helper()
 	dir, bin := t.TempDir(), t.TempDir()
@@ -47,8 +47,8 @@ func recorded(t *testing.T, dir, name string) string {
 	return string(data)
 }
 
-// A run that succeeds streams its output and asks systemd nothing more; its unit is the
-// diagnostic's, with a name of its own.
+// A successful run streams its output and does not call systemctl. Each run has its own unit name,
+// which contains the diagnostic's name.
 func TestSandboxRuns(t *testing.T) {
 	dir := fakeSystemd(t, "")
 	var stdout, stderr bytes.Buffer
@@ -65,8 +65,8 @@ func TestSandboxRuns(t *testing.T) {
 	}
 }
 
-// A run that fails is told apart by its unit's result, which systemd keeps until the unit is
-// reset: an exit status, the timeout, a signal, or systemd-run's own failure.
+// The unit's result says how a run failed: with an exit status, by the timeout, by a signal, or
+// because systemd-run itself failed. systemd keeps the result until the unit is reset.
 func TestSandboxReportsHowARunEnded(t *testing.T) {
 	for name, tc := range map[string]struct {
 		show string
@@ -107,16 +107,17 @@ func TestSandboxStopsTheUnitWhenTheCallEnds(t *testing.T) {
 	}
 }
 
-// The unit runs under a dynamic user in command.Hardened, with a private /tmp, other processes
-// invisible, /run/chalkos and the units' credentials hidden, and the capabilities, groups and
-// time limit of the run alone.
+// The unit runs as a dynamic user with command.Hardened and a private /tmp. It cannot see other
+// processes, /run/chalkos or other units' credentials. It only has the capabilities, groups and
+// time limit of the run.
 func TestSandboxArgs(t *testing.T) {
 	for _, p := range []string{"--property=DynamicUser=yes", "--property=ProtectSystem=strict", "--property=PrivateTmp=yes", "--property=NoNewPrivileges=yes", "--property=NoExecPaths=/", "--property=ExecPaths=/nix/store", "--property=ProtectProc=invisible", "--property=TemporaryFileSystem=/run/chalkos:ro", "--property=SystemCallFilter=@system-service", "--property=MemoryMax=256M", "--property=TasksMax=256"} {
 		if !slices.Contains(sandbox, p) {
 			t.Errorf("the sandbox lacks %s", p)
 		}
 	}
-	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole.
+	// No property may name a flavor's directory, because command.Hardened already hides all of
+	// /run/chalkos.
 	for _, p := range sandbox {
 		if strings.Contains(p, "/run/chalkos/") {
 			t.Errorf("the sandbox names %s", p)
@@ -157,7 +158,7 @@ func TestSandboxArgs(t *testing.T) {
 	}
 }
 
-// A run in a namespace whose name would leave /run/netns is refused before systemd-run starts.
+// A run in a namespace whose name leads out of /run/netns is refused before systemd-run starts.
 func TestSandboxRefusesANamespaceOutsideTheDirectory(t *testing.T) {
 	dir := fakeSystemd(t, "")
 	for _, ns := range []string{"..", "../../proc/1/ns/net", "a/b", "."} {
@@ -171,9 +172,9 @@ func TestSandboxRefusesANamespaceOutsideTheDirectory(t *testing.T) {
 	}
 }
 
-// A run in a namespace that does not exist, as when what made it is gone, fails with
-// ErrNoNamespace before systemd-run starts, which would fail the unit with an exit status that
-// reads as the program's; a namespace that exists runs.
+// A run in a namespace that does not exist, for example because it was removed, fails with
+// ErrNoNamespace before systemd-run starts. systemd would otherwise fail the unit with an exit
+// status that looks like the program's. A run in an existing namespace works.
 func TestSandboxRefusesAMissingNamespace(t *testing.T) {
 	dir := fakeSystemd(t, "")
 	s := Sandbox{NamespaceDir: t.TempDir()}

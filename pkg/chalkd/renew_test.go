@@ -23,7 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// loadedCertificate is the node certificate store of a node with the certificate.
+// loadedCertificate returns the NodeCertificate of a node with the certificate cert.
 func loadedCertificate(t *testing.T, c creds, cert pki.CertKey) *NodeCertificate {
 	t.Helper()
 	c.node = cert
@@ -48,7 +48,7 @@ func TestRenewalThresholdsAndBackoff(t *testing.T) {
 			}
 			return signRequest(c.nodeIssuer, pki.NamesOf(leaf), request, time.Now())
 		})
-		// The renewal starts half an hour before two thirds of the lifetime passed.
+		// The renewal starts half an hour before two thirds of the lifetime have passed.
 		renewAt := pki.RenewAt(leaf)
 		time.Sleep(time.Until(renewAt.Add(-30 * time.Minute)))
 		start := time.Now()
@@ -57,7 +57,8 @@ func TestRenewalThresholdsAndBackoff(t *testing.T) {
 		if wait := first.Sub(start); wait >= time.Hour/10 {
 			t.Errorf("the first check comes after %v, want soon after the start", wait)
 		}
-		// Before two thirds of the lifetime nothing is renewed, and the next check is about an hour on.
+		// Nothing is renewed before two thirds of the lifetime. The next check comes after about an
+		// hour.
 		if issued != 0 {
 			t.Error("renewed before two thirds of the lifetime passed")
 		}
@@ -65,8 +66,9 @@ func TestRenewalThresholdsAndBackoff(t *testing.T) {
 		if wait := at.Sub(first); wait < 54*time.Minute || wait > 66*time.Minute {
 			t.Errorf("the next check comes after %v, want about an hour", wait)
 		}
-		// Once due, failures are tried again after about a minute, doubling up to about an hour; each
-		// wait is spread by up to a tenth either way, so nodes that failed together do not retry together.
+		// When the renewal is due, a failure is retried after about a minute, doubling up to about
+		// an hour. Each wait varies by up to a tenth, so nodes that failed together do not retry
+		// together.
 		var retries []time.Duration
 		for range 9 {
 			prev := at
@@ -131,8 +133,8 @@ func TestRenewalRefusesWhatItDidNotAskFor(t *testing.T) {
 	}
 }
 
-// TestRenewOnApplyConfig checks the test images' hook: with it, ApplyConfig renews the node
-// certificate though it is not due; without it, as on every other image, it does not.
+// TestRenewOnApplyConfig checks the setting that only test images use. With it, ApplyConfig renews
+// the node certificate even if it is not due. Without it, ApplyConfig does not renew.
 func TestRenewOnApplyConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		for _, hook := range []bool{false, true} {
@@ -147,7 +149,7 @@ func TestRenewOnApplyConfig(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() { s.Renewal.Run(ctx); close(done) }()
-			// cluster CAs alone, as a rotation delivers them, renew nothing.
+			// A delivery of only cluster CAs, as in a rotation, renews nothing.
 			if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, s.Certificate.ClusterCA())}); err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +187,7 @@ func TestRenewalAttemptsEndAtTheirDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	w1 := loadedCertificate(t, c, issued)
-	// An issuer that never answers, as a silent peer does, gives up once the attempt's context ends.
+	// This issuer never answers, like a silent peer. It returns when the attempt's context ends.
 	r := NewNodeRenewal(w1, func(ctx context.Context, _ []byte) (string, error) {
 		<-ctx.Done()
 		return "", ctx.Err()
@@ -223,12 +225,12 @@ func TestRenewalAttemptsEndAtTheirDeadline(t *testing.T) {
 	cancel()
 	<-done
 
-	// The attempt's goroutines are gone.
+	// The attempt's goroutines must have ended.
 	testwait.Eventually(t, fmt.Sprintf("%d goroutines at most, as before the attempt", before), func() bool { return runtime.NumGoroutine() <= before })
 }
 
-// A certificate delivered while a renewal runs, as by chalkctl node renew, stays: the renewal
-// ends without replacing it and without failing.
+// If a certificate is delivered during a renewal, for example by chalkctl node renew, it is kept.
+// The renewal ends without replacing it and without an error.
 func TestRenewalKeepsACertificateDeliveredMeanwhile(t *testing.T) {
 	c := newCreds(t)
 	names := pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}
@@ -263,8 +265,8 @@ func TestRenewalKeepsACertificateDeliveredMeanwhile(t *testing.T) {
 	}
 }
 
-// signRequest issues a node certificate of nodeIssuer for the key of a PKCS #10 request, for the
-// names given, as an issuer does.
+// signRequest issues a node certificate of nodeIssuer for the key of a PKCS #10 request, with the
+// given names.
 func signRequest(nodeIssuer pki.CertKey, names pki.NodeNames, request []byte, now time.Time) (string, error) {
 	csr, err := x509.ParseCertificateRequest(request)
 	if err != nil {
@@ -273,8 +275,8 @@ func signRequest(nodeIssuer pki.CertKey, names pki.NodeNames, request []byte, no
 	return pki.SignNode(nodeIssuer, names, csr.PublicKey.(*ecdsa.PublicKey), now)
 }
 
-// A node renewal without an issuer issues nothing, also when forced, and keeps the certificate;
-// once due it logs that once instead.
+// Without an issuer, a node renewal keeps the certificate and issues nothing, even when forced. It
+// only logs once that the renewal is due.
 func TestNodeRenewalWithoutAnIssuer(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)

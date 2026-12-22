@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-// PendingRevocation is an entry whose flavor part failed on the cluster; the cluster's next
-// command, rotate and prune-revoked run it again first.
+// PendingRevocation is a revocation whose flavor part failed on the cluster. The cluster's next
+// command, rotate and prune-revoked run that part again first.
 type PendingRevocation struct {
 	Name     string    `json:"name"`
 	Retired  bool      `json:"retired,omitempty"`
 	Recorded time.Time `json:"recorded"`
 }
 
-// RecordPending records entries as pending at now, each in place of a pending entry of the same
+// RecordPending records entries as pending at now. An entry replaces a pending entry of the same
 // name.
 func (s *Secrets) RecordPending(entries []PendingRevocation, now time.Time) {
 	if len(entries) == 0 {
@@ -29,8 +29,8 @@ func (s *Secrets) RecordPending(entries []PendingRevocation, now time.Time) {
 	slices.SortFunc(s.PendingRevocations, func(a, b PendingRevocation) int { return strings.Compare(a.Name, b.Name) })
 }
 
-// ClearPending drops the pending entry of name, once its flavor part succeeded. It reports whether
-// there was one.
+// ClearPending removes the pending entry of name after its flavor part succeeded. It reports
+// whether there was one.
 func (s *Secrets) ClearPending(name string) bool {
 	if !slices.ContainsFunc(s.PendingRevocations, func(p PendingRevocation) bool { return p.Name == name }) {
 		return false
@@ -43,7 +43,7 @@ func (s *Secrets) ClearPending(name string) bool {
 	return true
 }
 
-// pendingNames are the names pending.
+// pendingNames returns the names with a pending entry.
 func (s Secrets) pendingNames() map[string]bool {
 	names := map[string]bool{}
 	for _, p := range s.PendingRevocations {

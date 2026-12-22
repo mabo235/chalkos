@@ -14,8 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// bootstrapPhase is a chalktest descriptor that bootstraps the cluster on the first coordinator
-// and has the coordinators join one at a time, then the other nodes.
+// bootstrapPhase is a chalktest descriptor that bootstraps the cluster on the first coordinator.
+// The other coordinators then join one at a time, followed by the other nodes.
 const bootstrapPhase = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
 	"facts": {"hook": "facts"},
 	"roles": {"coordinator": "node.name.startsWith('cp')"},
@@ -29,8 +29,8 @@ type chalktestFacts struct {
 	Joined bool   `json:"joined"`
 }
 
-// bootstrapLab is a rotation lab whose images carry bootstrapPhase, with the join timeout and extra
-// join fields, and whose nodes answer facts of the cluster c1, joined.
+// bootstrapLab is a rotation lab whose images carry bootstrapPhase with the given join timeout and
+// extra join fields. Its nodes report that they have joined the cluster c1.
 func bootstrapLab(t *testing.T, timeout, join string) *rotationLab {
 	t.Helper()
 	l := newRotationLab(t)
@@ -52,13 +52,13 @@ func bootstrapLab(t *testing.T, timeout, join string) *rotationLab {
 	return l
 }
 
-// config apply of an uninitialized cluster bootstraps it on the first coordinator, which gets its
-// materials first, records the cluster's ID, and has the nodes without materials join wave by
-// wave; on an initialized cluster it checks the ID the nodes report.
+// config apply bootstraps an uninitialised cluster on the first coordinator, which gets its
+// materials first, and records the cluster's ID. The nodes without materials then join wave by
+// wave. On an initialised cluster, config apply checks the ID the nodes report.
 func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 	l := bootstrapLab(t, "1m", "")
-	// The delivery of config after the bring-up is the engine's, which the lab's nodes do not
-	// serve: the test looks at what came before it.
+	// The error is ignored: after the bring-up the engine delivers the config, which the lab's
+	// nodes do not serve. The test checks only what happens before that.
 	_ = l.run("config", "apply")
 	out := l.ta.stdout.String()
 	for _, want := range []string{"bootstrap lab on cp1\n  materials cp1\n  bootstrap on cp1: OK", "store     lab initialized, cluster ID c1",
@@ -78,13 +78,13 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 			t.Errorf("%s holds no materials", name)
 		}
 	}
-	// Initialized, and the nodes report c1: nothing bootstraps or joins again.
+	// The cluster is initialised and the nodes report c1, so nothing bootstraps or joins again.
 	l.ta.stdout.Reset()
 	_ = l.run("config", "apply")
 	if out := l.ta.stdout.String(); strings.Contains(out, "bootstrap") || strings.Contains(out, "join ") {
 		t.Errorf("a second apply:\n%s", out)
 	}
-	// A cluster created again behind the secrets file's back stops the apply.
+	// The apply stops if the cluster was created again without the secrets file knowing.
 	for _, n := range l.Nodes {
 		n.HookFacts["facts"] = map[string]any{"id": "c2", "joined": true}
 	}
@@ -93,8 +93,8 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 	}
 }
 
-// A node that does not join within join.timeout stops the apply; an endpoint join.endpoints names
-// that no Endpoint document is stops it before any node joins.
+// A node that does not join within join.timeout stops the apply. If join.endpoints lists an
+// endpoint without an Endpoint document, the apply stops before any node joins.
 func TestConfigApplyJoinFails(t *testing.T) {
 	l := bootstrapLab(t, "1ns", "")
 	l.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
@@ -110,9 +110,9 @@ func TestConfigApplyJoinFails(t *testing.T) {
 	}
 }
 
-// Without a flavor chalkctl knows that declares roles, as for a flavor out of tree, the bring-up
-// cuts each node's materials by the roles of its image's descriptor: a coordinator gets the
-// cluster's CA with its key, the others its certificate alone.
+// Without a known flavor that declares roles, such as for an out-of-tree flavor, the bring-up
+// selects each node's materials by the roles in its image's descriptor. A coordinator gets the
+// cluster's CA with its key; the other nodes get only the CA's certificate.
 func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
 	l := bootstrapLab(t, "1m", "")
 	l.ta.setFlavors(nil)
@@ -137,10 +137,10 @@ func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
 	}
 }
 
-// A node installed just before may still be booting into its installed system: the bring-up
-// waits for it to answer, rather than stop at its first connection that is closed.
+// A freshly installed node may still be booting into its installed system. The bring-up waits for
+// it to answer and does not stop at the first closed connection.
 func TestConfigApplyWaitsForANodeThatDoesNotAnswerYet(t *testing.T) {
-	// The wait for a node to answer is bounded by the join's timeout, a minute here.
+	// The join timeout, here one minute, also limits the wait for a node to answer.
 	l := bootstrapLab(t, "1m", "")
 	l.Addrs["w1"] = closedFirst(t, l.Addrs["w1"], 3)
 	if err := l.run("config", "apply"); err != nil && !strings.Contains(l.ta.stdout.String(), "join w1: joined") {
@@ -152,8 +152,8 @@ func TestConfigApplyWaitsForANodeThatDoesNotAnswerYet(t *testing.T) {
 	}
 }
 
-// closedFirst is the address of a proxy to addr that closes its first n connections at once, as a
-// node does while it boots, and passes the others on.
+// closedFirst returns the address of a proxy to addr. It closes its first n connections at once,
+// like a booting node, and forwards the others.
 func closedFirst(t *testing.T, addr string, n int) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

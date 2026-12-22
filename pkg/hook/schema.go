@@ -12,11 +12,11 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// OrderKeyword names, in the schema of an object, its properties in the order of the struct's
-// fields, which JSON Schema's properties, an object, do not keep.
+// OrderKeyword is a keyword in an object's schema that lists the properties in the order of the
+// struct's fields. JSON Schema's properties keyword is an object and has no order.
 const OrderKeyword = "x-chalkos-order"
 
-// None is the arguments or facts of a hook that takes or gives none.
+// None is the type for a hook without arguments or without facts.
 type None struct{}
 
 var (
@@ -24,13 +24,17 @@ var (
 	jsonMarshaler = reflect.TypeFor[json.Marshaler]()
 )
 
-// schemaOf is the JSON Schema of t, a struct, as encoding/json encodes it, and the JSON pointers
-// below at of its fields tagged chalkos:"credential", "*" standing for any element of a list or
-// map. Fields without omitempty or omitzero are required; objects refuse other properties; nil
-// slices, maps and pointers, which encode as null, may be null unless omitted, and an omitted
-// pointer's value may be null when it may. A type the schema
-// cannot follow is an error: an embedded field, a recursive type, a json.Marshaler, the string
-// option.
+// schemaOf returns the JSON Schema of the struct type t, as encoding/json encodes it. It also
+// returns the JSON pointers, below at, of the fields tagged chalkos:"credential". In a pointer, "*"
+// stands for any element of a list or map.
+//
+//   - Fields without omitempty or omitzero are required, except pointers. Objects allow no other
+//     properties.
+//   - Slices, maps and pointers may be null, because encoding/json encodes nil as null. With
+//     omitempty or omitzero they may not. The value of such an optional pointer may be null if its
+//     own type allows it.
+//   - Types that a schema cannot describe are an error: an embedded field, a recursive type, a
+//     json.Marshaler and the string option.
 func schemaOf(t reflect.Type, at string) (map[string]any, []string, error) {
 	if t.Kind() != reflect.Struct {
 		return nil, nil, fmt.Errorf("%s is no struct", t)
@@ -41,7 +45,8 @@ func schemaOf(t reflect.Type, at string) (map[string]any, []string, error) {
 	return s, creds, err
 }
 
-// typeSchema is the schema of t at at; path holds the types that contain it.
+// typeSchema returns the schema of the type t at the JSON pointer at. path has the types that
+// contain it.
 func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Type]bool) (map[string]any, error) {
 	if path[t] {
 		return nil, fmt.Errorf("%s: %s contains itself, which a schema cannot describe", at, t)
@@ -55,7 +60,8 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 		}
 		return nullable(s), nil
 	}
-	// encoding/json prefers MarshalJSON to MarshalText; time.Time has both and is a string.
+	// encoding/json prefers MarshalJSON to MarshalText. time.Time has both and is encoded as a
+	// string.
 	switch {
 	case t == reflect.TypeFor[time.Time]():
 		return map[string]any{"type": "string"}, nil
@@ -68,7 +74,7 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 	}
 	switch t.Kind() {
 	case reflect.Interface:
-		// An empty interface, as any, holds any JSON value; a schema says nothing of it.
+		// An empty interface such as any can have any JSON value, so its schema is empty.
 		if t.NumMethod() == 0 {
 			return map[string]any{}, nil
 		}
@@ -126,7 +132,8 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 			}
 			ft := f.Type
 			if omit && ft.Kind() == reflect.Pointer {
-				// encoding/json leaves a nil pointer out; what it points to may still be null.
+				// encoding/json omits a nil pointer. The value of another pointer may still be
+				// null.
 				ft = ft.Elem()
 			}
 			s, err := typeSchema(ft, where, creds, path)
@@ -134,7 +141,7 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 				return nil, err
 			}
 			if omit && ft == f.Type {
-				// An omitted field is never null: encoding/json leaves a nil one out.
+				// An optional field is never null, because encoding/json omits it if it is nil.
 				s = notNull(s)
 			}
 			props[name] = s
@@ -148,8 +155,7 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 			s["properties"] = props
 		}
 		if len(order) > 1 {
-			// The properties in the order of the struct's fields, which a table of the facts
-			// keeps for its columns.
+			// A table of the facts uses this order for its columns.
 			s[OrderKeyword] = order
 		}
 		if len(required) > 0 {
@@ -161,10 +167,10 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 	return nil, fmt.Errorf("%s: %s has no JSON Schema a hook may use", at, t)
 }
 
-// pointerEscaper escapes a name as a JSON pointer's token (RFC 6901).
+// pointerEscaper escapes a name for use in a JSON pointer (RFC 6901).
 var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
 
-// nullable is s, which may also be null.
+// nullable returns s changed to also allow null.
 func nullable(s map[string]any) map[string]any {
 	if t, ok := s["type"].(string); ok {
 		s["type"] = []string{t, "null"}
@@ -172,7 +178,7 @@ func nullable(s map[string]any) map[string]any {
 	return s
 }
 
-// notNull is s, which may not be null.
+// notNull returns s changed to not allow null.
 func notNull(s map[string]any) map[string]any {
 	if t, ok := s["type"].([]string); ok {
 		s["type"] = t[0]
@@ -180,8 +186,8 @@ func notNull(s map[string]any) map[string]any {
 	return s
 }
 
-// jsonName is the field's name as encoding/json encodes it, whether omitempty or omitzero leave
-// it out when empty, whether the string option is set, and whether encoding/json leaves it out.
+// jsonName returns the field's name in JSON. omit is set if omitempty or omitzero can omit it,
+// asString if it has the string option, and skip if encoding/json always ignores it.
 func jsonName(f reflect.StructField) (name string, omit, asString, skip bool) {
 	if !f.IsExported() {
 		return "", false, false, true
@@ -198,8 +204,9 @@ func jsonName(f reflect.StructField) (name string, omit, asString, skip bool) {
 	return name, slices.Contains(o, "omitempty") || slices.Contains(o, "omitzero"), slices.Contains(o, "string"), false
 }
 
-// SameSchema reports whether a and b are the same schema but for OrderKeyword, which only orders
-// a table's columns: a hook in another language may declare a fixed schema without it.
+// SameSchema reports whether a and b are the same schema, ignoring OrderKeyword. The order only
+// matters for a table's columns, and a hook in another language may declare a fixed schema without
+// it.
 func SameSchema(a, b *structpb.Struct) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -207,7 +214,7 @@ func SameSchema(a, b *structpb.Struct) bool {
 	return reflect.DeepEqual(withoutOrder(a.AsMap()), withoutOrder(b.AsMap()))
 }
 
-// withoutOrder is v without OrderKeyword in any object.
+// withoutOrder returns v without OrderKeyword in any object.
 func withoutOrder(v any) any {
 	switch v := v.(type) {
 	case map[string]any:

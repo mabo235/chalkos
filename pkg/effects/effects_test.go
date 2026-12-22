@@ -36,10 +36,14 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// Read refuses an effect chalkd could not carry out: one nothing triggers, one that does
-// nothing, a unit that is no unit name, an effect of a flavor action, which chalkd runs no more, a hint
-// without text or with a relative file, and a command that names no program it can run, since
-// chalkd splits the command on spaces and runs the first word, from its PATH or the image's store.
+// Read refuses an effect in these cases:
+//
+//   - nothing triggers it, or it does nothing;
+//   - a unit has an invalid name;
+//   - it uses a flavor action, which chalkd no longer supports;
+//   - its hint has no text or a relative file;
+//   - its command does not name a program that chalkd can run. chalkd splits the command on spaces and
+//     runs the first word, from its PATH or the image's store.
 func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct{ effect, want string }{
 		"no trigger":             {`{"reload": ["a.service"]}`, "effect e: it has none of outputs, kinds and when"},
@@ -64,8 +68,8 @@ func TestReadRefuses(t *testing.T) {
 	}
 }
 
-// Read refuses two effects that give one unit different hints, since chalkd looks a hint up by
-// its unit; the same hint twice, or hints of different units, pass.
+// Read refuses two effects with different hints for the same unit, because chalkd looks up hints by
+// unit. The same hint twice, or hints for different units, are allowed.
 func TestReadRefusesConflictingHints(t *testing.T) {
 	for name, tc := range map[string]struct{ b, want string }{
 		"another text":  {`{"when": "true", "restart": ["a.service"], "hint": {"text": "y"}}`, "effects a and b give a.service different hints"},

@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// fakeFleet says what chalkctl's cluster files say of a node, in words the test can find.
+// fakeFleet compares nodes with the cluster files, with fixed texts that the test can find.
 type fakeFleet struct{}
 
 func (fakeFleet) ConfigState(s *nodev1.StatusResponse) string {
@@ -31,7 +31,7 @@ func (fakeFleet) Compare(*nodev1.StatusResponse) Comparison {
 	return Comparison{Config: Differs, StagedConfig: Same, Image: Differs, Platform: Same}
 }
 
-// richStatus is a node's status that reaches each line Write writes.
+// richStatus returns a node's status for which Write prints every line.
 func richStatus() *nodev1.StatusResponse {
 	running := &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0x81, 0xbd}, 16), Generation: 7, Revision: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", Tag: "v1.4.0"}
 	return &nodev1.StatusResponse{
@@ -82,7 +82,7 @@ func richStatus() *nodev1.StatusResponse {
 	}
 }
 
-// richFlavor is a flavor's section with a table and a problem.
+// richFlavor returns a flavor's section with a table and a problem.
 func richFlavor() *Flavor {
 	return &Flavor{Name: "chalktest", Blocks: []display.Block{
 		{Line: "bgp:", Table: &display.Table{
@@ -103,7 +103,7 @@ func TestWrite(t *testing.T) {
 	golden.Check(t, "testdata/status.golden", b.String())
 }
 
-// Without cluster files, as on the console, the lines compare nothing.
+// Without cluster files, as on the console, the lines contain no comparisons.
 func TestWriteWithoutFleet(t *testing.T) {
 	var b bytes.Buffer
 	if err := Write(&b, richStatus(), Options{Node: "n1"}); err != nil {
@@ -119,8 +119,8 @@ func TestWriteWithoutFleet(t *testing.T) {
 	}
 }
 
-// A section the node could not read shows in its place, with why, and counts as a problem; a
-// section this program does not know of shows at the end.
+// For a section that the node could not read, the error is shown in the section's place and counts
+// as a problem. An error for a section that this program does not know is shown at the end.
 func TestWriteSectionErrors(t *testing.T) {
 	s := richStatus()
 	s.Volumes, s.Disks, s.FailedUnits, s.PendingConfig = nil, nil, nil, nil
@@ -155,8 +155,8 @@ func TestWriteDisks(t *testing.T) {
 	golden.Check(t, "testdata/disks.golden", b.String())
 }
 
-// status names each output with the start of its hash and why its last render failed, or that
-// none rendered it yet.
+// The status shows each output with the start of its hash. It also says why the last render failed,
+// or that there was none yet.
 func TestOutputLine(t *testing.T) {
 	for _, tc := range []struct {
 		o    *nodev1.OutputStatus
@@ -173,7 +173,8 @@ func TestOutputLine(t *testing.T) {
 	}
 }
 
-// TestBootLines names each image by its root hash, with the tag and revision the node knows.
+// TestBootLines checks that each image is shown by its root hash, with the tag and revision if the
+// node knows them.
 func TestBootLines(t *testing.T) {
 	running := &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0x81, 0xbd}, 16), Generation: 7, Revision: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", Tag: "v1.4.0"}
 	next := &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0x3f, 0xa9}, 16), Generation: 8, Tag: "v1.5.0"}
@@ -280,8 +281,8 @@ func TestTrialLine(t *testing.T) {
 	}
 }
 
-// TestImageName names an image by its root hash's first 12 hex digits, then the tag and revision
-// it was built from as far as they are known; a dirty revision says so.
+// TestImageName checks that an image is shown by the first 12 hex digits of its root hash, followed
+// by the tag and revision it was built from if they are known. A dirty revision is marked.
 func TestImageName(t *testing.T) {
 	root := bytes.Repeat([]byte{0x3f, 0xa9}, 16)
 	for _, tc := range []struct {
@@ -321,7 +322,8 @@ func TestWriteActivation(t *testing.T) {
 	}
 }
 
-// The problems of a status are those its lines show, in their order, and none for a healthy node.
+// The problems of a status are the ones that its lines show, in the same order. A healthy node has
+// none.
 func TestProblems(t *testing.T) {
 	got := Problems(richStatus(), Options{Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}, Flavor: richFlavor()})
 	want := []string{
@@ -339,7 +341,8 @@ func TestProblems(t *testing.T) {
 	if got := Problems(healthy, Options{}); len(got) != 0 {
 		t.Errorf("a healthy node has the problems %q", got)
 	}
-	// A container node: no ESP entry, no volumes, the host's clock and no module policy of its own.
+	// A container node has no ESP entry, no volumes and no module policy of its own, and it uses
+	// the host's clock.
 	container := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Blessed: true}, Time: &nodev1.TimeStatus{HostClock: true}}
 	if got := Problems(container, Options{ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE}}); len(got) != 0 {
 		t.Errorf("a container node has the problems %q", got)
@@ -355,7 +358,7 @@ func TestProblems(t *testing.T) {
 	}
 }
 
-// A node without volumes, as a container, prints no empty volume table.
+// For a node without volumes, such as a container, no empty volume table is printed.
 func TestWriteWithoutVolumes(t *testing.T) {
 	var b bytes.Buffer
 	s := &nodev1.StatusResponse{Platform: "container", Boot: &nodev1.BootStatus{Blessed: true}}
@@ -367,7 +370,7 @@ func TestWriteWithoutVolumes(t *testing.T) {
 	}
 }
 
-// A flavor whose status could not be read shows why after what it read, and counts as a problem.
+// If a flavor's status could not be read, the error follows what was read and counts as a problem.
 func TestWriteFlavorError(t *testing.T) {
 	f := &Flavor{Name: "chalktest", Blocks: []display.Block{{Line: "fixture: answering"}}, Err: errors.New("status-admin needs the admin role")}
 	var b bytes.Buffer

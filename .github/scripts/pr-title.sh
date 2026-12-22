@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Checks that a pull request's title, which a squash merge makes the subject of its commit on
-# main, is a Conventional Commit: a type, an optional scope in parentheses, an optional ! for a
-# breaking change, a colon, a space and a summary.
+# Checks that a pull request's title is a Conventional Commit: a type, an optional scope in
+# parentheses, an optional ! for a breaking change, a colon, a space and a summary. A squash merge
+# makes the title the subject of the commit on main.
 #
 #   pr-title.sh TITLE
 set -euo pipefail

@@ -26,8 +26,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// twoClusters is cluster files of two clusters: edge, of the edgetest flavor, with the node
-// gw, and lab, of the chalktest flavor, with node1 and node2.
+// twoClusters contains the cluster files of two clusters: edge, of the edgetest flavor, with the
+// node gw, and lab, of the chalktest flavor, with node1 and node2.
 const twoClusters = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -58,8 +58,8 @@ spec:
     node2: {address: 10.0.0.12, files: [nodes/n1.yaml]}
 `
 
-// writeTwoClusters writes twoClusters into dir with the files of lab's nodes and returns the
-// path of the cluster files.
+// writeTwoClusters writes docs, such as twoClusters, and the files of lab's nodes to dir. It
+// returns the path of the cluster files.
 func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), testClusterYAML)
@@ -68,9 +68,9 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// TestChooseCluster runs a command on the cluster --cluster names, which a context may fill, else
-// on the cluster files' only Cluster: with two and neither it is refused, naming them, and so is a
-// node of another cluster than the chosen one, naming its cluster.
+// TestChooseCluster proves that a command runs on the cluster of --cluster, which a context may
+// fill, or else on the only Cluster in the cluster files. With two clusters and no choice, the
+// error lists them. A node of another cluster is refused, and the error names its cluster.
 func TestChooseCluster(t *testing.T) {
 	path := writeTwoClusters(t, t.TempDir(), twoClusters)
 	set, err := fleet.Load(t.Context(), path, fleet.Options{})
@@ -121,7 +121,7 @@ func TestClusterNamesTheSecretsFile(t *testing.T) {
 	if err != nil || got != "other.json" {
 		t.Errorf("secrets path with --secrets = %q, %v", got, err)
 	}
-	// The cluster edge names no secrets file.
+	// The cluster edge has no secrets file.
 	edge := flavor.ClusterFlags{File: path, Cluster: "edge"}
 	if got, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &edge}); err == nil {
 		t.Errorf("secrets path of edge = %q", got)
@@ -152,9 +152,9 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	}
 }
 
-// TestFileFlag reads the cluster files -f/--file names, a file or a folder whose *.yaml and *.yml
-// files are read, else those the context names, else chalkos.yaml in the current directory;
-// --fleet and --documents are no flags.
+// TestFileFlag proves where the cluster files come from: -f/--file, or else the context, or else
+// chalkos.yaml in the current directory. -f takes a file, or a folder whose *.yaml and *.yml files
+// are read. --fleet and --documents are not flags.
 func TestFileFlag(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
@@ -171,7 +171,7 @@ func TestFileFlag(t *testing.T) {
 	validate("--file FILE", "--file", ta.fleetFile)
 	validate("-f FILE", "-f", ta.fleetFile)
 
-	// A folder: the Cluster in a *.yaml file, its pool in a *.yml file.
+	// A folder with the Cluster in a *.yaml file and its pool in a *.yml file.
 	docs := strings.SplitN(testFleetYAML, "---\n", 2)
 	cluster := strings.Replace(strings.Replace(docs[0], "directory: images/test-metal", "directory: ../images/test-metal", 1), "[cluster.yaml]", "[../cluster.yaml]", 1)
 	folder := filepath.Join(ta.dir, "site")
@@ -194,7 +194,7 @@ func TestFileFlag(t *testing.T) {
 	}
 }
 
-// scanFlags reads -f in each of pflag's forms, and leaves the flags it does not know alone.
+// scanFlags reads -f in all forms that pflag accepts and skips flags it does not know.
 func TestScanFlagsFile(t *testing.T) {
 	for _, tc := range []struct {
 		args       []string
@@ -218,8 +218,9 @@ func TestScanFlagsFile(t *testing.T) {
 	}
 }
 
-// scanFlags reads -c and --context in each of pflag's forms, and scanContext fills the cluster
-// files and cluster from the context in effect: --file drops the context's cluster with its files.
+// scanFlags reads -c and --context in all forms that pflag accepts. scanContext fills the cluster
+// files and the cluster from the context in effect. With --file, the context's cluster is not used
+// either.
 func TestScanFlagsCluster(t *testing.T) {
 	ta := newTestApp(t)
 	ta.setContext(t, "edge", contexts.Context{File: "/site/chalkos.yaml", Cluster: "edge"})
@@ -251,8 +252,8 @@ func TestScanFlagsCluster(t *testing.T) {
 	}
 }
 
-// Every command that takes --cluster takes it as -c too, and no other of its flags as -c: also
-// a flavor operation's command, whose arguments and outputs take no shorthand.
+// Every command with --cluster accepts -c for it and uses -c for nothing else. This includes the
+// commands of flavor operations, whose arguments and outputs get no shorthand.
 func TestClusterShorthand(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -288,8 +289,8 @@ func TestClusterShorthand(t *testing.T) {
 	}
 }
 
-// splitLab is an upgrade lab of the coordinators, whose images are built, with n1 in a cluster
-// of its own, as splitN1 leaves it.
+// splitLab returns an upgrade lab with the given number of coordinators and built images. n1 is in
+// its own cluster, see splitN1.
 func splitLab(t *testing.T, coordinators int) *upgradeLab {
 	t.Helper()
 	l := newUpgradeLab(t, coordinators)
@@ -298,12 +299,12 @@ func splitLab(t *testing.T, coordinators int) *upgradeLab {
 	return l
 }
 
-// runLab runs chalkctl as run does on the cluster lab alone, with the addresses of its nodes:
-// every node but n1, which splitN1 moved to the cluster edge.
+// runLab runs chalkctl on the cluster lab with the addresses of its nodes. These are all nodes
+// except n1, which splitN1 moved to the cluster edge.
 func (l *upgradeLab) runLab(args ...string) error { return l.runOn("lab", args...) }
 
-// runOn runs chalkctl as run does on the cluster, lab or edge, alone, with the addresses of its
-// nodes and its secrets file: n1 alone of edge, which splitN1 made, and every other node of lab.
+// runOn runs chalkctl on one cluster, lab or edge, with the addresses of its nodes and its secrets
+// file. edge has only n1, see splitN1; lab has all other nodes.
 func (l *upgradeLab) runOn(cluster string, args ...string) error {
 	names := slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return (n == "n1") != (cluster == "edge") })
 	args = append(append(args, "--cluster", cluster, "--file", l.fleetFile), l.addressArgs(names...)...)
@@ -313,9 +314,8 @@ func (l *upgradeLab) runOn(cluster string, args ...string) error {
 	return l.ta.run(context.Background(), args)
 }
 
-// splitN1 moves the upgrade lab's n1, which runs the plain image plain-metal, into a cluster of
-// its own, edge, with a secrets file of its own, edge.json, whose node issuer issues n1's
-// certificate.
+// splitN1 moves n1 of the upgrade lab, which runs the plain image plain-metal, to its own cluster
+// edge. edge has its own secrets file, edge.json, whose node issuer issues n1's certificate.
 func (l *upgradeLab) splitN1(t *testing.T) {
 	t.Helper()
 	data, err := os.ReadFile(l.fleetFile)
@@ -344,7 +344,8 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 	l.serve(t, l.nodes["n1"], edge)
 }
 
-// editFleet replaces old by new in the lab's cluster files, which must hold old.
+// editFleet replaces old with new in the lab's cluster files. The test fails if they do not contain
+// old.
 func (l *upgradeLab) editFleet(t *testing.T, old, new string) {
 	t.Helper()
 	data, err := os.ReadFile(l.fleetFile)
@@ -382,8 +383,8 @@ func TestApplyWithoutNodesAppliesEveryNodeOfTheCluster(t *testing.T) {
 	}
 }
 
-// config apply, upgrade and status refuse documents of two clusters without --cluster, before
-// any node is reached or any run opens.
+// With documents of two clusters, config apply, upgrade and status need --cluster. Without it they
+// fail before they reach a node or open a run.
 func TestCommandsOfTwoClustersNeedACluster(t *testing.T) {
 	l := splitLab(t, 1)
 	const want = "the documents hold the clusters edge and lab; name one with --cluster"
@@ -457,7 +458,7 @@ func TestRolloutDefaults(t *testing.T) {
 	}
 }
 
-// readRunOf is the record of the cluster's last run, beside the lab's secrets file.
+// readRunOf returns the record of the cluster's last run, from runs/ beside the lab's secrets file.
 func (l *upgradeLab) readRunOf(cluster string) *engine.Record {
 	l.t.Helper()
 	rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), cluster)
@@ -467,7 +468,7 @@ func (l *upgradeLab) readRunOf(cluster string) *engine.Record {
 	return rec
 }
 
-// fleetSecrets makes the test cluster's Cluster name its secrets source.
+// fleetSecrets sets the secrets source in the test cluster's Cluster document.
 func fleetSecrets(t *testing.T, ta *testApp, source string) {
 	t.Helper()
 	data, err := os.ReadFile(ta.fleetFile)
@@ -477,8 +478,8 @@ func fleetSecrets(t *testing.T, ta *testApp, source string) {
 	writeFile(t, ta.fleetFile, strings.Replace(string(data), "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  secrets: "+source+"\n", 1))
 }
 
-// The secrets file the Cluster names is the command's credentials when it has no --secrets: node
-// revoke writes the revocation to it.
+// Without --secrets, a command uses the secrets file in the Cluster document. node revoke writes
+// the revocation to it.
 func TestClusterSecretsFileTakesRevocations(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: secrets.json}}")
@@ -490,8 +491,8 @@ func TestClusterSecretsFileTakesRevocations(t *testing.T) {
 	}
 }
 
-// A Cluster whose secrets are elsewhere than in a file is refused where the command would read its
-// secrets, in place of naming a missing client file.
+// If a Cluster's secrets are not in a file, a command that would read them says so. It must not
+// complain about a missing client file instead.
 func TestClusterSecretRefRefusesCredentials(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{secretRef: {name: lab}}")
@@ -501,8 +502,8 @@ func TestClusterSecretRefRefusesCredentials(t *testing.T) {
 	}
 }
 
-// install refuses to stream a node its pool's image when that image carries another flavor than
-// the node's cluster.
+// install refuses to stream the image of the node's pool when it has another flavor than the
+// cluster.
 func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	ta := newTestApp(t)
 	img := testUpgradeImage(t, "test-metal", "0.1.0")
@@ -517,16 +518,16 @@ func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install = %v, want %q", err, want)
 	}
-	// An image --image names is compared with the Cluster's flavor, though it carries the flavor of
-	// its pool's image.
+	// The image of --image is compared with the Cluster's flavor. It is refused even though it has
+	// the same flavor as its pool's image.
 	err = ta.run(context.Background(), []string{"install", "n1", "--image", img, "--fingerprint", s.Fingerprint, "--file", ta.fleetFile, "--address", addr})
 	if want := "Cluster lab: --image " + img + " carries the flavor none, not edgetest"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install --image = %v, want %q", err, want)
 	}
 }
 
-// upgrade refuses a pool's image, and an image --pool names, that carries another flavor than
-// the cluster.
+// upgrade refuses an image with another flavor than the cluster, both from the pool and from
+// --pool.
 func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	l := splitLab(t, 3)
 	plain := testUpgradeImage(t, "plain-metal", "0.2.0")
@@ -534,7 +535,8 @@ func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	if err := l.runLab("upgrade", "--yes", "--pool", "pool-w-metal="+plain); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade --pool of a plain image = %v, want %q", err, want)
 	}
-	// --image gets the same check, for the nodes named and for those running an image of its name.
+	// --image gets the same check, both with named nodes and for the nodes that run an image with
+	// its name.
 	plainW := testUpgradeImage(t, "w-metal", "0.2.0")
 	md, err := os.ReadFile(filepath.Join(plainW, "metadata.json"))
 	if err != nil {
@@ -556,14 +558,15 @@ func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	if err := l.runLab("upgrade", "--yes", "w1"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade to a pool's plain image = %v, want %q", err, want)
 	}
-	// An --image of the flavor of w1's pool's image, but not of the Cluster's, is refused too.
+	// --image is also refused if it matches the flavor of w1's pool image but not that of the
+	// Cluster.
 	if err := l.runLab("upgrade", "--yes", "--image", plainW, "w1"); err == nil || !strings.Contains(err.Error(), imageWant) {
 		t.Errorf("upgrade --image of the pool's flavor = %v, want %q", err, imageWant)
 	}
 }
 
-// validate checks one cluster: the one --cluster names, whose failures alone fail it, and its
-// nodes alone in -o json. Without --cluster, documents of two clusters are refused.
+// validate checks only the cluster of --cluster. Only that cluster's failures count, and -o json
+// contains only its nodes. With documents of two clusters, --cluster is required.
 func TestValidateOneOfSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
@@ -607,7 +610,7 @@ func TestUpgradeRollbackRefusesPool(t *testing.T) {
 	}
 }
 
-// upgrade --pool refuses a pool of another cluster than the upgrade's.
+// upgrade --pool refuses a pool of another cluster.
 func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 	l := splitLab(t, 1)
 	err := l.runLab("upgrade", "--yes", "--pool", "pool-plain-metal="+testUpgradeImage(t, "plain-metal", "0.2.0"))
@@ -619,8 +622,7 @@ func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// --address names a node of another cluster than the command's: refused, with a node named and
-// without.
+// An --address for a node of another cluster is refused, whether or not the command names a node.
 func TestAddressOfAnotherClustersNode(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
@@ -634,8 +636,8 @@ func TestAddressOfAnotherClustersNode(t *testing.T) {
 	}
 }
 
-// rotate names a cluster's target as <cluster>/<name>, or the bare name with --cluster, on
-// documents of several clusters.
+// With documents of several clusters, rotate accepts a cluster's target as <cluster>/<name>, or as
+// <name> with --cluster.
 func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
@@ -655,9 +657,9 @@ func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	}
 }
 
-// A command that takes a client file reads the context's client file before the secrets file the
-// Cluster names, which grants every key of the cluster: a reader's client file serves status, though
-// the Cluster's secrets file is not even there.
+// A command that can use a client file prefers the context's client file over the Cluster's secrets
+// file, which contains every key of the cluster. status works with a reader's client file here even
+// though the secrets file does not exist.
 func TestContextClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: missing.json}}")
@@ -674,10 +676,10 @@ func TestContextClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 	}
 }
 
-// On a fleet of several clusters, the commands rotate names to continue a cluster's rotation name
-// the cluster in a form rotate takes; the cluster CA's names none.
+// With several clusters, the commands that rotate suggests for continuing a rotation include the
+// cluster, in a form rotate accepts. For the cluster CA they contain no cluster.
 func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
-	// rotate itself words its refusals so.
+	// rotate's own errors use this form too.
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
@@ -688,7 +690,7 @@ func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
 	}
 }
 
-// A command reads the secrets file of the Cluster it runs on; a Cluster whose secrets are in a
+// A command reads the secrets file of the Cluster it runs on. A Cluster whose secrets are in a
 // Kubernetes Secret is refused.
 func TestSecretsFileOfTheCluster(t *testing.T) {
 	dir := t.TempDir()
@@ -717,15 +719,16 @@ spec: {secrets: {secretRef: {name: b-secrets}}}
 	}
 }
 
-// siteCluster is cluster files of the one Cluster site.
+// siteCluster contains cluster files with one Cluster, site.
 const siteCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: site}
 spec: {images: {site-metal: {source: {directory: images/site-metal}}}}
 `
 
-// resolveContext fills the flags of a command a client file may run, given args, from the
-// contexts, as chalkctl does before the command runs, and returns them.
+// resolveContext fills the flags of a command from the contexts, as chalkctl does before a command
+// runs, and returns them. client selects whether the command also accepts a client file. args are
+// its flags.
 func resolveContext(t *testing.T, ta *testApp, client bool, args ...string) (map[string]string, error) {
 	t.Helper()
 	var f flavor.NodeFlags
@@ -749,13 +752,16 @@ func resolveContext(t *testing.T, ta *testApp, client bool, args ...string) (map
 	return map[string]string{"file": f.File, "cluster": f.Cluster, "client": f.Client, "secrets": f.Secrets.Path}, nil
 }
 
-// TestContextPrecedence fills the cluster files, cluster and credentials a command was not given:
-// --context beats $CHALKOSCONTEXT, which beats ./chalkos.yaml, which beats the current context
-// when it is other cluster files than the context's. -f drops the context's cluster, -c alone
-// keeps its files; the credentials are the context's when its cluster is the command's, else
-// those of the one context of the command's files and cluster. A command a client may run takes
-// the context's client file before its secrets file; one that needs the secrets file takes its
-// secrets file.
+// TestContextPrecedence checks how a command's missing cluster files, cluster and credentials are
+// filled in:
+//
+//   - --context wins over $CHALKOSCONTEXT, then comes ./chalkos.yaml, then the current context.
+//     ./chalkos.yaml only wins over the current context if it is not one of the context's files.
+//   - With -f, the context's cluster is not used. With only -c, the context's files still are.
+//   - The credentials come from the context if its cluster is the command's, or else from the one
+//     context with the command's files and cluster.
+//   - A command that can use a client file prefers it over the context's secrets file. One that
+//     needs the secrets file takes the secrets file.
 func TestContextPrecedence(t *testing.T) {
 	ta := newTestApp(t)
 	home := writeTwoClusters(t, filepath.Join(ta.dir, "home"), twoClusters)
@@ -774,7 +780,8 @@ func TestContextPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// vault holds a secrets file alone, which a command a client may run takes too.
+	// The context vault has only a secrets file, which a command that also accepts a client file
+	// uses too.
 	cfg.Contexts["vault"] = &contexts.Context{File: other, Cluster: "other", Secrets: "/s/vault.age"}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
@@ -831,7 +838,7 @@ func TestContextPrecedence(t *testing.T) {
 	}
 }
 
-// Two contexts of the command's cluster files and cluster leave the credentials ambiguous.
+// If two contexts have the command's cluster files and cluster, the credentials are ambiguous.
 func TestContextCredentialsAmbiguous(t *testing.T) {
 	ta := newTestApp(t)
 	home := writeTwoClusters(t, filepath.Join(ta.dir, "home"), twoClusters)

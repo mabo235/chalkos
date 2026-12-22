@@ -18,10 +18,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storeslot"
 )
 
-// classify tells whether the target is laid out anew: when it is empty or the request wipes it.
-// What an earlier attempt left is continued and anything else refused, naming what it holds.
-// Slot A may hold another image, as after a refused check: while STATE holds neither an
-// installed node nor a config slot, the install writes its own image over it.
+// classify reports whether the target must be laid out anew, which is the case if it is empty or
+// the request wipes it. An earlier attempt on the target is continued. Anything else is refused,
+// with an error that says what is on the disk.
+//
+// Slot A may have another image, for example after a refused check. The install overwrites it as
+// long as STATE has neither an installed node nor a config slot.
 func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l repartdef.Layout, req PartsRequest) (bool, error) {
 	if req.WipeDisk {
 		return true, nil
@@ -64,10 +66,10 @@ func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l re
 	return false, nil
 }
 
-// refuseBootDisk refuses the disk the installer runs from. A missing boot-disk link, and one to a
-// device that is no disk, as the loop device the installer's ISO runs from on the CD-ROM, let the
-// install go ahead: the target is a disk, so it cannot be that device. Any other failure to
-// resolve the link refuses.
+// refuseBootDisk refuses the disk that the installer runs from. The install continues if there is
+// no boot disk link, or if the link leads to a device that is not a disk, such as the loop device
+// of the installer's ISO on a CD-ROM. The target is a disk, so it cannot be that device. If the
+// link cannot be resolved for another reason, the install is refused.
 func (i *Installer) refuseBootDisk(target storage.BlockDisk) error {
 	boot, err := i.Host.ResolvePath(i.BootDisk)
 	if err != nil {
@@ -86,7 +88,7 @@ func (i *Installer) refuseBootDisk(target storage.BlockDisk) error {
 	return nil
 }
 
-// describe names a partition found on the target.
+// describe describes a partition found on the target.
 func describe(p gpt.Partition) string {
 	if p.Type == gpt.TypeESP {
 		return "ESP"

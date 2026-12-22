@@ -1,8 +1,11 @@
 // Command chalkos-render renders chalkd's built-in outputs and those of chalkosLib.render's
-// helpers, checks the files of outputs, and is the program of chalkosLib.validate.jq's validators.
-// chalkd runs it in an output's or a validator's sandbox with the input as JSON on standard input,
-// {"node": {"name": …}, "documents": {"<Kind>": [<document>, …]}}; a renderer writes into $OUT,
-// the only path it may write, and a check reads the files there.
+// helpers. It also checks the files of outputs and runs the validators of chalkosLib.validate.jq.
+//
+// chalkd runs it in the sandbox of an output or a validator, with this JSON on standard input:
+//
+//	{"node": {"name": …}, "documents": {"<Kind>": [<document>, …]}}
+//
+// A renderer writes into $OUT, the only path it may write to. A check reads the files there.
 package main
 
 import (
@@ -42,10 +45,10 @@ check reads the files in $OUT and fails when it refuses them: run runs the comma
 once for every file of $OUT that GLOB matches, with $OUT in the arguments replaced by the
 directory and $FILE by the file.`
 
-// main prints a refused config, a *refusals.Error, as a report on standard output for chalkd, and
-// every error on standard error, which only the journal sees, since it can echo the documents.
-// Either fails the renderer, and so a build that runs it. A validator prints its report itself; on
-// an error it prints none and fails, and chalkd reports the exit status.
+// main prints every error on standard error, which only goes to the journal because it can contain
+// parts of the documents. A refused config, a *refusals.Error, is also printed on standard output
+// as a report for chalkd. Either fails the renderer, and so a build that runs it. A validator
+// prints its report itself. On an error it prints no report, and chalkd reports the exit status.
 func main() {
 	args := os.Args[1:]
 	if err := run(args, os.Stdin, os.Stdout, os.Getenv("OUT")); err != nil {
@@ -60,11 +63,11 @@ func main() {
 	}
 }
 
-// errUsage is a command line chalkos-render does not take; main prints the usage after it.
+// errUsage is returned for an unknown command line; main then prints the usage.
 var errUsage = errors.New("unknown command line")
 
-// run runs the command line args on stdin: a renderer writes into out, the output's directory, and
-// returns a config it refuses as a *refusals.Error; a validator prints its report on stdout.
+// run runs the command line args on stdin. A renderer writes into out, the output's directory, and
+// returns a *refusals.Error for a config it refuses. A validator prints its report on stdout.
 func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 	if len(args) == 0 {
 		return errUsage
@@ -104,7 +107,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, out string) error {
 	return errUsage
 }
 
-// readInput reads the input with its numbers exact, as documents hold them.
+// readInput reads the input and keeps numbers exactly as the documents have them.
 func readInput(r io.Reader) (map[string]any, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -117,15 +120,15 @@ func readInput(r io.Reader) (map[string]any, error) {
 	return in, nil
 }
 
-// documents are the documents of the input in, by kind.
+// documents returns the input's documents by kind.
 func documents(in map[string]any) map[string]any {
 	byKind, _ := in["documents"].(map[string]any)
 	return byKind
 }
 
-// funcs are the template's functions beside text/template's own.
+// funcs are the functions a template has in addition to text/template's own.
 var funcs = template.FuncMap{
-	// join joins the values of a list, each as it prints, with sep.
+	// join joins the printed values of a list with sep.
 	"join": func(sep string, list []any) string {
 		parts := make([]string, len(list))
 		for i, v := range list {
@@ -133,29 +136,30 @@ var funcs = template.FuncMap{
 		}
 		return strings.Join(parts, sep)
 	},
-	// quote is a value as a double-quoted string with Go's escapes.
+	// quote returns a value as a double-quoted string with Go's escapes.
 	"quote": func(v any) string { return strconv.Quote(fmt.Sprint(v)) },
-	// json is a value as JSON.
+	// json returns a value as JSON.
 	"json": func(v any) (string, error) {
 		b, err := json.Marshal(v)
 		return string(b), err
 	},
-	// nilEmpty is v, or nothing to print when v is nil; every action that prints ends with it.
+	// nilEmpty returns v, or an empty string if v is nil. printNilEmpty adds it to every action
+	// that prints.
 	"nilEmpty": func(v any) any {
 		if v == nil {
 			return ""
 		}
 		return v
 	},
-	// default is v, or d when v is missing, null, empty or false.
+	// default returns v, or d if v is missing, null, empty or false.
 	"default": func(d, v any) any {
 		if empty(v) {
 			return d
 		}
 		return v
 	},
-	// refuse refuses the config: it stops the template with the refusal of the field at path of
-	// the document kind/name, which chalkd reports as it reports a rule's.
+	// refuse stops the template and refuses the field at path of the document kind/name. chalkd
+	// reports the refusal like one from a rule.
 	"refuse": func(kind, name, path, message string) (string, error) {
 		return "", refusals.Errorf(kind, name, path, "%s", message)
 	},
@@ -175,9 +179,9 @@ func empty(v any) bool {
 	return false
 }
 
-// renderTemplate writes the template at path, executed on in, to out/file. A key the documents
-// lack, or that holds null, is nil, which default replaces and which prints as nothing; a key
-// below one the documents lack fails the template.
+// renderTemplate executes the template at path on in and writes the result to out/file. A key that
+// is missing from the documents or null is nil: it prints as nothing, and default replaces it.
+// Reading a key below a missing one fails the template.
 func renderTemplate(path, file string, in map[string]any, out string) error {
 	text, err := os.ReadFile(path)
 	if err != nil {
@@ -199,8 +203,8 @@ func renderTemplate(path, file string, in map[string]any, out string) error {
 	return writeFile(out, file, buf.Bytes())
 }
 
-// printNilEmpty ends the pipeline of every action below n that prints with nilEmpty, since
-// text/template prints a nil value as "<no value>".
+// printNilEmpty adds nilEmpty to the end of every action below n that prints, because text/template
+// prints nil as "<no value>".
 func printNilEmpty(n parse.Node) {
 	switch n := n.(type) {
 	case *parse.ListNode:
@@ -231,7 +235,7 @@ func printNilEmpty(n parse.Node) {
 	}
 }
 
-// writeDocuments writes each document of kinds in in as out/<Kind>/<name>.json.
+// writeDocuments writes each document of the given kinds to out/<Kind>/<name>.json.
 func writeDocuments(kinds []string, in map[string]any, out string) error {
 	byKind := documents(in)
 	for _, kind := range kinds {

@@ -11,29 +11,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// defaultLabFile is the lab file chalklab create reads in the current directory when --lab names
-// none.
+// defaultLabFile is the lab file in the current directory that chalklab create reads without --lab.
 const defaultLabFile = "chalklab.yaml"
 
-// labSchemaFile is the name of the lab file's JSON Schema, as an image names its kinds'.
+// labSchemaFile is the name of the lab file's JSON Schema. It follows the naming of the schemas in
+// an image.
 const labSchemaFile = "chalklab.chalkos.dev_v1alpha1_Lab.json"
 
 //go:embed chalklab.chalkos.dev_v1alpha1_Lab.json
 var labSchema []byte
 
-// labFile is a lab file: its name, the cluster files of the clusters the lab runs, and the
-// machine of each node it runs.
+// labFile is a parsed lab file: its name, its cluster files, and the machine of each node the lab
+// runs.
 type labFile struct {
 	path string
-	// name is the lab file's metadata.name, which names the lab's state directory.
+	// name is the lab file's metadata.name. The lab's state directory has the same name.
 	name string
-	// fleetFile is the absolute path of the cluster files, spec.fleet of the lab file.
+	// fleetFile is the absolute path of the cluster files, from spec.fleet.
 	fleetFile string
 	nodes     map[string]labMachine
 }
 
-// labMachine is a node's VM as a lab file gives it; zero values take the defaults of the node's
-// type.
+// labMachine is a node's VM as described in a lab file. Zero values mean the defaults.
 type labMachine struct {
 	MAC    string `json:"mac"`
 	Memory int    `json:"memory"`
@@ -45,8 +44,8 @@ type labMachine struct {
 	Forwards []int `json:"forwards"`
 }
 
-// readLabFile reads a lab file and checks it against its schema; the path of its cluster files is
-// relative to it.
+// readLabFile reads a lab file and checks it against its schema. The path of the cluster files is
+// relative to the lab file.
 func readLabFile(path string) (*labFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

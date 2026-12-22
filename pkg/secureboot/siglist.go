@@ -6,8 +6,9 @@ import (
 	"encoding/binary"
 )
 
-// X509SignatureLists encodes the certificates as EFI signature lists of X.509 certificates, one
-// list of one entry for each, as their sizes differ, each owned by the owner GUID.
+// X509SignatureLists encodes the certificates as EFI signature lists. Each certificate gets its own
+// list, because the entries of a list must have the same size. The owner GUID is the owner of every
+// entry.
 func X509SignatureLists(owner [16]byte, certs ...*x509.Certificate) []byte {
 	var b []byte
 	for _, c := range certs {
@@ -19,9 +20,9 @@ func X509SignatureLists(owner [16]byte, certs ...*x509.Certificate) []byte {
 	return b
 }
 
-// SHA256SignatureList encodes the SHA-256 Authenticode digests of images, each of 32 bytes, as
-// one EFI signature list whose entries the owner GUID owns; nothing for no digests. A digest in
-// db allows its image without a signature.
+// SHA256SignatureList encodes the SHA-256 Authenticode digests of images, each of 32 bytes, as one
+// EFI signature list. The owner GUID is the owner of every entry. Without digests the result is
+// nil. An image whose digest is in db is allowed without a signature.
 func SHA256SignatureList(owner [16]byte, digests ...[]byte) []byte {
 	if len(digests) == 0 {
 		return nil
@@ -35,8 +36,8 @@ func SHA256SignatureList(owner [16]byte, digests ...[]byte) []byte {
 	return b
 }
 
-// appendListHeader appends the header of an EFI signature list of the type, without a signature
-// header, of n entries of size bytes each.
+// appendListHeader appends the header of an EFI signature list of the given type with n entries of
+// size bytes each. The list has no signature header.
 func appendListHeader(b []byte, typ [16]byte, size, n int) []byte {
 	b = append(b, typ[:]...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(sigListHeaderSize+size*n))

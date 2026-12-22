@@ -6,8 +6,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// A rule's bare reason takes the API group of its kind; a domain/NAME reason keeps its domain,
-// except chalkos.dev, the domain of the node's own reasons, which a rule cannot name.
+// A rule's bare reason gets the API group of its kind. A reason written domain/NAME keeps its
+// domain, but a rule cannot use chalkos.dev, the domain of the node's own reasons.
 func TestRuleReason(t *testing.T) {
 	for _, tc := range []struct {
 		name, apiVersion string

@@ -1,0 +1,5 @@
+# CodeRabbit's reviews of pull requests.
+language: en-US
+reviews:
+  # The summary goes into the description, and editing the description restarts CI.
+  high_level_summary: false

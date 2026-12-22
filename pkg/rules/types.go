@@ -16,26 +16,31 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// SchemaTypes are the CEL types of JSON Schemas, as rules read a kind's documents and descriptors
-// a hook's facts. An object that
-// allows no fields beyond its properties is an object type, so a rule that reads a field the
-// schema does not declare fails its check; an object whose other fields share a schema is a map;
-// a list is a list of its items' type. Strings, bools and integers are themselves. Everything
-// else is dyn: a number, which celValue reads as an int where it is whole; an object that allows
-// any field, as an embedded Kubernetes object does; and an anyOf, unless it is an object type or
-// null, as nullOr writes a submodule. The values stay JSON maps and lists, which CEL selects
-// from by key; the types serve the check alone.
+// SchemaTypes derives CEL types from JSON Schemas. Rules use them for a kind's documents, and
+// descriptors for a hook's facts.
+//
+//   - An object that allows only its declared properties is an object type. Reading an undeclared
+//     field then fails the check.
+//   - An object whose other fields share a schema is a map.
+//   - A list is a list of its items' type. Strings, bools and integers have their own types.
+//   - An anyOf of null and an object type, as nullOr writes a submodule, is that object type.
+//   - Everything else is dyn. This includes any other anyOf, and objects that allow any field,
+//     such as an embedded Kubernetes object. It also includes numbers, because celValue turns a
+//     whole number into an int.
+//
+// The types are only for the check. The values stay JSON maps and lists, from which CEL selects by
+// key.
 type SchemaTypes struct {
 	types.Provider
 	prefix string
-	// named are the object types by the schema, $ref followed, that declares them.
+	// named maps a schema, with $ref followed, to its object type.
 	named map[*jsonschema.Schema]*types.Type
-	// fields are the fields of each object type by its name.
+	// fields maps the name of each object type to its fields.
 	fields map[string]map[string]*types.Type
 }
 
-// NewSchemaTypes gives types whose object types' names start with prefix, a kind's name for its
-// rules. They declare chalkos.Node, which rules' node is, beside them.
+// NewSchemaTypes returns types whose object type names start with prefix. For rules this is the
+// name of the kind. They include chalkos.Node, the type of the variable node.
 func NewSchemaTypes(prefix string) (*SchemaTypes, error) {
 	provider, err := newNodeProvider()
 	if err != nil {
@@ -44,8 +49,8 @@ func NewSchemaTypes(prefix string) (*SchemaTypes, error) {
 	return &SchemaTypes{Provider: provider, prefix: prefix, named: map[*jsonschema.Schema]*types.Type{}, fields: map[string]map[string]*types.Type{}}, nil
 }
 
-// Of is the type of a value of s, the schema at field. An object type is named by the prefix and
-// the field it is first met at, which messages of the check show.
+// Of returns the type of a value with the schema s at field. The name of an object type, which
+// appears in error messages, is the prefix and the field where the type is first found.
 func (k *SchemaTypes) Of(s *jsonschema.Schema, field []string) *types.Type {
 	s = schema.Resolve(s)
 	if t, ok := k.named[s]; ok {
@@ -90,8 +95,8 @@ func (k *SchemaTypes) Of(s *jsonschema.Schema, field []string) *types.Type {
 	return types.DynType
 }
 
-// anyOf is the type of a value of one of the branches: an object type that may be null, which
-// CEL's object types are, or else dyn.
+// anyOf returns the type of a value that matches one of the branches. CEL's object types may be
+// null, so null and one object type give that object type. Anything else gives dyn.
 func (k *SchemaTypes) anyOf(branches []*jsonschema.Schema, field []string) *types.Type {
 	var t *types.Type
 	for _, b := range branches {
@@ -110,7 +115,7 @@ func (k *SchemaTypes) anyOf(branches []*jsonschema.Schema, field []string) *type
 	return t
 }
 
-// object is the object type of s, its fields typed by their schemas.
+// object returns the object type of s. Its fields get the types of their schemas.
 func (k *SchemaTypes) object(s *jsonschema.Schema, field []string) *types.Type {
 	name := k.prefix
 	if len(field) > 0 {
@@ -126,11 +131,13 @@ func (k *SchemaTypes) object(s *jsonschema.Schema, field []string) *types.Type {
 	return t
 }
 
-// indexes lets rules index an object type by a string, as o["in"] reads a field whose name CEL
-// reserves and o[family] one a value names. The index yields dyn; fieldsRead checks a literal
-// name. An overload on a type no value has makes dyn indexed by a string read as dyn too: with
-// the map's overload alone, its value type stays open, and beside null, as in
-// `n in m ? m[n] : null`, the check takes it for null.
+// indexes lets rules index an object type by a string. Rules need this for fields whose name CEL
+// reserves, as in o["in"], and for names from a value, as in o[family]. The result is dyn.
+// fieldsRead checks literal names.
+//
+// The overload on chalkos_none, a type no value has, makes a dyn indexed by a string give dyn too.
+// With only the map's overload, the type of the result would stay open. In `n in m ? m[n] : null`
+// the check would then take it for null.
 func (k *SchemaTypes) indexes() cel.EnvOption {
 	overloads := []cel.FunctionOpt{cel.Overload("chalkos_index_none", []*cel.Type{cel.OpaqueType("chalkos_none"), cel.StringType}, cel.DynType)}
 	for _, name := range slices.Sorted(maps.Keys(k.fields)) {
@@ -139,16 +146,21 @@ func (k *SchemaTypes) indexes() cel.EnvOption {
 	return cel.Function(operators.Index, overloads...)
 }
 
-// fieldsRead returns the fields of object types a checked expression reads, by a select or a
-// string literal index, sorted: names from the schema, which an error may show. It returns none
-// for an expression that looks a key up by a value, whose missing key a select's cannot be told
-// from, other than a name of documents or oldDocuments over which it loops. It refuses an index
-// by a string literal the object type declares no field of, as the check refuses such a select.
+// fieldsRead returns the fields of object types that a checked expression reads, sorted. It counts
+// selects and indexes by a string literal. An error may show these names, because they come from
+// the schema.
+//
+// It returns none if the expression looks up a key by a value, because a missing key of that lookup
+// cannot be distinguished from a missing field. A lookup in documents or oldDocuments with the
+// variable of a loop over them does not count.
+//
+// An index by a string literal that the object type does not declare is an error, as it is for a
+// select.
 func (k *SchemaTypes) fieldsRead(checked *cel.Ast) ([]string, error) {
 	a := checked.NativeRep()
 	var read, errs []string
 	byValue := false
-	// names are the loop variables over documents and oldDocuments, by the variable looped over.
+	// names maps documents and oldDocuments to the variables of the loops over them.
 	names := map[string][]string{}
 	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
 		if e.Kind() != celast.ComprehensionKind {
@@ -222,8 +234,8 @@ func (k *SchemaTypes) FindStructFieldNames(name string) ([]string, bool) {
 	return k.Provider.FindStructFieldNames(name)
 }
 
-// FindStructFieldType gives the type of a declared field alone, without the means to read it, so
-// evaluation selects it from the JSON map by key.
+// FindStructFieldType returns only the type of a declared field and no function to read it.
+// Evaluation therefore selects the field from the JSON map by key.
 func (k *SchemaTypes) FindStructFieldType(name, field string) (*types.FieldType, bool) {
 	if fields, ok := k.fields[name]; ok {
 		t, ok := fields[field]

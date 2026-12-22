@@ -1,6 +1,6 @@
-# An image's checker in chalkd's sandbox on a NixOS VM (TestSandboxOnANode of pkg/imagecheck).
-# The image is a second store bound over the VM's, holding the renderer and command fact at paths
-# the VM's store lacks, so the check passes only when they come from the image.
+# Runs an image's checker in chalkd's sandbox on a NixOS VM (TestSandboxOnANode of pkg/imagecheck).
+# The image is a second store, bind-mounted over the VM's. Its renderer and command fact have paths
+# that the VM's store lacks, so the check only passes if they come from the image.
 {
   pkgs,
   lib,
@@ -8,7 +8,7 @@
 }:
 let
   inherit (pkgs.chalkos) chalkd;
-  # pkg/imagecheck's tests as one binary.
+  # The tests of pkg/imagecheck as one binary.
   tests = (chalkd.override { withTests = true; }).overrideAttrs {
     pname = "chalkos-imagecheck-tests";
     buildPhase = ''
@@ -112,7 +112,7 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     machine.wait_for_unit("multi-user.target")
     machine.succeed("mkdir -p /run/chalkos && echo hidden >/run/chalkos/secret")
-    # Outside the VM's /nix/store, as chalkd mounts an image's store.
+    # Mounted outside the VM's /nix/store, like chalkd mounts an image's store.
     machine.succeed("mkdir /image-store && mount --bind ${secondStore}/nix/store /image-store")
     status, out = machine.execute(
       "CHALKOS_IMAGECHECK_STORE=/image-store CHALKOS_IMAGECHECK_SYSTEM=${system} "

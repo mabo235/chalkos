@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// closedPort is a port of 127.0.0.1 that nothing listens on.
+// closedPort returns a port of 127.0.0.1 that nothing listens on.
 func closedPort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -28,9 +28,8 @@ func closedPort(t *testing.T) int {
 	return port
 }
 
-// status --endpoints checks TCP and TLS on every port of every address of the cluster's
-// Endpoints, fails when one check fails, and dials the addresses even when the Endpoint names a
-// host.
+// status --endpoints checks TCP and TLS on every port of every address of the cluster's Endpoints,
+// and fails if one check fails. It dials the addresses even if the Endpoint has a host.
 func TestStatusEndpoints(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
@@ -45,7 +44,7 @@ func TestStatusEndpoints(t *testing.T) {
 		if err == nil || err.Error() != "1 of 2 endpoint checks failed" {
 			t.Errorf("err = %v", err)
 		}
-		// The table's columns, whose widths follow the ports' numbers.
+		// Compare the columns by field, because their widths depend on the port numbers.
 		want := [][]string{
 			{"CLUSTER", "ENDPOINT", "ADDRESS", "PORT", "TCP", "TLS"},
 			{"lab", "api", "127.0.0.1", "apiserver", strconv.Itoa(open), "ok", "ok"},
@@ -75,7 +74,7 @@ func TestStatusEndpoints(t *testing.T) {
 	}
 }
 
-// The handshake names the Endpoint's host, while the check dials its address.
+// The check dials the Endpoint's address but sends its host in the TLS handshake.
 func TestStatusEndpointsSendsTheHost(t *testing.T) {
 	names := make(chan string, 1)
 	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
@@ -97,7 +96,7 @@ func TestStatusEndpointsSendsTheHost(t *testing.T) {
 	}
 }
 
-// A plain TCP port is reachable but speaks no TLS, which fails the check.
+// A port without TLS is reachable over TCP, but the check still fails.
 func TestStatusEndpointsWithoutTLS(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
@@ -111,13 +110,13 @@ func TestStatusEndpointsWithoutTLS(t *testing.T) {
 	if got := ta.stdout.String(); !strings.Contains(got, "http "+strconv.Itoa(port)) || !strings.Contains(got, "ok   failed: ") {
 		t.Errorf("stdout:\n%s", got)
 	}
-	// --endpoints names no node.
+	// --endpoints cannot be combined with a node.
 	if err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--endpoints"}); err == nil || !strings.Contains(err.Error(), "name no node") {
 		t.Errorf("a node with --endpoints: %v", err)
 	}
 }
 
-// fieldsOf is the fields of each line of out.
+// fieldsOf splits each line of out into its fields.
 func fieldsOf(out string) [][]string {
 	var rows [][]string
 	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {

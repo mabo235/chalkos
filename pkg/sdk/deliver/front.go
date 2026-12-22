@@ -18,32 +18,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// Options are how a delivery goes, as chalkctl config apply's flags give them.
+// Options control a delivery. They correspond to the flags of chalkctl config apply.
 type Options struct {
-	// Staged delivers the config to the image staged in the inactive slot, the cluster files'
-	// image for the node, which checks it again; without one the node holds it pending for the
-	// next upgrade.
+	// Staged delivers the config to the image staged in the inactive slot. That is the image the
+	// cluster files give the node, and it checks the config again. Without a staged image, the node
+	// keeps the config pending for the next upgrade.
 	Staged bool
-	// Diff says what the delivery changes and builds no request; DryRun has the node check the
-	// config as a delivery and keep nothing, so it carries no materials.
+	// Diff shows what the delivery would change and builds no request. DryRun makes the node check
+	// the config like a delivery without keeping anything, so it carries no materials.
 	Diff, DryRun bool
-	// Materials delivers the node's materials, fresh leaves included, even when it holds them.
+	// Materials delivers the node's materials, with fresh leaves, even if the node already has
+	// them.
 	Materials bool
-	// IgnoreRevoked delivers to a node whose certificate its name's cutoff revokes;
-	// IgnoreReadiness makes the node's failed runtime readiness checks warnings.
+	// IgnoreRevoked delivers to a node even if its name's cutoff revokes its certificate.
+	// IgnoreReadiness turns the node's failed runtime readiness checks into warnings.
 	IgnoreRevoked, IgnoreReadiness bool
-	// Try is how long the config is on trial, zero for good; IgnoreUnits are the units the
-	// trial's health check leaves out.
+	// Try is how long the config is on trial; zero applies it for good. IgnoreUnits are the units
+	// that the trial's health check ignores.
 	Try         time.Duration
 	IgnoreUnits []string
-	// Ordered is set on a run that changes versions the cluster orders its nodes by, and Patches
-	// gives the merge patches of the stage of the run's plan a node is in: both as the engine
-	// planned the run, Engine.Ordered and Engine.Patches.
+	// Ordered is set when the run changes versions that the cluster orders its nodes by. Patches
+	// returns the merge patches of the stage a node is in. Both come from the engine's plan:
+	// Engine.Ordered and Engine.Patches.
 	Ordered bool
 	Patches func(node string) []orchestration.StagePatch
 }
 
-// stagePatches are the merge patches the run's stage gives the node; none without.
+// stagePatches returns the merge patches that the run's stage gives the node, if any.
 func (o Options) stagePatches(node string) []orchestration.StagePatch {
 	if o.Patches == nil {
 		return nil
@@ -51,20 +52,21 @@ func (o Options) stagePatches(node string) []orchestration.StagePatch {
 	return o.Patches(node)
 }
 
-// Output is where a front end says what it does: a command prints it, a controller records it.
-// Each callback is optional: a nil one hears nothing.
+// Output receives what a front end reports. A command prints it and a controller records it. Every
+// callback is optional.
 type Output struct {
 	// Checked receives each local report, including on failure. A run can check
 	// the same node several times. This does not signal observed readiness.
 	Checked func(node string, report sdk.CheckReport)
-	// Say says a line of progress and Warn a warning, as engine.Engine's do.
+	// Say receives a progress line and Warn a warning, like those of engine.Engine.
 	Say, Warn func(format string, args ...any)
-	// WarnOnce gives a warning once however many nodes give it, as the materials preflight's.
+	// WarnOnce receives a warning that several nodes may cause but that should be shown only once,
+	// for example from the materials preflight.
 	WarnOnce func(warning string)
-	// Diff shows the whole diff of a node's config: for Options.Diff and Options.DryRun, and for
+	// Diff receives the whole diff of a node's config, for Options.Diff, Options.DryRun and
 	// Upgrade.Diff.
 	Diff func(node string, changes Changes)
-	// Applied shows what a delivery to the node changed, as its answer says.
+	// Applied receives the node's answer to a delivery, which says what changed.
 	Applied func(node string, resp *nodev1.ApplyConfigResponse)
 }
 
@@ -98,13 +100,13 @@ func (o Output) applied(node string, resp *nodev1.ApplyConfigResponse) {
 	}
 }
 
-// Fallback gives the secret a delivery enrolls as the fallback keyslot of a node's new encrypted
-// volumes: fallback is the config's storage fallback, storage.FallbackRecoveryKey or
-// storage.FallbackPassword.
+// Fallback returns the secret for the fallback keyslot of a node's new encrypted volumes. fallback
+// is the storage fallback in the config, storage.FallbackRecoveryKey or storage.FallbackPassword.
 type Fallback func(ctx context.Context, node, fallback string) (string, error)
 
-// fallbackOf is the fallback secret a delivery enrolls on the node, whose status st reports its
-// volumes, for the storage section of its config: "" when it enrolls none, else what give gives.
+// fallbackOf returns the fallback secret that a delivery enrolls on the node, or "" if it enrolls
+// none. That depends on the volumes in the node's status st and on the storage section of its
+// config. The secret comes from give.
 func fallbackOf(ctx context.Context, give Fallback, st *nodev1.StatusResponse, node string, section storage.Section) (string, error) {
 	var existing []string
 	for _, v := range st.Volumes {
@@ -119,20 +121,21 @@ func fallbackOf(ctx context.Context, give Fallback, st *nodev1.StatusResponse, n
 	return give(ctx, node, section.Fallback)
 }
 
-// Front is the front end of an engine delivery of the cluster files' config, chalkctl config
-// apply's: it checks each node's config against its image and its rules, says what it changes,
-// cuts the node's materials when they changed, and builds its request. Set its fields before the
-// run, and Options.Ordered and Options.Patches once the engine planned it.
+// Front is the front end for delivering the cluster files' config through the engine, as chalkctl
+// config apply does. It checks each node's config against its image and its rules and reports what
+// changes. It cuts the node's materials when they changed, and builds the request. Set its fields
+// before the run, and Options.Ordered and Options.Patches once the engine has planned it.
 type Front struct {
 	Cluster *Cluster
-	// Secrets is the cluster's secrets store, nil with credentials that hold none, as a client
-	// file: then nothing is cut, and no cutoff or declared material is checked.
+	// Secrets is the cluster's secrets store. It is nil with credentials that contain none, such as
+	// a client file. Then no materials are cut, and no cutoff or declared material is checked.
 	Secrets  *clustersecrets.Secrets
 	Options  Options
 	Output   Output
 	Fallback Fallback
-	// One is set for a new delivery to one node, which Options.Try refuses when the node runs the
-	// config already; a resumed run's node may run the config its own trial delivered.
+	// One is set for a new delivery to a single node. Options.Try then refuses a node that already
+	// runs the config. It is not set for a resumed run, whose node may run the config from its own
+	// trial.
 	One bool
 }
 
@@ -141,8 +144,8 @@ var (
 	_ engine.Refresher = (*Front)(nil)
 )
 
-// Prepared is a delivery Front prepared for a node: its request, the config it delivers and the
-// node's status before it.
+// Prepared is a delivery that Front prepared for a node. It holds the request, the config it
+// delivers and the node's status before the delivery.
 type Prepared struct {
 	Request  *nodev1.ApplyConfigRequest
 	Delivery sdk.Delivery
@@ -152,7 +155,8 @@ type Prepared struct {
 func (*Front) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (*Front) Progress(string, uint64) func(uint64)                    { return nil }
 
-// Version is the version of the cluster files' config for the node, checked against its image.
+// Version returns the version of the cluster files' config for the node, after checking it against
+// the node's image.
 func (f *Front) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
 	ct, err := sdk.NodeContract(ctx, conn, f.Cluster.Flavors(), name)
 	if err != nil {
@@ -162,8 +166,7 @@ func (f *Front) Version(ctx context.Context, conn *client.Conn, name string) (st
 	return d.Version, err
 }
 
-// check refuses a node the front end does not deliver to: one the cluster lacks, or one of a
-// cluster the secrets are not of.
+// check refuses a node that is not in the cluster, and secrets that belong to another cluster.
 func (f *Front) check(name string) error {
 	if err := f.Cluster.Node(name); err != nil {
 		return err
@@ -174,8 +177,8 @@ func (f *Front) check(name string) error {
 	return nil
 }
 
-// Refresh has a node that runs the config get its materials all the same, when Options.Materials
-// asks for them or it does not hold those its cut gives.
+// Refresh reports whether a node that already runs the config still needs its materials. This is
+// the case when Options.Materials asks for them, or when the node does not hold its current ones.
 func (f *Front) Refresh(ctx context.Context, conn *client.Conn, name string) (bool, error) {
 	if err := f.check(name); err != nil || f.Options.Diff || f.Options.DryRun {
 		return false, err
@@ -188,8 +191,8 @@ func (f *Front) Refresh(ctx context.Context, conn *client.Conn, name string) (bo
 	if err != nil {
 		return false, err
 	}
-	// The engine asks only of a node that runs the config the delivery gives it; a trial of one
-	// node needs a config that changes it.
+	// The engine only asks about a node that already runs the config. A trial of one node needs a
+	// config that changes something.
 	if f.Options.Try > 0 && f.One {
 		return false, &flavor.NodeError{Node: name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", name, st.ConfigVersion), Named: true}
 	}
@@ -201,7 +204,7 @@ func (f *Front) Refresh(ctx context.Context, conn *client.Conn, name string) (bo
 	return ms != nil, err
 }
 
-// Delivery prepares the node's delivery, on trial for try.
+// Delivery prepares the node's delivery with a trial of length try.
 func (f *Front) Delivery(ctx context.Context, conn *client.Conn, name string, try time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
 	if err := f.check(name); err != nil {
 		return nil, engine.DeliveredConfig{}, err
@@ -215,21 +218,22 @@ func (f *Front) Delivery(ctx context.Context, conn *client.Conn, name string, tr
 	return p.Request, engine.DeliveredConfig{Version: p.Delivery.Version, Running: p.Status.ConfigVersion}, nil
 }
 
-// Applied shows what the delivery changed.
+// Applied passes on the node's answer to a delivery.
 func (f *Front) Applied(name string, resp *nodev1.ApplyConfigResponse) { f.Output.applied(name, resp) }
 
-// Finish ends the delivery with its error.
+// Finish returns err unchanged.
 func (*Front) Finish(_ context.Context, _ string, err error) error { return err }
 
-// Prepare prepares the delivery of the cluster files' config to the node over conn: it checks
-// the config against the node's image and its rules, says what it changes, gets the fallback
-// secret, cuts the node's materials when they changed or Options.Materials asks for them, and
-// builds the request. A node whose certificate a cutoff revokes is refused unless
-// Options.IgnoreRevoked. With Options.Diff it shows the diff and returns nil.
+// Prepare prepares the delivery of the cluster files' config to the node behind conn. It checks the
+// config against the node's image and its rules, reports what changes and gets the fallback secret.
+// It adds the node's materials when they changed or Options.Materials asks for them, and builds the
+// request. A node whose certificate is revoked by a cutoff is refused unless Options.IgnoreRevoked
+// is set. With Options.Diff, Prepare shows the diff and returns nil.
 func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*Prepared, error) {
 	o := f.Options
-	// The staged image is the cluster files' image for the node; the node checks the config
-	// against it again, and without one holds the config pending for the next upgrade's image.
+	// The staged image is the image the cluster files give the node, and the node checks the config
+	// against it again. Without a staged image, the node keeps the config pending for the next
+	// upgrade's image.
 	var (
 		c   sdk.Contract
 		err error
@@ -253,17 +257,17 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err != nil {
 		return nil, err
 	}
-	// Nothing goes to a revoked node, a dry run's config and fallback secret neither; a diff sends
-	// the node nothing.
+	// A revoked node gets nothing, not even a dry run, which would send it the config and the
+	// fallback secret. A diff sends nothing, so it is allowed.
 	if !o.Diff {
 		if _, err := CheckCutoff(ctx, conn, f.Secrets, name, o.IgnoreRevoked); err != nil {
 			return nil, err
 		}
 	}
-	// Nothing goes to a node whose image declares a material the secrets lack; a dry run and a
-	// diff hand out no materials.
+	// A node gets nothing if its image declares a material missing from the secrets. A dry run and
+	// a diff deliver no materials, so they are not checked.
 	if !o.Diff && !o.DryRun {
-		// The staged image is the cluster files' image for the node, not the one it runs.
+		// With Staged, the messages name the staged image, which is not the one the node runs.
 		image, rootHash := cmp.Or(c.Name, name+"'s image"), st.GetBoot().GetRunning().GetRootHash()
 		if o.Staged {
 			image, rootHash = name+"'s staged image", st.GetBoot().GetStaged().GetRootHash()
@@ -281,7 +285,8 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 			f.Output.warnOnce(w)
 		}
 	}
-	// The node refuses every delivery while a config is on trial; a diff changes nothing.
+	// The node refuses every delivery while a config is on trial. A diff changes nothing, so it is
+	// allowed.
 	if !o.Diff {
 		if err := engine.TrialOpen(name, st); err != nil {
 			return nil, err
@@ -290,15 +295,15 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if o.Try > 0 && st.ConfigVersion == d.Version {
 		return nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", name, d.Version), Named: true}
 	}
-	// A unit that failed before the trial keeps its confirmation from passing, also later with
-	// a confirmation of its own, unless it recovers or is left out.
+	// A unit that failed before the trial prevents its confirmation, even a later explicit one,
+	// unless the unit recovers or is ignored.
 	if o.Try > 0 {
 		if w := FailedUnitsWarning(st.FailedUnits, o.IgnoreUnits); w != "" {
 			f.Output.warn("%s: %s", name, w)
 		}
 	}
-	// Without a staged image, a staged delivery holds the config pending for the next upgrade, so
-	// the diff compares with the pending config, or else the running one.
+	// Without a staged image, the config is kept pending for the next upgrade. The diff then
+	// compares with the pending config, or with the running one if there is none.
 	pending := o.Staged && st.Boot.GetStaged() == nil
 	nodeDocs, err := sdk.SlotConfig(ctx, conn, o.Staged)
 	if err == nil && pending && nodeDocs.Len() == 0 {
@@ -315,8 +320,8 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if o.Diff {
 		return nil, nil
 	}
-	// The change rules are checked against the running slot's config before anything is sent, as
-	// the node checks them on delivery, also for the staged image.
+	// The change rules compare with the config of the running slot, as the node does on delivery,
+	// even when the delivery is for the staged image.
 	baseline := nodeDocs
 	if o.Staged {
 		if baseline, err = sdk.SlotConfig(ctx, conn, false); err != nil {
@@ -326,8 +331,8 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err := sdk.CheckRules(c, d.Redacted, baseline, name); err != nil {
 		return nil, &flavor.NodeError{Node: name, Err: err, Refused: true}
 	}
-	// The node holds the fields that every node of a cluster holds alike, as its image or another
-	// node's marks them, with the values the cluster files give every other node.
+	// Some fields must be the same on every node of a cluster, as marked by this node's image or
+	// another's. Compare them with the values the cluster files give every other node.
 	warnings, err := f.Cluster.FixedAcross(c, name, f.Cluster.NodeNames())
 	for _, w := range warnings {
 		f.Output.warn("%s: %s", name, w)
@@ -335,9 +340,9 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err != nil {
 		return nil, &flavor.NodeError{Node: name, Err: err, Refused: true}
 	}
-	// A pending config carries no fallback secret; the upgrade that adds an encrypted volume brings
-	// it. If the staged image is gone by now, the node holds the config pending and refuses the
-	// secret; a rerun succeeds.
+	// A pending config carries no fallback secret. The upgrade that adds an encrypted volume brings
+	// it. If the staged image has disappeared by now, the node keeps the config pending and refuses
+	// the secret. Running the delivery again then succeeds.
 	var fallback string
 	if !pending {
 		if fallback, err = fallbackOf(ctx, f.Fallback, st, name, d.Identity.Storage); err != nil {
@@ -352,7 +357,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err != nil {
 		return nil, err
 	}
-	// A dry run hands the node nothing, its materials neither: the checks above ran all the same.
+	// A dry run sends no materials, but the checks above still ran.
 	if o.DryRun {
 		ms = nil
 	}
@@ -366,13 +371,17 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	return &Prepared{Request: req, Delivery: d, Status: st}, nil
 }
 
-// materials are the materials a delivery carries to the node name, which reports the contract c
-// and the status st: its cut, when Options.Materials asks for it, the node does not hold what the
-// cut gives, or it reports granted units pending, which the delivery restarts, or holds a due leaf,
-// which it issues anew; nil otherwise. A delivery of config alone to a node that holds what the cut
-// gives carries none. The cut follows the declarations of the image the cluster files give the
-// node, which the front end reads itself: a node never chooses what it receives. Staged config
-// carries none, and without secrets nothing is cut.
+// materials returns the materials that a delivery to the node carries, or nil. c is the contract
+// the node reports and st its status. The materials are sent in these cases:
+//
+//   - Options.Materials asks for them.
+//   - The node does not hold its current materials.
+//   - The node reports granted units as pending. The delivery restarts them.
+//   - A leaf on the node is due. The delivery issues it anew.
+//
+// The materials are cut by the declarations of the image that the cluster files give the node. The
+// front end reads them itself, so a node never chooses what it receives. A staged config carries no
+// materials, and without secrets there is nothing to cut.
 func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
 	o := f.Options
 	if o.Staged || f.Secrets == nil {
@@ -413,17 +422,18 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 	case current && !pending:
 		return nil, nil
 	case held && (o.Try > 0 || o.IgnoreReadiness):
-		// The node holds its materials, and only its pending units wait for them or a leaf is
-		// due: a trial delivers config alone, and a later delivery restarts them or renews it.
+		// The node has its materials. Only pending units or a due leaf are left, and a later
+		// delivery restarts or renews them. A trial delivers only config.
 		return nil, nil
 	case held:
-		// A delivery of materials restarts the granted units still on the files before and
+		// Delivering the materials restarts the granted units that still use the old files and
 		// issues a due leaf anew.
 		return cut, nil
 	}
-	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that
-	// changes ordered versions puts the coordinators on trial and refuses --materials, so their
-	// materials go first with cluster files that change none of those versions.
+	// A trial delivers only config, because a rollback would not remove the materials. A run that
+	// changes ordered versions puts the coordinators on trial and refuses --materials. Their
+	// materials must therefore be delivered first, from cluster files that change none of those
+	// versions.
 	switch {
 	case o.Try > 0 && o.Ordered:
 		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from cluster files that keep the versions the nodes run", name, name)

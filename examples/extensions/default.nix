@@ -1,5 +1,5 @@
-# The example's extensions: Rack adds the Rack kind and a unit that reads it; Hardware a kind
-# rendered into a file a unit reads.
+# The example's extensions. Rack adds the Rack kind and a unit that reads it. Hardware adds a kind
+# that is rendered into a file for a unit.
 {
   imports = [
     ./rack.nix

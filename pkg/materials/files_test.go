@@ -29,7 +29,8 @@ const (
 	testCross = "-----BEGIN CERTIFICATE-----\nMAM=\n-----END CERTIFICATE-----\n"
 )
 
-// delivered holds a material of each type and a leaf, the way a cut gives them.
+// delivered returns a material of each type and a leaf, in the form in which they are delivered to
+// a node.
 func delivered() *nodev1.Materials {
 	return &nodev1.Materials{Cluster: "lab", StoreVersion: 7, Materials: []*nodev1.Material{
 		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey), Accepted: [][]byte{[]byte(testCert)}, CrossSigned: []byte(testCross)},
@@ -101,7 +102,7 @@ func TestWriteAndRead(t *testing.T) {
 		t.Fatalf("encryptionKey = %q %q %+v, %v", enc.Name, enc.KeyBytes, keys, err)
 	}
 
-	// A second delivery replaces the set whole.
+	// A second delivery replaces the whole set.
 	fewer := &nodev1.Materials{Cluster: "lab", StoreVersion: 8, Materials: delivered().Materials[1:2]}
 	if err := Write(dir, fewer); err != nil {
 		t.Fatal(err)
@@ -140,8 +141,8 @@ func TestWriteRefusesWhatTheTypeDoesNotHold(t *testing.T) {
 	}
 }
 
-// noNode is the node's certificate of a test that grants no unit node, which it fails when asked
-// for.
+// noNode returns the node argument for a test that grants Node to no unit. The test fails if it is
+// called.
 func noNode(t *testing.T) func() (Files, error) {
 	return func() (Files, error) {
 		t.Error("the node's certificate was read for a grant without node")
@@ -149,7 +150,8 @@ func noNode(t *testing.T) func() (Files, error) {
 	}
 }
 
-// A unit granted node gets the node's certificate and key, which Grant reads only then.
+// A unit that is granted Node gets the node's certificate and key. Grant only reads them for such a
+// unit.
 func TestGrantNode(t *testing.T) {
 	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
 	if err := Write(dir, delivered()); err != nil {
@@ -208,9 +210,9 @@ func TestDigestIgnoresNothingButOrder(t *testing.T) {
 	}
 }
 
-// A snapshot holds one generation of the materials whole: a Write that exchanges the directory
-// while the snapshot reads it, after one of the leaf's files and before the other, leaves it with
-// the new generation, never the old certificate beside the new key.
+// A snapshot has one complete generation of the materials. Here a Write exchanges the directory
+// after the snapshot has read one of the leaf's two files. The snapshot must then have the new
+// generation, and never the old certificate with the new key.
 func TestOpenReadsOneGeneration(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "materials")
 	if err := Write(dir, delivered()); err != nil {
@@ -227,8 +229,8 @@ func TestOpenReadsOneGeneration(t *testing.T) {
 		if file != filepath.Join("client", "cert.pem") && file != filepath.Join("client", "key.pem") {
 			return
 		}
-		// The second leaf file: the first one was read from the old generation, whichever the
-		// directory lists first.
+		// This is the second file of the leaf. The first was read from the old generation, whatever
+		// the order of the directory.
 		if leafReads++; !written && leafReads == 2 {
 			written = true
 			if err := Write(dir, next); err != nil {
@@ -264,8 +266,8 @@ func TestOpenReadsOneGeneration(t *testing.T) {
 	}
 }
 
-// Grant reports the granted units whose copies changed: none when nothing did, and not a unit no
-// longer granted.
+// Grant returns the granted units whose copies changed. It returns none if nothing changed, and no
+// unit that is no longer granted.
 func TestGrantReportsChangedUnits(t *testing.T) {
 	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
 	ms := delivered()
@@ -295,9 +297,9 @@ func TestGrantReportsChangedUnits(t *testing.T) {
 	}
 }
 
-// Stale names the units whose files differ from those the held materials give them, as after a
-// Grant interrupted once new materials were written; Grant marks when it changes a unit's files,
-// and leaves the mark of a unit whose files it keeps.
+// Stale returns the units whose files differ from the node's current materials, for example because
+// Grant was interrupted after new materials were written. Grant records the time when it changes a
+// unit's files, and does not update it for a unit whose files stay the same.
 func TestStaleAndChanged(t *testing.T) {
 	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
 	ms := delivered()
@@ -343,9 +345,10 @@ func TestStaleAndChanged(t *testing.T) {
 	}
 }
 
-// A Grant interrupted after it copied a unit's files but before it recorded when the copy finished
-// leaves the unit stale, although its files match: the unit may have started during the copy. The
-// next Grant reports the unit changed, so the caller restarts it, and records the copy finished.
+// If Grant is interrupted after it copied a unit's files but before it recorded when the copy
+// finished, the unit is stale although its files match, because it may have started during the
+// copy. The next Grant returns the unit as changed, so that the caller restarts it, and records
+// that the copy finished.
 func TestGrantFinishesAnInterruptedCopy(t *testing.T) {
 	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
 	if err := Write(dir, delivered()); err != nil {
@@ -355,7 +358,8 @@ func TestGrantFinishesAnInterruptedCopy(t *testing.T) {
 	if _, err := Grant(run, grants, dir, noNode(t)); err != nil {
 		t.Fatal(err)
 	}
-	// The state an interruption leaves: the copy marked unfinished, its time from before.
+	// This is the state after an interruption: the copy is marked as unfinished and the recorded
+	// time is an old one.
 	if err := os.MkdirAll(filepath.Dir(copyingFile(run, "a.service")), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +389,7 @@ func TestGrantFinishesAnInterruptedCopy(t *testing.T) {
 	}
 }
 
-// selfSigned is a PEM certificate valid from notBefore to notAfter, and its PEM key.
+// selfSigned returns a PEM certificate that is valid from notBefore to notAfter, and its PEM key.
 func selfSigned(t *testing.T, notBefore, notAfter time.Time) (cert, key string) {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -404,8 +408,9 @@ func selfSigned(t *testing.T, notBefore, notAfter time.Time) (cert, key string) 
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}))
 }
 
-// The index tells of each material its type, whether the node holds its key, the validity of a
-// certificate, a named key's name and how many values it accepts besides, and never its bytes.
+// The index has each material's type, whether the node has its key, the validity of a certificate,
+// the name of a named key, and the number of other accepted values. It never has the material's
+// secret bytes.
 func TestIndexDescribesWithoutSecrets(t *testing.T) {
 	notBefore, notAfter := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2036, 12, 1, 0, 0, 0, 0, time.UTC)
 	cert, key := selfSigned(t, notBefore, notAfter)
@@ -435,7 +440,7 @@ func TestIndexDescribesWithoutSecrets(t *testing.T) {
 		"trustOnly":     {Type: X509CA, Key: &no, NotBefore: &notBefore, NotAfter: &notAfter},
 		"clusterToken":  {Type: Random},
 		"encryptionKey": {Type: NamedSymmetricKey, KeyName: "k-1", Accepted: 1},
-		// The test's leaf holds no X.509 certificate, so it has no validity.
+		// The certificate of the test's leaf is not valid X.509, so it has no validity.
 		"client":   {Type: Leaf, Key: &yes},
 		"tokenKey": {Type: SigningKey, Key: &no},
 	}

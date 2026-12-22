@@ -24,10 +24,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/runner"
 )
 
-// fakeRunner answers commands from out, by program, and records what each read.
+// fakeRunner answers commands with the values in out, by program, and records their input.
 type fakeRunner struct {
 	out map[string]string
-	// stderr is what each program writes to standard error.
+	// stderr is written to standard error by each program.
 	stderr   string
 	err      error
 	block    bool
@@ -77,7 +77,8 @@ func TestRead(t *testing.T) {
 	if defs, err := Read(filepath.Join(dir, "missing.json")); err != nil || len(defs) != 0 {
 		t.Errorf("a missing file: %v, %v; want no facts", defs, err)
 	}
-	// The content of an image's facts.json reads the same, as from an image that does not run.
+	// Parse gives the same result for the content of a facts.json, as needed for an image that is
+	// not running.
 	if parsed, err := Parse(path, []byte(`{"share": {"file": "/state/demo/share.json"}, "disks": {"command": ["/nix/store/x/bin/chalkos-storage", "facts", "disks"], "inputs": ["fallbackSecret"]}}`)); err != nil || !reflect.DeepEqual(parsed, want) {
 		t.Errorf("Parse = %+v, %v", parsed, err)
 	}
@@ -91,8 +92,8 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// Check accepts a file with fields and a program of the store with the fallback secret, and refuses
-// any other shape.
+// Check accepts a file with fields, and a program from the store with the fallback secret. It
+// refuses all other forms.
 func TestDefinitionCheck(t *testing.T) {
 	const lock = "/nix/store/x/bin/lock"
 	for name, tc := range map[string]struct {
@@ -118,8 +119,8 @@ func TestDefinitionCheck(t *testing.T) {
 	}
 }
 
-// A file fact is the file's JSON and null when the file is missing; at an install every fact,
-// a command's too, is null.
+// A file fact is the file's JSON, or null if the file is missing. During an install every fact is
+// null, including command facts.
 func TestFileFact(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "share.json"), `{"kind": "worker", "port": 6443}`)
@@ -153,7 +154,7 @@ func TestFileFact(t *testing.T) {
 	}
 }
 
-// A file fact with fields keeps those keys of the file's object alone.
+// A file fact with fields only has those keys of the file's object.
 func TestFileFactFields(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "share.json"), `{"kind": "worker", "caKey": "PRIVATE", "endpoint": "x"}`)
@@ -170,8 +171,8 @@ func TestFileFactFields(t *testing.T) {
 	}
 }
 
-// A file fact that hashes the others keeps its fields and the SHA-256 of every other key's value,
-// a string as it is and anything else as its JSON; without fields it hashes every key.
+// With HashOthers, a file fact has its fields and the SHA-256 of every other key's value. A string
+// is hashed as it is, any other value as its JSON. Without fields, every key is hashed.
 func TestFileFactHashOthers(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "share.json"), `{"kind": "worker", "caKey": "PRIVATE", "ca": {"key": "PRIVATE"}}`)
@@ -193,8 +194,8 @@ func TestFileFactHashOthers(t *testing.T) {
 	}
 }
 
-// A loader For another input shares the delivery's facts: a file is read once, and a command runs
-// once for each input it reads. Overrides stay with the loader that made them.
+// Loaders made with For share the delivery's facts. A file is read once, and a command runs once
+// for each input. Overrides only apply to their own loader.
 func TestLoaderFor(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "recorded.json")
@@ -233,8 +234,9 @@ func TestLoaderFor(t *testing.T) {
 	}
 }
 
-// A command reads the config and only the inputs it declares, and prints its fact as JSON. A
-// delivery loads each fact once; a fact the image does not declare is null and runs nothing.
+// A command reads the config and only the inputs it declares, and prints its fact as JSON. Each
+// fact is loaded once per delivery. A fact that the image does not declare is null and runs
+// nothing.
 func TestCommandFact(t *testing.T) {
 	r := &fakeRunner{out: map[string]string{"/bin/disks": `{"extra": {"present": true}}`, "/bin/fallback": `{"matches": true}`}}
 	l := NewLoader(context.Background(), map[string]Definition{
@@ -271,7 +273,7 @@ func TestCommandFact(t *testing.T) {
 	}
 }
 
-// An override replaces a fact for the delivery and loads nothing.
+// An override replaces a fact, and nothing is loaded.
 func TestOverride(t *testing.T) {
 	r := &fakeRunner{}
 	l := NewLoader(context.Background(), map[string]Definition{"disks": {Command: []string{"/bin/disks"}}}, r)
@@ -281,10 +283,10 @@ func TestOverride(t *testing.T) {
 	}
 }
 
-// The sandbox runs the command as a transient unit of its own that cannot change the node, in
-// command.Hardened as root without capabilities, devices or memory beyond 256 MiB; a fact that
-// reads the fallback secret keeps CAP_SYS_ADMIN, the block devices and the device mapper, and
-// cryptsetup's lock directory, for the passphrase test.
+// The sandbox runs each command in its own transient unit, which cannot change the node. The unit
+// has the properties of command.Hardened and runs as root, without capabilities or devices and with
+// at most 256 MiB of memory. A fact that reads the fallback secret needs more for the passphrase
+// test: CAP_SYS_ADMIN, the block devices, the device mapper and cryptsetup's lock directory.
 func TestSandboxed(t *testing.T) {
 	unit := "chalkos-fact-disks-0123456789ab.service"
 	start := append([]string{"systemd-run", "--pipe", "--wait", "--quiet", "--collect", "--unit=" + unit}, command.Hardened...)
@@ -320,15 +322,16 @@ func TestSandboxed(t *testing.T) {
 	if got, err := (Sandbox{}).command(unit, fallback, 5*time.Second); err != nil || !slices.Equal(got, wantFallback) {
 		t.Errorf("command = %q, %v\nwant %q", got, err, wantFallback)
 	}
-	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole.
+	// No property may name a flavor's directory, because command.Hardened already hides all of
+	// /run/chalkos.
 	for _, arg := range slices.Concat(want, wantFallback) {
 		if strings.Contains(arg, "/run/chalkos/") {
 			t.Errorf("the sandbox names %s", arg)
 		}
 	}
-	// A fact of an image that does not run: its store over /nix/store, its program run from where
-	// the store is on the node, which systemd-run finds, its links followed within that store as
-	// nixpkgs' bin/ links into another package.
+	// For an image that is not running, its store is mounted over /nix/store. systemd-run looks for
+	// the program on the node, so the command uses the store's path there. Links are followed
+	// within that store, because a bin/ in nixpkgs often links into another package.
 	store := filepath.Join(t.TempDir(), "nix", "store")
 	for _, dir := range []string{"x/bin", "y/bin"} {
 		if err := os.MkdirAll(filepath.Join(store, dir), 0o755); err != nil {
@@ -349,14 +352,15 @@ func TestSandboxed(t *testing.T) {
 	if got, err := (Sandbox{Store: store}).command(unit, disks, Timeout); err != nil || !slices.Equal(got, want) {
 		t.Errorf("command = %v, %v\nwant %v", got, err, want)
 	}
-	// A link out of the image's store leads nowhere: the node's own file is no file of the image.
+	// A link that leads out of the image's store fails. The node's own file does not belong to the
+	// image.
 	if _, err := (Sandbox{Store: store}).command(unit, Command{Name: "out", Argv: []string{"/nix/store/x/bin/out"}}, Timeout); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a link out of the store: err = %v", err)
 	}
 }
 
-// A run gets a unit of its own, which runs until the run's deadline, and is stopped and reset when
-// the run ends before its program.
+// Each run has its own unit, which runs at most until the run's deadline. If the run ends before
+// its program, the unit is stopped and reset.
 func TestSandboxStopsTheUnit(t *testing.T) {
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
@@ -392,8 +396,8 @@ exec sleep 30`,
 	}
 }
 
-// A command is a program of the image's store, given as a clean path: a .. would lead out of the
-// store a sandbox joins it to.
+// A command must be a clean path in the image's store. A sandbox joins the path to the store's
+// place on the node, and a .. could lead out of it.
 func TestCommandInStore(t *testing.T) {
 	for cmd, ok := range map[string]bool{
 		"/nix/store/x/bin/disks":           true,
@@ -409,8 +413,8 @@ func TestCommandInStore(t *testing.T) {
 	}
 }
 
-// A command that fails, or prints no JSON, refuses with an error that shows nothing of what it
-// wrote, which can echo the config it reads; what it wrote goes to the journal.
+// If a command fails or does not print JSON, the error shows none of its output, which could
+// contain the config. The output goes to the journal.
 func TestCommandFailures(t *testing.T) {
 	defs := map[string]Definition{"disks": {Command: []string{"/bin/disks"}}}
 	for name, tc := range map[string]struct {
@@ -444,8 +448,8 @@ func TestCommandFailures(t *testing.T) {
 	}
 }
 
-// Of a command that reads an input, such as the fallback secret, and fails, the journal gets the
-// length of what it wrote to standard error alone, since readers read the journal.
+// If a command that reads an input such as the fallback secret fails, only the length of its
+// standard error is logged, because clients with the reader role can read the journal.
 func TestCommandWithInputsFails(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
@@ -466,8 +470,8 @@ func TestCommandWithInputsFails(t *testing.T) {
 	}
 }
 
-// Every line a command writes to standard error goes to the journal with the fact's name, however
-// much and however fast it writes, while it succeeds too.
+// Every line that a command writes to standard error goes to the journal with the fact's name, even
+// if there are many and the command succeeds.
 func TestCommandFactLogsEveryLine(t *testing.T) {
 	var b strings.Builder
 	for i := range 500 {
@@ -491,8 +495,7 @@ func TestCommandFactLogsEveryLine(t *testing.T) {
 	}
 }
 
-// Of a command that reads an input and succeeds, the journal gets the length of what it wrote to
-// standard error alone.
+// If a command that reads an input succeeds, only the length of its standard error is logged.
 func TestCommandFactWithInputsLogsNothing(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)

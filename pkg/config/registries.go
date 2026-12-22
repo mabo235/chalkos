@@ -12,42 +12,45 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// CAFromCluster is the value of a Registry's ca and clientCertificate that stands for the
-// reader's own cluster CA.
+// CAFromCluster is the value of a Registry's ca and clientCertificate that means the reader's own
+// cluster CA.
 const CAFromCluster = "cluster"
 
-// RegistryCredentials are what a Registry document gives a reader for its host: Username and
-// Password are empty for a registry pulled from anonymously, and Insecure allows plain HTTP to
-// the host.
+// RegistryCredentials are the settings from a Registry document for its host. Username and Password
+// are empty for anonymous access. Insecure allows plain HTTP to the host.
 type RegistryCredentials struct {
 	Host, Username, Password string
 	Insecure                 bool
-	// CA verifies the host's certificate: empty for the system's roots, CAFromCluster for the
-	// reader's cluster CAs, else PEM certificates, which RegistriesOf parsed.
+	// CA verifies the host's certificate. Empty means the system's roots, and CAFromCluster means
+	// the reader's cluster CAs. Any other value is PEM certificates, which RegistriesOf has parsed.
 	CA string
-	// ClientCertificate presents the reader's certificate of its cluster CA to the host.
+	// ClientCertificate says whether the reader presents its certificate from its cluster CA to the
+	// host.
 	ClientCertificate bool
 }
 
-// RegistryMirror is what a Mirror document says of its registry: the endpoints chalkd and
-// containerd try in order before the registry itself.
+// RegistryMirror is the content of a Mirror document: the endpoints that chalkd and containerd try
+// in order before the registry itself.
 type RegistryMirror struct {
 	Registry  string
 	Endpoints []string
 }
 
-// Registries are a node's Registry and Mirror documents, each in the order of the documents.
+// Registries are a node's Registry and Mirror documents, each list in document order.
 type Registries struct {
 	Logins  []RegistryCredentials
 	Mirrors []RegistryMirror
 }
 
-// RegistriesOf returns the Registry and Mirror documents among docs, each password taken from
-// secret, or empty when secret is nil. It needs no image defaults, so chalkd can read an
-// upgrade's config before checking it against the image. It refuses two documents of one registry,
-// also under different names such as docker.io and index.docker.io, a ca that is neither
-// CAFromCluster nor PEM certificates, an endpoint with a user in its URL, and plain HTTP unless the
-// host's Registry allows it.
+// RegistriesOf returns the Registry and Mirror documents in docs. Passwords are read through
+// secret, or left empty if secret is nil. It needs no image defaults, so chalkd can use it on an
+// upgrade's config before checking that config against the image. It refuses:
+//
+//   - two documents for the same registry, even under different names such as docker.io and
+//     index.docker.io;
+//   - a ca that is neither CAFromCluster nor PEM certificates;
+//   - an endpoint with a user in its URL;
+//   - plain HTTP, unless the host's Registry allows it.
 func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Registries, error) {
 	var r Registries
 	type named struct {
@@ -131,7 +134,7 @@ func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Regist
 	return r, nil
 }
 
-// Login returns the Registry of host, by any of its names, and whether there is one.
+// Login returns the Registry for host, under any of its names, and whether there is one.
 func (r Registries) Login(host string) (RegistryCredentials, bool) {
 	reg, err := imageref.RegistryHost(host)
 	if err != nil {
@@ -145,7 +148,8 @@ func (r Registries) Login(host string) (RegistryCredentials, bool) {
 	return RegistryCredentials{}, false
 }
 
-// Endpoints returns the endpoints of the Mirror of host, by any of its names; none without one.
+// Endpoints returns the endpoints of the Mirror for host, under any of its names, or none if there
+// is no Mirror.
 func (r Registries) Endpoints(host string) []string {
 	reg, err := imageref.RegistryHost(host)
 	if err != nil {
@@ -159,9 +163,9 @@ func (r Registries) Endpoints(host string) []string {
 	return nil
 }
 
-// EndpointRoot is the path of the registry API at a Mirror endpoint whose URL path is p: p itself
-// when it has a v2 segment, else <p>/v2. override is whether containerd needs override_path = true
-// for it: a root that does not end in /v2.
+// EndpointRoot returns the path of the registry API at a Mirror endpoint whose URL path is p. That
+// is p itself if it has a v2 segment, else <p>/v2. override reports whether containerd needs
+// override_path = true, which is the case for a root that does not end in /v2.
 func EndpointRoot(p string) (root string, override bool) {
 	p = path.Clean("/" + p)
 	if slices.Contains(strings.Split(p, "/"), "v2") {
@@ -170,22 +174,24 @@ func EndpointRoot(p string) (root string, override bool) {
 	return strings.TrimSuffix(p, "/") + "/v2", false
 }
 
-// HostEndpoint is an endpoint containerd tries for a registry before the endpoints of its
-// Mirror: its URL, whose path is the registry API's root when OverridePath is set rather than
-// the prefix of /v2, the file of the CAs containerd verifies it by, empty for the system's, and
-// the file of the client certificate's chain and key containerd presents to it, empty for none.
+// HostEndpoint is an endpoint that containerd tries for a registry before those of its Mirror. The
+// path in URL is the root of the registry API if OverridePath is set, else the prefix of /v2. CA is
+// the file with the CAs that verify the endpoint, empty for the system's. Client is the file with
+// the client certificate chain and key that containerd presents, empty for none.
 type HostEndpoint struct {
 	URL          string
 	OverridePath bool
 	CA, Client   string
 }
 
-// HostsTOML returns containerd's hosts.toml of each registry that first, a Mirror or a Registry
-// that allows plain HTTP names, keyed by the directory below config_path that containerd looks
-// it up in. first names registries by any of their names. containerd tries the endpoints of
-// first, then those of the Mirror, in order, then the registry itself. An endpoint named twice is
-// written once, the first time, so an endpoint of first keeps its CA and client file. A Mirror
-// endpoint whose path names the API root, as EndpointRoot reads it, gets override_path.
+// HostsTOML returns containerd's hosts.toml files, keyed by the directory below config_path where
+// containerd looks them up. There is one for each registry named in first or in a Mirror, and for
+// each Registry that allows plain HTTP. first may use any name of a registry.
+//
+// containerd tries the endpoints from first, then those of the Mirror in order, then the registry
+// itself. An endpoint that occurs twice is written only the first time, so an endpoint from first
+// keeps its CA and client file. A Mirror endpoint whose path is the API root, according to
+// EndpointRoot, gets override_path.
 func (r Registries) HostsTOML(first map[string][]HostEndpoint) map[string]string {
 	before := map[string][]HostEndpoint{}
 	for host, endpoints := range first {
@@ -195,8 +201,8 @@ func (r Registries) HostsTOML(first map[string][]HostEndpoint) map[string]string
 	}
 	out := map[string]string{}
 	add := func(host string) {
-		// RegistriesOf checked the hosts of Mirror and Registry documents, and before holds those
-		// RegistryHost read.
+		// This cannot fail: RegistriesOf checked the hosts of Mirror and Registry documents, and
+		// the keys of before come from RegistryHost.
 		reg, _ := imageref.RegistryHost(host)
 		dir, server := reg, reg
 		if reg == imageref.DockerHub {

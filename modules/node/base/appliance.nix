@@ -1,5 +1,5 @@
-# Appliance base: no Nix on the node, no switch-to-configuration, no shell, tmpfs root, read-only
-# /etc.
+# The appliance base: no Nix, no switch-to-configuration and no shell on the node, a tmpfs root and
+# a read-only /etc.
 {
   config,
   lib,
@@ -15,13 +15,15 @@
   system.image.id = lib.mkDefault "chalkos";
   system.stateVersion = "26.05";
 
-  # The running system lives in tmpfs; persistent data goes to /state and /var (see storage.nix).
-  # Programs run from the store alone: no writable file system lets a file run as a program, take
-  # set-user-ID effect or open as a device. The root holds /tmp, /opt and, until the node is
-  # installed, /var. The exec paths a flavor declares (storage.nix) are the exceptions.
-  # systemd mounts /run, /dev and /dev/shm before it reads fstab, and systemd-remount-fs mounts
-  # them again with the options fstab gives: NixOS's, which boot.specialFileSystems holds but the
-  # systemd initrd does not read, with noexec added.
+  # The running system lives in tmpfs. Persistent data goes to /state and /var; see storage.nix.
+  #
+  # Programs only run from the store. Every writable file system is mounted noexec and nosuid, and
+  # all except /dev also nodev. This includes the root, which has /tmp, /opt and, until the node is
+  # installed, /var. The exec paths a flavor declares are the only exceptions; see exec-paths.nix.
+  #
+  # systemd mounts /run, /dev and /dev/shm before it reads fstab. systemd-remount-fs then mounts
+  # them again with the options from fstab. Those are NixOS's options in boot.specialFileSystems,
+  # which the systemd initrd does not read, plus noexec.
   fileSystems = {
     "/" = {
       fsType = "tmpfs";
@@ -69,13 +71,13 @@
       ];
     };
   };
-  # A process may not open a FIFO or regular file in a sticky world-writable directory, such as
-  # /tmp, that another user owns, which closes the races of files planted there.
+  # In a sticky world-writable directory such as /tmp, a process may not open a FIFO or regular file
+  # that another user owns. This prevents attacks with files planted there.
   boot.kernel.sysctl = {
     "fs.protected_fifos" = 2;
     "fs.protected_regular" = 2;
-    # A node whose kernel panics, or oopses, reboots after 10 seconds rather than hanging, so the
-    # boot loader counts the failed boot and an upgrade falls back to the image before.
+    # Reboot 10 seconds after a kernel panic or oops instead of hanging. The boot loader then counts
+    # the failed boot, and an upgrade falls back to the previous image.
     "kernel.panic" = 10;
     "kernel.panic_on_oops" = 1;
   };
@@ -86,13 +88,12 @@
   # Nodes have no interactive logins, so no account needs a password or SSH key.
   users.allowNoPasswordLogin = true;
 
-  # The firewall runs on nftables. Reloading it replaces its own table only, so a flavor's tables
-  # stay.
+  # The firewall uses nftables. A reload only replaces its own table, so a flavor's tables stay.
   networking.nftables = {
     enable = true;
     flushRuleset = false;
   };
-  # The netfilter modules the firewall's rules use, which every image carries.
+  # The netfilter modules that the firewall's rules use. Every image has them.
   chalkos.kernel.groups.firewall.directories = [
     "net/netfilter"
     "net/ipv4/netfilter"
@@ -100,25 +101,25 @@
   ];
   chalkos.kernel.moduleGroups = [ "firewall" ];
 
-  # Nodes resolve names through DNS alone. LLMNR, on by default, has systemd-resolved answer
-  # queries for the node's name on every link on port 5355; multicast DNS stays off as well.
+  # Resolve names only through DNS. LLMNR is on by default and would answer queries for the node's
+  # name on port 5355 of every link. Multicast DNS stays off as well.
   services.resolved.settings.Resolve = {
     LLMNR = false;
     MulticastDNS = false;
   };
 
-  # Nodes carry no shell. nixos-init sets the system up in the initrd in place of NixOS's bash
-  # activation, and nothing activates the system again: an upgrade boots another image. These are
-  # the options of nixpkgs's bashless profile, set one by one, because the profile also turns the
-  # firewall off.
+  # Nodes have no shell. nixos-init sets up the system in the initrd in place of NixOS's activation
+  # script in bash. The system is never activated again, because an upgrade boots another image.
+  # These options are from nixpkgs's bashless profile. They are set one by one because the profile
+  # also turns off the firewall.
   system.nixos-init.enable = true;
   system.activatable = false;
   # No /bin/sh, no shell in the system path or the initrd, and no /etc/shells.
   environment.shell.enable = false;
   programs.bash.enable = false;
-  # A read-only /usr leaves nowhere to create /usr/bin/env.
+  # /usr is read-only, so /usr/bin/env could not be created.
   environment.usrbinenv = null;
-  # Each of these brings a bash script: the setuid wrappers, which no chalkos module declares, the
+  # Each of these needs a bash script: the setuid wrappers, which no chalkos module declares, the
   # sleep hooks, the lingering of user sessions and LVM's resize helper.
   security.enableWrappers = false;
   powerManagement.enable = false;

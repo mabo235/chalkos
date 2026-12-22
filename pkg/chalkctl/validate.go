@@ -37,13 +37,14 @@ func (a *app) validateCommand() *cobra.Command {
 	return cmd
 }
 
-// validate checks the config of the nodes named of the cluster, or of every node of it, and names
-// each invalid one. The flavors chalkctl knows check the cluster's nodes together first, as every
-// command does on loading the cluster files. A config that leaves the node's secrets unencrypted
-// draws a warning, and so does what one of those flavors warns about the nodes together. A valid
-// node is refused too when its config disagrees with another valid node of its cluster, or one not
-// checked, on a field either node's image marks as held alike by every node of a cluster; each
-// pair of nodes is named once.
+// validate checks the config of the given nodes, or of every node of the cluster, and reports each
+// invalid one. Like every command that loads the cluster files, it first lets the flavors check the
+// cluster's nodes together.
+//
+// It warns if a config leaves the node's secrets unencrypted, and prints the flavors' own warnings
+// about the cluster. Some fields must be the same on every node of a cluster, as marked by the
+// nodes' images. If two nodes disagree on such a field, validate fails even if each config is valid
+// on its own. It reports each pair of nodes once.
 func (a *app) validate(ctx context.Context, f validateFlags, names []string) error {
 	out, failed, err := a.validateCluster(ctx, f, names)
 	if err != nil {
@@ -60,9 +61,11 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 	return nil
 }
 
-// validateCluster validates the nodes named of the cluster f names, or every node of it. It
-// prints each valid node and the warnings unless with -o json, and returns the cluster's results
-// and its failures, the invalid nodes and the disagreements; an error stops validate.
+// validateCluster validates the given nodes of the cluster selected by f, or all of them. Unless -o
+// json is set, it prints each valid node and the warnings.
+//
+// It returns the results and a message listing the invalid nodes and the disagreements. The error
+// is for problems that stop validate itself.
 func (a *app) validateCluster(ctx context.Context, f validateFlags, names []string) (validation, string, error) {
 	out := validation{Nodes: []nodeValidation{}, Warnings: []string{}, Disagreements: []string{}}
 	docs, err := a.loadDocuments(ctx, f.cluster)
@@ -77,10 +80,10 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 		return out, "", err
 	}
 	a.warnHandover(flavor.NodeFlags{ClusterFlags: f.cluster}, fc.Name())
-	// The cluster is read without its check, which validate runs once it knows the nodes.
+	// Load the cluster without checking it. The check runs below, once the nodes are known.
 	c := a.clusterOf(ctx, docs, fc)
 	file := docs.Display(fc.Path)
-	// A node named twice is checked once; a node the cluster does not have is a usage error,
+	// Check a node that was given twice only once. An unknown node is a usage error, reported
 	// before any node is checked.
 	var nodes []string
 	for _, name := range names {
@@ -140,11 +143,13 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 	return out, strings.Join(msgs, "\n"), nil
 }
 
-// disagreements are the errors of the pairs of nodes that disagree on a field every node of a
-// cluster holds alike, each pair once: every valid node among nodes, compared with its contract,
-// and every other node of the cluster but the invalid ones, whose errors validate names already.
-// The warnings name each node compared whose image cannot be read, as FixedAcross warns of it; a
-// node among nodes whose image cannot be read is invalid already.
+// disagreements compares fields that must be the same on every node of a cluster, and returns an
+// error message for each pair of nodes that disagree. It compares each valid node in nodes, using
+// its contract, with every other node of the cluster. Invalid nodes are skipped, because validate
+// already reports their errors.
+//
+// The warnings are those of FixedAcross about compared nodes whose image cannot be read. This only
+// concerns nodes that are not in nodes, because otherwise they are already invalid.
 func disagreements(c *cluster, nodes []string, contracts map[string]sdk.Contract, invalid map[string]bool) (msgs, warnings []string) {
 	msgs, warnings = []string{}, []string{}
 	compared := map[[2]string]bool{}
@@ -170,15 +175,16 @@ func disagreements(c *cluster, nodes []string, contracts map[string]sdk.Contract
 	return msgs, warnings
 }
 
-// failures are the errors of the nodes whose config is invalid, each once with the nodes it is
-// the error of, in the order they first failed: a broken file the nodes share is named once.
+// failures collects the errors of invalid nodes in the order they first occurred. Nodes with the
+// same error share an entry, so a broken file used by several nodes is reported once.
 type failures struct {
 	nodes  int
 	errors []*failure
 }
 
-// failure is an error and the nodes it is the error of. prefixed tells whether one of the errors
-// named its node first, as "node <name>: ", which the error's line names the nodes by instead.
+// failure is an error and the nodes that have it. prefixed is set if one of the original errors
+// began with "node <name>: ". That prefix is removed from msg and added again when the error is
+// printed.
 type failure struct {
 	msg      string
 	nodes    []string
@@ -198,8 +204,8 @@ func (f *failures) add(name string, err error) {
 	f.errors[i].prefixed = f.errors[i].prefixed || prefixed
 }
 
-// String is an error per line, after the nodes it is the error of: "node n1: " for one node and
-// "nodes n1, n2: " for more; an error that names its node itself stands alone.
+// String returns one line for each error. The line starts with "nodes n1, n2: " if several nodes
+// have the error. For a single node it starts with "node n1: " only if the original error did.
 func (f failures) String() string {
 	lines := make([]string, len(f.errors))
 	for i, e := range f.errors {
@@ -215,50 +221,51 @@ func (f failures) String() string {
 	return strings.Join(lines, "\n")
 }
 
-// validation is what validate -o json prints.
+// validation is the output of validate -o json.
 type validation struct {
-	// Nodes are the nodes checked, in the order checked.
+	// Nodes are the checked nodes, in the order they were checked.
 	Nodes []nodeValidation `json:"nodes"`
-	// Warnings are what the flavors warn of the nodes' config together, and the nodes compared
-	// with another node whose image cannot be read.
+	// Warnings are the flavors' warnings about the cluster, and those about compared nodes whose
+	// image cannot be read.
 	Warnings []string `json:"warnings"`
-	// Disagreements are the errors of the pairs of nodes whose config disagrees on a field every
-	// node of a cluster holds alike, which the nodes' own checks pass.
+	// Disagreements are the errors about pairs of nodes that differ in a field that must be the
+	// same on every node of a cluster. The checks of the single nodes do not find these.
 	Disagreements []string `json:"disagreements"`
 }
 
-// nodeValidation is the result of checking a node's config, as validate -o json prints it.
+// nodeValidation is the result of checking one node's config, as printed by validate -o json.
 type nodeValidation struct {
 	// Cluster is the node's cluster in the cluster files.
 	Cluster string `json:"cluster"`
 	Node    string `json:"node"`
-	// Valid is set when the node's config passed the checks of validate.
+	// Valid is set if the node's config passed its own checks.
 	Valid bool `json:"valid"`
-	// Report is present once offline SDK checks start, including on failure.
+	// Report is set once the offline SDK checks have started, even if they fail.
 	Report          *sdk.CheckReport `json:"report,omitempty"`
 	Preflight       string           `json:"preflight,omitempty"`
 	StagedPreflight string           `json:"stagedPreflight,omitempty"`
 	// Error says why validation failed.
 	Error string `json:"error,omitempty"`
-	// Image is the image's name in the cluster files, ImageReference the manifest of an image
-	// from a registry by its digest, and ImageName, Platform and RootHash the image's metadata.
+	// Image is the image's name in the cluster files. ImageReference is set for an image from a
+	// registry, and refers to its manifest by digest. ImageName, Platform and RootHash come from
+	// the image's metadata.
 	Image          string `json:"image,omitempty"`
 	ImageReference string `json:"imageReference,omitempty"`
 	ImageName      string `json:"imageName,omitempty"`
 	Platform       string `json:"platform,omitempty"`
 	RootHash       string `json:"rootHash,omitempty"`
-	// ConfigVersion is the config's version, as status names it; left out when validate does not
-	// know it, as for Secret values from sources it does not decrypt.
+	// ConfigVersion is the config's version, as shown by status. It is left out if validate cannot
+	// compute it because Secret values come from encrypted sources.
 	ConfigVersion string `json:"configVersion,omitempty"`
-	// Warnings are what the node's valid config warrants a warning for.
+	// Warnings are about things in a valid config that the user should look at.
 	Warnings []string `json:"warnings"`
 }
 
-// line is the line validate prints of a node whose config is valid.
+// line returns the line validate prints for a node with a valid config.
 func (v nodeValidation) line() string {
 	image := v.Image
 	if v.ImageReference != "" {
-		// The tag may move; the line names the manifest the config was checked against.
+		// A tag can move, so print the manifest that the config was checked against.
 		image += " at " + v.ImageReference
 	}
 	version := "config " + v.ConfigVersion
@@ -268,9 +275,9 @@ func (v nodeValidation) line() string {
 	return fmt.Sprintf("%s: valid for the image %s (%s on %s, root hash %.12s), %s", v.Node, image, v.ImageName, v.Platform, v.RootHash, version)
 }
 
-// validateNode checks a node's config against the image the cluster files name for it, as the
-// node would, with what a valid config warrants a warning for, and the contract of the image it
-// checked against. Its errors and warnings name the node.
+// validateNode checks a node's config against its image in the cluster files, as the node would. It
+// also returns the contract of that image. The result includes warnings for a valid config. Errors
+// and warnings contain the node's name.
 func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation, sdk.Contract, error) {
 	_, md, err := cl.Image(name)
 	if err != nil {
@@ -302,7 +309,7 @@ func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation
 	for _, w := range d.Unpinned {
 		v.Warnings = append(v.Warnings, fmt.Sprintf("node %s: %s", name, w))
 	}
-	// STATE follows the SystemDisk's encryption mode, and holds the node's keys and secrets.
+	// STATE uses the SystemDisk's encryption mode and contains the node's keys and secrets.
 	if d.Identity.Storage.Encryption == storage.EncryptionNone {
 		v.Warnings = append(v.Warnings, fmt.Sprintf("node %s: its SystemDisk's encryption.mode is none, so STATE, which holds the node's keys and secrets, is not encrypted", name))
 	}
@@ -314,7 +321,7 @@ func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation
 		v.ImageReference = a.Reference
 	}
 	if len(encrypted) > 0 {
-		// The version hashes the Secret values, which validate does not decrypt.
+		// The version is a hash that includes the Secret values, which validate does not decrypt.
 		v.ConfigVersion = ""
 		v.Warnings = append(v.Warnings, fmt.Sprintf("node %s: used placeholders for %s, as validate decrypts no sops or age source; chalkctl config apply --dry-run %s reads their sources", name, strs.And(encrypted), name))
 	}

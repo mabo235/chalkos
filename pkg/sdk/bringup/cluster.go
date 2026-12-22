@@ -17,55 +17,59 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
-// Cluster is the bring-up of a cluster of cluster files, as chalkctl config apply runs it before
-// it delivers config: the bootstrap recorded in the cluster's secrets store, the materials each
-// node gets cut from it by the declarations of its image, and the endpoint checks join.endpoints
-// names, under a token above every node's fence.
+// Cluster is the bring-up of a cluster of cluster files. chalkctl config apply runs it before it
+// delivers config. The recorded bootstrap and the materials come from the cluster's secrets store,
+// and each node's materials are cut by the declarations of its image. The run takes a token above
+// every node's fence.
 type Cluster struct {
-	// Setup is the cluster's run setup: the nodes it calls, the cluster files' cluster, the
-	// secrets store whose recorded bootstrap it checks and whose materials it delivers, and the
-	// executor that takes the token. Its Output.Say hears the bring-up when Say is nil; its
+	// Setup is the cluster's run setup. The bring-up uses its nodes, its cluster files, its secrets
+	// store and the executor that takes the token. Setup.Output.Say is used when Say is nil.
 	// ClearPending is not used.
 	Setup *runsetup.Setup
 	// RequireAllFences requires every node to acknowledge the fence before bring-up.
 	RequireAllFences bool
 	// RequireCurrentFence refuses to take over from a writer ahead of the store.
 	RequireCurrentFence bool
-	// Record records the cluster's bootstrap with the ID in the secrets store; Run refuses a nil
-	// Record. ctx is the run's, which carries its token and may be cancelled once the bootstrap
-	// ran: Record should write regardless, as with context.WithoutCancel, or the next bring-up
-	// finds the cluster initialized but not recorded and bootstraps it again. It reads the store
-	// again for its write and retries the write when another writer changed the store since;
-	// clustersecrets.Secrets.SetInitialized changes nothing for an ID already recorded. It should
-	// update Setup.Secrets to what it wrote: the materials of the nodes that join after the
-	// bootstrap are cut from Setup.Secrets.
+	// Record records in the secrets store that the cluster was bootstrapped with this ID. Run
+	// refuses a nil Record.
+	//
+	// ctx belongs to the run, carries its token and may be cancelled after the bootstrap. Record
+	// should write anyway, for example with context.WithoutCancel. Otherwise the next bring-up
+	// finds an initialized cluster without a record and bootstraps it again.
+	//
+	// Record should read the store again before it writes, and retry if another writer changed the
+	// store in between. clustersecrets.Secrets.SetInitialized changes nothing for an ID that is
+	// already recorded.
+	//
+	// Record should also update Setup.Secrets to what it wrote, because the materials of the nodes
+	// that join later are cut from Setup.Secrets.
 	Record func(ctx context.Context, id string) error
-	// Poll is the time between two looks at a joining node or at one that does not answer yet;
-	// DefaultPoll when not positive.
+	// Poll is the time between two checks of a node that is joining or does not answer yet.
+	// DefaultPoll is used when it is not positive.
 	Poll time.Duration
-	// Say hears each line of the bring-up; Setup.Output.Say when nil, and nothing when both are.
+	// Say receives each progress line. If nil, Setup.Output.Say is used, if set.
 	Say func(format string, args ...any)
-	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
-	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
+	// OnJoined, if set, is called once per bring-up for each node whose joined expression holds.
+	// For the node that bootstrapped the cluster, it is called when the bootstrap has answered.
 	OnJoined func(ctx context.Context, node string)
-	// Await names nodes that hold materials already, whose joined the bring-up waits for, once the
-	// nodes without materials joined, and reports, as for a node whose report a stopped bring-up
-	// lost; names of no node are ignored.
+	// Await lists nodes that already have materials but still need to be reported as joined, for
+	// example because an earlier bring-up stopped before reporting them. The bring-up waits for
+	// them after the nodes without materials have joined. Unknown names are ignored.
 	Await []string
 }
 
-// DefaultPoll is the time between two looks at a node of a Cluster without a Poll of its own.
+// DefaultPoll is the Poll of a Cluster that does not set one.
 const DefaultPoll = 3 * time.Second
 
-// ErrNoBundle is the error, wrapping the cause, of a Cluster whose images' orchestration bundle
-// cannot be read. Run then takes no token and calls no node; chalkctl goes on to the delivery,
-// which reads each node's image and names what is wrong with it.
+// ErrNoBundle means that the orchestration bundle of the cluster's images cannot be read. It wraps
+// the cause. Run then takes no token and calls no node. chalkctl continues with the delivery, which
+// reads each node's image and reports what is wrong with it.
 var ErrNoBundle = errors.New("the orchestration bundle of the cluster's images cannot be read")
 
-// Run brings the cluster up as Run does with the bundle of its nodes' images, under a token it
-// takes in store over every node. A partial cluster, one without a secrets store or one whose
-// descriptor declares no bootstrap is not brought up and takes no token; neither is one whose
-// images' bundle cannot be read, for which Run returns ErrNoBundle.
+// Run brings the cluster up with the bundle of its nodes' images, under a token over every node
+// that it takes in store. It does nothing and takes no token for a partial cluster, for one without
+// a secrets store and for one whose descriptor declares no bootstrap. If the images' bundle cannot
+// be read, it returns ErrNoBundle, also without taking a token.
 func (c Cluster) Run(ctx context.Context, store engine.Store) error {
 	s := c.Setup
 	if s.Cluster.Partial() || s.Secrets == nil {
@@ -119,8 +123,8 @@ func (c Cluster) say(format string, args ...any) {
 	}
 }
 
-// deliverMaterials sends the node its materials, cut from the secrets store by the declarations
-// of its image.
+// deliverMaterials cuts the node's materials from the secrets store, by the declarations of its
+// image, and sends them.
 func (c Cluster) deliverMaterials(ctx context.Context, name string) error {
 	s := c.Setup
 	ct, err := s.Cluster.ImageContract(name)
@@ -150,8 +154,8 @@ func (c Cluster) deliverMaterials(ctx context.Context, name string) error {
 	})
 }
 
-// joinEndpoints checks that every port of every address of the cluster's Endpoint documents of
-// the names answers TCP and TLS, and says each that does.
+// joinEndpoints checks the cluster's Endpoint documents with the given names. Every port of every
+// address must answer TCP and TLS. It reports each endpoint that answers.
 func joinEndpoints(ctx context.Context, c *deliver.Cluster, names []string, say func(format string, args ...any)) error {
 	all, err := ClusterEndpoints(c)
 	if err != nil {

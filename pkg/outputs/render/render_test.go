@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// A document's name names a file of the output, so one without a name, or one that would leave
-// the output's directory, is an internal error.
+// A document's name becomes a file name of the output. A missing name, or one that would leave the
+// output's directory, is an internal error.
 func TestDocumentName(t *testing.T) {
 	doc := func(name any) map[string]any { return map[string]any{"metadata": map[string]any{"name": name}} }
 	if got, err := DocumentName("Network", doc("lan")); err != nil || got != "lan" {
@@ -31,7 +31,7 @@ func TestByName(t *testing.T) {
 	}
 }
 
-// A section or key holds one value or a list of them; ItemPath names each.
+// A section or key has one value or a list of them, and ItemPath returns the path of each.
 func TestOneOrMany(t *testing.T) {
 	one, many := "10.0.0.1/24", []any{"10.0.0.1/24", "fd00::1/64"}
 	if got := OneOrMany(one); !reflect.DeepEqual(got, []any{one}) {
@@ -62,7 +62,7 @@ func TestUnitValue(t *testing.T) {
 			t.Errorf("UnitValue(%#v) = %q, %v, want %q", tc.v, got, err, tc.want)
 		}
 	}
-	// A line break would end the key and let the rest set keys of its own.
+	// A line break would end the key and let the rest of the value set other keys.
 	for _, bad := range []any{"a\nb", "a\rb", 1.5, nil, []any{"a"}} {
 		if _, err := UnitValue(bad); err == nil || !IsInternal(err) {
 			t.Errorf("UnitValue(%#v) = %v, want an internal error", bad, err)
@@ -93,7 +93,7 @@ func TestWithin(t *testing.T) {
 	}
 }
 
-// IsInternal tells a guard's error from the refusals of a check that goes on past them.
+// IsInternal distinguishes a guard's error from refusals, after which a check continues.
 func TestIsInternal(t *testing.T) {
 	refusal := refusals.Errorf("Network", "lan", "spec.prefix", "is no prefix")
 	if IsInternal(refusal) || IsInternal(errors.Join(refusal, refusal)) {
@@ -104,8 +104,8 @@ func TestIsInternal(t *testing.T) {
 	}
 }
 
-// MustGet gives the target of a reference the input holds, and names one it lacks as an internal
-// error: chalkd refuses a config whose references do not resolve before it renders.
+// MustGet returns the target of a reference. A missing target is an internal error, because chalkd
+// refuses unresolved references before it renders.
 func TestMustGet(t *testing.T) {
 	tables := map[string]uint32{"tenant": 100}
 	if got, err := MustGet(tables, "VRF", "tenant"); err != nil || got != 100 {

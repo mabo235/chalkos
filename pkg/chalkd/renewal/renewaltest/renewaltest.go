@@ -1,5 +1,5 @@
 // Package renewaltest runs a Renewal in a test's synctest bubble, where the waits between its
-// checks pass in fake time, and hands the test each check.
+// checks pass in fake time. The test can follow each check.
 package renewaltest
 
 import (
@@ -11,9 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 )
 
-// Run runs r until the test ends and returns a function that waits for r's next check and
-// returns the time it checked at, once the check and any renewal it started have ended. The
-// time between two checks is the wait r chose. Call both in a synctest bubble.
+// Run runs r until the test ends. The returned function waits for r's next check and any renewal it
+// started, and returns the time of the check. The time between two checks is the wait r chose. Call
+// both functions in a synctest bubble.
 func Run(t *testing.T, r *renewal.Renewal) (next func() time.Time) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())

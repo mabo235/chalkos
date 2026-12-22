@@ -21,50 +21,57 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// ModelKind is a model file's kind.
+// ModelKind is the kind of a model file.
 const ModelKind = "Model"
 
-// Model is a hypothesis about how a flavor's hooks behave, written once per flavor: the state it
-// keeps for each cluster and node, how hooks answer and change that state, how the state reacts
-// to the nodes' events, and the invariants the state keeps. Its expressions are CEL; a scenario's
-// scripted answers override its hooks for the calls they match.
+// Model is an assumption about how a flavor's hooks behave, written once per flavor. It declares
+// the state of each cluster and node, how hooks answer and change that state, how the state reacts
+// to events, and which invariants must hold. A scenario's scripted answers take precedence for the
+// calls they match.
 //
-// An expression sees cluster, the cluster's state; node, the node a hook runs on or an event is
-// of; target, the node a call is for; args and attempt, the call's; nodes, every node of the
-// cluster; run, the cluster's run under way ({state, kind}); now, the virtual time since the
-// start; and each name of Let. A node is its state and the built-ins name, up, rebooting,
-// faulted, image, staged, config and trial.
+// The expressions are CEL. They can use these variables, and the names in Let:
+//   - cluster: the cluster's state
+//   - node: the node that a hook runs on or that an event is about
+//   - target: the node that a call is about
+//   - args and attempt: those of the call
+//   - nodes: all nodes of the cluster
+//   - run: the cluster's current run, as {state, kind}
+//   - now: the virtual time since the start
+//
+// A node has its state and the built-in fields name, up, rebooting, faulted, image, staged, config
+// and trial.
 type Model struct {
 	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
 	Kind       string `yaml:"kind,omitempty" json:"kind,omitempty"`
 	Flavor     string `yaml:"flavor" json:"flavor"`
-	// State declares the cluster's and each node's state with its defaults; a scenario's clusters
-	// and nodes set other values.
+	// State declares the state of the cluster and of each node, with defaults. A scenario's
+	// clusters and nodes can set other values.
 	State ModelState `yaml:"state,omitempty" json:"state,omitzero"`
-	// Hooks are each hook's rules, tried in order: the first whose When holds answers. A hook
-	// without a rule that holds answers as without a model.
+	// Hooks has the rules of each hook. The first rule whose When is true answers. If there is
+	// none, the hook answers as without a model.
 	Hooks map[string][]HookRule `yaml:"hooks,omitempty" json:"hooks,omitempty"`
-	// Events are the reactions to the nodes' events by kind, as "reboot" or "boot": each whose
-	// When holds sets state, After its delay.
+	// Events has the reactions to the nodes' events, by kind, such as "reboot" or "boot". Every
+	// reaction whose When is true sets state, after its delay After.
 	Events map[string][]Reaction `yaml:"events,omitempty" json:"events,omitempty"`
-	// Let names expressions the others use. One may not use another.
+	// Let defines named expressions for use in the others. They cannot use each other.
 	Let map[string]string `yaml:"let,omitempty" json:"let,omitempty"`
 	// Invariants are checked after every event.
 	Invariants []Invariant `yaml:"invariants,omitempty" json:"invariants,omitempty"`
-	// HoldState is whether the run holds node, as `node.drained`: once every run ended, a node it
-	// holds must be named in a run's record.
+	// HoldState is an expression that is true while a run holds node, such as `node.drained`. Once
+	// every run ended, a node that is still held must be listed in a run's record.
 	HoldState string `yaml:"holdState,omitempty" json:"holdState,omitempty"`
 }
 
-// ModelState is the state a model declares, with its defaults.
+// ModelState is the state that a model declares, with its defaults.
 type ModelState struct {
 	Cluster map[string]any `yaml:"cluster,omitempty" json:"cluster,omitempty"`
 	Node    map[string]any `yaml:"node,omitempty" json:"node,omitempty"`
 }
 
-// HookRule answers a call when When holds, or always without When: Answer, "OK" when empty, in
-// a scripted answer's words, followed by Message's value; Facts gives the facts of a hook that
-// answers facts; Set changes state, by "cluster.<field>", "node.<field>" or "target.<field>".
+// HookRule answers a call if When is true or empty. Answer has the form of a scripted answer, and
+// "OK" is the default. The value of Message is appended to it. Facts gives the facts, for a hook
+// that has them. Set changes state. Its keys are "cluster.<field>", "node.<field>" or
+// "target.<field>".
 type HookRule struct {
 	When    string            `yaml:"when,omitempty" json:"when,omitempty"`
 	Answer  string            `yaml:"answer,omitempty" json:"answer,omitempty"`
@@ -73,23 +80,23 @@ type HookRule struct {
 	Set     map[string]string `yaml:"set,omitempty" json:"set,omitempty"`
 }
 
-// Reaction sets state, by "cluster.<field>" or "node.<field>", After the event when When holds
-// then.
+// Reaction sets state after an event, once After has passed and if When is true at that time. Its
+// keys are "cluster.<field>" or "node.<field>".
 type Reaction struct {
 	After time.Duration     `yaml:"after,omitempty" json:"after,omitempty"`
 	When  string            `yaml:"when,omitempty" json:"when,omitempty"`
 	Set   map[string]string `yaml:"set,omitempty" json:"set,omitempty"`
 }
 
-// Invariant is a property of the state: Always must hold after every event; Sometimes is one an
-// exploration wants to see hold at least once.
+// Invariant is a property of the state. Always must be true after every event. Sometimes must be
+// true at least once in an exploration.
 type Invariant struct {
 	Name      string `yaml:"name" json:"name"`
 	Always    string `yaml:"always,omitempty" json:"always,omitempty"`
 	Sometimes string `yaml:"sometimes,omitempty" json:"sometimes,omitempty"`
 }
 
-// LoadModel reads the model file at path, YAML or JSON, strictly, as Load reads a scenario.
+// LoadModel reads the model file at path, as YAML or JSON. Decoding is strict, as in Load.
 func LoadModel(path string) (*Model, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -105,7 +112,7 @@ func LoadModel(path string) (*Model, error) {
 	return &m, nil
 }
 
-// MustLoadModel is LoadModel that fails t on an error.
+// MustLoadModel is like LoadModel, but fails t on an error.
 func MustLoadModel(t testing.TB, path string) *Model {
 	t.Helper()
 	m, err := LoadModel(path)
@@ -115,21 +122,21 @@ func MustLoadModel(t testing.TB, path string) *Model {
 	return m
 }
 
-// The variables of a model's expressions.
+// The variables that a model's expressions can use.
 var modelVars = []string{"cluster", "node", "target", "args", "attempt", "nodes", "run", "now"}
 
-// compiled is a model with its expressions compiled.
+// compiled is a model with its compiled expressions.
 type compiled struct {
 	m     *Model
 	lets  map[string]cel.Program
 	progs map[string]cel.Program
-	// state is the environment of a state expectation: cluster, nodes and now.
+	// state is the environment for state expectations. It has cluster, nodes and now.
 	state *cel.Env
 }
 
-// compile compiles the model's expressions against the hooks the scenario's bundles have, and
-// gives each error with its field's path; the compiled model is given with the errors too, for
-// the scenario's state expectations to compile against.
+// compile compiles the model's expressions and checks its hooks against those of the scenario's
+// bundles. Each error has the path of its field. The compiled model is returned even with errors,
+// so that the scenario's state expectations can still be checked.
 func (m *Model) compile(hooks map[string]bool, flavor string) (*compiled, error) {
 	var e errs
 	if m.Flavor != flavor {
@@ -180,7 +187,7 @@ func (m *Model) compile(hooks map[string]bool, flavor string) (*compiled, error)
 		c.progs[path] = p
 	}
 	for name, expr := range m.Let {
-		// A let sees the variables, not the other lets.
+		// A let can use the variables, but not the other lets.
 		compile(base, "model.let."+name, expr)
 		c.lets[name] = c.progs["model.let."+name]
 	}
@@ -240,7 +247,7 @@ func (m *Model) compile(hooks map[string]bool, flavor string) (*compiled, error)
 	return c, errors.Join(e...)
 }
 
-// eval evaluates the program of path with vars and the lets.
+// eval evaluates the expression at path with vars and the lets.
 func (c *compiled) eval(path string, vars map[string]any) (ref.Val, error) {
 	for name, p := range c.lets {
 		v, _, err := p.Eval(vars)
@@ -256,7 +263,7 @@ func (c *compiled) eval(path string, vars map[string]any) (ref.Val, error) {
 	return v, nil
 }
 
-// holds evaluates the condition of path, true without one.
+// holds evaluates the condition at path. A missing condition is true.
 func (c *compiled) holds(path string, vars map[string]any) (bool, error) {
 	if _, ok := c.progs[path]; !ok {
 		return true, nil
@@ -272,7 +279,7 @@ func (c *compiled) holds(path string, vars map[string]any) (bool, error) {
 	return bool(b), nil
 }
 
-// native is v as a Go value of JSON's kinds.
+// native converts v to the Go types that JSON decodes to.
 func native(v ref.Val) (any, error) {
 	if v.Type() == types.DurationType {
 		return v.Value(), nil

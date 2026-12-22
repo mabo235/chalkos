@@ -1,8 +1,8 @@
-// Package install turns a node in maintenance mode into an installed node: in place, when the
-// node's image already runs from the boot disk, or from the installer, which first lays out a
-// target disk and writes the node's image's parts to it. Every step can be repeated, so an
-// interrupted install can run again; the node counts as installed once STATE holds the installed
-// marker, written last.
+// Package install turns a node in maintenance mode into an installed node. If the node's image
+// already runs from the boot disk, this happens in place. Otherwise the installer lays out a target
+// disk first and writes the parts of the node's image to it. Every step can be repeated, so an
+// interrupted install can run again. The node counts as installed once STATE has the installed
+// marker, which is written last.
 package install
 
 import (
@@ -26,33 +26,35 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Installer holds the tools and paths an install uses.
+// Installer has the tools and paths for an install.
 type Installer struct {
 	Run  tool.Runner
 	Host storage.Host
 	// Ops mounts the target's file systems and opens its volumes.
 	Ops hostops.Ops
-	// StateDir is where the target's STATE is mounted while installing.
+	// StateDir is the directory where the target's STATE is mounted during the install.
 	StateDir string
-	// BootDisk is udev's link to the disk the running image booted from.
+	// BootDisk is udev's link to the disk from which the running image booted.
 	BootDisk string
-	// BootESP is the installer's own EFI system partition, mounted on demand.
+	// BootESP is the installer's own EFI system partition. It is mounted on demand.
 	BootESP string
-	// Definitions holds the running image's repart definitions of the system region.
+	// Definitions is the directory with the running image's repart definitions of the system
+	// region.
 	Definitions string
-	// WorkDir holds definitions and status while installing.
+	// WorkDir is a directory for definitions and status during the install.
 	WorkDir string
-	// OpenDisk opens a disk for wiping, waiting for its lock a bounded time or until ctx is done.
+	// OpenDisk opens a disk for wiping. It waits for the disk's lock for a limited time or until
+	// ctx ends.
 	OpenDisk func(ctx context.Context, path string) (Disk, error)
-	// Architecture is the machine's, as images name theirs: x86-64 or arm64.
+	// Architecture is the machine's architecture, x86-64 or arm64 as in images.
 	Architecture string
-	// EFIVars is where efivarfs is, whose db and dbx the image's UKI and boot loader are checked
-	// against when Secure Boot is on.
+	// EFIVars is the path of efivarfs. If Secure Boot is on, the image's UKI and boot loader are
+	// checked against the db and dbx there.
 	EFIVars string
-	// OpenPartition opens a partition of the target disk for its store slots.
+	// OpenPartition opens a partition of the target disk, for its store slots.
 	OpenPartition func(p gpt.Partition, write bool) (storeslot.PartitionFile, error)
 	// Change, when set, is called before each change to the target disk, its ESP, STATE and the
-	// firmware's boot entries; its error stops the install there.
+	// firmware's boot entries. If it returns an error, the install stops there.
 	Change func(what string) error
 	Now    func() time.Time
 }
@@ -64,8 +66,8 @@ func (i *Installer) change(what string) error {
 	return i.Change(what)
 }
 
-// ForNode installs the running node in place, on the STATE it booted with, mounted at stateDir,
-// with chalkd's runtime directory runDir to work in.
+// ForNode returns an Installer for an install in place on the running node. It uses the STATE that
+// the node booted with, mounted at stateDir, and works in chalkd's runtime directory runDir.
 func ForNode(stateDir, runDir string) *Installer {
 	run := tool.ExecRunner{}
 	return &Installer{
@@ -84,18 +86,18 @@ func ForNode(stateDir, runDir string) *Installer {
 	}
 }
 
-// ForInstaller installs a node from the installer onto a target disk, whose STATE it mounts in
-// chalkd's runtime directory runDir, where it works too.
+// ForInstaller returns an Installer for an install from the installer onto a target disk. It works
+// in chalkd's runtime directory runDir and also mounts the target's STATE there.
 func ForInstaller(runDir string) *Installer {
 	i := ForNode(filepath.Join(runDir, "target"), runDir)
 	i.BootESP = "/efi"
 	return i
 }
 
-// InPlace installs the node on the disk it booted from. rootHash is the image the node boots once
-// installed, whose config slot the install writes: the running image, or one req.Place places in
-// the inactive slot, which req.ActivateImage makes boot next. The node keeps the disk layout of
-// the image it booted from.
+// InPlace installs the node on the disk it booted from. rootHash is that of the image that the
+// installed node will boot, and the install writes this image's config slot. It is the running
+// image, or one that req.Place writes to the inactive slot and req.ActivateImage makes boot next.
+// The disk layout stays that of the image the node booted from.
 func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) error {
 	boot, err := i.checkInPlace(req, rootHash)
 	if err != nil {
@@ -111,7 +113,7 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 			return fmt.Errorf("parse the identity the image's checker gave: %w", err)
 		}
 		req.Section, req.Config, req.State = id.Storage, checked.Config, checked.State
-		// The placed image's checker may translate the storage otherwise than chalkd did.
+		// The checker of the placed image may translate the storage differently than chalkd.
 		if boot, err = i.checkInPlace(req, rootHash); err != nil {
 			return err
 		}
@@ -120,9 +122,10 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 	if err != nil {
 		return err
 	}
-	// From here on the steps change STATE, VAR, the volumes and the ESP: a client that goes away
-	// must not kill a tool while it writes. One that went away before, as while the image was
-	// pulled and placed, stops the install here; the inactive slot may hold the placed image.
+	// The following steps change STATE, VAR, the volumes and the ESP. A client that disconnects
+	// must not kill a tool while it writes. If the client disconnected earlier, for example while
+	// the image was pulled and placed, the install stops here. The inactive slot may then have the
+	// placed image.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -144,9 +147,9 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 	return i.markInstalled()
 }
 
-// checkInPlace refuses an install in place of req before anything changes: a request that does
-// not validate or names no identity or root hash, a node installed already, and a system disk
-// that is not the one the node booted from, which it returns.
+// checkInPlace checks an install in place before anything changes and returns the disk that the
+// node booted from. It refuses a request that is not valid or has no identity or root hash, a node
+// that is already installed, and a system disk other than the one the node booted from.
 func (i *Installer) checkInPlace(req Request, rootHash []byte) (storage.BlockDisk, error) {
 	if err := req.validate(); err != nil {
 		return storage.BlockDisk{}, err
@@ -177,11 +180,13 @@ func (i *Installer) checkInPlace(req Request, rootHash []byte) (storage.BlockDis
 	return boot, nil
 }
 
-// installOn runs the steps both flows share on disk: STATE, the node's volumes, the fallback key
-// and the config slot of the image of rootHash, with the identity. defs are the image's repart
-// definitions of the system region. The config is checked already: in place by the running
-// image or the checker of the image chalkd placed in the inactive slot, from the installer by the
-// image's checker on slot A's store.
+// installOn runs the steps on disk that both kinds of install share: STATE, the node's volumes, the
+// fallback key, and the config slot with the identity for the image with rootHash. defs are the
+// image's repart definitions of the system region.
+//
+// The config was already checked. In place, this was done by the running image, or by the checker
+// of the image that chalkd placed in the inactive slot. From the installer, it was done by the
+// image's checker from the store in slot A.
 func (i *Installer) installOn(ctx context.Context, disk storage.BlockDisk, defs map[string]string, req Request, rootHash []byte) error {
 	state, err := i.openState(ctx, disk, defs, req.Section.Encryption)
 	if err != nil {
@@ -201,7 +206,8 @@ func (i *Installer) installOn(ctx context.Context, disk storage.BlockDisk, defs 
 	return i.writeIdentity(req, rootHash)
 }
 
-// applyStorage creates the node's volumes on its disks: every disk must take its own.
+// applyStorage creates the node's volumes on its disks. It fails unless every disk accepts its
+// volumes.
 func (i *Installer) applyStorage(ctx context.Context, st *node.Storage, section storage.Section) (storage.Pins, error) {
 	if err := i.change("apply the storage section"); err != nil {
 		return storage.Pins{}, err
@@ -209,8 +215,8 @@ func (i *Installer) applyStorage(ctx context.Context, st *node.Storage, section 
 	return st.ApplyAll(ctx, section)
 }
 
-// enrollFallback adds the fallback keyslot to STATE, at the device state, and to every encrypted
-// volume, unless the node has no fallback.
+// enrollFallback adds the fallback keyslot to STATE, on the device state, and to every encrypted
+// volume. It does nothing if the node has no fallback.
 func (i *Installer) enrollFallback(ctx context.Context, st *node.Storage, disk storage.BlockDisk, req Request, pins storage.Pins, state string) error {
 	if req.Section.Fallback == storage.FallbackNone {
 		return nil
@@ -226,9 +232,9 @@ func (i *Installer) enrollFallback(ctx context.Context, st *node.Storage, disk s
 }
 
 // encryptedDevices lists the LUKS devices that get the fallback keyslot: STATE first, then the
-// encrypted volumes as EncryptedVolumes orders them. A system disk volume is found in the disk's
-// partition table, as udev's boot disk links do not lead to an installer's target and a PARTUUID
-// may also be on a disk the node was installed on before.
+// encrypted volumes in the order of EncryptedVolumes. Volumes on the system disk are looked up in
+// the disk's partition table. udev's boot disk links do not lead to an installer's target, and a
+// disk of an earlier install of the node may have the same PARTUUID.
 func (i *Installer) encryptedDevices(ctx context.Context, disk storage.BlockDisk, section storage.Section, pins storage.Pins, state string) ([]node.EncryptedVolume, error) {
 	table, err := i.readTable(ctx, disk.Device)
 	if err != nil {
@@ -247,7 +253,7 @@ func (i *Installer) encryptedDevices(ctx context.Context, disk storage.BlockDisk
 	return devices, nil
 }
 
-// storage opens and changes the node's volumes on the disk.
+// storage returns the node's storage on the disk, to open and change its volumes.
 func (i *Installer) storage(disk storage.BlockDisk) *node.Storage {
 	return &node.Storage{
 		Run:        i.Run,
@@ -259,7 +265,7 @@ func (i *Installer) storage(disk storage.BlockDisk) *node.Storage {
 	}
 }
 
-// slotWriter writes the target's store slots.
+// slotWriter returns a writer for the target's store slots.
 func (i *Installer) slotWriter(target storage.BlockDisk) *storeslot.Writer {
 	return &storeslot.Writer{Run: i.Run, Disk: target.Device, OpenPartition: i.OpenPartition, Change: i.Change}
 }

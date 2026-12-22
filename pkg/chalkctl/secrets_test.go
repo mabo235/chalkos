@@ -19,13 +19,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
-// only returns the identities given, as the age keys a reader of the secrets file holds.
+// only returns a function that supplies the given age identities to a reader of the secrets file.
 func only(ids ...age.Identity) func() ([]age.Identity, error) {
 	return func() ([]age.Identity, error) { return ids, nil }
 }
 
-// TestSecretsEncryptedToTheRecipientsInside encrypts changed secrets to the recipients the file
-// records, not the public half's, and --recipient replaces them.
+// TestSecretsEncryptedToTheRecipientsInside checks that changed secrets are encrypted to the
+// recipients recorded in the file, not to any in the public half. --recipient replaces them.
 func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()
@@ -47,7 +47,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	if strings.Contains(string(pubData), "recipients") {
 		t.Errorf("lab.pub.json records recipients:\n%s", pubData)
 	}
-	// Anyone who can write lab.pub.json cannot add a recipient of theirs.
+	// Someone who can write lab.pub.json must not be able to add their own recipient.
 	writeFile(t, publicPath, strings.Replace(string(pubData), "{", `{"recipients": ["`+other.Recipient().String()+`"],`, 1))
 
 	ta.stdout.Reset()
@@ -77,7 +77,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 		t.Errorf("the write does not name the recipients: %q", ta.stdout.String())
 	}
 
-	// --recipient replaces the recipients, inside the file too.
+	// --recipient replaces the recipients, including those recorded in the file.
 	f, err = ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{recipients: []string{other.Recipient().String()}})
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	}
 }
 
-// TestSecretsKeepTheirFormat checks that an armored file stays armored and a plaintext one
+// TestSecretsKeepTheirFormat checks that an armored file stays armored and a plaintext file stays
 // plaintext.
 func TestSecretsKeepTheirFormat(t *testing.T) {
 	ta := newTestApp(t)
@@ -125,8 +125,9 @@ func TestSecretsKeepTheirFormat(t *testing.T) {
 	}
 }
 
-// TestChangedSecretsNeedTheirRecipients checks that an encrypted file that records no recipients
-// is not changed, whatever the public half records, and that standard input needs --out.
+// TestChangedSecretsNeedTheirRecipients checks that an encrypted file without recorded recipients
+// is not changed, whatever the public half contains. It also checks that standard input needs
+// --out.
 func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()
@@ -147,8 +148,8 @@ func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	}
 }
 
-// TestPlaintextSecretsEncryptedOnlyOnRequest encrypts a plaintext secrets file only into a new .age
-// file, and never writes a .age file in plaintext.
+// TestPlaintextSecretsEncryptedOnlyOnRequest checks that a plaintext secrets file is encrypted only
+// into a new .age file, and that a .age file is never written in plaintext.
 func TestPlaintextSecretsEncryptedOnlyOnRequest(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()
@@ -184,9 +185,9 @@ func TestPlaintextSecretsEncryptedOnlyOnRequest(t *testing.T) {
 	}
 }
 
-// TestSecretsRefuseAnotherPublicFile checks that the secrets file is not changed in place beside
-// a lab.pub.json of a cluster CA it does not hold, or of another cluster, and is beside one of a
-// cluster CA it accepts.
+// TestSecretsRefuseAnotherPublicFile checks that the secrets file is not changed in place if the
+// lab.pub.json beside it is for another cluster or for a cluster CA the secrets do not contain. A
+// cluster CA that the secrets accept is fine.
 func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(ta.dir, "secrets.json")
@@ -207,8 +208,8 @@ func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 		t.Errorf("--out leaves lab.pub.json alone, yet: %v", err)
 	}
 
-	// After the switch of a cluster CA rotation written with --out, lab.pub.json still holds the
-	// old cluster CA, which the secrets accept.
+	// After the switch of a cluster CA rotation written with --out, lab.pub.json still contains the
+	// old cluster CA. The secrets accept that CA.
 	public, _ := encodePublic(ta.secrets)
 	writeFile(t, publicPath, string(public))
 	rotated := ta.secrets
@@ -228,8 +229,8 @@ func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	}
 }
 
-// openUnlocked is openSecrets with the lock released at once, for tests that open one secrets
-// file several times in turn.
+// openUnlocked calls openSecrets and releases the lock at once, for tests that open one secrets
+// file several times.
 func (ta *testApp) openUnlocked(ctx context.Context, s flavor.SecretsFlags, c changeFlags) (*secretsFile, error) {
 	f, err := ta.openSecrets(ctx, s, c)
 	if err == nil {
@@ -238,8 +239,8 @@ func (ta *testApp) openUnlocked(ctx context.Context, s flavor.SecretsFlags, c ch
 	return f, err
 }
 
-// TestGenSecretsToStandardOutput writes the secrets file to standard output with --out - and its
-// public half to --public-out.
+// TestGenSecretsToStandardOutput checks that --out - writes the secrets file to standard output and
+// its public half to --public-out.
 func TestGenSecretsToStandardOutput(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()
@@ -280,8 +281,8 @@ func TestGenSecretsToStandardOutput(t *testing.T) {
 	}
 }
 
-// TestGenSecretsPublicOut writes the public half to --public-out, readable by everyone, and refuses
-// a missing directory before it writes any secret.
+// TestGenSecretsPublicOut checks that --public-out writes a public half that everyone can read. A
+// missing directory is refused before any secret is written.
 func TestGenSecretsPublicOut(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "out")
@@ -347,8 +348,8 @@ func TestGenSecretsPlaintext(t *testing.T) {
 	}
 }
 
-// TestGenSecretsRefusesLegacyRecipients refuses recipients that are not post-quantum, and writes
-// nothing.
+// TestGenSecretsRefusesLegacyRecipients checks that recipients that are not post-quantum are
+// refused and nothing is written.
 func TestGenSecretsRefusesLegacyRecipients(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "new")
@@ -381,7 +382,7 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 		t.Fatalf("lab.age = %.20q, %v", encrypted, err)
 	}
 
-	// The encrypted file, decrypted with the default identity.
+	// Read the encrypted file with the default identity.
 	fleetPath := writeFleet(t, out)
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "lab.age"), "--file", fleetPath}); err != nil {
@@ -393,7 +394,7 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 		t.Errorf("recovery key = %q, want %q", got, want)
 	}
 
-	// The same file from standard input, as a secret manager would supply it.
+	// Read the same file from standard input, as a secret manager would supply it.
 	ta.stdout.Reset()
 	ta.stdin = bytes.NewReader(encrypted)
 	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", "-", "--file", fleetPath}); err != nil {
@@ -452,8 +453,8 @@ func TestDefaultIdentitiesSkipUnreadable(t *testing.T) {
 	}
 }
 
-// TestDirectorySyncedAfterWrites syncs a new secrets file's directory, and a failing sync after an
-// in-place write is a warning.
+// TestDirectorySyncedAfterWrites checks that the directory of a new secrets file is synced. If the
+// sync after an in-place write fails, the command only warns.
 func TestDirectorySyncedAfterWrites(t *testing.T) {
 	ta := newTestApp(t)
 	var synced []string
@@ -502,7 +503,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 	}
 }
 
-// A command that opens the secrets file from standard input and then loads it reads the same
+// If a command opens the secrets file from standard input and later loads it, it gets the same
 // secrets both times.
 func TestOpenThenLoadSecretsFromStdin(t *testing.T) {
 	ta := newTestApp(t)
@@ -526,8 +527,8 @@ func TestOpenThenLoadSecretsFromStdin(t *testing.T) {
 	}
 }
 
-// TestVersion4IsRefused refuses a secrets file of version 4 by its name and version, whichever
-// command reads it, says what to do, and converts nothing.
+// TestVersion4IsRefused checks that every command refuses a version 4 secrets file. The error gives
+// the file's name and version and says what to do. The file is not converted.
 func TestVersion4IsRefused(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(t.TempDir(), "secrets.json")
@@ -541,8 +542,8 @@ func TestVersion4IsRefused(t *testing.T) {
 	}
 }
 
-// gen secrets --cluster writes the cluster's file and its public half, named after it, and says
-// which cluster CA it made.
+// gen secrets --cluster writes the cluster's secrets file and its public half, both named after the
+// cluster. It prints which cluster CA it created.
 func TestGenSecretsWritesTheClustersFile(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -573,8 +574,8 @@ func TestGenSecretsWritesTheClustersFile(t *testing.T) {
 	}
 }
 
-// gen secrets takes the flavor of the Cluster the cluster files hold, none for the test's lab, and
-// refuses another --flavor.
+// gen secrets uses the flavor of the Cluster in the cluster files and refuses a different --flavor.
+// The test's lab has no flavor.
 func TestGenSecretsTakesTheClustersFlavor(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -591,7 +592,7 @@ func TestGenSecretsTakesTheClustersFlavor(t *testing.T) {
 	}
 }
 
-// A secrets file of another cluster is refused for the Cluster that the command runs on.
+// A secrets file is refused if it belongs to a different cluster from the one the command runs on.
 func TestSecretsOfAnotherClusterAreRefused(t *testing.T) {
 	ta := newTestApp(t)
 	other := secretstest.Cluster(t, "other", time.Now())

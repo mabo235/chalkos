@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// The plan hook's arguments and facts, as a flavor's hook program declares them.
+// These are the plan hook's arguments and facts, as a flavor's hook program declares them.
 type (
 	planArgs struct {
 		Nodes          map[string]any    `json:"nodes"`
@@ -31,7 +31,7 @@ type (
 	}
 )
 
-// stagesHooks is acmedb's hook table with its plan hook.
+// stagesHooks returns acmedb's hook table with its plan hook.
 func stagesHooks(t *testing.T) []byte {
 	return simnode.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
@@ -40,15 +40,15 @@ func stagesHooks(t *testing.T) []byte {
 	)
 }
 
-// stagesDescriptor is stagesDescriptorWith of no more fields, with the holdNote.
+// stagesDescriptor returns stagesDescriptorWith without other fields than the holdNote.
 func stagesDescriptor(t *testing.T, holdNote string) []byte {
 	t.Helper()
 	return stagesDescriptorWith(t, `"holdNote": "`+holdNote+`"`)
 }
 
-// stagesDescriptorWith is acmedb's descriptor with a plan hook and the fields given, whose
-// coordinators are the nodes called cp…, one at a time first, and which uncordons a node once it
-// booted.
+// stagesDescriptorWith returns acmedb's descriptor with a plan hook and the given fields. Its
+// coordinators are the nodes called cp…, which go first, one at a time. It uncordons a node once
+// it has booted.
 func stagesDescriptorWith(t *testing.T, fields string) []byte {
 	t.Helper()
 	d := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"},
@@ -66,7 +66,7 @@ func stagesDescriptorWith(t *testing.T, fields string) []byte {
 	return []byte(d)
 }
 
-// stagesNode is a node running the image of the root hash with the descriptor.
+// stagesNode returns a node that runs the image with this root hash and descriptor.
 func stagesNode(t *testing.T, name string, r byte, descriptor []byte) *simnode.Node {
 	return &simnode.Node{
 		Name: name, Running: root(r), Version: "v1", Orchestration: descriptor, Hooks: stagesHooks(t),
@@ -74,8 +74,8 @@ func stagesNode(t *testing.T, name string, r byte, descriptor []byte) *simnode.N
 	}
 }
 
-// stagesLab is a cluster of the nodes whose plan hooks answer the stages, given as JSON, and an
-// upgrade of every node to the image t of the root hash 9 with the descriptor.
+// stagesLab returns a cluster of the nodes and an upgrade of every node to the image t, which has
+// the root hash 9 and the descriptor. The nodes' plan hooks answer the stages, given as JSON.
 func stagesLab(t *testing.T, descriptor []byte, stages string, nodes ...*simnode.Node) (*simnode.Cluster, *Engine, *lines, Request) {
 	t.Helper()
 	img := simnode.Image{ImageName: "t", Root: root(9), Orchestration: descriptor, Hooks: stagesHooks(t)}
@@ -87,7 +87,7 @@ func stagesLab(t *testing.T, descriptor []byte, stages string, nodes ...*simnode
 	return c, e, out, acmeUpgrade(c, img)
 }
 
-// setPlan has the node's plan hook answer the stages, given as JSON.
+// setPlan makes the node's plan hook answer the stages, given as JSON.
 func setPlan(t *testing.T, n *simnode.Node, stages string) {
 	t.Helper()
 	var facts map[string]any
@@ -103,12 +103,16 @@ const (
 	workersStage = `{"name": "workers", "select": "!role.coordinator", "image": "desired"}`
 )
 
-// A cluster mid-upgrade plans with the descriptor of its target image: two nodes run image a, two
-// image b, and cp3 the target t already. The plan hook of t runs on cp3, the first coordinator
-// that runs t, from its running image, once; it is given every node's running and desired config
-// and image facts and its facts hook's answer, which the older images give under the hook's name.
-// Its two stages take the coordinators, one at a time, then the workers; cp3 runs t already and is
-// not rebooted.
+// TestStagesOfAClusterMidUpgrade proves that a cluster in the middle of an upgrade plans with the
+// descriptor of its target image. Two nodes run image a, two run image b, and cp3 already runs the
+// target t.
+//
+// The plan hook of t runs once, from the running image of cp3, the first coordinator that runs t.
+// It gets every node's running and desired config and image facts, and the answer of its facts
+// hook. The older images give that answer under the hook's name.
+//
+// The two stages take the coordinators, one at a time, and then the workers. cp3 already runs t and
+// is not rebooted.
 func TestStagesOfAClusterMidUpgrade(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		a, b, target := stagesDescriptor(t, "a"), stagesDescriptor(t, "b"), stagesDescriptor(t, "t")
@@ -166,8 +170,9 @@ func TestStagesOfAClusterMidUpgrade(t *testing.T) {
 	})
 }
 
-// Without a coordinator that runs the target image, the engine stages it on the first coordinator
-// the run takes and plans there from the staged image.
+// TestPlanFromTheStagedImage covers a cluster without a coordinator that runs the target image. The
+// engine stages the image on the first coordinator of the run and plans there from the staged
+// image.
 func TestPlanFromTheStagedImage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d, old := stagesDescriptor(t, "t"), stagesDescriptor(t, "a")
@@ -192,7 +197,8 @@ func TestPlanFromTheStagedImage(t *testing.T) {
 	})
 }
 
-// A stage whose requires does not hold when it starts fails the run before its first node.
+// TestStageRequiresFails proves that a stage whose requires does not hold when it starts fails the
+// run before its first node.
 func TestStageRequiresFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -212,8 +218,9 @@ func TestStageRequiresFails(t *testing.T) {
 	})
 }
 
-// A stage whose done holds before it starts is skipped, and its nodes go through the rest stage. A
-// stage whose nodes run what it gives runs all the same, and leaves them as they are.
+// TestStagesSkipped proves that a stage whose done holds before it starts is skipped, and that its
+// nodes go through the rest stage. A stage whose nodes already run what it gives is not skipped,
+// but does not change them.
 func TestStagesSkipped(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -246,7 +253,7 @@ func TestStagesSkipped(t *testing.T) {
 	})
 }
 
-// The nodes no stage selects go through the rest stage.
+// TestRestStage proves that nodes that no stage selects go through the rest stage.
 func TestRestStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -264,7 +271,8 @@ func TestRestStage(t *testing.T) {
 	})
 }
 
-// A plan hook's DENIED refuses the run with its reason and message, before any node changes.
+// TestPlanDenied proves that a plan hook's DENIED refuses the run with its reason and message,
+// before any node changes.
 func TestPlanDenied(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -287,8 +295,9 @@ func TestPlanDenied(t *testing.T) {
 	})
 }
 
-// A stage the engine cannot deliver fails the run with the stage's name: an image in a delivery,
-// patches with an image, and config alone in an upgrade that withholds config.
+// TestStagesRefused proves that a stage that the engine cannot deliver fails the run with the
+// stage's name. Such stages are an image in a delivery, patches with an image, and only config in
+// an upgrade that withholds config.
 func TestStagesRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, stage string
@@ -329,8 +338,8 @@ func TestStagesRefused(t *testing.T) {
 	}
 }
 
-// stageFront is a front end whose config is v2, or for a node a stage gives patches, a version of
-// the patches; it keeps the versions it delivered, as "cp1=v2".
+// stageFront is a front end whose config is v2, or a version made from the patches for a node that
+// a stage gives patches. It records the versions it delivered, for example "cp1=v2".
 type stageFront struct {
 	testFrontEnd
 	e         *Engine
@@ -360,12 +369,13 @@ func (f *stageFront) versions() []string {
 	return slices.Clone(f.delivered)
 }
 
-// patchStage gives every node a patch of its Database's size, on the image it runs.
+// patchStage gives every node a patch of its Database's size and keeps the image it runs.
 const patchStage = `{"name": "config", "select": "true", "image": "running",
 	"config": {"patches": [{"kind": "Database", "name": "main", "patch": {"spec": {"size": 9}}}]}}`
 
-// An upgrade's plan gives config alone first, merge patches on the running documents, coordinators
-// on trial one at a time, and then the image; each node's delivery class is recorded.
+// TestUpgradeWithAConfigStage covers an upgrade whose plan gives only config first, as merge
+// patches on the running documents, and then the image. The coordinators get the config on trial,
+// one at a time. The record has how each node was changed.
 func TestUpgradeWithAConfigStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -400,8 +410,9 @@ func TestUpgradeWithAConfigStage(t *testing.T) {
 	})
 }
 
-// The descriptor's constraints are checked before each stage against what it leaves: a patch that
-// breaks one refuses the stage before it delivers anything.
+// TestStageConstraints proves that the descriptor's constraints are checked before each stage
+// against the cluster after it. A patch that breaks one refuses the stage before anything is
+// delivered.
 func TestStageConstraints(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
@@ -423,8 +434,8 @@ func TestStageConstraints(t *testing.T) {
 	})
 }
 
-// A resume goes on with the first stage the run did not finish: the config stage it finished does
-// not deliver again.
+// TestResumeAfterAConfigStage proves that a resume continues with the first stage that the run did
+// not finish. The finished config stage does not deliver again.
 func TestResumeAfterAConfigStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -463,7 +474,8 @@ func TestResumeAfterAConfigStage(t *testing.T) {
 	})
 }
 
-// A delivery's plan may give patches first, and the desired config after.
+// TestDeliveryWithPatches proves that a delivery's plan may give patches first and the desired
+// config afterwards.
 func TestDeliveryWithPatches(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -486,7 +498,8 @@ func TestDeliveryWithPatches(t *testing.T) {
 	})
 }
 
-// A delivery plans from the running image of the first coordinator, and delivers by its stages.
+// TestDeliveryStages proves that a delivery plans from the running image of the first coordinator
+// and follows the planned stages.
 func TestDeliveryStages(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -517,9 +530,9 @@ func TestDeliveryStages(t *testing.T) {
 	})
 }
 
-// A resume asks the plan hook again and continues with the stages the run did not finish, also a
-// stage whose nodes run the image already but one is still held; a plan whose stages no longer
-// lead with the run's is refused.
+// TestResumeReplans proves that a resume asks the plan hook again and continues with the stages
+// that the run did not finish. This includes a stage whose nodes all run the image but one of which
+// is still held. A plan that no longer starts with the run's stages is refused.
 func TestResumeReplans(t *testing.T) {
 	for _, tc := range []struct {
 		name, stages, err string
@@ -574,8 +587,8 @@ func TestResumeReplans(t *testing.T) {
 				if got := reboots(c); !slices.Equal(got, []string{"cp1", "w1"}) {
 					t.Errorf("reboots %q", got)
 				}
-				// cp1 runs the image, held: its stage, all of whose nodes run the image, runs
-				// all the same and releases it.
+				// cp1 runs the image but is still held. Its stage still runs and releases it,
+				// although all its nodes run the image.
 				if got := callsOf(c, "uncordon"); len(got) != 2 || !strings.HasPrefix(got[0], "uncordon on cp1 ") {
 					t.Errorf("uncordon calls %q", got)
 				}
@@ -584,8 +597,8 @@ func TestResumeReplans(t *testing.T) {
 	}
 }
 
-// An upgrade below the admin role plans too: the plan hook gets the cluster's desired documents
-// and each node's running config version, and no node's config is read.
+// TestPlanBelowAdmin proves that an upgrade below the admin role can plan too. The plan hook gets
+// the cluster's desired documents and each node's running config version. No node's config is read.
 func TestPlanBelowAdmin(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -609,8 +622,8 @@ func TestPlanBelowAdmin(t *testing.T) {
 	})
 }
 
-// A resume whose plan changed is refused before the record changes: each node keeps where the
-// resumed run left it.
+// TestRefusedReplanKeepsTheNodes proves that a resume with a changed plan is refused before the
+// record changes. Each node keeps the state in which the resumed run left it.
 func TestRefusedReplanKeepsTheNodes(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -646,7 +659,7 @@ func TestRefusedReplanKeepsTheNodes(t *testing.T) {
 		if nr := resumedNode(rec, "cp1"); nr == nil || nr.State != was.State || nr.Step != was.Step || nr.Held != was.Held {
 			t.Errorf("cp1 after the refused resume %+v, was %+v", nr, was)
 		}
-		// The refused resume keeps the run's stages, so the next resume compares with them too.
+		// The refused resume keeps the run's stages, so the next resume is compared with them too.
 		if got := stageNames(rec.Plan); got != "coordinators, workers" {
 			t.Errorf("stages after the refused resume: %s", got)
 		}
@@ -659,8 +672,8 @@ func TestRefusedReplanKeepsTheNodes(t *testing.T) {
 	})
 }
 
-// A stage's requires reads the cluster as the stage starts, also the first stage's: a fact that
-// changed after the plan read it counts.
+// TestFirstStageReadsTheClusterAgain proves that a stage's requires uses the cluster's state when
+// the stage starts, even for the first stage. A fact that changed after the plan read it counts.
 func TestFirstStageReadsTheClusterAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -684,8 +697,8 @@ func TestFirstStageReadsTheClusterAgain(t *testing.T) {
 	})
 }
 
-// A stage with rules does not read what a node reported before: a node of the flavor the run
-// read and cannot read as the stage starts fails it.
+// TestStageFailsOnAnUnreadNode proves that a stage with rules does not use old data. It fails if a
+// node of the flavor was read before but cannot be read when the stage starts.
 func TestStageFailsOnAnUnreadNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -709,7 +722,8 @@ func TestStageFailsOnAnUnreadNode(t *testing.T) {
 	})
 }
 
-// A stage rule that gives no bool is refused before the first stage starts.
+// TestStageRuleOfAnotherType proves that a stage rule that does not return a bool is refused before
+// the first stage starts.
 func TestStageRuleOfAnotherType(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -725,8 +739,9 @@ func TestStageRuleOfAnotherType(t *testing.T) {
 	})
 }
 
-// A node a resumed run left held, in a stage its done now skips, keeps its record in the rest
-// stage: the resume releases it from the hold it is in.
+// TestDoneStageKeepsAHeldNode covers a held node of a resumed run whose stage is now skipped
+// because it is done. The node keeps its record in the rest stage, and the resume releases it from
+// that hold.
 func TestDoneStageKeepsAHeldNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -771,8 +786,8 @@ func TestDoneStageKeepsAHeldNode(t *testing.T) {
 	})
 }
 
-// A resume looks again at a stage its run skipped because its done held: the nodes that stage
-// moved to the rest stage are upgraded after the resume too.
+// TestResumeAfterADoneStage proves that a resume checks a stage again that was skipped because it
+// was done. The nodes that the stage moved to the rest stage are still upgraded after the resume.
 func TestResumeAfterADoneStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -802,9 +817,9 @@ func TestResumeAfterADoneStage(t *testing.T) {
 	})
 }
 
-// A node in several stages goes first in each as that stage's order makes it: cp1 gets the
-// patches on trial, and the desired config, which a stage without its order of one gives, for
-// good.
+// TestFirstNodesByStage proves that for a node in several stages, each stage's own order decides
+// whether it goes first. cp1 gets the patches on trial. The stage without its own order gives it
+// the desired config for good.
 func TestFirstNodesByStage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
@@ -827,8 +842,9 @@ func TestFirstNodesByStage(t *testing.T) {
 	})
 }
 
-// A stage's constraints see the config the run gives: an upgrade that withholds config leaves each
-// node its running documents, which a constraint on the desired ones does not refuse.
+// TestStageConstraintsOfWithheldConfig proves that a stage's constraints check the config that
+// nodes have after it. An upgrade that withholds config does not change the running documents, so a
+// constraint that the desired ones would break does not refuse it.
 func TestStageConstraintsOfWithheldConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptorWith(t, `"constraints": [{"name": "small", "rule": "cluster.nodes.all(n, n.config.documents.size() > 0 && n.after.config.documents.all(x, x.kind != 'Database' || x.spec.size < 5))", "message": "'the Database grows past 4'"}]`)
@@ -845,8 +861,8 @@ func TestStageConstraintsOfWithheldConfig(t *testing.T) {
 	})
 }
 
-// The plan hook is given the run's flags: the descriptor's, at the values --set gives them and
-// otherwise their defaults, typed.
+// TestPlanGetsTheRunsFlags proves that the plan hook gets the descriptor's flags as typed values,
+// from --set or else their defaults.
 func TestPlanGetsTheRunsFlags(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		target := stagesDescriptorWith(t, `"holdNote": "t", "flags": {

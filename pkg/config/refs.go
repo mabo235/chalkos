@@ -9,38 +9,39 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// ID names a document: no two documents of a set share one.
+// ID identifies a document. It is unique within a set.
 type ID struct {
 	APIVersion, Kind, Name string
 }
 
-// String is the ID as references are reported: Kind/name.
+// String returns the ID in the form used to report references: Kind/name.
 func (id ID) String() string { return id.Kind + "/" + id.Name }
 
-// ID is the document's ID.
+// ID returns the document's ID.
 func (d Document) ID() ID { return ID{APIVersion: d.APIVersion, Kind: d.Kind, Name: d.Name} }
 
-// Ref is a reference of a document to another: a field its kind's schema marks with
-// x-chalkos-ref, as the converter marks a chalkosLib.types.ref, secretRef or endpointRef field.
+// Ref is a reference from one document to another. It comes from a field that the schema marks with
+// x-chalkos-ref. The converter adds that mark to chalkosLib.types.ref, secretRef and endpointRef
+// fields.
 type Ref struct {
 	// Path is the field's path below the document, such as spec.rules[2].to.vrf.
 	Path string
-	// Target is the document the field names.
+	// Target is the referenced document.
 	Target ID
-	// Key is the key of the Secret a key reference names; empty for a reference to a document.
+	// Key is the Secret's key in a key reference; empty for a reference to a document.
 	Key string
-	// Port is the port of the Endpoint an endpointRef names; empty when it names none.
+	// Port is the Endpoint's port in an endpointRef; empty if it has none.
 	Port string
 }
 
-// Secret is the key reference r is, and whether it is one.
+// Secret returns r as a key reference, and whether it is one.
 func (r Ref) Secret() (SecretRef, bool) {
 	return SecretRef{Name: r.Target.Name, Key: r.Key}, r.Key != ""
 }
 
-// Refs returns the references of d that its kind's schema marks, in field-name and list-index
-// order; none without a schema for the kind. A field holding a name its reference reserves, such
-// as the VRF default, references nothing.
+// Refs returns the references of d that its kind's schema marks, ordered by field name and list
+// index. It returns none if the kind has no schema. A field with a reserved name, such as the VRF
+// default, is not a reference.
 func Refs(d Document, schemas *schema.Schemas) []Ref {
 	var refs []Ref
 	walk(d, schemas, func(n schema.Node) bool {
@@ -50,7 +51,7 @@ func Refs(d Document, schemas *schema.Schemas) []Ref {
 		}
 		target := ID{APIVersion: m.APIVersion, Kind: m.Kind}
 		if m.Key {
-			// A key reference is {secretRef: {name, key}}.
+			// A key reference has the form {secretRef: {name, key}}.
 			obj, _ := n.Value.(map[string]any)
 			ref, _ := obj["secretRef"].(map[string]any)
 			name, okName := ref["name"].(string)
@@ -62,7 +63,7 @@ func Refs(d Document, schemas *schema.Schemas) []Ref {
 			return false
 		}
 		if m.Port {
-			// An endpointRef is {name, port}, port optional.
+			// An endpointRef has the form {name, port}. port is optional.
 			obj, _ := n.Value.(map[string]any)
 			if name, ok := obj["name"].(string); ok {
 				target.Name = name
@@ -80,11 +81,10 @@ func Refs(d Document, schemas *schema.Schemas) []Ref {
 	return refs
 }
 
-// checkRefs returns the references of each of docs by document ID, and refuses, all at once,
-// those that do not resolve, an endpointRef's port among them, or whose key cannot become a
-// credential file of its own, which the
-// node writes for each unit that reads it. The lines follow the order of docs and of each
-// document's references.
+// checkRefs returns the references of each document by document ID. It refuses references that do
+// not resolve, including the port of an endpointRef. It also refuses a key that cannot become its
+// own credential file, which the node writes for each unit that reads it. All problems are reported
+// together, in the order of docs and of each document's references.
 func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
 	have := map[ID]bool{}
 	for _, d := range docs {
@@ -123,7 +123,7 @@ func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
 				lines = append(lines, at+err.Error())
 				continue
 			}
-			// Secret a.b with key c and Secret a with key b.c share the file a.b.c.
+			// Secret a.b with key c and Secret a with key b.c would share the file a.b.c.
 			name := CredentialFile(ref)
 			if other, ok := files[name]; ok && other != ref {
 				lines = append(lines, fmt.Sprintf("%skey %q of Secret %q and key %q of Secret %q would both be the credential file %s; rename one", at, ref.Key, ref.Name, other.Key, other.Name, name))
@@ -138,8 +138,7 @@ func checkRefs(docs Documents, s *schema.Schemas) (map[ID][]Ref, error) {
 	return out, nil
 }
 
-// checkPort returns why the Endpoint the reference r names lacks the port it names; "" when it has
-// it.
+// checkPort returns why the port in r is missing from its Endpoint, or "" if the port exists.
 func checkPort(docs Documents, r Ref) string {
 	e, err := docs.Endpoint(r.Target.Name)
 	if err != nil {

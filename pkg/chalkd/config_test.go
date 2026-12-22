@@ -37,7 +37,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// baseConfig is a node of the test server's image, with a Demo whose token is a secret.
+// baseConfig is the config of a node with the test server's image. Its Demo has a secret token.
 const baseConfig = `
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
@@ -55,7 +55,7 @@ metadata: {name: demo}
 spec: {data: {token: s3cret}}
 `
 
-// hostConfig is a Host document of the name and hostname.
+// hostConfig returns a Host document with the given name and hostname.
 func hostConfig(name, hostname string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: " + name + "}\nspec: {hostname: " + hostname + "}\n"
 }
@@ -67,8 +67,8 @@ metadata: {name: time}
 spec: {servers: [{host: ntp.lan}]}
 `
 
-// schemaFixtures hold the schemas of the built-in kinds, of a networkd Network and of the Demo
-// extension kind, whose token is a secretRef.
+// schemaFixtures are the schemas of the built-in kinds, a networkd Network and the Demo extension
+// kind, whose token is a secretRef.
 var schemaFixtures = []string{
 	schematest.Builtin,
 	schematest.Networkd,
@@ -112,10 +112,10 @@ func hashOf(t *testing.T, text string) string {
 	return h
 }
 
-// configServer is a normal-mode server of node n1, as its node certificate names it, that runs
-// baseConfig: STATE holds the set, the identity it translates to and that identity's storage
-// section, pinned. The image has the built-in effects, and demo.service, granted the Demo kind,
-// which restarts when the output demo, the Demo documents, changes.
+// configServer returns a normal-mode server of node n1 that runs baseConfig. STATE has the config
+// set, its identity and that identity's pinned storage section. The image has the built-in effects.
+// demo.service is granted the Demo kind and restarts when the output demo, the Demo documents,
+// changes.
 func configServer(t *testing.T) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := newTestServer(t, normal, vda, vdb)
@@ -147,7 +147,7 @@ func configServer(t *testing.T) (*Server, *tooltest.Runner) {
 	if err := slot.Write(slotOf(t, s), c); err != nil {
 		t.Fatal(err)
 	}
-	// As at boot: the outputs, networkd's and chrony's among them, are in place.
+	// As at boot, the outputs are in place, including those of networkd and chrony.
 	if err := s.Loader.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +220,8 @@ func TestApplyConfig(t *testing.T) {
 	}
 }
 
-// An effect on a kind fires when a document of the kind changes, or a Secret one of them
-// references, and not when another kind changes.
+// An effect on a kind fires when a document of that kind changes, or a Secret such a document
+// references. It does not fire when another kind changes.
 func TestApplyConfigTakesEffectsOnKinds(t *testing.T) {
 	for name, tc := range map[string]struct {
 		next string
@@ -245,9 +245,9 @@ func TestApplyConfigTakesEffectsOnKinds(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRetriesEffectsOnKinds: a delivery that renames a Demo, whose kind effect is due,
-// and fails part way leaves the baseline, so a retry of the same config still restarts the kind
-// effect's unit, and the same config again, once it is applied whole, finds nothing changed.
+// TestApplyConfigRetriesEffectsOnKinds renames a Demo in a delivery that fails part way, so the
+// kind's effect stays due. A retry of the same config still restarts the effect's unit. Once the
+// config is applied completely, delivering it again changes nothing.
 func TestApplyConfigRetriesEffectsOnKinds(t *testing.T) {
 	s, r := configServer(t)
 	writeEffects(t, s, `{"demo-kind": {"kinds": ["Demo"], "restart": ["kind.service"]}}`)
@@ -277,14 +277,14 @@ func TestApplyConfigRetriesEffectsOnKinds(t *testing.T) {
 	}
 }
 
-// lateHookEffects restart demo.service when the demo output changes, and run hook after the
-// restarts' states are read, so a hook that fails ends a delivery that restarted demo.service.
+// lateHookEffects restart demo.service when the demo output changes, and then run hook. If hook
+// fails, the delivery fails after it has restarted demo.service.
 const lateHookEffects = `{"demo": {"outputs": ["demo"], "restart": ["demo.service"]}, "late": {"outputs": ["demo"], "run": ["hook"]}}`
 
-// TestApplyConfigUndoesAFailedDelivery: a delivery that fails after it restarted demo.service on
-// its config leaves demo.service running that config. The delivery of the config from before it,
-// which the baseline holds, restarts demo.service again, and so does one after a delivery that
-// failed before it wrote the slot, whose outputs were rendered.
+// TestApplyConfigUndoesAFailedDelivery fails a delivery after it restarted demo.service, which then
+// runs the failed delivery's config. Delivering the previous config must restart demo.service
+// again. The same must happen after a delivery that rendered its outputs but failed before it wrote
+// the slot.
 func TestApplyConfigUndoesAFailedDelivery(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, lateHookEffects)
@@ -314,10 +314,9 @@ func TestApplyConfigUndoesAFailedDelivery(t *testing.T) {
 	}
 }
 
-// TestApplyConfigUndoesADeliveryThatStoppedPartWay: a delivery that stops while it restarts
-// demo.service on its config, as a crash or a panic stops it, returns no error to record. The
-// baseline holds it from before its first change, so the delivery of the config from before it
-// restarts demo.service again.
+// TestApplyConfigUndoesADeliveryThatStoppedPartWay stops a delivery while it restarts demo.service,
+// as a crash or panic would. No error is recorded, but the baseline has the attempt from before its
+// first change. Delivering the previous config must restart demo.service again.
 func TestApplyConfigUndoesADeliveryThatStoppedPartWay(t *testing.T) {
 	s, r := configServer(t)
 	stopped := false
@@ -343,10 +342,9 @@ func TestApplyConfigUndoesADeliveryThatStoppedPartWay(t *testing.T) {
 	}
 }
 
-// TestApplyConfigUndoesAFailedDeliveryOnItsFacts: a delivery that fails after it restarted
-// namer.service on the host name it wrote, which a rule reads as a fact alone, leaves
-// namer.service running that host name. The delivery of the config from before it compares the
-// facts with that delivery's as well, and restarts namer.service again.
+// TestApplyConfigUndoesAFailedDeliveryOnItsFacts fails a delivery that changed the host name and
+// restarted namer.service, whose rule reads only that fact. namer.service then runs with the new
+// name. Delivering the previous config must compare the facts too, and restart namer.service again.
 func TestApplyConfigUndoesAFailedDeliveryOnItsFacts(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.FactsFile, `{"node": {"file": "`+filepath.Join(s.Loader.RunDir, "node.json")+`", "fields": ["hostname"]}}`)
@@ -377,8 +375,7 @@ func TestApplyConfigUndoesAFailedDeliveryOnItsFacts(t *testing.T) {
 	}
 }
 
-// factSequence answers every command fact with the first of its values, which it drops while
-// others follow.
+// factSequence answers each command fact with the next of its values, and repeats the last one.
 type factSequence struct{ values []string }
 
 func (f *factSequence) Run(context.Context, facts.Command, []byte, int, io.Writer) ([]byte, error) {
@@ -389,10 +386,9 @@ func (f *factSequence) Run(context.Context, facts.Command, []byte, int, io.Write
 	return []byte(v), nil
 }
 
-// TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig: a delivery that keeps the config, as a
-// share's does, can change a fact alone. One that fails after it restarted namer.service on the
-// fact it changed leaves namer.service running that fact. The next delivery, which finds the fact
-// as it was, restarts namer.service again.
+// TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig fails a delivery that keeps the config and
+// changes only a fact, as a share does. namer.service was restarted and runs with the changed fact.
+// The next delivery finds the original fact again and must restart namer.service.
 func TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig(t *testing.T) {
 	s, r := configServer(t)
 	lock := &factSequence{values: []string{`"a"`, `"b"`}}
@@ -417,9 +413,9 @@ func TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig(t *testing.T) {
 	}
 }
 
-// TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot: a delivery that fails before it
-// writes the slot takes no effect; the baseline keeps its effect due, and the next delivery, of
-// the config from before, takes it.
+// TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot fails a delivery before it writes
+// the slot, so it takes no effect. The baseline keeps the effect due, and the next delivery takes
+// it, even though it delivers the previous config.
 func TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -427,7 +423,7 @@ func TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot(t *testing.T) 
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "run": ["reload-demo"]}}`)
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new slot directory.
+	// No new slot can be created in a read-only directory.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -450,10 +446,10 @@ func TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot(t *testing.T) 
 	}
 }
 
-// TestApplyConfigComparesKindsWithTheBaselineOnAKeptDelivery: a delivery without config checks no
-// document against schemas, so it compares a kind's hash, here and in the baseline an earlier
-// failed delivery left, with the running image's own schemas; without them a Secret a kind's
-// documents reference would make the kind look changed, and its effect would wrongly fire.
+// TestApplyConfigComparesKindsWithTheBaselineOnAKeptDelivery covers a delivery without config,
+// which checks no document against schemas. It must still hash the kinds with the running image's
+// schemas, both now and in the baseline of a failed delivery. Otherwise a referenced Secret would
+// make a kind look changed and wrongly fire its effect.
 func TestApplyConfigComparesKindsWithTheBaselineOnAKeptDelivery(t *testing.T) {
 	s, r := configServer(t)
 	writeEffects(t, s, `{"demo-kind": {"kinds": ["Demo"], "restart": ["kind.service"]}}`)
@@ -475,9 +471,9 @@ func TestApplyConfigComparesKindsWithTheBaselineOnAKeptDelivery(t *testing.T) {
 	}
 }
 
-// TestApplyConfigTakesTheNodesNameFromItsCertificate translates the config, whose documents name
-// no node, for the node its node certificate names, names that node in a refusal, and translates
-// no config on a node without a node certificate.
+// TestApplyConfigTakesTheNodesNameFromItsCertificate checks that the config is translated for the
+// node in the node certificate, as the documents do not name one. A refusal mentions that name. A
+// node without a certificate translates no config.
 func TestApplyConfigTakesTheNodesNameFromItsCertificate(t *testing.T) {
 	s, _ := configServer(t)
 	doc := baseConfig
@@ -515,9 +511,9 @@ func TestApplyConfigRefusesAnInvalidSet(t *testing.T) {
 	}
 }
 
-// TestApplyConfigFailingRestartNamesTheUnits: the error names the units still to restart, for an
-// operator who does not deliver the config again: every unit of the systemctl call that failed,
-// which does not tell which of them failed. A failed call does not stop the others.
+// TestApplyConfigFailingRestartNamesTheUnits checks that the error lists every unit of the failed
+// systemctl call, because systemctl does not say which of them failed. An operator can then restart
+// them without delivering the config again. A failed call does not stop the others.
 func TestApplyConfigFailingRestartNamesTheUnits(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = append(r.Rules,
@@ -533,11 +529,11 @@ func TestApplyConfigFailingRestartNamesTheUnits(t *testing.T) {
 	}
 }
 
-// TestApplyConfigReloadsThenRestarts: once the delivery is applied, chalkd reloads the units of
-// the due effects that run, in one call, then runs their commands, before it restarts any unit; a
-// unit it restarts it does not reload. It restarts the units that start too with restart, a
-// failed one after reset-failed, and the rest with try-restart, each kind in one call, and names
-// the restarted units. An effect fires on a changed output or on its rule.
+// TestApplyConfigReloadsThenRestarts checks the order of the due effects after a delivery. chalkd
+// reloads the running units in one call, runs the commands, and then restarts units. A unit it
+// restarts is not reloaded. Units that must also start get restart, after reset-failed if they had
+// failed. The others get try-restart. Each verb is one call, and the response lists the restarted
+// units. An effect fires on a changed output or on its rule.
 func TestApplyConfigReloadsThenRestarts(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{
@@ -580,12 +576,14 @@ func TestApplyConfigReloadsThenRestarts(t *testing.T) {
 	}
 }
 
-// TestApplyConfigActsInUnitOrder: chalkd hands systemctl the units of each call in their units'
-// order, each after those it is ordered after, as systemctl queues their jobs one by one and a
-// job queued first runs at once. After names a unit by its main name, which a unit given by an
-// alias matches through its Names. A unit ordered against none of the others keeps its place,
-// and the units of a cycle keep theirs after the others. The units keep the order given when
-// systemctl does not answer, shows too few units or shows others than those asked for.
+// TestApplyConfigActsInUnitOrder checks the order of the units in each systemctl call. systemctl
+// queues their jobs one by one, and the first job starts at once, so a unit must come after those
+// it is ordered after. After uses a unit's main name, and a unit given by an alias is matched
+// through its Names.
+//
+// Units without an order between them keep their place. The units of a cycle keep their order too,
+// but come last. The given order is kept when systemctl does not answer, shows too few units, or
+// shows units that were not asked for.
 func TestApplyConfigActsInUnitOrder(t *testing.T) {
 	const effects = `{
 	  "reload": {"outputs": ["demo"], "reload": ["a.service", "b.service", "c.service", "d.service"]},
@@ -598,8 +596,8 @@ func TestApplyConfigActsInUnitOrder(t *testing.T) {
 		reload, retry string
 	}{
 		{
-			// a.service follows c.service, whose main name is real-c.service, and units outside
-			// the delivery; c.service follows d.service, as d.service's Before= says; y.service
+			// a.service follows c.service, whose main name is real-c.service, and units outside the
+			// delivery. c.service follows d.service, because of d.service's Before=. y.service
 			// follows x.service.
 			name:   "order",
 			out:    "Names=a.service\nAfter=real-c.service sysinit.target\n\nNames=b.service\nAfter=\n\nAfter=d.service\nNames=real-c.service c.service\n\nNames=d.service\nAfter=basic.target\n\nNames=x.service\nAfter=\n\nNames=y.service\nAfter=x.service\n",
@@ -607,7 +605,7 @@ func TestApplyConfigActsInUnitOrder(t *testing.T) {
 			retry:  "x.service y.service",
 		},
 		{
-			// a.service and b.service follow each other, and come last in the order given;
+			// a.service and b.service follow each other, so they come last in the given order.
 			// d.service follows c.service.
 			name:   "cycle",
 			out:    "Names=a.service\nAfter=b.service\n\nNames=b.service\nAfter=a.service\n\nNames=c.service\nAfter=\n\nNames=d.service\nAfter=c.service\n\nNames=x.service\nAfter=y.service\n\nNames=y.service\nAfter=\n",
@@ -621,7 +619,7 @@ func TestApplyConfigActsInUnitOrder(t *testing.T) {
 			retry:  "x.service y.service",
 		},
 		{
-			// systemctl shows the units a glob matches in place of the glob.
+			// For a glob, systemctl shows the matching units and not the glob.
 			name:   "other units",
 			out:    "Names=a@1.service\nAfter=d.service\n\nNames=b.service\nAfter=\n\nNames=c.service\nAfter=\n\nNames=d.service\nAfter=\n\nNames=x.service\nAfter=y.service\n\nNames=y.service\nAfter=\n",
 			reload: "a.service b.service c.service d.service",
@@ -650,8 +648,8 @@ func TestApplyConfigActsInUnitOrder(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRestartsFailedInUnitOrder: a failed unit of reload restarts with the units that
-// start, after the reloads, in their order.
+// TestApplyConfigRestartsFailedInUnitOrder checks that a failed unit of a reload is restarted after
+// the reloads, in order with the other units that start.
 func TestApplyConfigRestartsFailedInUnitOrder(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{
@@ -671,7 +669,7 @@ func TestApplyConfigRestartsFailedInUnitOrder(t *testing.T) {
 	}
 }
 
-// networkConfig is a networkd Network document, which the networkd output renders as a unit.
+// networkConfig is a networkd Network document. The networkd output renders it as a unit.
 const networkConfig = `---
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -679,8 +677,8 @@ metadata: {name: 10-uplink}
 spec: {match: {name: enp1s0}, network: {address: [10.0.0.11/24]}}
 `
 
-// TestApplyConfigReloadsNetworkd: networkd reloads the units its output renders when the
-// networkd documents change, and not for another change.
+// TestApplyConfigReloadsNetworkd checks that networkd reloads its units only when the networkd
+// documents change.
 func TestApplyConfigReloadsNetworkd(t *testing.T) {
 	s, r := configServer(t)
 	for _, step := range []struct {
@@ -703,9 +701,9 @@ func TestApplyConfigReloadsNetworkd(t *testing.T) {
 	}
 }
 
-// TestApplyConfigReloadsTimeServers: chrony reloads its sources when the TimeSync's servers
-// change, a server's host, port or NTS among them, and not for another change: whether the
-// servers DHCP announces count is chalkos-chrony-dhcp's, which restarts.
+// TestApplyConfigReloadsTimeServers checks that chrony reloads its sources only when the TimeSync's
+// servers change, including a server's host, port or NTS. The setting for servers announced by DHCP
+// belongs to chalkos-chrony-dhcp, which restarts instead.
 func TestApplyConfigReloadsTimeServers(t *testing.T) {
 	s, r := configServer(t)
 	for _, step := range []struct {
@@ -736,8 +734,8 @@ func TestApplyConfigReloadsTimeServers(t *testing.T) {
 	}
 }
 
-// TestApplyConfigTakesEffectsAfterTheClientCancels: a client that goes away while an effect waits
-// for readiness does not stop the effects; the restart still runs.
+// TestApplyConfigTakesEffectsAfterTheClientCancels checks that the effects go on when the client
+// disconnects while one waits for readiness. The restart still runs.
 func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
@@ -760,9 +758,9 @@ func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 	})
 }
 
-// TestDeliveryContext: the client's cancellation does not reach a delivery's context, chalkd
-// stopping does, and its deadline is the earliest of the caller's, the trial's and
-// effectsTimeout, so a trial's rollback keeps its own bound.
+// TestDeliveryContext checks what ends a delivery's context. The client's cancellation does not,
+// but chalkd stopping does. The deadline is the earliest of the caller's, the trial's and
+// effectsTimeout, so a trial's rollback keeps its own limit.
 func TestDeliveryContext(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		now := time.Now()
@@ -799,13 +797,13 @@ func TestDeliveryContext(t *testing.T) {
 	})
 }
 
-// TestTrialWithAHangingEffectRollsBackAtItsDeadline: an effect that waits past the trial's
-// deadline is cut there, and the trial rolls back.
+// TestTrialWithAHangingEffectRollsBackAtItsDeadline checks that an effect still waiting at the
+// trial's deadline is stopped, and the trial rolls back.
 func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
 		stopTrials(t, s)
-		// Only the config on trial makes the effect due, so the rollback does not wait.
+		// Only the config on trial makes this effect due, so the rollback does not wait for it.
 		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name == \"second\"",
 		  "restart": ["demo.service"],
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
@@ -821,7 +819,7 @@ func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	})
 }
 
-// TestChalkdStopCancelsTheEffects: chalkd stopping ends a delivery's effects.
+// TestChalkdStopCancelsTheEffects checks that a delivery's effects end when chalkd stops.
 func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
@@ -841,8 +839,8 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	})
 }
 
-// TestApplyConfigFailingReloadNamesTheUnit: a reload that fails is named for a reload by hand, and
-// the restarts still run.
+// TestApplyConfigFailingReloadNamesTheUnit checks that the error has the unit whose reload failed,
+// so an operator can reload it by hand. The restarts still run.
 func TestApplyConfigFailingReloadNamesTheUnit(t *testing.T) {
 	s, r := configServer(t)
 	writeEffects(t, s, `{
@@ -859,9 +857,9 @@ func TestApplyConfigFailingReloadNamesTheUnit(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRestartsOnARuleThatFails: a rule that cannot be evaluated counts as true, so the
-// unit restarts once more than it needed to rather than run on config it has not read. The
-// response says why as a warning, without the values the rule read.
+// TestApplyConfigRestartsOnARuleThatFails checks that a rule that cannot be evaluated counts as
+// true. An unneeded restart is better than a unit that runs on outdated config. The response has a
+// warning with the reason, without the values the rule read.
 func TestApplyConfigRestartsOnARuleThatFails(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{"demo": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.token.missing == \"s3cret\"", "restart": ["demo.service"]}}`)
@@ -878,10 +876,10 @@ func TestApplyConfigRestartsOnARuleThatFails(t *testing.T) {
 	}
 }
 
-// TestApplyConfigComparesFactsBeforeAndAfter: a rule reads a fact as it was before the delivery
-// changed anything, as oldFacts, and as it is once the delivery is applied, as facts: here the
-// host name of the node.json the delivery writes, which the test server has none of at first, as
-// after a boot whose config loader failed.
+// TestApplyConfigComparesFactsBeforeAndAfter checks that a rule sees the facts from before the
+// delivery as oldFacts and those from after it as facts. The fact here is the host name in the
+// node.json that the delivery writes. The test server has no node.json at first, as after a boot
+// whose config loader failed.
 func TestApplyConfigComparesFactsBeforeAndAfter(t *testing.T) {
 	s, r := configServer(t)
 	if err := os.Remove(filepath.Join(s.Loader.RunDir, "node.json")); err != nil {
@@ -907,13 +905,13 @@ func TestApplyConfigComparesFactsBeforeAndAfter(t *testing.T) {
 	}
 }
 
-// TestApplyConfigFailureToStoreRestartsNothing: no unit restarts before the slot holds the new
-// config, so one that cannot be written restarts nothing, and since the slot still holds the old
-// config, a retry restarts what the change asks for rather than finding nothing changed.
+// TestApplyConfigFailureToStoreRestartsNothing checks that no unit restarts if the new config
+// cannot be written to the slot. The slot still has the old config, so a retry sees the change and
+// makes the restarts.
 func TestApplyConfigFailureToStoreRestartsNothing(t *testing.T) {
 	s, r := configServer(t)
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new slot directory.
+	// No new slot can be created in a read-only directory.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -959,7 +957,7 @@ func TestResetVolumeTakesConfig(t *testing.T) {
 	}
 }
 
-// extraConfig is baseConfig with the volume extra on a disk of its own, in the format given.
+// extraConfig returns baseConfig with the volume extra in the given format, on a separate disk.
 func extraConfig(format string) string {
 	return baseConfig + `---
 apiVersion: storage.chalkos.dev/v1alpha1
@@ -1011,9 +1009,9 @@ func TestResetVolumeThroughConfig(t *testing.T) {
 	}
 }
 
-// TestGetConfig returns the running slot's documents as delivered, with the Secrets' values
-// replaced by their hashes, and its version; staged, the staged slot's, which a node without a
-// staged image does not have.
+// TestGetConfig checks that GetConfig returns the version and the delivered documents of the
+// running slot, with hashes in place of the Secrets' values. The staged slot does not exist on a
+// node without a staged image.
 func TestGetConfig(t *testing.T) {
 	s, _ := configServer(t)
 	resp, err := s.GetConfig(context.Background(), &nodev1.GetConfigRequest{})
@@ -1042,10 +1040,10 @@ func TestGetConfig(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRetriesAFailedReload: a reload that failed is taken again when the delivery is,
-// although the slot holds the delivered config already. The baseline the retry compares with is
-// readable by root alone and holds the Secrets' values as their hashes; the delivery that is
-// applied whole removes it.
+// TestApplyConfigRetriesAFailedReload checks that a retry repeats a failed reload, although the
+// slot already has the delivered config. The baseline that the retry compares with is readable only
+// by root and has the Secrets' values as hashes. It is removed once a delivery is applied
+// completely.
 func TestApplyConfigRetriesAFailedReload(t *testing.T) {
 	s, r := configServer(t)
 	next := baseConfig + networkConfig
@@ -1079,9 +1077,9 @@ func TestApplyConfigRetriesAFailedReload(t *testing.T) {
 	}
 }
 
-// TestApplyConfigReplacesATornBaseline: a baseline that cannot be decoded, as one a crash cut
-// short, goes to the journal, and the delivery compares with the running slot instead and
-// records that as the baseline.
+// TestApplyConfigReplacesATornBaseline checks a baseline that cannot be decoded, for example after
+// a crash. chalkd logs the error, compares the delivery with the running slot, and records that as
+// the new baseline.
 func TestApplyConfigReplacesATornBaseline(t *testing.T) {
 	s, r := configServer(t)
 	var logged strings.Builder
@@ -1101,9 +1099,9 @@ func TestApplyConfigReplacesATornBaseline(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesWithoutABaseline: a delivery whose baseline cannot be written is refused
-// before it changes anything, since a failure part way would leave a retry nothing to compare
-// with.
+// TestApplyConfigRefusesWithoutABaseline checks that a delivery is refused before it changes
+// anything if its baseline cannot be written. Without a baseline, a retry after a partial failure
+// would have nothing to compare with.
 func TestApplyConfigRefusesWithoutABaseline(t *testing.T) {
 	s, r := configServer(t)
 	dir := filepath.Dir(s.Paths.EffectsBaseline)
@@ -1127,9 +1125,9 @@ func TestApplyConfigRefusesWithoutABaseline(t *testing.T) {
 	}
 }
 
-// TestApplyConfigComparesWithTheConfigBeforeAFailure: a delivery after one that failed part way
-// compares with the config from before that one, not with what it applied: the Demo the failed
-// delivery renamed is renamed still, so demo restarts.
+// TestApplyConfigComparesWithTheConfigBeforeAFailure checks that a delivery after a partly failed
+// one compares with the config from before the failure. The failed delivery renamed the Demo, so
+// the rename still counts as a change and demo restarts.
 func TestApplyConfigComparesWithTheConfigBeforeAFailure(t *testing.T) {
 	s, r := configServer(t)
 	renamed := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -1147,9 +1145,9 @@ func TestApplyConfigComparesWithTheConfigBeforeAFailure(t *testing.T) {
 	}
 }
 
-// TestApplyConfigReloadsNetworkdForUnitsThatDiffer: networkd reloads when the units it reads
-// differ from those the delivery renders, as after a boot whose render of the output failed,
-// although the networkd documents are the same.
+// TestApplyConfigReloadsNetworkdForUnitsThatDiffer checks that networkd reloads when its units
+// differ from the rendered ones, even if the networkd documents are unchanged. This happens after a
+// boot that failed to render the output.
 func TestApplyConfigReloadsNetworkdForUnitsThatDiffer(t *testing.T) {
 	s, r := configServer(t)
 	next := baseConfig + networkConfig
@@ -1172,8 +1170,8 @@ func TestApplyConfigReloadsNetworkdForUnitsThatDiffer(t *testing.T) {
 	}
 }
 
-// demoOutput is an output of the Demo kind whose renderer and check run the shell commands given,
-// owned by the test's user.
+// demoOutput returns an output of the Demo kind, owned by the test's user. Its renderer and check
+// run the given shell commands.
 func demoOutput(t *testing.T, s *Server, render, check string) outputs.Definition {
 	t.Helper()
 	d := outputs.Definition{
@@ -1190,8 +1188,8 @@ func demoOutput(t *testing.T, s *Server, render, check string) outputs.Definitio
 	return d
 }
 
-// networkdOutput stands in for the image's networkd output, whose renderer chalkos-render's tests
-// cover: its files change exactly when the Network, NetDev and Link documents do.
+// networkdOutput replaces the image's networkd output, whose renderer has its own tests in
+// chalkos-render. Its files change exactly when the Network, NetDev and Link documents do.
 func networkdOutput(t *testing.T, s *Server) outputs.Definition {
 	t.Helper()
 	d := demoOutput(t, s, `cat > "$OUT/units.json"`, "")
@@ -1200,8 +1198,9 @@ func networkdOutput(t *testing.T, s *Server) outputs.Definition {
 	return d
 }
 
-// chronyOutput stands in for the image's chrony output, whose template the image's examples
-// cover: its file changes exactly when the TimeSync's servers do, and not for spec.dhcp alone.
+// chronyOutput replaces the image's chrony output, whose template is covered by the image's
+// examples. Its file changes exactly when the TimeSync's servers do, so a change of only spec.dhcp
+// does not count.
 func chronyOutput(t *testing.T, s *Server) outputs.Definition {
 	t.Helper()
 	d := demoOutput(t, s, `grep -o '"servers":\[[^]]*\]' > "$OUT/servers.sources" || true`, "")
@@ -1210,7 +1209,7 @@ func chronyOutput(t *testing.T, s *Server) outputs.Definition {
 	return d
 }
 
-// shellScript writes an executable script of the shell commands given and returns its path.
+// shellScript writes an executable script with the given shell commands and returns its path.
 func shellScript(t *testing.T, commands string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script")
@@ -1230,9 +1229,9 @@ func writeOutputs(t *testing.T, s *Server, defs map[string]outputs.Definition) {
 	writeContract(t, s, contract.OutputsFile, string(data))
 }
 
-// TestApplyConfigRestartsOnChangedOutputs restarts the units of the effects whose outputs
-// changed: their files, or a Secret their documents reference, as a rotated password changes no
-// file. The built-in effects restart a unit by their rules.
+// TestApplyConfigRestartsOnChangedOutputs checks that units restart when an output of their effect
+// changed. An output also counts as changed when a Secret its documents reference changes, because
+// a rotated password changes no file. The built-in effects restart a unit by their rules.
 func TestApplyConfigRestartsOnChangedOutputs(t *testing.T) {
 	for name, c := range map[string]struct {
 		next string
@@ -1256,9 +1255,10 @@ func TestApplyConfigRestartsOnChangedOutputs(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesAnOutputThatFails: a renderer or a check that fails refuses the delivery
-// before it changes anything, names the output and the exit status, and leaves what the program
-// wrote to standard error, which can echo the documents, to the journal; the status records it.
+// TestApplyConfigRefusesAnOutputThatFails checks that a failing renderer or check refuses the
+// delivery before anything changes. The error has the output and the exit status, and the status
+// records it. The program's standard error goes only to the journal, because it can echo the
+// documents.
 func TestApplyConfigRefusesAnOutputThatFails(t *testing.T) {
 	for name, tc := range map[string]struct {
 		render, check, want string
@@ -1297,9 +1297,9 @@ func TestApplyConfigRefusesAnOutputThatFails(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesAsTheChecker: a set the translation refuses and an output whose renderer
-// fails refuse a delivery as chalkd reads check.Run's refusal of the same config on the same image
-// from the image's checker.
+// TestApplyConfigRefusesAsTheChecker checks that a delivery and the image's checker refuse the same
+// config in the same way. The cases are a set the translation refuses and an output whose renderer
+// fails.
 func TestApplyConfigRefusesAsTheChecker(t *testing.T) {
 	for name, tc := range map[string]struct {
 		next   string
@@ -1328,8 +1328,8 @@ func TestApplyConfigRefusesAsTheChecker(t *testing.T) {
 			if !ok {
 				t.Fatalf("the delivery: %v", delivered)
 			}
-			// The checker's refusal reads as the running image's refusal of the same config, with
-			// its reason, which a renderer that fails does not have.
+			// The checker's refusal must have the same text and reason as the running image's. A
+			// failing renderer has no reason.
 			rr, _ := r.ReasonDetail()
 			want := s.imageRefusal(&checkv1.Refusal{Stage: string(r.Stage), Message: r.Message, Reason: rr.Name, Domain: rr.Domain}, "", nil)
 			if ce.Message() != want.Error() || ce.Code() != codeOf(want) || reasonOf(delivered) != tc.reason || reasonOf(want) != tc.reason {
@@ -1339,9 +1339,9 @@ func TestApplyConfigRefusesAsTheChecker(t *testing.T) {
 	}
 }
 
-// TestApplyConfigWithoutConfigKeepsAFailingOutput: a delivery without config, such as the node's
-// trust, renders the documents the node keeps, which it does not change, so an output that fails
-// is recorded in the status and the journal and does not refuse the delivery.
+// TestApplyConfigWithoutConfigKeepsAFailingOutput checks a delivery without config, such as one of
+// only the node's trust. It renders the documents the node already has. A failing output is
+// therefore recorded in the status and the journal, but does not refuse the delivery.
 func TestApplyConfigWithoutConfigKeepsAFailingOutput(t *testing.T) {
 	s, _ := configServer(t)
 	writeOutputs(t, s, map[string]outputs.Definition{"demo": demoOutput(t, s, `echo "rendering first" >&2; exit 4`, "")})
@@ -1364,9 +1364,9 @@ func TestApplyConfigWithoutConfigKeepsAFailingOutput(t *testing.T) {
 	}
 }
 
-// TestApplyConfigSwapsOutputsAfterTheSlot: the outputs follow the stored slot, so a delivery that
-// fails before its slot is written leaves the files the node serves, and a retry, which compares
-// with the baseline, renders, swaps and restarts all the same.
+// TestApplyConfigSwapsOutputsAfterTheSlot checks that the outputs are replaced only after the slot
+// is written. A delivery that fails before that leaves the served files as they were. A retry
+// compares with the baseline and still renders, swaps and restarts.
 func TestApplyConfigSwapsOutputsAfterTheSlot(t *testing.T) {
 	s, r := configServer(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -1396,9 +1396,9 @@ func TestApplyConfigSwapsOutputsAfterTheSlot(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStartsFailedUnits: a unit that failed, such as one that found no document of its
-// kind at boot, is started again with the new config, which try-restart would not do. One that
-// is active or inactive is try-restarted, so a stopped unit stays stopped.
+// TestApplyConfigStartsFailedUnits checks that a failed unit is started again with the new config,
+// such as one that found no document of its kind at boot. try-restart would not start it. Active
+// and inactive units get try-restart, so a stopped unit stays stopped.
 func TestApplyConfigStartsFailedUnits(t *testing.T) {
 	for state, want := range map[string][]string{
 		"failed":   {"systemctl reset-failed demo.service", "systemctl restart demo.service"},
@@ -1424,10 +1424,9 @@ func TestApplyConfigStartsFailedUnits(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStartsFailedUnitsItReloads: a unit to reload that failed, such as a firewall
-// whose ruleset nft refused at boot, is started again with the new config after reset-failed, as
-// a failed unit to restart is, since systemctl does not reload a failed unit. One that is inactive
-// is left alone.
+// TestApplyConfigStartsFailedUnitsItReloads checks that a failed unit of a reload is started again
+// after reset-failed, because systemctl does not reload a failed unit. An example is a firewall
+// whose ruleset nft refused at boot. An inactive unit stays inactive.
 func TestApplyConfigStartsFailedUnitsItReloads(t *testing.T) {
 	for state, want := range map[string][]string{
 		"failed":   {"systemctl reset-failed demo.service", "systemctl restart demo.service"},
@@ -1458,8 +1457,8 @@ func TestApplyConfigStartsFailedUnitsItReloads(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesEffectsThatDoNotCompile: the running image's effects are its own, so one
-// whose rule does not compile fails the delivery before it changes anything.
+// TestApplyConfigRefusesEffectsThatDoNotCompile checks that a delivery fails before it changes
+// anything if a rule in the running image's effects does not compile.
 func TestApplyConfigRefusesEffectsThatDoNotCompile(t *testing.T) {
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{"demo": {"when": "config ==", "restart": ["demo.service"]}}`)
@@ -1472,8 +1471,8 @@ func TestApplyConfigRefusesEffectsThatDoNotCompile(t *testing.T) {
 	}
 }
 
-// TestStatusReportsOutputs names each output with the hash of the files the node serves and why
-// its last render failed, until one passes.
+// TestStatusReportsOutputs checks that Status lists each output with the hash of its served files.
+// It also shows why the last render failed, until a render succeeds.
 func TestStatusReportsOutputs(t *testing.T) {
 	s, _ := configServer(t)
 	writeOutputs(t, s, map[string]outputs.Definition{"demo": demoOutput(t, s, `cat > "$OUT/demo.json"`, "")})
@@ -1497,8 +1496,8 @@ func TestStatusReportsOutputs(t *testing.T) {
 	}
 }
 
-// TestStatusToleratesACorruptOutputStatus: a status file that cannot be read reports every
-// output as not rendered yet, as the next render replaces the file.
+// TestStatusToleratesACorruptOutputStatus checks that an unreadable status file makes every output
+// show as not rendered yet. The next render replaces the file.
 func TestStatusToleratesACorruptOutputStatus(t *testing.T) {
 	s, _ := configServer(t)
 	writeOutputs(t, s, map[string]outputs.Definition{"demo": demoOutput(t, s, `cat > "$OUT/demo.json"`, "")})
@@ -1508,9 +1507,9 @@ func TestStatusToleratesACorruptOutputStatus(t *testing.T) {
 	}
 }
 
-// TestApplyConfigKeepsThePreviousConfig keeps the config a delivery replaces as the running
-// image's previous one, which Status names and GetConfig serves, and keeps it when the same config
-// comes again.
+// TestApplyConfigKeepsThePreviousConfig checks that the replaced config is kept as the running
+// image's previous one. Status reports its version and GetConfig returns it. Delivering the same
+// config again does not replace it.
 func TestApplyConfigKeepsThePreviousConfig(t *testing.T) {
 	s, _ := configServer(t)
 	status := func() *nodev1.StatusResponse {

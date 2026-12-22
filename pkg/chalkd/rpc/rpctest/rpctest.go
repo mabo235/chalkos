@@ -1,5 +1,5 @@
-// Package rpctest checks the node API against the permissions chalkd gives its procedures, and
-// the arguments chalkd's commands refuse, for chalkd's tests.
+// Package rpctest has checks for chalkd's tests. They compare the node API with the permissions of
+// its procedures, and test which arguments chalkd's commands refuse.
 package rpctest
 
 import (
@@ -17,10 +17,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// checkConsole fails t when perms let the console call a procedure that needs the admin or the
-// node role, other than as one of its actions, or when the console's actions are other than the
-// procedures given: whoever sits at the machine reads the node and acts on it as an operator,
-// and rolls its config back.
+// checkConsole fails t if perms let the console call a procedure of the admin or node role that is
+// not one of its actions. It also fails if the console's actions differ from the given procedures.
+// A person at the machine may read the node, act on it as an operator, and roll back its config.
 func checkConsole(t *testing.T, perms map[string]rpc.Permission, actions ...string) {
 	t.Helper()
 	var got []string
@@ -38,11 +37,14 @@ func checkConsole(t *testing.T, perms map[string]rpc.Permission, actions ...stri
 	}
 }
 
-// CheckAPI fails t unless perms has an entry for each RPC of the service in protoFile and no other
-// (chalkd refuses a procedure without one), and each RPC's comment, which the API reference shows,
-// names the modes, role and flavor its permission gives and whether the console may call it: "The
-// console may call it." or "The console may call it while the image allows the console's
-// actions."; flavorName is "" for the node API. consoleActions are the console's actions.
+// CheckAPI fails t unless perms has exactly one entry for each RPC of the service in protoFile.
+// chalkd refuses a procedure without an entry.
+//
+// Each RPC's comment is shown in the API reference, so it must state the modes, role and flavor of
+// its permission. If the console may call the RPC, the comment must say "The console may call it."
+// or "The console may call it while the image allows the console's actions.".
+//
+// flavorName is "" for the node API. consoleActions are the console's actions.
 func CheckAPI(t *testing.T, protoFile string, service protoreflect.ServiceDescriptor, perms map[string]rpc.Permission, flavorName string, consoleActions ...string) {
 	t.Helper()
 	checkConsole(t, perms, consoleActions...)
@@ -92,9 +94,9 @@ func CheckAPI(t *testing.T, protoFile string, service protoreflect.ServiceDescri
 	}
 }
 
-// Refused reports whether cmd refuses args before it runs, which chalkd reports as a usage error:
-// a flag it does not take, a required flag missing, or positional arguments its Args refuses.
-// cmd's flags keep what args set.
+// Refused reports whether cmd refuses args before it runs, which chalkd reports as a usage error.
+// The reason can be an unknown flag, a missing required flag, or positional arguments that its Args
+// refuses. cmd's flags keep the values from args.
 func Refused(cmd *cobra.Command, args []string) bool {
 	if err := cmd.ParseFlags(args); err != nil {
 		return true

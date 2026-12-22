@@ -9,17 +9,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// A StringRule is a CEL expression over the config a node runs and the node that gives a string,
-// such as the name of the Endpoint a node renews its certificate through. It reads config and
-// node, as an effect's rule does, and no facts.
+// A StringRule is a CEL expression that gives a string, such as the name of the Endpoint through
+// which a node renews its certificate. Like an effect's rule it can read config and node, but it
+// cannot read facts.
 type StringRule struct {
-	// Where names the option the expression is of, for its errors.
+	// Where is the option that has the expression, for error messages.
 	Where, Expr string
 
 	program cel.Program
 }
 
-// CompileString compiles expr, the expression of the option where.
+// CompileString compiles expr, the expression in the option where.
 func CompileString(where, expr string) (*StringRule, error) {
 	r := &StringRule{Where: where, Expr: expr}
 	fail := func(err error) error { return fmt.Errorf("%s: %q: %w", where, expr, err) }
@@ -40,7 +40,7 @@ func CompileString(where, expr string) (*StringRule, error) {
 	return r, nil
 }
 
-// String evaluates the expression for the node called node running docs.
+// String evaluates the expression for a node with the given name that runs docs.
 func (r *StringRule) String(docs config.Redacted, node string) (string, error) {
 	out, _, err := r.program.Eval(map[string]any{"config": ConfigOf(docs), "node": nodeOf(node, docs.Documents())})
 	if err != nil {

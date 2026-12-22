@@ -15,8 +15,8 @@ func networkDocs(t *testing.T, yaml string) []Document {
 	return docs
 }
 
-// A networkd value that spans lines would end its key and start another in the unit, so the
-// schema refuses it, and chalkctl with it, before the node renders anything.
+// A networkd value with a line break would end its key and start another in the unit. The schema
+// refuses it, so chalkctl does too, before the node renders anything.
 func TestNetworkValueSpansNoLines(t *testing.T) {
 	docs := networkDocs(t, minimal+"---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: a}\nspec:\n  match: {name: \"a\\nb\"}\n")
 	if _, err := NewSet(docs, allSchemas(t)); err == nil || !strings.Contains(err.Error(), "/spec/match") {

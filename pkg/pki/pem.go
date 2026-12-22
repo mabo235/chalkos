@@ -23,8 +23,8 @@ func ParseCertificate(data []byte) (*x509.Certificate, error) {
 	return x509.ParseCertificate(block.Bytes)
 }
 
-// FirstCertificate decodes the first certificate of PEM data and skips blocks of other types,
-// such as the key a kubelet's certificate file holds too.
+// FirstCertificate decodes the first certificate in PEM data. It skips other blocks, such as the
+// key in a kubelet's certificate file.
 func FirstCertificate(data []byte) (*x509.Certificate, error) {
 	for {
 		var block *pem.Block
@@ -43,15 +43,15 @@ func Fingerprint(der []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// NormalizeFingerprint accepts a fingerprint with colons, spaces or upper-case letters, as
-// tools print them, and an optional "sha256:" prefix.
+// NormalizeFingerprint returns a fingerprint in the format of Fingerprint. It accepts an optional
+// "sha256:" prefix, and the colons, spaces and upper-case letters that tools print.
 func NormalizeFingerprint(fp string) string {
 	fp = strings.ToLower(strings.TrimSpace(fp))
 	fp = strings.TrimPrefix(fp, "sha256:")
 	return strings.NewReplacer(":", "", " ", "").Replace(fp)
 }
 
-// EncodeKey encodes a private key as PKCS #8 PEM, as chalkos stores keys.
+// EncodeKey encodes a private key as PKCS #8 PEM, the format in which chalkos stores keys.
 func EncodeKey(key crypto.PrivateKey) (string, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
@@ -60,7 +60,8 @@ func EncodeKey(key crypto.PrivateKey) (string, error) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
 }
 
-// ParseECKey decodes a PEM PKCS#8 ECDSA P-256 private key, the only kind chalkos creates.
+// ParseECKey decodes an ECDSA P-256 private key in PKCS #8 PEM. chalkos creates no other kind of
+// key.
 func ParseECKey(data string) (*ecdsa.PrivateKey, error) {
 	block, _ := pem.Decode([]byte(data))
 	if block == nil || block.Type != "PRIVATE KEY" {
@@ -90,7 +91,7 @@ func ServiceAccountPublicKey(private string) (string, error) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), nil
 }
 
-// parsePublicKey decodes a PEM ECDSA P-256 public key, as service accounts' are.
+// parsePublicKey decodes an ECDSA P-256 public key in PEM, such as that of a service account.
 func parsePublicKey(data string) (*ecdsa.PublicKey, error) {
 	block, rest := pem.Decode([]byte(data))
 	if block == nil || block.Type != "PUBLIC KEY" || len(bytes.TrimSpace(rest)) > 0 {
@@ -107,7 +108,7 @@ func parsePublicKey(data string) (*ecdsa.PublicKey, error) {
 	return key, nil
 }
 
-// PublicKeyFingerprint is the SHA-256 of a PEM public key's DER form.
+// PublicKeyFingerprint returns the SHA-256 of a PEM public key in DER form.
 func PublicKeyFingerprint(data string) (string, error) {
 	key, err := parsePublicKey(data)
 	if err != nil {
@@ -120,8 +121,8 @@ func PublicKeyFingerprint(data string) (string, error) {
 	return Fingerprint(der), nil
 }
 
-// ValidateCA checks that a certificate and key form a CA that may sign certificates. The
-// certificate must be one PEM certificate and nothing else.
+// ValidateCA checks that a certificate and key form a CA that may sign certificates. The field must
+// contain exactly one PEM certificate.
 func ValidateCA(ca CertKey) error {
 	if _, err := ParseOneCertificate(ca.Certificate); err != nil {
 		return err
@@ -144,9 +145,9 @@ func checkSigningCA(cert *x509.Certificate) error {
 	return nil
 }
 
-// checkRoot checks that cert is a self-signed CA certificate that may sign certificates and is no
-// node issuer. A node issuer trusted as a root would make what control planes issue verify as the
-// cluster CA's own client certificates.
+// checkRoot checks that cert is a self-signed CA certificate that may sign certificates, and not a
+// node issuer. If a node issuer were trusted as a root, the certificates that control planes issue
+// would verify as client certificates of the cluster CA.
 func checkRoot(cert *x509.Certificate) error {
 	if err := checkSigningCA(cert); err != nil {
 		return err
@@ -157,7 +158,7 @@ func checkRoot(cert *x509.Certificate) error {
 	return nil
 }
 
-// ParseOneCertificate decodes PEM data that holds one certificate and nothing else.
+// ParseOneCertificate decodes PEM data that must contain exactly one certificate.
 func ParseOneCertificate(certificate string) (*x509.Certificate, error) {
 	certs, err := ParseBundle(certificate)
 	if err != nil {
@@ -169,8 +170,8 @@ func ParseOneCertificate(certificate string) (*x509.Certificate, error) {
 	return certs[0], nil
 }
 
-// ValidateRoot checks that a PEM certificate, without its key, is one self-signed CA certificate
-// that may sign certificates and is no node issuer.
+// ValidateRoot checks a PEM certificate without its key. It must be a single self-signed CA
+// certificate that may sign certificates, and not a node issuer.
 func ValidateRoot(certificate string) error {
 	cert, err := ParseOneCertificate(certificate)
 	if err != nil {
@@ -179,7 +180,7 @@ func ValidateRoot(certificate string) error {
 	return checkRoot(cert)
 }
 
-// NamedCA is a CA with the name errors call it by.
+// NamedCA is a CA with a name for error messages.
 type NamedCA struct {
 	Name string
 	CA   CertKey
@@ -205,18 +206,17 @@ func RequireDistinctCAs(cas ...NamedCA) error {
 	return nil
 }
 
-// A bundle is one or more PEM certificates in one file, as nodes trust them while a CA rotates:
-// the CA that issues now first, then those still trusted.
+// A bundle is one or more PEM certificates in one file. While a CA rotates, nodes trust all of
+// them. The CA that issues now comes first, then the ones that are still trusted.
 
-// ParseBundle decodes every certificate of a bundle. Anything but certificates and the whitespace
-// around them is refused, so a key that ended up in a bundle by mistake is never passed on as
-// trust.
+// ParseBundle decodes every certificate of a bundle. It allows nothing but certificates and
+// whitespace, so a key that ended up in a bundle by mistake is never passed on.
 func ParseBundle(bundle string) ([]*x509.Certificate, error) {
 	blocks, ok := pemBlocks([]byte(bundle))
 	var certs []*x509.Certificate
 	for _, block := range blocks {
 		if block.Type != "CERTIFICATE" {
-			// The block is not echoed: it may be a key.
+			// Do not print the block, because it may be a key.
 			return nil, fmt.Errorf("the bundle holds a %s block where certificates are expected", blockType(block.Type))
 		}
 		cert, err := x509.ParseCertificate(block.Bytes)
@@ -234,9 +234,9 @@ func ParseBundle(bundle string) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
-// pemBlocks decodes the PEM blocks of data in order. ok is false when data holds anything else
-// than blocks and whitespace: pem.Decode alone skips text before a block, and a block it cannot
-// decode, without a trace.
+// pemBlocks decodes the PEM blocks of data in order. ok is false if data contains anything but
+// blocks and whitespace. pem.Decode alone would silently skip text before a block and blocks it
+// cannot decode.
 func pemBlocks(data []byte) (blocks []*pem.Block, ok bool) {
 	rest := data
 	for {
@@ -256,7 +256,8 @@ func pemBlocks(data []byte) (blocks []*pem.Block, ok bool) {
 	}
 }
 
-// blockType names a PEM block's type without echoing anything that may be secret.
+// blockType returns the type of a PEM block for an error message. It never returns anything that
+// may be secret.
 func blockType(t string) string {
 	if strings.Contains(t, "PRIVATE KEY") {
 		return "private key"
@@ -277,9 +278,9 @@ func BundlePool(bundle string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// Bundle joins PEM certificates and bundles into one bundle, in the order given, leaving out
-// repeated certificates. An argument holding anything but PEM blocks is kept as it is, so
-// ParseBundle still refuses the result.
+// Bundle joins PEM certificates and bundles into one bundle, in the given order and without
+// duplicates. An argument with anything but PEM blocks is kept as it is, so that ParseBundle
+// refuses the result.
 func Bundle(certs ...string) string {
 	var b strings.Builder
 	seen := map[string]bool{}
@@ -300,7 +301,7 @@ func Bundle(certs ...string) string {
 	return b.String()
 }
 
-// Fingerprints returns the fingerprint of every certificate of a bundle, in its order.
+// Fingerprints returns the fingerprints of the certificates of a bundle, in order.
 func Fingerprints(bundle string) ([]string, error) {
 	certs, err := ParseBundle(bundle)
 	if err != nil {
@@ -313,8 +314,8 @@ func Fingerprints(bundle string) ([]string, error) {
 	return fps, nil
 }
 
-// ParseCABundle decodes a bundle of CA certificates that may sign certificates, self-signed or
-// not, such as an image's bootstrap CAs, and refuses anything else in it.
+// ParseCABundle decodes a bundle of CA certificates that may sign certificates, such as an image's
+// bootstrap CAs. They need not be self-signed. Anything else in the bundle is refused.
 func ParseCABundle(bundle string) ([]*x509.Certificate, error) {
 	certs, err := ParseBundle(bundle)
 	if err != nil {
@@ -328,8 +329,8 @@ func ParseCABundle(bundle string) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
-// ValidateClusterCABundle checks every certificate of a bundle of cluster CAs as ValidateRoot
-// does, and returns them.
+// ValidateClusterCABundle applies the checks of ValidateRoot to every certificate of a bundle of
+// cluster CAs and returns the certificates.
 func ValidateClusterCABundle(bundle string) ([]*x509.Certificate, error) {
 	certs, err := ParseBundle(bundle)
 	if err != nil {

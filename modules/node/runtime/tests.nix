@@ -1,9 +1,9 @@
-# Tests: config files a node could be given and what the image should make of them, the files its
-# outputs render, the refusals it gives and the effects a change takes, and simulation tests,
-# whose scenarios run the engine against simulated clusters and check what they expect.
-# `chalkos-rules test` runs config tests with the checks chalkd runs, chalksim simulation tests;
-# nix flake check runs them through a flake's checks, from
-# chalkos.lib.testsOf, and the image's build only with chalkos.testsOnBuild.
+# Tests of an image. A config test has a config and what the image should make of it: the files its
+# outputs render, its refusals and the effects of a change. chalkos-rules test runs it with the
+# checks chalkd uses. A simulation test has scenarios that chalksim runs against simulated clusters.
+#
+# nix flake check runs the tests if the flake's checks include chalkos.lib.testsOf. The image's
+# build only runs them if chalkos.testsOnBuild is set.
 {
   chalkosLib,
   config,
@@ -14,7 +14,7 @@
 let
   inherit (chalkosLib.internal) refuse;
   cfg = config.chalkos.tests;
-  # Facts by name, each any JSON value, as a fact's file or command gives it.
+  # Facts by name. The values are any JSON, as a fact's file or command returns it.
   factValues = lib.types.attrsOf (pkgs.formats.json { }).type;
 
   refusal = {
@@ -45,7 +45,7 @@ let
     };
   };
 
-  # A simulation test: chalksim runs the scenarios of a directory against the image's bundle.
+  # A simulation test: chalksim runs the scenarios in a directory against the image's bundle.
   simulation = {
     options = {
       scenarios = lib.mkOption {
@@ -189,14 +189,14 @@ let
     };
   };
 
-  # The files of the runner's output that no test's directory may be.
+  # Files that the runner itself writes to its output, so no test may have one of these names.
   reservedNames = [
     "summary.txt"
     "failures"
     "goldens.tsv"
   ];
-  # What is wrong with a test: its name names its directory of the results, and what it names
-  # must be the image's.
+  # Problems with a test. Its name is also the name of its result directory, and everything it
+  # refers to must exist in the image.
   testProblems =
     name: t:
     let
@@ -241,7 +241,7 @@ let
   configTests = lib.filterAttrs (_: t: t.config != null) cfg;
   simulationTests = lib.filterAttrs (_: t: t.simulation != null) cfg;
 
-  # The config tests as chalkos-rules test reads them.
+  # The config tests in the format chalkos-rules test reads.
   testsJSON = pkgs.writeText "chalkos-tests.json" (
     refuse problems (
       builtins.toJSON {
@@ -261,8 +261,8 @@ let
     )
   );
 
-  # What a simulation test got, which never fails for a test that does: chalksim's output, and a
-  # file failed when a scenario failed.
+  # The result of a simulation test: chalksim's output and, if a scenario failed, a file called
+  # failed. This build succeeds even if the test fails.
   simulationResult =
     name: s:
     pkgs.runCommand "chalksim-result-${lib.strings.sanitizeDerivationName name}"
@@ -276,34 +276,34 @@ let
   simulationResults = lib.mapAttrs (name: t: simulationResult name t.simulation) (
     refuse problems simulationTests
   );
-  # chalksim's flags of a simulation test, beside the bundle system.build.chalksim presets.
+  # chalksim's flags for a simulation test, without the bundle, which system.build.chalksim sets.
   flags =
     s:
     lib.concatStringsSep " " (
       lib.optional (s.model != null) "--model ${s.model}"
       ++ lib.optional (s.goldens != null) "--goldens ${s.goldens}"
     );
-  # The bundle under test: the image's descriptor and hook table, and its declarations of
-  # materials, secrets.json, which a rotation's secrets are generated from.
+  # The bundle under test: the image's descriptor, its hook table and secrets.json, the declarations
+  # of materials from which a rotation generates secrets.
   bundle = pkgs.linkFarm "chalksim-bundle" {
     "orchestration.json" = "${config.system.build.chalkosOrchestration}/orchestration.json";
     "hooks.json" = "${config.system.build.chalkosOrchestration}/hooks.json";
     "secrets.json" = config.environment.etc."chalkos/secrets.json".source;
   };
-  # chalksim with the image's bundle preset.
+  # chalksim with the image's bundle already set.
   chalksim = pkgs.writeShellScriptBin "chalksim" ''
     cmd=''${1:-}
     [ $# -gt 0 ] && shift
     exec ${pkgs.chalkos.chalksim}/bin/chalksim "$cmd" --bundle ${bundle} "$@"
   '';
-  # What each test got, which never fails for a test that does.
+  # The results of all config tests. This build succeeds even if a test fails.
   results =
     pkgs.runCommand "chalkos-test-results" { nativeBuildInputs = [ pkgs.chalkos.chalkos-rules ]; }
       ''
         chalkos-rules test ${config.system.build.chalkosRulesImage} ${testsJSON} $out
       '';
-  # The tests' summary, built only when every test passes; otherwise the build fails with the
-  # FAIL and WARN lines and a diff of each output's golden files and the files it rendered.
+  # The summary of the tests. It only builds if every test passes. Otherwise the build fails with
+  # the FAIL and WARN lines and a diff between each output's golden files and the rendered ones.
   tests = pkgs.runCommand "chalkos-tests" { nativeBuildInputs = [ pkgs.diffutils ]; } ''
     if [ -s ${results}/failures ]; then
       grep -v '^PASS ' ${results}/summary.txt >&2
@@ -316,7 +316,7 @@ let
       done < ${results}/goldens.tsv
       exit 1
     fi
-    # A warning fails no test, but the build shows it.
+    # Show the warnings, although they do not fail a test.
     grep '^WARN ' ${results}/summary.txt >&2 || true
     cat ${results}/summary.txt > $out
     failed=

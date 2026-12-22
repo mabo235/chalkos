@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// TestLabRecordsItsName records the lab's name, which names its state directory, and names the
-// lab by it. The state directory is where the lab was read from, not part of the record.
+// TestLabRecordsItsName checks that the lab's name is recorded and that its state directory has the
+// same name. The path of the state directory is where the lab was read from and is not recorded.
 func TestLabRecordsItsName(t *testing.T) {
 	dir := t.TempDir()
 	if err := (&Lab{Dir: dir, Name: "mylab"}).Write(); err != nil {
@@ -34,8 +34,8 @@ func TestLabRecordsItsName(t *testing.T) {
 	}
 }
 
-// TestVMConfigForwards forwards the node's chalkd and the further ports of the lab file, in that
-// order.
+// TestVMConfigForwards checks that the port of the node's chalkd is forwarded first and then the
+// further ports from the lab file.
 func TestVMConfigForwards(t *testing.T) {
 	l := &Lab{Dir: t.TempDir()}
 	got := l.VMConfig(Node{Name: "cp1", ChalkdPort: 15000, Forwards: []Forward{{Host: 15005, Guest: 5000}}}).Forwards
@@ -45,8 +45,8 @@ func TestVMConfigForwards(t *testing.T) {
 	}
 }
 
-// TestRemoveDestroyed removes what failed removals left in the state root, and nothing else, also
-// in a root whose path a glob would take for a pattern.
+// TestRemoveDestroyed checks that only the leftovers of failed removals are removed from the state
+// root. This must also work if the path of the root has characters that are wildcards in a glob.
 func TestRemoveDestroyed(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "root[x]"))
@@ -75,8 +75,8 @@ func TestRemoveDestroyed(t *testing.T) {
 	}
 }
 
-// TestRenameNoReplace renames a directory to a new name, never onto an existing one, and falls
-// back to a plain rename only on a file system that has no RENAME_NOREPLACE.
+// TestRenameNoReplace checks that a directory is renamed to a new name but never over an existing
+// one. The fallback to a normal rename is only for a file system without RENAME_NOREPLACE.
 func TestRenameNoReplace(t *testing.T) {
 	dir := t.TempDir()
 	old, taken, fresh := filepath.Join(dir, "old"), filepath.Join(dir, "taken"), filepath.Join(dir, "fresh")

@@ -9,7 +9,7 @@
 let
   inherit (pkgs) lib;
   inherit (checkLib) testEnv;
-  # Every file of the repository, by its path relative to the root.
+  # Every file of the repository by its path relative to the root.
   repoFiles =
     let
       walk =
@@ -25,13 +25,13 @@ let
         );
     in
     walk ../.. "";
-  # The image directories the e2e fixtures' cluster files name, by their paths below
-  # test/fixtures/clusters. images.json there names, for each path, the variable that names the
-  # image in the e2e tests, which read it too.
+  # The image directories that the cluster files of the e2e fixtures refer to, by their paths below
+  # test/fixtures/clusters. images.json there maps each path to the variable for the image in the
+  # e2e tests, which read the file too.
   fixtureImages = lib.mapAttrs (_: variable: testEnv.imageDirs.${variable}) (
     lib.importJSON ../../test/fixtures/clusters/images.json
   );
-  # A check that builds the Go code of the whole tree, its tests included, in its buildPhase.
+  # A check that builds all Go code, including the tests, in its buildPhase.
   goCheck =
     args:
     pkgs.chalkos.buildGoProgram (
@@ -50,8 +50,8 @@ in
     {
       pname = "chalkos-go-unit";
       nativeBuildInputs = testEnv.tools;
-      # With the VM checks running alongside, a package's tests can take longer than go test's
-      # default of 10 minutes.
+      # The VM checks may run at the same time, and then a package's tests can take longer than go
+      # test's default timeout of 10 minutes.
       buildPhase = ''
         runHook preBuild
         ${checkLib.runTests "go test -v -timeout 30m ./pkg/... ./cmd/..."}
@@ -61,9 +61,9 @@ in
     // testEnv.vars
   );
 
-  # The tests of the packages that run goroutines and hold locks, with the race detector: chalkd
-  # and its daemon, chalkctl, the SDK and its engine, the console, the hook runner, the client,
-  # the OCI image store and the file locks.
+  # Runs the tests of the packages with goroutines and locks with the race detector: chalkd and its
+  # daemon, chalkctl, the SDK and its engine, the console, the hook runner, the client, the OCI
+  # image store and the file locks.
   go-race = self.lib.goRaceCheck {
     name = "chalkos-go-race";
     goPackage = goCheck { pname = "chalkos-go-race"; };
@@ -81,10 +81,12 @@ in
     timeout = "60m";
   };
 
-  # The Go code, the e2e tests included, is gofmt-formatted and passes go vet and staticcheck,
-  # with the checks staticcheck.conf selects; pkg/imagecheck also with the tag vmtest of its VM
-  # test. Each program built from source paths of its own lists the directories of the packages it
-  # imports: every one lies below a path, and every path holds one.
+  # All Go code, including the e2e tests, is formatted with gofmt and passes go vet and staticcheck
+  # with the checks in staticcheck.conf. pkg/imagecheck is also checked with the tag vmtest of its
+  # VM test.
+  #
+  # A program that is built from its own list of source paths must list exactly the directories of
+  # the packages it imports: every package is below one of the paths, and every path has a package.
   go-lint = goCheck {
     pname = "chalkos-go-lint";
     nativeBuildInputs = [
@@ -137,7 +139,7 @@ in
       for name in $(jq -r '.[].name' <<<"$goPrograms"); do
         program=$(jq -c --arg name "$name" '.[] | select(.name == $name)' <<<"$goPrograms")
         listed=$(jq -r '.paths[]' <<<"$program")
-        # A test binary imports its package's test dependencies too.
+        # A test binary also imports the test dependencies of its package.
         test=$(jq -r 'if .test then "-test" else "" end' <<<"$program")
         imported=$(go list -deps $test -f '{{.Dir}}' $(jq -r '.subPackages[] | "./" + .' <<<"$program") \
           | sed -n "s|^$PWD/||p" | sort -u)
@@ -167,7 +169,7 @@ in
     '';
   };
 
-  # The generated API code is committed; it must match what buf generates from the proto files.
+  # The generated API code is committed and must match what buf generates from the proto files.
   api-generated =
     pkgs.runCommand "chalkos-api-generated"
       {
@@ -199,8 +201,8 @@ in
         touch $out
       '';
 
-  # The generated deepcopy code of the Kubernetes API types is committed; it must match what
-  # controller-gen makes from the types.
+  # The generated deepcopy code of the Kubernetes API types is committed and must match what
+  # controller-gen generates from the types.
   deepcopy-generated = goCheck {
     pname = "chalkos-deepcopy-generated";
     nativeBuildInputs = [ pkgs.chalkos.chalkos-generate ];
@@ -215,8 +217,8 @@ in
     '';
   };
 
-  # The quick start's flake, as the page shows it, with this flake as its chalkos: its image and its
-  # dev shell evaluate, and the image carries no flavor.
+  # Evaluates the image and the dev shell of the quick start's flake, as the page shows it but with
+  # this flake as its chalkos. The image must have no flavor.
   quick-start =
     let
       system = pkgs.stdenv.hostPlatform.system;
@@ -240,9 +242,9 @@ in
     ) "the quick start's image carries a flavor";
     pkgs.runCommand "chalkos-quick-start" { } "touch $out";
 
-  # The extensions example: its flake builds a metal image with the Rack and Hardware extensions,
-  # and chalkctl validate accepts its node's YAML, Rack and Hardware documents
-  # included, with that image where its Image points.
+  # The extensions example. Its flake builds a metal image with the Rack and Hardware extensions.
+  # chalkctl validate must accept its node's YAML, including the Rack and Hardware documents, with
+  # that image at the path its Image refers to.
   example-extensions =
     let
       example = (import ../../examples/extensions/flake.nix).outputs {
@@ -256,10 +258,10 @@ in
       images."images/node-metal" = example.packages.${pkgs.stdenv.hostPlatform.system}.node-metal;
     };
 
-  # The GitHub workflows pass actionlint, with shellcheck for their scripts, which reads the inputs
-  # of the repository's own actions. So do the workflow and the script of the guide that releases
-  # a cluster's own images, which the page includes. The scripts of .github/scripts pass
-  # shellcheck, and their test passes.
+  # The GitHub workflows pass actionlint, which runs shellcheck on their scripts and reads the
+  # inputs of the repository's own actions. The same applies to the workflow and the script in the
+  # guide on releasing a cluster's own images. The scripts in .github/scripts pass shellcheck and
+  # their test.
   workflows =
     pkgs.runCommand "chalkos-workflows"
       {
@@ -288,8 +290,8 @@ in
         touch $out
       '';
 
-  # Renovate's configuration and that of the guide that releases a cluster's own images pass its
-  # validator.
+  # Renovate's validator accepts the repository's configuration and the one in the guide on
+  # releasing a cluster's own images.
   renovate =
     pkgs.runCommand "chalkos-renovate"
       {
@@ -309,8 +311,8 @@ in
         touch $out
       '';
 
-  # security-insights.yml is valid against the CUE schema of the OpenSSF Security Insights version
-  # it names, which a new version of the specification brings here with its hash.
+  # security-insights.yml is valid against the CUE schema of its OpenSSF Security Insights version.
+  # If you change the version, update the schema's hash here.
   security-insights =
     let
       version = "2.2.0";
@@ -339,8 +341,8 @@ in
         touch $out
       '';
 
-  # The Nix files are formatted as nix fmt formats them, hold no unused binding or argument
-  # (deadnix) and pass statix, except for the lints statix.toml leaves out.
+  # The Nix files are formatted with nix fmt, have no unused bindings or arguments (deadnix) and
+  # pass statix, except for the lints disabled in statix.toml.
   nix-lint =
     pkgs.runCommand "chalkos-nix-lint"
       {
@@ -377,9 +379,9 @@ in
         nixfmt --check $(find . -name '*.nix' | sort)
         deadnix --fail .
         statix check --config statix.toml .
-        # Each cluster has its own CA: the code below pkg/ names no OS CA. Tests may, to check that
-        # older files are refused, and so may the refusal of the rotation target os-ca, which names
-        # what replaced it.
+        # Each cluster has its own CA, so the code below pkg/ must not mention an OS CA. Exceptions
+        # are tests, which check that older files are refused, and the refusal of the rotation
+        # target os-ca, which names its replacement.
         rc=0
         osca=$(grep -r -n -E 'OS CA|osCA|os-ca' --include='*.go' --exclude='*_test.go' pkg \
           | grep -v '^pkg/clustersecrets/target\.go:') || rc=$?
@@ -389,8 +391,8 @@ in
           echo "$osca" >&2
           exit 1
         fi
-        # Every package below pkg/ or cmd/ is importable from outside this module, as
-        # docs/contribute/conventions.md#layout says; none lives in a directory named internal.
+        # Every package below pkg/ or cmd/ must be importable from outside this module, so no
+        # directory may be called internal; see docs/contribute/conventions.md#layout.
         internal=$(find pkg cmd -type d -name internal)
         if [ -n "$internal" ]; then
           echo "error: no directory below pkg/ or cmd/ may be named internal; packages are public:" >&2
@@ -400,14 +402,16 @@ in
         touch $out
       '';
 
-  # No path of the repository holds a character golang.org/x/mod/zip refuses when it builds this
-  # module's zip for `go get`. golang.org/x/mod/module.CheckFilePath allows a letter, a digit, a
-  # space, the path separator / and !#$%&()+,-.=@[]^_{}~, plus any other Unicode letter; this
-  # check allows the same ASCII set and refuses every other ASCII character and, since a Nix
-  # regex cannot ask whether a rune is a Unicode letter, every non-ASCII byte too. Two testdata
-  # fixtures of cmd/chalkos-storage need a systemd-escaped name, which holds a backslash; they
-  # keep that name out of their own path, in cmd/chalkos-storage/testdata/generate/escaped, which
-  # cmd/chalkos-storage/generate_test.go maps back to the name runGenerate writes.
+  # No path in the repository may have a character that golang.org/x/mod/zip refuses when it builds
+  # this module's zip for `go get`.
+  #
+  # golang.org/x/mod/module.CheckFilePath allows letters, digits, spaces, the path separator / and
+  # !#$%&()+,-.=@[]^_{}~, plus any other Unicode letter. This check allows the same ASCII set. It
+  # refuses every non-ASCII byte, because a Nix regex cannot recognise Unicode letters.
+  #
+  # Two test fixtures of cmd/chalkos-storage need a systemd-escaped name with a backslash. Their
+  # files have safe names, which cmd/chalkos-storage/testdata/generate/escaped maps to the names
+  # runGenerate writes; see cmd/chalkos-storage/generate_test.go.
   module-paths =
     let
       bad = lib.filter (p: builtins.match ".*[^][!#$%&()+,.=@^_{}~ /A-Za-z0-9-].*" p != null) repoFiles;
@@ -421,20 +425,20 @@ in
       touch $out
     '';
 
-  # The documentation site builds strictly and shows only commands that exist.
+  # The documentation site builds strictly and only shows commands that exist.
   docs = docs.check;
-  # The pages generated from the code are those in the repository.
+  # The generated pages in the repository are up to date.
   docs-generated = docs.generated;
 
-  # Every node of the e2e fixtures has config its image accepts, as chalkctl validate checks it
-  # against the directory of its image in the cluster files.
+  # Every node of the e2e fixtures has config that its image accepts. chalkctl validate checks it
+  # against the image directory in the cluster files.
   fixtures = checkLib.validateDirectory {
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
-    # Every Cluster of every file of cluster files, one at a time, as chalkctl validates one
-    # cluster; the clusters' other files at the top, such as lab files, hold none. The fixtures
-    # write each Cluster's metadata on the line after its kind.
+    # Validate the clusters one at a time, because chalkctl validates a single cluster. Other files
+    # at the top, such as lab files, have no Cluster. In the fixtures, a Cluster's metadata is on
+    # the line after its kind.
     command = ''
       files=$(grep -l '^kind: Cluster$' */*.yaml)
       test -n "$files"

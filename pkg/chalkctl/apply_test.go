@@ -35,7 +35,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	// The config's TimeSync is new: the unit that reads the time servers of DHCP restarts.
+	// The config's TimeSync is new, so the unit that reads the time servers of DHCP restarts.
 	if !slices.Contains(r.calls, "systemctl try-restart chalkos-chrony-dhcp.service") {
 		t.Errorf("node ran %v", r.calls)
 	}
@@ -57,8 +57,8 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	}
 }
 
-// config apply prints why the rule of an effect could not be evaluated as a warning, without the
-// values it read; the node took the rule's effect all the same.
+// config apply warns when the rule of an effect could not be evaluated, without printing the values
+// the rule read. The node applies the rule's effect anyway.
 func TestApplyConfigWarnsOfRulesThatFail(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -89,8 +89,8 @@ func TestApplyConfigWarnsOfRulesThatFail(t *testing.T) {
 func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
-	// The node recorded VAR as xfs, so the cluster files' ext4 is a destructive change, which
-	// only a reinstall carries out, since a reset cannot recreate VAR while the node runs.
+	// The node recorded VAR as xfs, so the cluster files' ext4 is a destructive change. Only a
+	// reinstall can make it, since a reset cannot recreate VAR while the node runs.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
 
@@ -100,9 +100,9 @@ func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	}
 }
 
-// config apply refuses a config that disagrees with another node of the cluster files on a field
-// every node of a cluster holds alike, before the node gets anything: by the node's image, and
-// with --staged by the cluster files' image for it.
+// Some config fields must be the same on every node of a cluster. config apply refuses a config
+// that disagrees with another node on such a field, before it sends anything. It takes the fields
+// from the node's image, or with --staged from the image in the cluster files.
 func TestApplyConfigRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -140,7 +140,7 @@ func TestApplyConfigAsksForPasswordOnlyForNewEncryptedVolumes(t *testing.T) {
 	s, r := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 
-	// Nothing to enroll: the password is not asked for.
+	// There is nothing to enroll, so no password is asked for.
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestApplyConfigAsksForPasswordOnlyForNewEncryptedVolumes(t *testing.T) {
 		t.Errorf("asked %q for an identity that enrolls nothing", ta.prompts)
 	}
 
-	// The new encrypted volume gets the password: it is asked twice, and a typo stops the
+	// The new encrypted volume needs the password. It is asked for twice, and a typo stops the
 	// command before the identity is sent.
 	withPassword(t, ta, storage.EncryptionTPM2)
 	r.calls = nil
@@ -166,8 +166,8 @@ func TestStorageResetAsksForPasswordOnlyForEncryptedVolume(t *testing.T) {
 	for _, c := range []struct {
 		encryption string
 		prompts    int
-		// want is why the reset fails: the node has no partition of volume data yet, or the password
-		// typed twice differs.
+		// want is why the reset fails: the node has no partition of volume data yet, or the two
+		// typed passwords differ.
 		want string
 	}{{storage.EncryptionNone, 0, "volume data has no recorded partition"}, {storage.EncryptionTPM2, 2, "differ"}} {
 		t.Run(c.encryption, func(t *testing.T) {
@@ -187,9 +187,9 @@ func TestStorageResetAsksForPasswordOnlyForEncryptedVolume(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesAnotherPlatform refuses to deliver config to a node whose image was built
-// for another platform than its image's: the node would translate the config
-// for its own.
+// TestApplyConfigRefusesAnotherPlatform proves that config is refused when the node runs an image
+// for another platform than its image in the cluster files. The node would translate the config for
+// its own platform.
 func TestApplyConfigRefusesAnotherPlatform(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -208,8 +208,8 @@ func TestApplyConfigRefusesAnotherPlatform(t *testing.T) {
 	}
 }
 
-// TestApplyConfigToAnImageOfAnotherName delivers config to a node that runs an image of another
-// name than its image's: the node checks the config against its image's schemas.
+// TestApplyConfigToAnImageOfAnotherName proves that a node gets its config even when it runs an
+// image with another name than the one in the cluster files.
 func TestApplyConfigToAnImageOfAnotherName(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{"hostname": "old"}`))
@@ -225,8 +225,8 @@ func TestApplyConfigToAnImageOfAnotherName(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStopsOnAFailingCheck sends nothing when the documents do not check against the
-// schemas of the node's image: here the image lacks networkd's Network kind.
+// TestApplyConfigStopsOnAFailingCheck proves that nothing is sent when the documents fail the check
+// against the schemas of the node's image. Here the image lacks networkd's Network kind.
 func TestApplyConfigStopsOnAFailingCheck(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{"hostname": "old"}`))
@@ -296,9 +296,9 @@ func TestApplyConfigForceRetriesAfterFailedReadiness(t *testing.T) {
 	}
 }
 
-// config rollback delivers the node's previous config again and prints what it changes;
-// status names the previous config; a second rollback undoes the first, --diff changes nothing,
-// and the secrets file and the node's address do without cluster files.
+// config rollback restores the node's previous config and prints what changes, and status shows the
+// previous config. A second rollback undoes the first. --diff changes nothing. Without cluster
+// files, the secrets file and the node's address are enough.
 func TestApplyConfigRollback(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -340,8 +340,8 @@ func TestApplyConfigRollback(t *testing.T) {
 	if v, _ := slot.Version(slotOf(t, s)); v != second {
 		t.Errorf("after a second rollback the node runs %s, want %s", v, second)
 	}
-	// The node keeps the config it rolls back to, so the secrets file and the address do without an
-	// cluster files.
+	// The node keeps the config it rolls back to, so the secrets file and the address are enough
+	// without cluster files.
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), []string{"config", "rollback", "n1", "--address", addr}); err != nil {
 		t.Fatalf("without cluster files: %v", err)
@@ -351,8 +351,8 @@ func TestApplyConfigRollback(t *testing.T) {
 	}
 }
 
-// apply is the short form of config apply: a command of its own with the same flags, which
-// runs the same delivery.
+// apply is the short form of config apply. It is a separate command with the same flags and runs
+// the same delivery.
 func TestApplyIsConfigApply(t *testing.T) {
 	ta := newTestApp(t)
 	root := newCommand(ta.app)
@@ -379,7 +379,7 @@ func TestApplyIsConfigApply(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
 		t.Errorf("apply --materials --staged: err = %v", err)
 	}
-	// A delivery without a run follows no orchestration.
+	// A delivery without a run follows no orchestration, so these flags refuse the run's flags.
 	for _, flag := range []string{"--diff", "--staged", "--dry-run"} {
 		err = ta.run(context.Background(), []string{"apply", "n1", flag, "--set", "acmedb.skipVacuum=true", "--file", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--set, --allow-disruption, --allow-degraded and --max-pause go with a run, not with --staged, --diff or --dry-run") {
@@ -388,7 +388,7 @@ func TestApplyIsConfigApply(t *testing.T) {
 	}
 }
 
-// recordVarFormat has the node record its VAR volume, alone, as formatted with format.
+// recordVarFormat makes VAR the only volume the node has recorded, formatted with format.
 func recordVarFormat(t *testing.T, ta *testApp, s *chalkd.Server, format string) {
 	t.Helper()
 	section := ta.identity(t).Storage

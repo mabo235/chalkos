@@ -8,7 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// A run's nodes are a cluster to its flavors: every node with its documents, never partial.
+// Flavors see a run's nodes as a cluster that has every node with its documents and is never
+// partial.
 func TestRunIsNodesOfACluster(t *testing.T) {
 	var _ flavor.Nodes = (*Run)(nil)
 	c := runCluster{"lab", []Node{{Name: "w1", Documents: []config.Document{{Kind: "Node"}}}, {Name: "cp1"}}}

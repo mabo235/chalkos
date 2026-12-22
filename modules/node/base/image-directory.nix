@@ -1,8 +1,13 @@
-# The image directory mkImage returns: the raw image with slot A labelled by its root hash,
-# repart's report, the system region's repart definitions, the schemas, the facts of the image's
-# flavor, metadata.json, and the contract files of chalkos.imageDirectory.contractFiles, such as a
-# flavored image's orchestration.json and hooks.json. Its build fails when the image leaves no room for the next one, or
-# when a derivation of chalkos.imageDirectory.checks fails, such as the image's rules check.
+# The image directory that mkImage returns:
+#
+# - the raw image, with slot A labelled by its root hash, and repart's report,
+# - the system region's repart definitions,
+# - the schemas and metadata.json,
+# - the contract files of chalkos.imageDirectory.contractFiles, such as a flavored image's
+#   orchestration.json and hooks.json.
+#
+# Its build fails if the image leaves no room for the next one, or if a derivation in
+# chalkos.imageDirectory.checks fails, such as the check of the image's rules.
 {
   config,
   lib,
@@ -11,10 +16,10 @@
 }:
 let
   cfg = config.chalkos.disk;
-  # An image leaves room for the next one: the build fails when the store's data takes more than
-  # 80% of a slot, its hash tree more than 80% of the slot's verity partition, or the UKIs the ESP
-  # holds more than 80% of it. That is three UKIs on an image that is upgraded, both slots' and an
-  # upgrade's temporary file, and one otherwise.
+  # Fails the build if the image leaves too little room for the next one. The limit is 80% of a slot
+  # for the store's data, of the verity partition for its hash tree, and of the ESP for the UKIs. An
+  # image that is upgraded needs room for three UKIs: those of both slots and the temporary file of
+  # an upgrade. Other images need one.
   fits =
     let
       name = lib.defaultTo config.image.repart.name config.chalkos.image.name;
@@ -33,9 +38,9 @@ let
           ${config.system.build.uki}/${config.system.boot.loader.ukiFile} "$ukis" "$storeSize" "$storeVeritySize" "$espSize"
         touch $out
       '';
-  # What chalkctl reads about an image before it validates config or installs it; the root hash
-  # is added from systemd-repart's output once the image is built. The revision, tag and
-  # annotations reach metadata.json alone, never the store, so they change no root hash.
+  # What chalkctl reads about an image before it validates config or installs it. The root hash is
+  # added from systemd-repart's output after the image is built. The revision, tag and annotations
+  # are only in metadata.json and not in the store, so they do not change the root hash.
   metadataFields = pkgs.writeText "chalkos-metadata.json" (
     builtins.toJSON {
       schemaVersion = 0;
@@ -43,24 +48,24 @@ let
       inherit (config.chalkos.provenance) revision tag;
       name = config.chalkos.image.name;
       platform = config.chalkos.platform.name;
-      # The flavor the image carries, null for a plain image; chalkctl refuses an image whose
-      # flavor is not its cluster's.
+      # The image's flavor, or null for a plain image. chalkctl refuses an image if its flavor is
+      # not that of the cluster.
       inherit (config.chalkos) flavor;
       inherit (config.chalkos.imageDirectory) annotations;
     }
   );
   provenance = config.chalkos.provenance;
-  # The bootstrap CA certificate the image carries as /etc/chalkos/bootstrap-ca.pem, in PEM, or
-  # null. Clients read it before they boot the image, to refuse one whose maintenance mode would
-  # refuse their bootstrap client. The store holds the certificate as that file already, so
-  # metadata.json naming it changes no root hash.
+  # The image's bootstrap CA certificate, /etc/chalkos/bootstrap-ca.pem, in PEM, or null. Clients
+  # read it before they boot the image, to refuse one that would refuse their bootstrap client in
+  # maintenance mode. The store already has the certificate, so adding it to metadata.json does not
+  # change the root hash.
   bootstrapCA =
     if config.chalkos.maintenance.bootstrapCA == null then
       "--argjson bootstrapCA null"
     else
       "--rawfile bootstrapCA ${config.environment.etc."chalkos/bootstrap-ca.pem".source}";
-  # metadata.json of the image whose root hash the jq expression rootHash gives, with jq's
-  # arguments args: from systemd-repart's report for a raw image.
+  # Writes the image's metadata.json. The jq expression rootHash returns the root hash, with the
+  # additional jq arguments args. For a raw image it reads systemd-repart's report.
   metadataWith =
     {
       name,
@@ -160,9 +165,9 @@ in
     chalkosMetadata = metadata;
     chalkosMetadataWith = metadataWith;
     chalkosContractLinks = contractLinks;
-    # What chalkbuild oci writes the image's OCI layout from, as mkImage's oci runs it: the image
-    # directory, and the inputs the image's format takes besides, by the name of their flag. A
-    # node image's directory holds the whole image; a platform whose build writes more sets its own.
+    # The inputs of chalkbuild oci, which writes the image's OCI layout in mkImage's oci: the image
+    # directory and any other inputs of the image's format, keyed by flag name. A node image is
+    # complete in its directory. A platform whose build writes more sets its own value.
     chalkosOCIBuild = {
       directory = "${config.system.build.chalkosImage}";
       inputs = { };
@@ -183,9 +188,10 @@ in
         }
         ''
           mkdir $out
-          # Slot A's labels name its store by the root hash's first 16 hex digits, which only the
-          # built image knows: the raw image is copied, keeping its holes, and its slot relabelled
-          # by the partition UUIDs repart reported, which repart-output.json names as well.
+          # Slot A's labels contain the first 16 hex digits of the store's root hash, which is only
+          # known once the image is built. Copy the raw image, keeping its holes, and relabel the
+          # slot. The partitions are found by the UUIDs in repart's report. repart-output.json gets
+          # the new labels too.
           id=$(jq -r '[.[] | .roothash // empty] | first | .[0:16]' ${image}/repart-output.json)
           cp --sparse=always ${image}/${raw} $out/${raw}
           chmod u+w $out/${raw}

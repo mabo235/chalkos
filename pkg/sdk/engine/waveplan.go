@@ -2,25 +2,27 @@ package engine
 
 import "slices"
 
-// waveInputs are what a run's waves are made of.
+// waveInputs are the inputs from which a run's waves are made.
 type waveInputs struct {
 	kind Kind
-	// named are the nodes the run was asked for, in the order named; maxUnavailable how many of
-	// the others a wave of an upgrade or a reboot takes.
+	// named are the nodes given to the run, in that order. maxUnavailable is how many of the other
+	// nodes a wave of an upgrade or a reboot takes.
 	named          []string
 	maxUnavailable int
-	// descriptorWaves are the waves of the flavors with a descriptor, as their order makes them.
+	// descriptorWaves are the waves of the flavors with a descriptor, made from their order.
 	descriptorWaves [][]string
-	// rest are the other nodes, sorted; first those of them that go first, one at a time.
+	// rest are the nodes of all other flavors, sorted. first are those of them that go first, one
+	// at a time.
 	rest  []string
 	first map[string]bool
-	// ordered is set for a delivery its constraints order.
+	// ordered means that constraints decide the order of the delivery.
 	ordered bool
 }
 
-// planWaves makes a run's waves: those of the flavors with a descriptor first; then each other
-// node that goes first alone, then the rest in batches of maxUnavailable; a delivery's other
-// nodes one at a time, in the order named unless the delivery is ordered.
+// planWaves makes a run's waves. The waves of flavors with a descriptor come first. For the other
+// nodes of an upgrade or a reboot, each first node has its own wave, and the rest follow in batches
+// of maxUnavailable. A delivery takes the other nodes one at a time. If it is ordered, the first
+// nodes go before the others, and otherwise the given order applies.
 func planWaves(w waveInputs) [][]string {
 	waves := slices.Clone(w.descriptorWaves)
 	var first, others []string

@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// ReadSecrets reads the secrets file CHALKLAB_SECRETS, plain JSON as test secrets are.
+// ReadSecrets reads the secrets file CHALKLAB_SECRETS. Test secrets are plain JSON.
 func ReadSecrets() (clustersecrets.Secrets, error) {
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
 	if err != nil {
@@ -25,8 +25,8 @@ func ReadSecrets() (clustersecrets.Secrets, error) {
 	return clustersecrets.Read(data, nil)
 }
 
-// ClientCertificate issues a client certificate of the role from the cluster CA of CHALKLAB_SECRETS,
-// valid for an hour, and fails the test when it cannot.
+// ClientCertificate issues a client certificate with the role from the cluster CA in
+// CHALKLAB_SECRETS. It is valid for an hour. The test fails if this is not possible.
 func ClientCertificate(t testing.TB, role pki.Role) *tls.Certificate {
 	t.Helper()
 	cert, err := IssueClientCertificate(role)
@@ -36,7 +36,7 @@ func ClientCertificate(t testing.TB, role pki.Role) *tls.Certificate {
 	return cert
 }
 
-// IssueClientCertificate is ClientCertificate for other goroutines than the test's.
+// IssueClientCertificate is like ClientCertificate for use outside the test's goroutine.
 func IssueClientCertificate(role pki.Role) (*tls.Certificate, error) {
 	s, err := ReadSecrets()
 	if err != nil {
@@ -53,9 +53,8 @@ func IssueClientCertificate(role pki.Role) (*tls.Certificate, error) {
 	return &pair, nil
 }
 
-// DialNode connects to the installed node called name as a client with the certificate,
-// verifying the node by the cluster CA of CHALKLAB_SECRETS and its name, and fails the test when it
-// cannot.
+// DialNode connects to the installed node name with the client certificate. It verifies the node by
+// its name and the cluster CA in CHALKLAB_SECRETS. The test fails if it cannot connect.
 func DialNode(t testing.TB, n *Node, name string, cert *tls.Certificate) *client.Conn {
 	t.Helper()
 	c, err := DialInstalled(n, name, cert)
@@ -65,7 +64,7 @@ func DialNode(t testing.TB, n *Node, name string, cert *tls.Certificate) *client
 	return c
 }
 
-// DialInstalled is DialNode for other goroutines than the test's.
+// DialInstalled is like DialNode for use outside the test's goroutine.
 func DialInstalled(n *Node, name string, cert *tls.Certificate) (*client.Conn, error) {
 	s, err := ReadSecrets()
 	if err != nil {
@@ -80,8 +79,8 @@ func DialInstalled(n *Node, name string, cert *tls.Certificate) (*client.Conn, e
 	return client.Dial(n.Addr, client.Options{Verify: client.ByCA(pool, name), Certificate: cert})
 }
 
-// ChalkdInfo polls the node's chalkd, without verifying its certificate, until it answers Info,
-// as a node in maintenance mode does once it booted, for at most timeout, and returns the answer.
+// ChalkdInfo polls the node's chalkd until it answers Info and returns the answer. It does not
+// verify the node's certificate, so it also works in maintenance mode. It gives up after timeout.
 func ChalkdInfo(n *Node, timeout time.Duration) (*nodev1.InfoResponse, error) {
 	cert, err := IssueClientCertificate(pki.RoleAdmin)
 	if err != nil {
@@ -108,8 +107,8 @@ func ChalkdInfo(n *Node, timeout time.Duration) (*nodev1.InfoResponse, error) {
 	return info, nil
 }
 
-// WaitForNode waits until the installed node called name answers with its node certificate, and
-// fails the test when it does not within two minutes.
+// WaitForNode waits until the installed node name answers with its node certificate. The test fails
+// if this takes longer than two minutes.
 func WaitForNode(t testing.TB, n *Node, name string) {
 	t.Helper()
 	if err := InstalledNodeAnswers(n, name); err != nil {
@@ -117,7 +116,7 @@ func WaitForNode(t testing.TB, n *Node, name string) {
 	}
 }
 
-// InstalledNodeAnswers is WaitForNode for other goroutines than the test's.
+// InstalledNodeAnswers is like WaitForNode for use outside the test's goroutine.
 func InstalledNodeAnswers(n *Node, name string) error {
 	cert, err := IssueClientCertificate(pki.RoleAdmin)
 	if err != nil {
@@ -133,7 +132,7 @@ func InstalledNodeAnswers(n *Node, name string) error {
 	return nil
 }
 
-// Info asks the node of the connection for Info, for at most 30 seconds.
+// Info calls Info on the node with a timeout of 30 seconds.
 func Info(c *client.Conn) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -141,9 +140,9 @@ func Info(c *client.Conn) error {
 	return err
 }
 
-// ChalkctlAt runs CHALKLAB_CHALKCTL as Chalkctl does, with the cluster files at file, unless it
-// is empty, and the secrets file CHALKLAB_SECRETS, for the node n at its address, or for the
-// cluster when n is nil.
+// ChalkctlAt is like Chalkctl but adds the secrets file CHALKLAB_SECRETS and, unless file is empty,
+// the cluster files at file. The command is for the node n at its address, or for the cluster if n
+// is nil.
 func ChalkctlAt(t testing.TB, n *Node, file string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -151,7 +150,7 @@ func ChalkctlAt(t testing.TB, n *Node, file string, args ...string) (string, err
 	return ChalkctlAtContext(ctx, t, n, file, args...)
 }
 
-// ChalkctlAtContext is ChalkctlAt ended when ctx is.
+// ChalkctlAtContext is like ChalkctlAt but also ends with ctx.
 func ChalkctlAtContext(ctx context.Context, t testing.TB, n *Node, file string, args ...string) (string, error) {
 	t.Helper()
 	if file != "" {

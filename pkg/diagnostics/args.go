@@ -12,18 +12,18 @@ import (
 )
 
 var (
-	// hostnameLabel is a label of a DNS name: letters, digits, underscores and hyphens, without a
-	// hyphen at either end, so no name reads as an option.
+	// hostnameLabel matches a label of a DNS name: letters, digits, underscores and hyphens. It
+	// cannot start with a hyphen, so no name can be read as an option, nor end with one.
 	hostnameLabel = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$`)
-	// interfaceName is a network interface's name as Linux takes one, up to 15 characters, without
-	// characters a command could read as an option or a path.
+	// interfaceName matches the name of a network interface, up to 15 characters as in Linux. It
+	// excludes characters that a command could read as an option or a path.
 	interfaceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 )
 
-// Required tells whether a call must give the parameter.
+// Required reports whether a call must give the parameter.
 func (p Parameter) Required() bool { return !p.Optional && p.Default == "" }
 
-// check refuses a declaration that does not fit the parameter's type.
+// check returns an error if the declaration does not fit the parameter's type.
 func (p Parameter) check() error {
 	if !slices.Contains(parameterTypes, p.Type) {
 		return fmt.Errorf("its type is %q, not one of %s", p.Type, strings.Join(parameterTypes, ", "))
@@ -64,8 +64,8 @@ func (p Parameter) check() error {
 	return nil
 }
 
-// value checks s against the parameter's type and returns the form the command gets, which never
-// reads as an option and holds no control character.
+// value checks s against the parameter's type and returns the form that is passed to the command.
+// This form can never be read as an option and has no control characters.
 func (p Parameter) value(s string) (string, error) {
 	v, err := p.typed(s)
 	if err != nil {
@@ -105,8 +105,9 @@ func (p Parameter) typed(s string) (string, error) {
 				return "", fmt.Errorf("%q is no DNS name", s)
 			}
 		}
-		// Fully qualified, so no search list applies, and a program that tells a name from a
-		// record type or class by its dot, as drill does, reads a single label as a name.
+		// Make the name fully qualified, so that no search list applies. The dot also shows that a
+		// single label is a name. drill, for example, could read it as a record type or class
+		// otherwise.
 		return name + ".", nil
 	case TypeInterface:
 		if !interfaceName.MatchString(s) {
@@ -140,15 +141,15 @@ func (p Parameter) typed(s string) (string, error) {
 	return "", fmt.Errorf("the type %q is unknown", p.Type)
 }
 
-// whole is a pattern parameter's regex made to match the whole value, whatever alternatives it
-// holds.
+// whole returns a pattern parameter's regex, changed to match the whole value even if it has
+// alternatives.
 func (p Parameter) whole() (*regexp.Regexp, error) {
 	return regexp.Compile("^(?:" + p.Regex + ")$")
 }
 
-// argument refuses a value that a program could read as an option, or whose control characters
-// could break a line of its output or end the argument early, whatever the parameter's
-// declaration allows.
+// argument refuses a value that a program could read as an option. It also refuses control
+// characters, which could break a line of output or end the argument early. This applies whatever
+// the parameter's declaration allows.
 func argument(s string) error {
 	if strings.HasPrefix(s, "-") {
 		return fmt.Errorf("%q starts with \"-\"", s)
@@ -159,7 +160,7 @@ func argument(s string) error {
 	return nil
 }
 
-// bounds says which integers an int parameter with a bound takes.
+// bounds describes the allowed integers of an int parameter that has a bound.
 func (p Parameter) bounds() string {
 	switch {
 	case p.Min != nil && p.Max != nil:
@@ -171,8 +172,8 @@ func (p Parameter) bounds() string {
 	}
 }
 
-// values are a call's arguments by parameter, checked and in the form their type gives them, with
-// the defaults of those it leaves out; an optional parameter it leaves out has none.
+// values checks a call's arguments and returns them by parameter in the canonical form of their
+// type. Missing ones get their defaults. A missing optional parameter is left out.
 func (d Definition) values(args map[string]string) (map[string]string, error) {
 	for _, name := range slices.Sorted(maps.Keys(args)) {
 		if _, ok := d.Parameters[name]; !ok {
@@ -200,11 +201,13 @@ func (d Definition) values(args map[string]string) (map[string]string, error) {
 	return values, nil
 }
 
-// Call checks a call's arguments, by parameter name, and returns the command line to run and the
-// network namespace it runs in, empty for the host's. Each placeholder becomes its argument, in its
-// type's form, or the parameter's default; an argument that names an optional parameter the call
-// leaves out is dropped. A namespace that fills to no file's name below NamespaceDir is refused, so
-// a call cannot escape it with a slash or dots.
+// Call checks a call's arguments, by parameter name, and returns the command line and the network
+// namespace to run it in. The namespace is empty for the host's.
+//
+// Each placeholder is replaced by its argument in canonical form, or by the parameter's default. If
+// the call leaves out an optional parameter, the command's arguments that contain it are dropped.
+// The namespace must be a plain file name below NamespaceDir, so that a call cannot escape with a
+// slash or dots.
 func (d Definition) Call(args map[string]string) (argv []string, ns string, err error) {
 	values, err := d.values(args)
 	if err != nil {
@@ -232,7 +235,7 @@ func (d Definition) Call(args map[string]string) (argv []string, ns string, err 
 	return argv, ns, nil
 }
 
-// checkNamespace refuses a network namespace's name that is no file's name below NamespaceDir.
+// checkNamespace returns an error if ns is not a plain file name below NamespaceDir.
 func checkNamespace(ns string) error {
 	if !filledNamespace.MatchString(ns) {
 		return fmt.Errorf("the network namespace %q is no name below %s", ns, NamespaceDir)
@@ -240,8 +243,8 @@ func checkNamespace(ns string) error {
 	return nil
 }
 
-// ParameterNames are the parameters a call must give, then the others, each in the order the
-// command first names them.
+// ParameterNames returns the required parameters and then the others. Both groups are in the order
+// in which the command first uses them.
 func (d Definition) ParameterNames() []string {
 	var required, others []string
 	for _, name := range d.named() {
@@ -257,7 +260,7 @@ func (d Definition) ParameterNames() []string {
 	return append(required, others...)
 }
 
-// takes names the parameters a call may give.
+// takes lists the parameters that a call may give.
 func (d Definition) takes() string {
 	names := d.ParameterNames()
 	if len(names) == 0 {

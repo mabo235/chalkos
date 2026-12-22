@@ -7,8 +7,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// A package other than testwait waits in a bubble through the exported API alone: a timer of an
-// hour fires at once in virtual time.
+// Another package can use a bubble through the exported API. In it, a timer of an hour fires at
+// once.
 func TestBubbleFromOutside(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		start := time.Now()

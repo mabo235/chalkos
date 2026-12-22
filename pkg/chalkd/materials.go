@@ -17,14 +17,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
-// materialsDir is where a node mounting STATE at stateDir keeps its materials.
+// materialsDir returns the materials directory of a node that mounts STATE at stateDir.
 func materialsDir(stateDir string) string { return filepath.Join(stateDir, "materials") }
 
-// planMaterials checks delivered materials before the node changes: each must be delivered once, be
-// one that declared, the image's secrets.json, names, or the node issuer, of the type declared, and
-// hold what its type holds; and they must be of the cluster whose materials the node holds at held,
-// if any; an install, which lays out STATE afresh, passes no held. It returns what writes them on
-// the STATE mounted at a directory; nil for no materials.
+// planMaterials checks delivered materials before the node changes. Each must be delivered only
+// once and must be valid for its type. It must be the node issuer or be declared with that type in
+// declared, the image's secrets.json. If the node already has materials in the directory held, the
+// new ones must be of the same cluster. An install creates a new STATE, so it passes no held.
+//
+// planMaterials returns a function that writes the materials to the STATE mounted at a directory.
+// It is nil if there are none.
 func planMaterials(m *nodev1.Materials, declared []byte, held string) (func(stateDir string) error, error) {
 	if m == nil {
 		return nil, nil
@@ -88,9 +90,9 @@ func planMaterials(m *nodev1.Materials, declared []byte, held string) (func(stat
 	}, nil
 }
 
-// materialsStatus is what Status reports of the materials the node holds; nil for none. A node
-// that cannot tell which granted units are pending reports none, with the error: the materials it
-// holds may not be in use.
+// materialsStatus returns what Status reports about the node's materials, or nil if it has none. If
+// the node cannot tell which granted units are pending, it reports only the error, because the
+// materials may not be in use.
 func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, error) {
 	index, err := materials.ReadIndex(materialsDir(s.Paths.StateDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -112,13 +114,15 @@ func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, 
 	return st, nil
 }
 
-// pendingUnits are the units granted materials that do not run with the files granted to them
-// now, in name order: a unit whose granted files differ from those the held materials give it, as
-// after a grant that was interrupted; a unit that failed; and one that runs, or is starting or
-// stopping, but began to start before its files last changed. A unit reads its credentials once
-// it began to start, so InactiveExitTimestampMonotonic is the last time it can have read them
-// before. An inactive unit with its current files is not pending: try-restart leaves it as it is,
-// and it reads its files when it starts.
+// pendingUnits returns the granted units that do not run with their current granted files, by name.
+// A unit is pending in these cases:
+//   - Its granted files differ from the node's materials, as after an interrupted grant.
+//   - It failed.
+//   - It runs, or is starting or stopping, but began to start before its files last changed.
+//
+// A unit reads its credentials after it began to start. InactiveExitTimestampMonotonic is therefore
+// the earliest time it can have read them. An inactive unit with current files is not pending:
+// try-restart does not start it, and it reads its files when it starts.
 func (s *Server) pendingUnits(ctx context.Context) ([]systemctl.UnitStart, error) {
 	units, err := s.Loader.GrantedUnits()
 	if err != nil || len(units) == 0 {

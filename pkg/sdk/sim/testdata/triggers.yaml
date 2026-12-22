@@ -1,7 +1,9 @@
-# The acmedb upgrade with what happens at triggers: the upgrade starts after 90s, a quorum for
-# db-3 is denied for 20s once db-3 staged, db-3's drain retries once it is asked, db-2
-# is down for 20s once db-3 stages, health is degraded for 50s after db-3 boots, and bob reboots
-# db-1 five minutes after the upgrade succeeded.
+# The acmedb upgrade with triggers:
+#   - The upgrade starts after 90s.
+#   - Once db-3 is staged, the quorum for db-3 is denied for 20s, and db-2 is down for 20s.
+#   - db-3's drain answers RETRY once.
+#   - Health is degraded for 50s after db-3 boots.
+#   - bob reboots db-1 five minutes after the upgrade succeeded.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: triggers

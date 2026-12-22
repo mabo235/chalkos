@@ -9,9 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// refSchemas are two kinds of an extension: Lane, whose name default Zone's lane reserves, and
-// Zone, whose fields reference Lanes and a Secret's key in each place a schema can mark one, and
-// an Endpoint.
+// refSchemas returns two extension kinds. Lane reserves the name default, which stands for Zone's
+// own lane. Zone has fields that reference Lanes, a Secret's key and an Endpoint, in every place
+// where a schema can mark a reference.
 func refSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	const name = `"type": "string", "pattern": "^(?:[a-z0-9]([-a-z0-9.]*[a-z0-9])?)$"`
@@ -56,7 +56,7 @@ func refSchemas(t *testing.T) *schema.Schemas {
 
 func lane(name string) ID { return ID{APIVersion: "lane.example.org/v1", Kind: "Lane", Name: name} }
 
-// parseOne is the one document of yaml.
+// parseOne parses yaml, which must contain exactly one document.
 func parseOne(t *testing.T, yaml string) Document {
 	t.Helper()
 	docs, err := Parse(strings.NewReader(yaml))
@@ -66,8 +66,8 @@ func parseOne(t *testing.T, yaml string) Document {
 	return docs[0]
 }
 
-// Refs finds a reference wherever the schema marks one, in the order of the fields' names. Its
-// paths name plain map keys after a dot and others in quoted brackets.
+// Refs finds references everywhere a schema can mark one, ordered by field name. In a path, plain
+// map keys follow a dot and others are in quoted brackets.
 func TestRefs(t *testing.T) {
 	d := parseOne(t, `
 apiVersion: zone.example.org/v1
@@ -101,8 +101,8 @@ spec:
 	}
 }
 
-// A reserved name stands for something that is no document, so it references nothing; a null
-// token references no Secret.
+// A reserved name does not refer to a document, so it is not a reference. A null token does not
+// refer to a Secret.
 func TestRefsSkipsReservedNamesAndNull(t *testing.T) {
 	d := parseOne(t, "apiVersion: zone.example.org/v1\nkind: Zone\nmetadata: {name: z}\nspec: {lane: default, token: null}\n")
 	if got := Refs(d, refSchemas(t)); got != nil {
@@ -117,8 +117,8 @@ func TestRefsWithoutSchemas(t *testing.T) {
 	}
 }
 
-// Refs follows $ref into the schema's $defs, as the converter writes a repeated section, also
-// from one definition into another, and finds the references the definitions mark.
+// Refs follows $ref into the schema's $defs, where the converter puts repeated sections, and also
+// from one definition into another. It finds the references marked in the definitions.
 func TestRefsFollowsDefs(t *testing.T) {
 	s, err := schema.LoadFiles(map[string][]byte{"hop.example.org_v1_Hop.json": []byte(`{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -150,12 +150,12 @@ func TestRefsFollowsDefs(t *testing.T) {
 	}
 }
 
-// laneOf is a Lane document.
+// laneOf returns a Lane document.
 func laneOf(name string) string {
 	return "---\napiVersion: lane.example.org/v1\nkind: Lane\nmetadata: {name: " + name + "}\nspec: {}\n"
 }
 
-// zoneOf is a Zone document with the spec given in YAML flow style.
+// zoneOf returns a Zone document. spec is in YAML flow style.
 func zoneOf(name, spec string) string {
 	return "---\napiVersion: zone.example.org/v1\nkind: Zone\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
@@ -170,8 +170,9 @@ func parseAll(t *testing.T, yaml string) Documents {
 	return docs
 }
 
-// checkRefs reports every reference that does not resolve, one line each, naming the document
-// that holds it, the field and the target, so a removed document names each referrer.
+// checkRefs reports every reference that does not resolve on its own line, with the document that
+// contains it, the field and the target. Removing a document therefore lists everything that
+// referred to it.
 func TestCheckRefsReportsEveryUnresolvedReference(t *testing.T) {
 	docs := parseAll(t, zoneOf("z", "{lane: blue, lanes: [a, b], token: {secretRef: {name: s, key: nope}}}")+
 		zoneOf("y", "{rules: [{to: b}]}")+
@@ -187,7 +188,8 @@ Zone/z: spec.token: Secret "s" has no key "nope"`
 	}
 }
 
-// checkRefs returns each document's references, by its ID; a document without any has no entry.
+// checkRefs returns each document's references by its ID. A document without references has no
+// entry.
 func TestCheckRefsReturnsTheRefsByDocument(t *testing.T) {
 	docs := parseAll(t, zoneOf("z", "{lane: default, lanes: [a]}")+laneOf("a"))
 	refs, err := checkRefs(docs, refSchemas(t))
@@ -202,12 +204,12 @@ func TestCheckRefsReturnsTheRefsByDocument(t *testing.T) {
 
 func endpoint(name string) ID { return ID{APIVersion: CoreAPI, Kind: "Endpoint", Name: name} }
 
-// endpointOf is an Endpoint document with the spec given in YAML flow style.
+// endpointOf returns an Endpoint document. spec is in YAML flow style.
 func endpointOf(name, spec string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// An endpointRef references its Endpoint, with the port it names, or none.
+// An endpointRef is a reference to its Endpoint, with or without a port.
 func TestRefsOfAnEndpointRef(t *testing.T) {
 	for _, tc := range []struct {
 		api  string
@@ -224,7 +226,7 @@ func TestRefsOfAnEndpointRef(t *testing.T) {
 	}
 }
 
-// checkRefs refuses an endpointRef whose Endpoint does not exist or lacks the port it names.
+// checkRefs refuses an endpointRef whose Endpoint does not exist or does not have the port.
 func TestCheckRefsOfEndpointRefs(t *testing.T) {
 	ports := "{addresses: [192.168.1.10], ports: [{name: chalkd, port: 50000}]}"
 	for _, tc := range []struct {

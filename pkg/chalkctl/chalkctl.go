@@ -1,5 +1,5 @@
-// Package chalkctl is the chalkctl command, which installs and operates chalkos clusters.
-// New returns its command tree with the flavors a program passes, which programs can run or add
+// Package chalkctl is the chalkctl command, which installs and operates chalkos clusters. New
+// returns its command tree with the flavors a program passes. Programs can run the tree or add it
 // to their own.
 package chalkctl
 
@@ -29,90 +29,90 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/version"
 )
 
-// app is chalkctl's environment, which every command shares. Its streams are those of the
-// command that runs, so tests and programs embedding chalkctl capture them.
+// app is the environment that all commands share. Its streams are those of the running command, so
+// tests and programs that embed chalkctl can capture them.
 type app struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	// home is the user's home directory, where age and SSH keys are looked up.
 	home string
-	// configDir is the directory of the config file of contexts, $XDG_CONFIG_HOME/chalkos; empty
-	// reads no contexts.
+	// configDir is the directory of the contexts' config file, $XDG_CONFIG_HOME/chalkos. If empty,
+	// no contexts are read.
 	configDir string
-	// clientContext is the context whose client file the command that runs authenticates with,
-	// which the messages on that file name; empty for one --client names.
+	// clientContext is the context whose client file the running command authenticates with.
+	// Messages about that file mention it. It is empty when the file comes from --client.
 	clientContext string
-	// clientContextSecrets is the secrets file of that context, which a command that authenticates
-	// with its client reads only for the materials check of an upgrade; empty for none.
+	// clientContextSecrets is the secrets file of clientContext, or empty. A command that
+	// authenticates with the context's client reads it only for the materials check of an upgrade.
 	clientContextSecrets string
 	// readSecret asks for a secret on the terminal without echoing it.
 	readSecret func(ctx context.Context, prompt string) ([]byte, error)
-	// pollInterval is the time between two looks at a node waited for; zero is three seconds.
-	// Tests set it.
+	// pollInterval is the time between two checks of a node that chalkctl waits for. Zero means
+	// three seconds. Tests set it.
 	pollInterval time.Duration
-	// unhealthyGrace is how long a node's boot may be found unhealthy after it settled before a
-	// reboot's wait for it stops; zero is a minute. Tests set it.
+	// unhealthyGrace is how long a settled boot may stay unhealthy before the wait for a reboot
+	// gives up. Zero means a minute. Tests set it.
 	unhealthyGrace time.Duration
-	// ask asks for a line on the terminal, which confirm reads; nil asks on standard input when it
-	// is a terminal. Tests set it.
+	// ask asks for a line on the terminal, for confirm. If nil, confirm asks on standard input when
+	// that is a terminal. Tests set it.
 	ask func(ctx context.Context, prompt string) (string, error)
-	// yes is the --yes of the command that runs, which goes ahead without confirm asking.
+	// yes is the running command's --yes, which skips the confirmation.
 	yes bool
-	// release is chalkctl's release, which nodes are compared with; empty is version.Version. Tests
-	// set it.
+	// release is chalkctl's release, which is compared with that of the nodes. If empty,
+	// version.Version is used. Tests set it.
 	release string
-	// releases warns of the nodes of another release the command that runs meets.
+	// releases warns when the running command meets nodes of another release.
 	releases *releaseCheck
-	// warnedFiles are the files of private keys the command that runs warned of.
+	// warnedFiles are the private key files the running command has already warned about.
 	warnedFiles *warnedOnce
-	// flavors are the flavors chalkctl knows, in the order given, and sdk their SDK flavors;
+	// flavors are the flavors chalkctl knows, in the order given. sdk are their SDK flavors.
 	// setFlavors sets both.
 	flavors []flavor.Plugin
 	sdk     sdkflavor.Set
-	// executor names chalkctl's runs on the nodes, as "chalkctl/alice@x1#3f9a"; stateHome is
-	// $XDG_STATE_HOME, empty for ~/.local/state. New sets both.
+	// executor identifies chalkctl's runs on the nodes, such as "chalkctl/alice@x1#3f9a". stateHome
+	// is $XDG_STATE_HOME, or empty for ~/.local/state. New sets both.
 	executor, stateHome string
-	// cacheHome is $XDG_CACHE_HOME, else ~/.cache, which the descriptors chalkctl reads are kept
-	// under; empty keeps none. New sets it.
+	// cacheHome is $XDG_CACHE_HOME or ~/.cache, where chalkctl caches the descriptors it reads. If
+	// empty, nothing is cached. New sets it.
 	cacheHome string
-	// args are the command line New was given, which names the flavor commands chalkctl adds:
-	// those of the fleet's images, or of the node --address names, fromNode.
+	// args is the command line given to New. It decides which flavor commands chalkctl adds: those
+	// of the fleet's images, or those of the node at --address (fromNode).
 	args     []string
 	fromNode *flavorCommands
-	// sources are the secret sources a flavor command read from a node runs again with, as
-	// standard input is read once; nil for a command's own.
+	// sources are the secret sources to reuse when a flavor command read from a node runs again,
+	// because standard input can be read only once. If nil, the command creates its own.
 	sources *secretSources
-	// documents are the cluster files the command that runs read, by their absolute path, so a
-	// command parses them once; nil reads them at each call.
+	// documents caches the cluster files the running command has read, by absolute path, so each is
+	// parsed once. If nil, they are read at each call.
 	documents map[string]*fleet.Documents
-	// identityParses are the age identities the command that runs parsed, by the files named, so
-	// it parses them, and asks for a passphrase, once; nil parses them at each call.
+	// identityParses caches the age identities the running command has parsed, by their files, so a
+	// passphrase is asked for only once. If nil, they are parsed at each call.
 	identityParses *identityCache
-	// declaredWarned are the warnings of the declared-materials preflight the command that runs
-	// gave, so each is given once.
+	// declaredWarned are the warnings of the declared-materials preflight the running command has
+	// already printed.
 	declaredWarned *warnedOnce
-	// kube makes the client of a location's Kubernetes cluster; nil reads the kubeconfig. Tests
-	// set it.
+	// kube returns the client for a location's Kubernetes cluster. If nil, the kubeconfig is read.
+	// Tests set it.
 	kube func(kube.Location) (ctrlclient.Client, error)
-	// registry is who the command that runs reads images in registries as, which fleet calls at
-	// the first read; nil reads with the default keychain alone.
+	// registry returns the reader, with credentials, for images in registries. fleet calls it at
+	// the first read. If nil, only the default keychain is used.
 	registry func() (ociimage.Reader, error)
 }
 
-// Options are what New builds chalkctl from.
+// Options are the options of New.
 type Options struct {
-	// Flavors are the flavors chalkctl knows, those a flavor's program passes; cmd/chalkctl
+	// Flavors are the flavors chalkctl knows. A flavor's own program passes them; cmd/chalkctl
 	// passes none.
 	Flavors []flavor.Plugin
-	// Args is the command line the command tree will run, without the program's name, from
-	// which chalkctl adds the commands of the flavors of the cluster files' images; nil adds
-	// none, as for generated reference pages.
+	// Args is the command line the command tree will run, without the program's name. chalkctl uses
+	// it to add the flavor commands of the images in the cluster files. If nil, none are added, as
+	// for the generated reference pages.
 	Args []string
 }
 
-// New returns chalkctl's root command with the flavors of opts, age and SSH keys from the user's
-// home directory, and secrets asked for on the terminal. It panics when two flavors share a name,
-// an error of the program that builds it.
+// New returns chalkctl's root command with the flavors of opts. It finds age and SSH keys in the
+// user's home directory and asks for secrets on the terminal. It panics when two flavors share a
+// name, which is a programming error.
 func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
 	a := &app{home: home, configDir: contexts.Dir(), readSecret: ttySecret}
@@ -128,7 +128,7 @@ func New(opts Options) *cobra.Command {
 	return newCommand(a)
 }
 
-// with returns the environment with the streams of cmd.
+// with returns a copy of the environment with the streams of cmd.
 func (a *app) with(cmd *cobra.Command) *app {
 	c := *a
 	c.stdin, c.stdout, c.stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -141,10 +141,10 @@ func newCommand(a *app) *cobra.Command {
 		Short:   "Install and operate chalkos clusters",
 		Long:    rootLong,
 		Example: rootExample,
-		// A flag before a subcommand's name is parsed as the flag of the command before it, which
-		// has none: a usage error.
+		// A flag before a subcommand's name belongs to the command before it. That command has no
+		// such flag, so this is a usage error.
 		TraverseChildren: true,
-		// The context in effect fills the flags a command was not given before it runs.
+		// Before a command runs, fill the flags it was not given from the context in effect.
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return a.with(cmd).selectContext(cmd) },
 	})
 	root.PersistentFlags().String(contextFlag, "", "context to run the command with, of those chalkctl context list shows (default $"+contexts.Env+", else ./chalkos.yaml when it exists and is not the current context's, else the current context)")
@@ -181,7 +181,7 @@ func newCommand(a *app) *cobra.Command {
 		}
 		for group, cmds := range c.Commands(host{a}) {
 			if group == "" {
-				// A flavor's commands at the root form a group of their own, titled by the flavor.
+				// A flavor's commands at the root form their own group with the flavor's title.
 				root.AddGroup(&cobra.Group{ID: p.Flavor().Name(), Title: c.Title() + ":"})
 				inGroup(root, p.Flavor().Name(), cmds...)
 				continue
@@ -194,13 +194,13 @@ func newCommand(a *app) *cobra.Command {
 	return root
 }
 
-// The groups of the root's commands in its help, besides one per flavor.
+// The groups of the root's commands in its help. Each flavor adds one more.
 const (
 	setUpGroup   = "setup"
 	operateGroup = "operate"
 )
 
-// inGroup adds cmds to parent in the group of the ID.
+// inGroup adds cmds to parent in the group id.
 func inGroup(parent *cobra.Command, id string, cmds ...*cobra.Command) {
 	for _, c := range cmds {
 		c.GroupID = id
@@ -208,7 +208,7 @@ func inGroup(parent *cobra.Command, id string, cmds ...*cobra.Command) {
 	parent.AddCommand(cmds...)
 }
 
-// command makes cmd run run with the environment and streams of the command that runs.
+// command sets cmd to call run with an environment made for that call.
 func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, args []string) error) *cobra.Command {
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		commandApp, ctx := a.with(c), c.Context()
@@ -222,8 +222,8 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		commandApp.warnedFiles, commandApp.declaredWarned = &warnedOnce{}, &warnedOnce{}
 		commandApp.documents = map[string]*fleet.Documents{}
 		commandApp.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
-		// The reader loads the command's credentials at the first image read, which comes after
-		// clusterSecrets chose the secrets file, under the context the command runs with.
+		// The reader loads the command's credentials at the first image read, with the command's
+		// context. By then clusterSecrets has chosen the secrets file.
 		runCtx := ctx
 		commandApp.registry = func() (ociimage.Reader, error) { return commandApp.registryReader(runCtx, c) }
 		if err := commandApp.chooseCredentials(ctx, c); err != nil {
@@ -241,8 +241,11 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 }
 
 // Execute runs chalkctl's command tree with ctx, prints its error and returns the exit status:
-// 2 and the command's usage after a usage error, 130 as after SIGINT when ctx ended, 75 when
-// another run took over the cluster, 1 after another error.
+//
+//   - 2 after a usage error, which also prints the command's usage
+//   - 130 when ctx ended, as after SIGINT
+//   - 75 when another run took over the cluster
+//   - 1 after any other error
 func Execute(ctx context.Context, root *cobra.Command) int {
 	for _, w := range warnings(root) {
 		fmt.Fprintln(root.ErrOrStderr(), w)
@@ -250,7 +253,7 @@ func Execute(ctx context.Context, root *cobra.Command) int {
 	return cli.Execute(ctx, root, cli.Options{Interruptible: true, Hint: hint})
 }
 
-// hint is what an operator can do about err, which chalkctl prints after it.
+// hint returns advice for the operator about err, which chalkctl prints after the error.
 func hint(err error) string {
 	if errors.Is(err, ociimage.ErrNoReferrer) {
 		return "push the container image's OCI layout with chalkbuild push, which pushes its contract with it, or name its build's image directory as the image's source"
@@ -258,7 +261,7 @@ func hint(err error) string {
 	return ""
 }
 
-// poll is the time between two looks at the nodes' status.
+// poll returns the time between two checks of the nodes' status.
 func (a *app) poll() time.Duration {
 	if a.pollInterval > 0 {
 		return a.pollInterval
@@ -266,7 +269,8 @@ func (a *app) poll() time.Duration {
 	return 3 * time.Second
 }
 
-// table writes aligned columns, separated by tabs, to standard output once flushed.
+// table returns a writer that aligns tab-separated columns on standard output. The caller must
+// flush it.
 func (a *app) table() *tabwriter.Writer {
 	return statusview.Table(a.stdout)
 }

@@ -32,8 +32,8 @@ func readSOPSSecretsFile(ctx context.Context, stderr io.Writer, path string, dat
 	return f, f.configurePublic(change)
 }
 
-// decodeSOPS decrypts the SOPS file at path that holds data with sops, and returns the secrets and
-// what patching it again takes.
+// decodeSOPS decrypts data, the contents of the SOPS file at path, with sops. It returns the
+// secrets and the state needed to patch the file later.
 func decodeSOPS(ctx context.Context, stderr io.Writer, path string, data []byte) (clustersecrets.Secrets, *sopsSecretsFile, error) {
 	format := "yaml"
 	if json.Valid(data) {
@@ -57,8 +57,8 @@ func decodeSOPS(ctx context.Context, stderr io.Writer, path string, data []byte)
 	return secrets, &sopsSecretsFile{ctx: ctx, stderr: stderr, format: format, ciphertext: data, plaintext: plain}, nil
 }
 
-// encode patches a private copy of the ciphertext. SOPS keeps the file's encryption
-// settings and keys. The original is replaced by the caller only after every change succeeds.
+// encode patches a private copy of the ciphertext, so that SOPS keeps the file's encryption
+// settings and keys. The caller replaces the original only after every change has succeeded.
 func (f *sopsSecretsFile) encode(plain []byte) ([]byte, error) {
 	before, err := sopsFields(f.plaintext)
 	if err != nil {

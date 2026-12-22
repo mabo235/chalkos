@@ -14,9 +14,12 @@ import (
 // Phase is a phase of a rotation.
 type Phase string
 
-// The phases of a rotation, in order. Accept makes every node trust the new value besides the
-// old one; Switch issues or signs with the new value; Refresh issues again what the old value
-// issued; Finish removes the old value.
+// The phases of a rotation, in order:
+//
+//   - accept: every node trusts the new value besides the old one;
+//   - switch: the new value issues or signs;
+//   - refresh: what the old value issued is issued again;
+//   - finish: the old value is removed.
 const (
 	PhaseAccept  Phase = "accept"
 	PhaseSwitch  Phase = "switch"
@@ -26,37 +29,38 @@ const (
 
 var phases = []Phase{PhaseAccept, PhaseSwitch, PhaseRefresh, PhaseFinish}
 
-// Rotation is a rotation in progress. Target is "ca", "node-issuer", a material or a group; Materials
-// are the materials it changes, fixed when it begins, so a declaration that moves a material to
-// another group meanwhile changes nothing.
+// Rotation is a rotation in progress. Target is "ca", "node-issuer", a material or a group.
+// Materials are the materials it changes. They are fixed at the start, so it does not matter if a
+// declaration moves a material to another group meanwhile.
 type Rotation struct {
 	Target    string   `json:"target"`
 	Materials []string `json:"materials,omitempty"`
 	Phase     Phase    `json:"phase"`
-	// Applied is set once every node confirmed the phase.
+	// Applied is set once every node has confirmed the phase.
 	Applied bool `json:"applied,omitempty"`
-	// Begun is when the rotation began; with Target it tells one rotation from the next.
+	// Begun is when the rotation began. Together with Target it identifies a rotation.
 	Begun time.Time `json:"begun"`
-	// Switched is when every node applied the switch: tokens signed with the old key until then
-	// are renewed within the cluster's token lifetime of it.
+	// Switched is when every node had applied the switch. Until then, tokens may have been signed
+	// with the old key. They are renewed within the cluster's token lifetime after this time.
 	Switched time.Time `json:"switched,omitzero"`
-	// Refreshed is when every node last applied the refresh: a finish guard's expectWithin
+	// Refreshed is when every node had last applied the refresh. The expectWithin of a finish guard
 	// counts from it.
 	Refreshed time.Time `json:"refreshed,omitzero"`
-	// LateSwitch is set in the refresh phase once a node that missed the switch, as one added
-	// since, is to be sent it: the refresh recorded applied next moves Switched to then. The
-	// finish waits for it.
+	// LateSwitch is set in the refresh phase before the switch is sent to a node that missed it,
+	// such as a newly added node. The next refresh that is recorded as applied then moves Switched
+	// to its own time. The finish waits for that.
 	LateSwitch bool `json:"lateSwitch,omitempty"`
-	// CrossSigned are, from the begin of a rotation to its finish, each new CA cross-signed by the
-	// old one, PEM, by material: ca in a rotation of the cluster CA, else the name of an x509-ca
-	// material whose declaration sets crossSign. One record rotates one target, so the key ca is
-	// the cluster CA's in a record of the cluster CA and the material's in a record of its group.
-	// Holders serve the cross certificate after their chain, so a client that trusts the old CA
-	// alone verifies a certificate of the new one.
+	// CrossSigned has, from the start of a rotation until its finish, each new CA cross-signed by
+	// the old one, in PEM. Nodes serve the cross certificate after their chain, so a client that
+	// only trusts the old CA can verify a certificate of the new one.
+	//
+	// The key is ca in a rotation of the cluster CA, and otherwise the name of an x509-ca material
+	// whose declaration sets crossSign. A material may be called ca too. That is not ambiguous,
+	// because a rotation has only one target.
 	CrossSigned map[string]string `json:"crossSigned,omitempty"`
 }
 
-// String names the rotation and its phase and never prints a key.
+// String returns the rotation's target and phase and never a key.
 func (r Rotation) String() string {
 	return fmt.Sprintf("clustersecrets.Rotation{target: %s, phase: %s, applied: %v}", r.Target, r.Phase, r.Applied)
 }
@@ -64,7 +68,7 @@ func (r Rotation) String() string {
 // GoString redacts like String.
 func (r Rotation) GoString() string { return r.String() }
 
-// clone is a copy of the record that shares nothing with it.
+// clone returns a copy of the record that shares nothing with it.
 func (r *Rotation) clone() *Rotation {
 	if r == nil {
 		return nil
@@ -78,8 +82,9 @@ func (r *Rotation) clone() *Rotation {
 // isCA reports whether the record rotates the cluster CA.
 func (r *Rotation) isCA() bool { return r != nil && r.Target == TargetCA }
 
-// covers reports whether the record rotates the material of the name, the node issuer as
-// materials.NodeIssuer. The cluster CA's rotation covers no material: isCA tells it.
+// covers reports whether the record rotates the material name, where materials.NodeIssuer stands
+// for the node issuer. It is false for every name in a rotation of the cluster CA; use isCA for
+// that.
 func (r *Rotation) covers(name string) bool {
 	if r == nil {
 		return false
@@ -90,7 +95,8 @@ func (r *Rotation) covers(name string) bool {
 	return slices.Contains(r.Materials, name)
 }
 
-// RotationTarget is the target of the rotation the file records; the zero Target when none runs.
+// RotationTarget returns the target of the rotation in progress, or the zero Target if there is
+// none.
 func (s Secrets) RotationTarget() Target {
 	if s.Rotation == nil {
 		return Target{}
@@ -98,10 +104,12 @@ func (s Secrets) RotationTarget() Target {
 	return Target{Cluster: s.Cluster, Name: s.Rotation.Target}
 }
 
-// Effective is the material of the name as the cluster's nodes receive it, the node issuer as
-// materials.NodeIssuer: during the accept phase of a rotation of it, the public part of its next
-// value is accepted besides the current one. The node issuer re-signed by a new cluster CA keeps
-// its key and is not accepted: nodes trust it through the cluster CAs.
+// Effective returns the material name as the cluster's nodes receive it. materials.NodeIssuer
+// stands for the node issuer. During the accept phase of a rotation of the material, the public
+// part of its next value is added to the accepted ones.
+//
+// A node issuer re-signed by a new cluster CA is not added. It keeps its key, and nodes trust it
+// through the cluster CAs.
 func (s Secrets) Effective(name string) (Material, error) {
 	var m Material
 	if name == materials.NodeIssuer {
@@ -123,9 +131,9 @@ func (s Secrets) Effective(name string) (Material, error) {
 	return m, nil
 }
 
-// cas lists every CA of the secrets file, also those accepted and next, for RequireDistinctCAs:
-// the cluster CA, the node issuer and the x509-ca materials. The node issuer a new cluster CA
-// signs anew keeps its key and is left out.
+// cas lists every CA of the secrets file for RequireDistinctCAs, with the accepted and next values:
+// the cluster CA, the node issuer and the x509-ca materials. A node issuer re-signed by a new
+// cluster CA is left out, because it keeps its key.
 func (s Secrets) cas() []pki.NamedCA {
 	var cas []pki.NamedCA
 	material := func(path string, m *Material, next bool) {
@@ -147,8 +155,8 @@ func (s Secrets) cas() []pki.NamedCA {
 	return cas
 }
 
-// CrossSigned is the new cluster CA cross-signed by the old one, PEM, while a rotation of the
-// cluster CA records it; empty otherwise.
+// CrossSigned returns the new cluster CA cross-signed by the old one, in PEM. It is empty unless a
+// rotation of the cluster CA has recorded it.
 func (s Secrets) CrossSigned() string {
 	if !s.Rotation.isCA() {
 		return ""
@@ -156,8 +164,8 @@ func (s Secrets) CrossSigned() string {
 	return s.Rotation.CrossSigned[TargetCA]
 }
 
-// CrossSignedOf is the cross certificate of the x509-ca material name while a rotation of it
-// records one, before its finish; empty otherwise.
+// CrossSignedOf returns the cross certificate of the x509-ca material name. It is empty unless a
+// rotation of the material has recorded one and has not reached its finish.
 func (s Secrets) CrossSignedOf(name string) string {
 	if r := s.Rotation; !r.isCA() && r.covers(name) {
 		return r.CrossSigned[name]
@@ -165,10 +173,9 @@ func (s Secrets) CrossSignedOf(name string) string {
 	return ""
 }
 
-// validateCross checks the cross certificates the record holds: before the finish of a rotation
-// of the cluster CA, the new cluster CA signed by the old one under ca; before the finish of
-// another rotation, those of x509-ca materials it changes, each the new CA signed by the old one;
-// none otherwise.
+// validateCross checks the recorded cross certificates. Each must be the new CA signed by the old
+// one. A rotation of the cluster CA must have exactly one, under ca, until its finish. Another
+// rotation may have them for the x509-ca materials it changes. After the finish there must be none.
 func (s Secrets) validateCross() error {
 	r := s.Rotation
 	switch {
@@ -215,7 +222,7 @@ func (s Secrets) validateCross() error {
 	return nil
 }
 
-// validatePhase checks a record's phase and the times and marks that go with it.
+// validatePhase checks a record's phase, and that its times and LateSwitch fit the phase.
 func (r *Rotation) validatePhase(path string) error {
 	switch {
 	case !slices.Contains(phases, r.Phase):
@@ -230,12 +237,14 @@ func (r *Rotation) validatePhase(path string) error {
 	return nil
 }
 
-// validateRotation checks the rotation the file records against what it holds: a record names
-// materials the file holds, each with a next value in the accept phase and one old value accepted
-// from the switch to the refresh, the node issuer's until the record ends. The cluster CA holds a
-// next value in its accept phase and the old one accepted from its switch to its refresh. A
-// material outside the record holds neither; the node issuer holds a next value during the
-// cluster CA's accept phase alone, re-signed by the new CA with its key.
+// validateRotation checks that the recorded rotation and the values in the file fit together:
+//
+//   - every material in the record exists in the file;
+//   - a value being rotated has a next value in the accept phase, and exactly one accepted old
+//     value from the switch to the refresh. The node issuer keeps its old value until the record
+//     ends;
+//   - a value that is not being rotated has neither. The exception is the node issuer in the accept
+//     phase of the cluster CA. Its next value is then re-signed by the new CA with the same key.
 func (s Secrets) validateRotation() error {
 	r := s.Rotation
 	if r != nil {
@@ -330,8 +339,8 @@ func (s Secrets) validateRotation() error {
 	return s.validateCross()
 }
 
-// ErrRotationRuns is the error of a rotation that would begin while another of the same cluster
-// runs: one rotation runs per cluster.
+// ErrRotationRuns is returned if a rotation would begin while another is in progress. A cluster can
+// only have one at a time.
 type ErrRotationRuns struct {
 	Target Target
 	Phase  Phase
@@ -341,11 +350,15 @@ func (e *ErrRotationRuns) Error() string {
 	return fmt.Sprintf("rotation %s is in its %s phase; finish it first", e.Target, e.Phase)
 }
 
-// BeginRotation begins rotating t: it generates each of t's materials anew from d, the declarations
-// of the cluster's images, into Next (a new node issuer from the cluster CA for node-issuer; a new
-// cluster CA, and the node issuer re-signed by it, for ca), and records the rotation in its accept
-// phase. A material is generated from its declaration as it is now, so a changed subject, lifetime
-// or algorithm is adopted, and its Declaration takes the declaration's digest.
+// BeginRotation starts a rotation of t. It generates the next values and records the rotation in
+// its accept phase:
+//
+//   - ca: a new cluster CA, and the node issuer re-signed by it;
+//   - node-issuer: a new node issuer from the cluster CA;
+//   - other targets: a new value for each of their materials.
+//
+// d has the current declarations of the cluster's images. Materials are generated from them, so a
+// changed subject, lifetime or algorithm takes effect, and Declaration gets the new digest.
 func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Time) error {
 	if err := s.CheckCluster(t.Cluster); err != nil {
 		return err
@@ -377,8 +390,8 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 		case have.Type != declared.Type:
 			return fmt.Errorf("material %s/%s is a %s in the secrets file and a %s in the image's declarations; declare it under a new name", t.Cluster, name, have.Type, declared.Type)
 		}
-		// The switch accepts the current value besides the next one, as a root: a CA the file was
-		// given by hand that is no root could never be switched away from.
+		// After the switch, the current CA is accepted besides the new one, and it must be a root
+		// for that. A CA that was put into the file by hand may not be one.
 		if have.Type == materials.X509CA {
 			if err := pki.ValidateRoot(have.Current.Certificate); err != nil {
 				return fmt.Errorf("material %s/%s: the current CA cannot be accepted after the switch: %w", t.Cluster, name, err)
@@ -389,8 +402,8 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 			return fmt.Errorf("material %s/%s: %w", t.Cluster, name, err)
 		}
 		if next.Name != "" {
-			// A name of its own for every key: ciphertexts carry it, and one under a name used
-			// before would be tried with the wrong key.
+			// Every key needs a unique name. Ciphertexts contain the name, so a reused name would
+			// lead to decryption with the wrong key.
 			taken := func(n string) bool {
 				return n == have.Current.Name || slices.ContainsFunc(have.Accepted, func(a Value) bool { return a.Name == n })
 			}
@@ -404,8 +417,9 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 			var short *pki.PathTooShortError
 			switch {
 			case errors.As(err, &short):
-				// A CA made before crossSign was set: this rotation goes without; its new CA
-				// can be cross-signed at the next.
+				// The current CA was made before crossSign was set and cannot sign a cross
+				// certificate. Rotate without one. The new CA can be cross-signed at the next
+				// rotation.
 			case err != nil:
 				return fmt.Errorf("material %s/%s: %w", t.Cluster, name, err)
 			default:
@@ -422,17 +436,17 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 	return s.Validate()
 }
 
-// raiseTrustOf raises the trust generation for a phase of a rotation that changes what nodes
-// trust: the cluster CA's and the node issuer's.
+// raiseTrustOf raises the trust generation if a phase of this target's rotation changes what nodes
+// trust. That is the case for the cluster CA and the node issuer.
 func (s *Secrets) raiseTrustOf(target string) {
 	if target == TargetCA || target == TargetNodeIssuer {
 		s.raiseTrust()
 	}
 }
 
-// beginCA begins the cluster CA's rotation: a new CA, cross-signed by the old one, and the node
-// issuer signed anew by it with its key, so the node certificates it issued verify under either
-// CA.
+// beginCA starts the rotation of the cluster CA. It creates a new CA, cross-signed by the old one,
+// and has it re-sign the node issuer. The node issuer keeps its key, so the node certificates it
+// issued verify with either CA.
 func (s *Secrets) beginCA(now time.Time) error {
 	root, err := pki.NewClusterCA(s.Cluster, now)
 	if err != nil {
@@ -458,7 +472,8 @@ func (s *Secrets) beginCA(now time.Time) error {
 	return s.Validate()
 }
 
-// record is the record a phase method changes: a copy the secrets own.
+// record returns the rotation record for a phase method to change. The secrets have their own copy
+// of it.
 func (s *Secrets) record() (*Rotation, error) {
 	if s.Rotation == nil {
 		return nil, fmt.Errorf("no rotation of cluster %s runs", s.Cluster)
@@ -467,7 +482,8 @@ func (s *Secrets) record() (*Rotation, error) {
 	return s.Rotation, nil
 }
 
-// requirePhase is the record once every node applied phase: the next phase follows it.
+// requirePhase returns the record if every node has applied phase, so that the next phase can
+// follow. Otherwise it returns an error.
 func (s *Secrets) requirePhase(phase Phase) (*Rotation, error) {
 	r, err := s.record()
 	if err != nil {
@@ -483,10 +499,10 @@ func (s *Secrets) requirePhase(phase Phase) (*Rotation, error) {
 	return r, nil
 }
 
-// RecordApplied records that every node applied the phase the rotation is in, at now. The switch
-// keeps the time: tokens signed with the old service-account key expire within the cluster's token
-// lifetime of it, and some control planes signed with the old key until every node applied it. So
-// does a refresh after MarkLateSwitch.
+// RecordApplied records at now that every node has applied the current phase. For the switch, and
+// for a refresh after MarkLateSwitch, it also records the time in Switched. Some control planes may
+// have signed tokens with the old service-account key until then, and those tokens expire within
+// the cluster's token lifetime after it.
 func (s *Secrets) RecordApplied(now time.Time) error {
 	r, err := s.record()
 	if err != nil {
@@ -503,9 +519,9 @@ func (s *Secrets) RecordApplied(now time.Time) error {
 	return s.Validate()
 }
 
-// MarkLateSwitch records, in the refresh phase, that a node that missed the switch is to be sent
-// it, before it is: the refresh recorded applied next moves Switched to then, so it stays when
-// every node last applied the switch, whatever forgets the delivery in between.
+// MarkLateSwitch records that a node missed the switch and is about to receive it in the refresh
+// phase. The next refresh recorded as applied then moves Switched to its own time. Call it before
+// sending the switch, so that Switched stays correct even if the delivery itself is never recorded.
 func (s *Secrets) MarkLateSwitch() error {
 	r, err := s.record()
 	if err != nil {
@@ -518,7 +534,8 @@ func (s *Secrets) MarkLateSwitch() error {
 	return s.Validate()
 }
 
-// acceptedEverywhere is the record once every node accepts its new values, else nil.
+// acceptedEverywhere returns the record if it is in the accept phase and every node accepts the new
+// values, otherwise nil.
 func (s Secrets) acceptedEverywhere() *Rotation {
 	if r := s.Rotation; r != nil && r.Phase == PhaseAccept && r.Applied {
 		return r
@@ -526,9 +543,9 @@ func (s Secrets) acceptedEverywhere() *Rotation {
 	return nil
 }
 
-// IssuerOf is the x509-ca material that leaves are issued from, chosen as ClientCA chooses the
-// cluster CA: its Next once every node accepts it during a rotation that covers it, so a leaf
-// issued then keeps working after the rotation's finish, else its Current.
+// IssuerOf returns the CA from which leaves of the x509-ca material are issued. During a rotation
+// of it, this is Next as soon as every node accepts it, so that a leaf issued then still works
+// after the finish. Otherwise it is Current. ClientCA does the same for the cluster CA.
 func (s Secrets) IssuerOf(material string) (pki.CertKey, error) {
 	m, ok := s.Materials[material]
 	if !ok || m == nil {
@@ -543,12 +560,14 @@ func (s Secrets) IssuerOf(material string) (pki.CertKey, error) {
 	return m.Current.CertKey(), nil
 }
 
-// PublicValues are the public parts of an x509-ca's or a signing key's values as an operation's
-// output holds them: the value that issues or signs, chosen as IssuerOf chooses it, and every
-// value trusted for it: the current one, those accepted and, once every node accepts it, the
-// next. The next value is trusted from when it issues, not from the begin, so an output made from
-// these changes at two points of a rotation alone: when the accept phase is applied and at the
-// finish. An x509-ca's values are certificates, a signing key's public keys.
+// PublicValues returns the public parts of an x509-ca or signing key for the output of an
+// operation. These are certificates for an x509-ca and public keys for a signing key. issuing is
+// the value that issues or signs, chosen as in IssuerOf. trusted has the current and accepted
+// values, and the next one once every node accepts it.
+//
+// The next value is not in trusted from the start of a rotation. An output made from these values
+// therefore changes only twice during a rotation: when the accept phase is applied, and at the
+// finish.
 func (s Secrets) PublicValues(name string) (issuing Value, trusted []Value, err error) {
 	m, ok := s.Materials[name]
 	if !ok || m == nil {
@@ -560,7 +579,7 @@ func (s Secrets) PublicValues(name string) (issuing Value, trusted []Value, err 
 	if issuing, err = publicOf(m.Type, m.Current); err != nil {
 		return Value{}, nil, fmt.Errorf("material %s: %w", name, err)
 	}
-	// The accepted values are kept public already.
+	// Accepted values only have public parts for these types.
 	trusted = append([]Value{issuing}, m.Accepted...)
 	if m.Next != nil && s.acceptedEverywhere().covers(name) {
 		next, err := publicOf(m.Type, *m.Next)
@@ -572,9 +591,9 @@ func (s Secrets) PublicValues(name string) (issuing Value, trusted []Value, err 
 	return issuing, trusted, nil
 }
 
-// ClientCA is the cluster CA client certificates are issued from: the new one once every node
-// accepts it, so a client file issued during the rotation keeps working after its finish, else the
-// issuing one.
+// ClientCA returns the cluster CA from which client certificates are issued. During a rotation,
+// this is the new CA as soon as every node accepts it, so that a client file issued then still
+// works after the finish. Otherwise it is the current one.
 func (s Secrets) ClientCA() pki.CertKey {
 	if r := s.acceptedEverywhere(); r.isCA() && s.CA.Next != nil {
 		return s.CA.Next.CertKey()
@@ -582,8 +601,8 @@ func (s Secrets) ClientCA() pki.CertKey {
 	return s.CA.Current.CertKey()
 }
 
-// CABundle is the cluster CAs nodes and clients trust: the one that issues, then those accepted
-// and, in a CA rotation's accept phase, the next.
+// CABundle returns the cluster CAs that nodes and clients trust: the current one, the accepted ones
+// and, in the accept phase of a CA rotation, the next one.
 func (s Secrets) CABundle() string {
 	certs := []string{s.CA.Current.Certificate}
 	for _, a := range s.CA.Accepted {
@@ -595,8 +614,8 @@ func (s Secrets) CABundle() string {
 	return pki.Bundle(certs...)
 }
 
-// SwitchRotation makes the new values of the rotation the ones that issue or sign, and accepts the
-// old ones in their place.
+// SwitchRotation makes the new values of the rotation the ones that issue or sign. The old values
+// become the accepted ones.
 func (s *Secrets) SwitchRotation() error {
 	r, err := s.requirePhase(PhaseAccept)
 	if err != nil {
@@ -607,7 +626,8 @@ func (s *Secrets) SwitchRotation() error {
 		s.CA.Accepted = []Value{{Certificate: s.CA.Current.Certificate}}
 		s.CA.Current, s.CA.Next = *s.CA.Next, nil
 		s.NodeIssuer.Current, s.NodeIssuer.Next = *s.NodeIssuer.Next, nil
-		// The new cluster CA signs from now on; nodes accepted it in the accept phase.
+		// Nodes have accepted the new cluster CA since the accept phase, so it can sign the lists
+		// now.
 		if err := s.resignLists(); err != nil {
 			return err
 		}
@@ -629,7 +649,7 @@ func (s *Secrets) SwitchRotation() error {
 	return s.Validate()
 }
 
-// RefreshRotation moves a rotation whose switch every node applied to the refresh phase.
+// RefreshRotation moves a rotation to the refresh phase. Every node must have applied the switch.
 func (s *Secrets) RefreshRotation() error {
 	r, err := s.requirePhase(PhaseSwitch)
 	if err != nil {
@@ -639,9 +659,9 @@ func (s *Secrets) RefreshRotation() error {
 	return s.Validate()
 }
 
-// FinishRotation stops accepting the old values of a rotation whose refresh every node applied.
-// The node issuer's old one stays accepted in the secrets until the rotation ends, so chalkctl
-// reaches a node that missed the refresh.
+// FinishRotation stops accepting the old values of a rotation. Every node must have applied the
+// refresh. An old node issuer stays in the file until EndRotation, so that chalkctl can still reach
+// a node that missed the refresh.
 func (s *Secrets) FinishRotation() error {
 	r, err := s.requirePhase(PhaseRefresh)
 	if err != nil {
@@ -662,8 +682,8 @@ func (s *Secrets) FinishRotation() error {
 	return s.Validate()
 }
 
-// EndRotation forgets a rotation whose finish every node applied, and a node issuer rotation's old
-// node issuer.
+// EndRotation removes the record of a rotation, and the old node issuer if that was rotated. Every
+// node must have applied the finish.
 func (s *Secrets) EndRotation() error {
 	r, err := s.requirePhase(PhaseFinish)
 	if err != nil {
@@ -677,8 +697,7 @@ func (s *Secrets) EndRotation() error {
 	return s.Validate()
 }
 
-// trustBundle is the bundle of a CA that issues and the certificates accepted besides it, the
-// issuing one first.
+// trustBundle returns the bundle of the issuing CA followed by the other accepted certificates.
 func trustBundle(ca pki.CertKey, accepted []string) string {
 	return pki.Bundle(append([]string{ca.Certificate}, accepted...)...)
 }

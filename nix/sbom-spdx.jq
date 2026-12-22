@@ -1,7 +1,7 @@
-# bombon's CycloneDX ($cdx) of an image as an SPDX 2.3 document. The image ($name, $tag)
-# contains each component whose store path is in the closure ($attrs, Nix's exportReferencesGraph)
-# and that has a version. A nixpkgs licence without an SPDX identifier becomes a LicenseRef, which
-# the document declares.
+# Converts the CycloneDX that bombon writes for an image ($cdx) to an SPDX 2.3 document. The image
+# ($name, $tag) contains each component that has a version and whose store path is in the closure
+# ($attrs, from Nix's exportReferencesGraph). A nixpkgs licence without an SPDX identifier becomes a
+# LicenseRef, which the document declares.
 def ref: "LicenseRef-" + gsub("[^A-Za-z0-9.-]"; "-");
 def licence:
   if . == null or length == 0 then "NOASSERTION"

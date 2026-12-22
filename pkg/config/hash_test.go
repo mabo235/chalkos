@@ -33,7 +33,7 @@ metadata: {name: demo}
 spec: {data: {token: s3cret}}
 `
 
-// reordered holds the documents of hashed in another order and layout.
+// reordered contains the same documents as hashed, in another order and layout.
 const reordered = `
 apiVersion: chalkos.dev/v1alpha1
 kind: Secret
@@ -90,7 +90,7 @@ func TestHashChangesWithAValue(t *testing.T) {
 			t.Errorf("%s -> %s left the hash unchanged", edit.from, edit.to)
 		}
 	}
-	// Numbers are hashed as FromObject keeps them: an integer in plain digits, a fraction as written.
+	// Numbers are hashed as FromObject keeps them: integers in plain digits, fractions as written.
 	replicas := func(n string) string {
 		return hashOf(t, strings.Replace(hashed, "name: two", "name: two, replicas: "+n, 1))
 	}
@@ -113,7 +113,7 @@ func TestHashHidesSecretValues(t *testing.T) {
 	}
 }
 
-// The Demo fixture's token, a secretRef as the converter writes one, is a key reference.
+// The Demo fixture's token, a secretRef in the converter's form, is a key reference.
 func TestRefsOfASecretRef(t *testing.T) {
 	docs := parseDocs(t, hashed)
 	s := imageSchemas(t)
@@ -174,7 +174,7 @@ spec: {data: {token: unused}}
 	}
 }
 
-// Hashed hides a Secret's values as Hash does and keeps other documents as they are.
+// hidden hides a Secret's values as Hash does and does not change other documents.
 func TestHashed(t *testing.T) {
 	docs := parseDocs(t, `apiVersion: chalkos.dev/v1alpha1
 kind: Secret
@@ -198,9 +198,9 @@ spec: {hostname: n1}
 	}
 }
 
-// KindHashes of redacted documents read back, as a baseline reads them, are those of the
-// documents Redact gave: reading them back redacts nothing again. A kind hashes as Hash hashes its
-// documents, and a rotated embedded value changes its hash.
+// Redacted documents that are read back have the same KindHashes as the ones Redact returned,
+// because reading does not redact them again. A kind's hash is the Hash of its documents, and it
+// changes when an embedded secret value does.
 func TestKindHashesReadBack(t *testing.T) {
 	s := imageSchemas(t)
 	const bundle = "---\napiVersion: bundle.example.org/v1alpha1\nkind: Bundle\nmetadata: {name: apps}\n" +
@@ -223,8 +223,8 @@ func TestKindHashesReadBack(t *testing.T) {
 	}
 }
 
-// The values of an embedded Secret object are hashed whatever their type, so a change of a number
-// in stringData, which an API server takes as a string, changes the kind hash.
+// The values of an embedded Secret object are hashed whatever their type. A changed number in
+// stringData, which an API server takes as a string, therefore changes the kind hash.
 func TestKindHashesSeeAnEmbeddedNumber(t *testing.T) {
 	s := imageSchemas(t)
 	const bundle = "apiVersion: bundle.example.org/v1alpha1\nkind: Bundle\nmetadata: {name: apps}\n" +
@@ -242,8 +242,8 @@ func TestKindHashesSeeAnEmbeddedNumber(t *testing.T) {
 	}
 }
 
-// A Secret object a document embeds is hashed by its values too, so a change of one, of any
-// type, changes the config's version.
+// A change of any value in an embedded Secret object, whatever its type, changes the config's
+// version.
 func TestHashChangesWithAnEmbeddedSecretValue(t *testing.T) {
 	embedded := hashed + `---
 apiVersion: demo.example.org/v1alpha1

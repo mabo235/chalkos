@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// Change is one volume that the delivered section adds, grows, mounts elsewhere or mounts with
-// exec or noexec instead. The image's rules decide which changes are allowed.
+// Change is one volume that the delivered section adds, grows, mounts elsewhere or changes between
+// exec and noexec. The image's rules decide which changes are allowed.
 type Change struct {
 	Volume string
 	Reason string
@@ -18,8 +18,8 @@ func (c Change) String() string {
 	return fmt.Sprintf("%s: %s", c.Volume, c.Reason)
 }
 
-// Changes lists the delivered section's changes to the recorded one, by volume name. The rules
-// refuse any other difference first.
+// Changes lists the changes from the recorded section to the delivered one, by volume name. It does
+// not report other differences, because the rules have already refused them.
 func Changes(recorded, delivered Section) []Change {
 	var changes []Change
 	for _, name := range slices.Sorted(maps.Keys(delivered.Volumes)) {
@@ -50,9 +50,9 @@ func Changes(recorded, delivered Section) []Change {
 	return changes
 }
 
-// growth reports whether going from old to cur grows the partition. Null fills the disk, so it is
-// at least as large as any fixed size on the same disk; sizes of the same bytes, as 1G and 1024M,
-// are the same.
+// growth reports whether the change from old to cur makes the partition larger. A null size fills
+// the disk, so it is at least as large as any fixed size on the same disk. Different spellings of
+// one size, such as 1G and 1024M, are equal.
 func growth(old, cur string) (reason string, grows bool) {
 	switch {
 	case old == cur:

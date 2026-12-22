@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// Run passes stdin, returns standard output and refuses more than the limit. A program that fails
-// is an Error with its exit status, or the signal that ended it, and the start of what it wrote
-// to standard error, which its error does not show.
+// Run passes stdin, returns standard output and refuses more than the limit. If a program fails,
+// the Error has its exit status or signal and the start of its standard error. The error's text
+// does not show the standard error.
 func TestRun(t *testing.T) {
 	ctx := context.Background()
 	out, err := Run(ctx, []string{"sh", "-c", "cat"}, []byte(`{"a": 1}`), 100)
@@ -40,13 +40,13 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
-	// What a program that fails printed comes back with its Error.
+	// The output of a failed program is returned together with its Error.
 	if out, err := Run(ctx, []string{"sh", "-c", "echo printed; exit 1"}, nil, 100); err == nil || string(out) != "printed\n" {
 		t.Errorf("a failed program = %q, %v", out, err)
 	}
 }
 
-// RunTo streams standard error to its writer, apart from the output.
+// RunTo streams standard error to its writer, separately from the output.
 func TestRunToStreams(t *testing.T) {
 	var stderr bytes.Buffer
 	out, err := RunTo(context.Background(), []string{"sh", "-c", "echo a >&2; echo out; echo b >&2"}, nil, 100, &stderr)
@@ -59,8 +59,8 @@ func TestRunToStreams(t *testing.T) {
 	}
 }
 
-// ResolveInStore follows a program's links within the image's store, absolute and relative, and
-// refuses one that leads out of it.
+// ResolveInStore follows absolute and relative links within the image's store and refuses a link
+// that leads out of it.
 func TestResolveInStore(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "store")
 	if err := os.MkdirAll(filepath.Join(store, "b", "bin"), 0o755); err != nil {
@@ -87,7 +87,7 @@ func TestResolveInStore(t *testing.T) {
 }
 
 // fakeSystemctl puts a systemctl on PATH that logs its arguments to the returned file and answers
-// show with show; with fail, it fails.
+// show with the given text. If fail is set, it always fails.
 func fakeSystemctl(t *testing.T, show string, fail bool) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -104,8 +104,8 @@ func fakeSystemctl(t *testing.T, show string, fail bool) string {
 	return log
 }
 
-// FailedUnit reads the unit's result and status, resets the unit, and reports a status the
-// manager does not know as unknown.
+// FailedUnit reads the unit's result and status and resets the unit. If the manager does not know
+// the status, it is reported as unknown.
 func TestFailedUnit(t *testing.T) {
 	for show, want := range map[string][2]string{
 		"Result=exit-code\nExecMainStatus=3\n": {"exit-code", "exit 3"},
@@ -129,7 +129,7 @@ func TestFailedUnit(t *testing.T) {
 	}
 }
 
-// StopUnit stops the unit and resets it, whatever the manager answers.
+// StopUnit stops the unit and resets it even if systemctl fails.
 func TestStopUnit(t *testing.T) {
 	log := fakeSystemctl(t, "", true)
 	StopUnit("u.service")

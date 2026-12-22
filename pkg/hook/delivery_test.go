@@ -12,8 +12,8 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
-// TestDeliveryCheck checks that a delivery check is a read hook whose arguments are the delivery
-// schema, and that it decodes a delivery as chalkd sends one.
+// TestDeliveryCheck checks that a delivery check is a read hook with the delivery schema for its
+// arguments, and that it can decode a delivery from chalkd.
 func TestDeliveryCheck(t *testing.T) {
 	var got Delivery
 	h := DeliveryCheck("check-delivery", func(_ context.Context, _ Call, d Delivery) Result[DeliveryFacts] {
@@ -47,8 +47,8 @@ func TestDeliveryCheck(t *testing.T) {
 	}
 }
 
-// TestDeliverySchemaRefusesOtherFields checks that the schema is closed, so a check built against
-// another version of the delivery fails its image's build rather than misreading a delivery.
+// TestDeliverySchemaRefusesOtherFields checks that the schema allows no other fields. A check built
+// for another version of the delivery then fails the image's build and cannot misread a delivery.
 func TestDeliverySchemaRefusesOtherFields(t *testing.T) {
 	b, err := protojson.Marshal(DeliverySchema())
 	if err != nil {

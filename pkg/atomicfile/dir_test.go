@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestRenameNewRefusesAnOutputThatAppeared leaves an output that appeared after CheckNew as it is,
-// even an empty directory, which a plain rename would replace.
+// TestRenameNewRefusesAnOutputThatAppeared checks that an output that appeared after CheckNew is
+// not replaced. A plain rename would replace an empty directory.
 func TestRenameNewRefusesAnOutputThatAppeared(t *testing.T) {
 	dir := t.TempDir()
 	tmp, out := filepath.Join(dir, "tmp"), filepath.Join(dir, "out")

@@ -10,11 +10,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// testImage lays out an image with the built-in kinds, as every image has them, and the Greeting
-// kind, whose field rule refuses a change of the message while facts.lock is set; the output
-// greeting, which writes the message to greeting.txt and whose check refuses the message boom;
-// the validator greeting, which refuses the message other; the effect greeter on the output and
-// the effect greeter-reload, due when facts.share changes.
+// testImage writes an image with the built-in kinds and these definitions:
+//
+// - the kind Greeting, whose field rule refuses a change of the message while facts.lock is set,
+// - the output greeting, which writes the message to greeting.txt and whose check refuses "boom",
+// - the validator greeting, which refuses the message "other",
+// - the effect greeter on the output, and the effect greeter-reload, due when facts.share changes.
 func testImage(t *testing.T) string {
 	t.Helper()
 	render := `echo "$(sed -n 's/.*"message":"\([^"]*\)".*/\1/p')" > "$OUT/greeting.txt"`
@@ -23,19 +24,20 @@ func testImage(t *testing.T) string {
 	f := withValidator(t, withOutput(t, files(greeting(fieldRule, kindRule), lock, "{}"), render, refuseBoom), refuseOther)
 	f["effects.json"] = `{"greeter": {"outputs": ["greeting"], "restart": ["greeter.service"]},
 	  "greeter-reload": {"when": "facts.share != oldFacts.share", "reload": ["greeter.service"]}}`
-	// A test's config needs none of the built-in kinds, the SystemDisk among them.
+	// Every image has the built-in kinds, but a test's config may leave all of them out, even
+	// SystemDisk.
 	for name, data := range schematest.Files(t, schematest.Builtin) {
 		f["schemas/"+name] = string(data)
 	}
 	return image(t, f)
 }
 
-// say is a Greeting whose message is the one given.
+// say returns a Greeting with the given message.
 func say(message string) string {
 	return strings.Replace(hello, "message: hello", "message: "+message, 1)
 }
 
-// writeFiles writes each file of files, by its path below dir.
+// writeFiles writes files, keyed by their path below dir.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
@@ -60,12 +62,11 @@ func TestRun(t *testing.T) {
 		"typo.yaml":  strings.Replace(hello, "kind: Greeting", "kind: Greting", 1),
 	}
 	const greeterRefusal = `{"kind":"Greeting","name":"g","path":"spec.message","message":"say hello"}`
-	// $C is the directory of the configs, $G that of the golden files.
+	// $C is the directory of the configs, $G the directory of the golden files.
 	cases := map[string]struct {
 		tests   string
 		goldens map[string]string
-		// links are the symbolic links below the golden files' directory, by relative path, to
-		// their targets.
+		// links maps symbolic links below the golden files' directory to their targets.
 		links       map[string]string
 		wantFiles   map[string]string
 		wantMissing []string
@@ -287,7 +288,7 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// The runner fails only when it cannot run the tests at all.
+// The runner returns an error only when it cannot run the tests at all.
 func TestRunCannotRun(t *testing.T) {
 	img := testImage(t)
 	for name, tc := range map[string]struct{ tests, want string }{
@@ -312,8 +313,8 @@ func TestRunCannotRun(t *testing.T) {
 	}
 }
 
-// An error of the check that is no refusal is the check's failure, which refusalsOf returns, and
-// which tester.run reports as "the check failed: …".
+// An error of the check that is not a refusal is returned by refusalsOf, and tester.run reports it
+// as "the check failed: …".
 func TestRefusalsOfAFailure(t *testing.T) {
 	failure := fmt.Errorf("the image's validators: %w", os.ErrPermission)
 	if got, err := refusalsOf(failure); got != nil || err != failure {
@@ -324,8 +325,8 @@ func TestRefusalsOfAFailure(t *testing.T) {
 	}
 }
 
-// An effect rule that cannot be evaluated warns, in the test's warnings and the summary, and takes
-// its effect all the same, as chalkd does; the warning fails no test.
+// An effect rule that cannot be evaluated adds a warning to the test and the summary. The effect is
+// still due, as on a node, and the test does not fail.
 func TestRunWarnings(t *testing.T) {
 	img := testImage(t)
 	writeFiles(t, img, map[string]string{
@@ -354,8 +355,8 @@ func TestRunWarnings(t *testing.T) {
 	}
 }
 
-// The tests translate their configs for the platform the image's file platform names, so a
-// container image's test refuses a Link document as its nodes do.
+// The tests translate their configs for the platform in the image's file platform, so the test of a
+// container image refuses a Link document like its nodes do.
 func TestRunPlatform(t *testing.T) {
 	img := testImage(t)
 	writeFiles(t, img, map[string]string{"platform": "container"})

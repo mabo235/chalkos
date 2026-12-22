@@ -29,7 +29,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// adminOf issues an admin client certificate of the cluster CA.
+// adminOf issues an admin client certificate signed by the cluster CA.
 func adminOf(t *testing.T, clusterCA pki.CertKey) (*tls.Certificate, *x509.Certificate) {
 	t.Helper()
 	ck, err := pki.IssueClient(clusterCA, "chalkctl", pki.RoleAdmin, time.Hour, time.Now())
@@ -44,21 +44,21 @@ func adminOf(t *testing.T, clusterCA pki.CertKey) (*tls.Certificate, *x509.Certi
 	return &pair, leaf
 }
 
-// withClusterCAs is the node's trust bundle with the cluster CAs of the PEM bundle in place of its
-// own.
+// withClusterCAs returns the node's trust bundle with its cluster CAs replaced by those in the PEM
+// bundle.
 func withClusterCAs(s *Server, bundle string) *nodev1.TrustBundle {
 	t := s.Certificate.Trust()
 	t.ClusterCa = []byte(bundle)
 	return t
 }
 
-// asCaller is the context of a call whose client certificate is cert.
+// asCaller returns the context of a call with the client certificate cert.
 func asCaller(cert *x509.Certificate) context.Context {
 	return rpc.WithPeer(context.Background(), cert)
 }
 
-// TestApplyConfigReplacesTheClusterCAs checks that a node trusts the cluster CAs delivered to it
-// from then on, without a restart, and refuses ones that would lock it or its caller out.
+// TestApplyConfigReplacesTheClusterCAs checks that a node trusts delivered cluster CAs at once,
+// without a restart. It refuses cluster CAs that would lock out the node or the caller.
 func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -152,15 +152,15 @@ func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 		t.Errorf("status lists %d cluster CAs, want 2", clusterCAs)
 	}
 
-	// A restarted chalkd trusts what was delivered.
+	// After a restart, chalkd still trusts what was delivered.
 	again, err := LoadNodeCertificate(filepath.Join(s.Paths.StateDir, "chalkd"))
 	if err != nil || again.ClusterCA() != both {
 		t.Errorf("after a restart: %v", err)
 	}
 }
 
-// coordinatorMaterials gives s the materials of a coordinator of the chalktest cluster lab whose
-// node issuer is nodeIssuer.
+// coordinatorMaterials gives s the materials of a coordinator in the chalktest cluster lab, with
+// nodeIssuer as the node issuer.
 func coordinatorMaterials(t *testing.T, s *Server, nodeIssuer pki.CertKey) {
 	t.Helper()
 	ms := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), nodeIssuer, true, "n1", time.Now())
@@ -169,10 +169,10 @@ func coordinatorMaterials(t *testing.T, s *Server, nodeIssuer pki.CertKey) {
 	}
 }
 
-// TestRefusedTrustLeavesTheBaseline checks that a trust bundle refused once the effects loaded,
-// here one that leaves out the node issuer the node's materials hold, leaves no baseline of its
-// own, which would make the next delivery compare with a state nothing changed, and leaves one an
-// earlier delivery that failed part way recorded as it was.
+// TestRefusedTrustLeavesTheBaseline checks a trust bundle that is refused after the effects were
+// loaded, here because it lacks the node issuer in the node's materials. The refusal must not leave
+// a baseline, because the next delivery would then compare with a state that never changed
+// anything. A baseline recorded by an earlier delivery that failed part way stays as it was.
 func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -198,9 +198,9 @@ func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	}
 }
 
-// TestTrustRefusedOnCommitLeavesTheBaseline checks that cluster CAs refused once the delivery
-// recorded its attempt, as when they no longer verify the node by then, leave the baseline an
-// earlier delivery that failed part way recorded as it was, without that attempt.
+// TestTrustRefusedOnCommitLeavesTheBaseline checks cluster CAs that are refused after the delivery
+// recorded its attempt, for example because they no longer verify the node by then. The attempt is
+// removed from the baseline that an earlier, partly failed delivery recorded.
 func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 	s, _ := configServer(t)
 	earlier := `{"documents":[],"facts":{}}`
@@ -224,9 +224,9 @@ func TestTrustRefusedOnCommitLeavesTheBaseline(t *testing.T) {
 	}
 }
 
-// TestCallsVerifyAgainstTheCurrentClusterCAs checks that every call is authorised by the cluster
-// CAs the node trusts when the call arrives, not when its connection was made: a client of a root
-// the node stopped trusting, or whose certificate expired, is refused on a connection it kept open.
+// TestCallsVerifyAgainstTheCurrentClusterCAs checks that each call is authorised by the cluster CAs
+// the node trusts when the call arrives, not when its connection was opened. On a connection that
+// stays open, a client is refused once the node stops trusting its root or its certificate expires.
 func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -234,8 +234,7 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	clusterCA, _ := testClusterCA()
 	next, _ := pki.NewClusterCA("lab", time.Now())
-	// The new root signs the node issuer anew, with its key, as the rotation of the cluster CA
-	// does.
+	// The new root signs the node issuer again with the same key, as in a cluster CA rotation.
 	nextNodeIssuer, _ := pki.ResignNodeIssuer(next, testNodeIssuer(t), time.Now())
 	oldClient, oldAdmin := adminOf(t, clusterCA)
 	nextClient, nextAdmin := adminOf(t, next)
@@ -270,7 +269,7 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 		_, err := c.Info(context.Background(), &nodev1.InfoRequest{})
 		return err
 	}
-	// Two connections of the old root's admin, each kept open.
+	// Two connections of the old root's admin, which both stay open.
 	forInfo, forApply := open(oldClient), open(oldClient)
 	for _, c := range []*client.Conn{forInfo, forApply} {
 		if err := info(c); err != nil {
@@ -278,7 +277,7 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 		}
 	}
 
-	// The node moves to the new root alone, as the finish of a rotation does.
+	// The node now trusts only the new root, as at the end of a rotation.
 	if err := s.Certificate.ReplaceTrust(withClusterCAs(s, both), oldAdmin); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +309,7 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 		t.Error("a new connection of the old root is served")
 	}
 
-	// A certificate that expires while its connection stays open is refused from then on.
+	// A client whose certificate expires while its connection is open is refused from then on.
 	current := open(nextClient)
 	if err := info(current); err != nil {
 		t.Fatal(err)
@@ -321,8 +320,8 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 	}
 }
 
-// TestTrustNotRecordedIsAnInternalError checks that cluster CAs the node cannot write to STATE are
-// reported as the node's failure, not as a bad request.
+// TestTrustNotRecordedIsAnInternalError checks that if the node cannot write the cluster CAs to
+// STATE, this is reported as an internal error and not as a bad request.
 func TestTrustNotRecordedIsAnInternalError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -346,8 +345,8 @@ func TestTrustNotRecordedIsAnInternalError(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesBeforeItTrusts leaves the cluster CAs as they are when the request's config
-// changes storage destructively: the config is classified before the node trusts anything new.
+// TestApplyConfigRefusesBeforeItTrusts checks that the cluster CAs do not change if the request's
+// config changes storage destructively. The config is checked before the node trusts anything new.
 func TestApplyConfigRefusesBeforeItTrusts(t *testing.T) {
 	s, _ := configServer(t)
 	withNodeCertificate(t, s)
@@ -371,9 +370,9 @@ func TestApplyConfigRefusesBeforeItTrusts(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusesTheFallbackSecretBeforeItTrusts checks that a missing or mistyped
-// fallback secret for a new encrypted volume is refused before the node trusts the cluster CAs the
-// same request delivers.
+// TestApplyConfigRefusesTheFallbackSecretBeforeItTrusts checks that a missing or wrong fallback
+// secret for a new encrypted volume is refused before the node trusts the cluster CAs in the same
+// request.
 func TestApplyConfigRefusesTheFallbackSecretBeforeItTrusts(t *testing.T) {
 	for _, c := range []struct {
 		name, secret, want string
@@ -412,8 +411,8 @@ func TestApplyConfigRefusesTheFallbackSecretBeforeItTrusts(t *testing.T) {
 	}
 }
 
-// A trust bundle whose cluster CAs name another cluster than the bundle is refused, as one whose
-// node issuer the cluster CAs did not sign; the bundle of the node's own cluster is taken.
+// A trust bundle is refused if its cluster CAs are for another cluster than the bundle says, or if
+// they did not sign its node issuer. A valid bundle is accepted.
 func TestTrustOfChecksTheClusterCA(t *testing.T) {
 	now := time.Now()
 	prod := secretstest.Cluster(t, "prod", now)
@@ -438,10 +437,13 @@ func TestTrustOfChecksTheClusterCA(t *testing.T) {
 	}
 }
 
-// During a rotation of the cluster CA a node serves the new cluster CA's cross certificate after
-// its chain, from the trust delivered to it and after a restart, so a client that trusts the old
-// cluster CA alone verifies a node certificate of the new one; a trust without it stops it. A
-// cross certificate of a CA the bundle does not hold, or signed by none of its CAs, is refused.
+// During a cluster CA rotation, a node serves the new cluster CA's cross certificate after its own
+// chain. A client that only trusts the old cluster CA can then verify a node certificate issued
+// under the new one. The node takes the cross certificate from the delivered trust and still serves
+// it after a restart. It stops when a trust without one is delivered.
+//
+// A cross certificate is refused if its CA is not in the bundle or if none of the bundle's CAs
+// signed it.
 func TestNodeServesTheCrossCertificate(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -518,7 +520,7 @@ func TestNodeServesTheCrossCertificate(t *testing.T) {
 	}
 }
 
-// mustLoad loads the node certificate s keeps, as chalkd does when it starts.
+// mustLoad loads the node certificate of s from disk, as chalkd does when it starts.
 func mustLoad(t *testing.T, s *Server) *NodeCertificate {
 	t.Helper()
 	c, err := LoadNodeCertificate(filepath.Join(s.Paths.StateDir, "chalkd"))
@@ -528,10 +530,10 @@ func mustLoad(t *testing.T, s *Server) *NodeCertificate {
 	return c
 }
 
-// chalkd writes trust.json before ca.crt. A node stopped between the two writes of a cluster CA
-// rotation's accept holds the cross certificate of a cluster CA its ca.crt does not hold yet: it
-// starts all the same, trusting the old cluster CA and serving no cross certificate, until the
-// next delivery of the trust.
+// chalkd writes trust.json before ca.crt. If a node stops between the two while it accepts a new
+// cluster CA, it has a cross certificate of a cluster CA that is not in ca.crt yet. It must still
+// start. Until the trust is delivered again, it trusts the old cluster CA and serves no cross
+// certificate.
 func TestLoadNodeCertificateAfterAnInterruptedAccept(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -554,7 +556,7 @@ func TestLoadNodeCertificateAfterAnInterruptedAccept(t *testing.T) {
 	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: b}); err != nil {
 		t.Fatal(err)
 	}
-	// The write of ca.crt did not happen: it holds the old cluster CA alone.
+	// ca.crt was not written and still has only the old cluster CA.
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	if err := os.WriteFile(filepath.Join(dir, installstate.CAFile), []byte(old.Certificate), 0o644); err != nil {
 		t.Fatal(err)

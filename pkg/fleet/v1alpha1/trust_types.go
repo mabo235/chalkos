@@ -2,13 +2,12 @@ package v1alpha1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-// ClusterTrust is a cluster's trust as its secrets store records it.
+// ClusterTrust is a cluster's trust, as recorded in its secrets store.
 type ClusterTrust struct {
-	// Generation is the trust generation, which every change of the lists or the cluster's CAs
-	// moves on.
+	// Generation is the trust generation. Every change of the lists or the cluster's CAs raises it.
 	Generation int64 `json:"generation"`
-	// CAFingerprints are the fingerprints of the cluster CAs nodes trust, the one that issues
-	// first.
+	// CAFingerprints are the fingerprints of the cluster CAs that nodes trust. The one that issues
+	// comes first.
 	// +optional
 	CAFingerprints []string `json:"caFingerprints,omitempty"`
 	// RevocationsVersion is the version of the revocation list.
@@ -17,21 +16,21 @@ type ClusterTrust struct {
 	// Revoked are the names with a cutoff.
 	// +optional
 	Revoked []RevokedName `json:"revoked,omitempty"`
-	// Retired are the names retired for good.
+	// Retired are the names that were retired for good.
 	// +optional
 	Retired []string `json:"retired,omitempty"`
 	// Pending are the revocations the cluster's flavor has not taken yet.
 	// +optional
 	Pending []PendingRevocation `json:"pending,omitempty"`
-	// Rotation is the rotation the store records, if one runs.
+	// Rotation is the rotation recorded in the store, if one is running.
 	// +optional
 	Rotation *RecordedRotation `json:"rotation,omitempty"`
-	// Expiries are when the CAs that issue now expire, and from when their rotation is due.
+	// Expiries say when the CAs that currently issue expire, and when their rotation becomes due.
 	// +optional
 	Expiries []CAExpiry `json:"expiries,omitempty"`
 }
 
-// RevokedName is a name with a cutoff: its certificates issued before IssuedBefore are refused.
+// RevokedName is a name with a cutoff. Its certificates issued before IssuedBefore are refused.
 type RevokedName struct {
 	Name         string      `json:"name"`
 	IssuedBefore metav1.Time `json:"issuedBefore"`
@@ -47,9 +46,9 @@ type PendingRevocation struct {
 	Recorded metav1.Time `json:"recorded"`
 }
 
-// RecordedRotation is a rotation the secrets store records.
+// RecordedRotation is a rotation recorded in the secrets store.
 type RecordedRotation struct {
-	// Target is <cluster>/<name>, as chalkctl rotate takes it.
+	// Target is <cluster>/<name>, as in chalkctl rotate.
 	Target string `json:"target"`
 	Phase  string `json:"phase"`
 	// +optional
@@ -57,11 +56,11 @@ type RecordedRotation struct {
 	Begun   metav1.Time `json:"begun"`
 }
 
-// CAExpiry is when a CA that issues now expires.
+// CAExpiry is when a CA that currently issues expires.
 type CAExpiry struct {
-	// Target is the rotation target that replaces the CA, as prod/ca.
+	// Target is the rotation target that replaces the CA, such as prod/ca.
 	Target   string      `json:"target"`
 	NotAfter metav1.Time `json:"notAfter"`
-	// RenewAt is from when its rotation is due, two thirds into its lifetime.
+	// RenewAt is when its rotation becomes due, after two thirds of its lifetime.
 	RenewAt metav1.Time `json:"renewAt"`
 }

@@ -4,9 +4,9 @@
 #   dco.sh BASE HEAD
 #
 # A commit passes when a Signed-off-by trailer names its author exactly, as "Name <email>". The
-# commits of Renovate and of the release GitHub App's bot pass without one, and so do merge
-# commits, which a squash merge leaves out of main. The check lists every commit that fails and
-# how to sign them off.
+# commits of Renovate and of the release GitHub App's bot are exempt. So are merge commits, because
+# a squash merge leaves them out of main. The check lists every commit that fails and how to sign it
+# off.
 set -euo pipefail
 
 base=$1 head=$2

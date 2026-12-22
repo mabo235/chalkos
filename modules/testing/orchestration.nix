@@ -1,6 +1,6 @@
-# A descriptor for the fixture hook program's chalktest flavor and orchestration tests of it, a
-# reboot, a disruption and a rotation of the material group fixture, for the image-tests check. No
-# e2e image carries it: their runs stay without one, and their secrets without the group.
+# A descriptor for the chalktest flavor of the fixture hook program, with orchestration tests: a
+# bring-up, a reboot, a disruption and a rotation of the material group fixture. Only the
+# image-tests check uses it. The e2e images have neither the descriptor nor the material group.
 {
   chalkosLib,
   config,
@@ -26,8 +26,8 @@ in
         })
       ];
       afterReboot.actions = [ (hooks.settle.on on.target { completion = true; }) ];
-      # chalkctl node remove settles on another node about the one it removes; a revocation
-      # echoes a retired name on one node.
+      # When a node is removed, settle runs on another node. When a name is revoked and retired, one
+      # node echoes it.
       remove.actions = [
         (hooks.settle.on (on.anyOf (cel "node.name != target.name")) { })
       ];
@@ -38,8 +38,8 @@ in
         })
       ];
     };
-    # The first node by name bootstraps the cluster, whose ID is the name echo answers with; the
-    # others join one at a time.
+    # The first node by name bootstraps the cluster. The cluster's ID is the name that echo returns
+    # there. The other nodes join one at a time.
     bootstrap = {
       select = cel "true";
       actions = [ (hooks.echo.on on.target { args.message = cel "'bootstrap'"; }) ];
@@ -54,9 +54,9 @@ in
       ];
       joined = cel "true";
     };
-    # Every node takes each phase in turn: settle runs after its delivery, and the node counts
-    # once echo answers on it. The finish waits ten minutes after the switch and for echo on one
-    # node.
+    # Every node goes through each phase in turn. settle runs after the node's delivery, and the
+    # node is done once echo answers on it. The finish waits ten minutes after the switch, and until
+    # echo answers on one node.
     rotations.fixture = {
       hooks = [ hooks.settle ];
       gate = hooks.echo.on on.target { args.message = cel "rotation.phase"; };
@@ -90,7 +90,7 @@ in
     ];
   };
 
-  # The fixture's reboot and disruption of node-1, rotation of its material and bring-up from
-  # nothing, as the scenarios of ./orchestration run them.
+  # Runs the scenarios in ./orchestration: a reboot and a disruption of node-1, a rotation of the
+  # material and a bring-up from nothing.
   chalkos.tests.fixture-orchestration = chalkosLib.simulation { scenarios = ./orchestration; };
 }

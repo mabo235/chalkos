@@ -23,8 +23,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// materialsServer is configServer whose image declares the materials of secretstest.Declarations,
-// with demo.service granted the leaf client when grant is set.
+// materialsServer returns configServer with an image that declares the materials of
+// secretstest.Declarations. With grant, demo.service is granted the leaf client.
 func materialsServer(t *testing.T, grant bool) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := configServer(t)
@@ -41,7 +41,7 @@ func materialsServer(t *testing.T, grant bool) (*Server, *tooltest.Runner) {
 	return s, r
 }
 
-// materialNamed is the material of ms called name.
+// materialNamed returns the material in ms with this name.
 func materialNamed(t *testing.T, ms *nodev1.Materials, name string) *nodev1.Material {
 	t.Helper()
 	i := slices.IndexFunc(ms.Materials, func(m *nodev1.Material) bool { return m.Name == name })
@@ -51,7 +51,7 @@ func materialNamed(t *testing.T, ms *nodev1.Materials, name string) *nodev1.Mate
 	return ms.Materials[i]
 }
 
-// demoRestarted is whether demo.service was restarted or try-restarted.
+// demoRestarted reports whether demo.service was restarted or try-restarted.
 func demoRestarted(r *tooltest.Runner) bool {
 	return slices.ContainsFunc(r.Calls, func(c string) bool {
 		return strings.HasPrefix(c, "systemctl try-restart") && strings.Contains(c, "demo.service")
@@ -76,8 +76,8 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 	if m := st.GetMaterials(); m.GetCluster() != "lab" || len(m.GetMaterials()) != 3 || m.GetMaterials()[0].GetDigest() != materials.Digest(ms.Materials[0]) {
 		t.Errorf("status reports the materials %v", m)
 	}
-	// Each with its type and, for a certificate, whether the node holds its key and its validity,
-	// as the built-in fact materials reads them from the index.
+	// Each material has its type. A certificate also has its validity and whether the node has its
+	// key. The built-in fact materials reads the same data from the index.
 	for _, m := range st.GetMaterials().GetMaterials() {
 		e := index.Materials[m.GetName()]
 		if m.GetType() != string(e.Type) || m.GetType() == "" {
@@ -91,9 +91,9 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 	}
 }
 
-// Materials refused before the node changes: the materials of an image that declares none, a
-// material that does not hold what its type holds, and a node issuer of another cluster CA. A
-// refused delivery runs nothing and stores nothing.
+// A delivery is refused before the node changes if the image declares no materials, if a material
+// is not valid for its type, or if a node issuer belongs to another cluster CA. A refused delivery
+// runs and stores nothing.
 func TestApplyConfigRefusesShare(t *testing.T) {
 	plain, _ := configServer(t)
 	s, r := materialsServer(t, false)
@@ -128,9 +128,8 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 	}
 }
 
-// A delivery is refused with materials the image does not declare, with materials of an older
-// store version than the node holds, and with the materials of another cluster than those the node
-// holds.
+// A delivery is refused if the image does not declare a material, if the materials have an older
+// store version than the node's, or if they are from another cluster.
 func TestApplyConfigRefusesUndeclaredMaterials(t *testing.T) {
 	s, _ := materialsServer(t, false)
 	undeclared := labMaterials(t, false, "n1")
@@ -157,7 +156,8 @@ func TestApplyConfigRefusesUndeclaredMaterials(t *testing.T) {
 	}
 }
 
-// A coordinator's materials store its node issuer, which restarts nothing that no unit is granted.
+// A coordinator's materials include its node issuer. No unit is granted it, so storing it restarts
+// nothing.
 func TestApplyConfigRecordsNodeIssuerWithoutRestarts(t *testing.T) {
 	s, r := materialsServer(t, false)
 	ms := labMaterials(t, true, "n1")
@@ -174,8 +174,8 @@ func TestApplyConfigRecordsNodeIssuerWithoutRestarts(t *testing.T) {
 	}
 }
 
-// The same materials delivered again change no file a unit reads, so nothing restarts and no
-// flavor action runs: a delivery that changes nothing does nothing.
+// Delivering the same materials again changes no file that a unit reads. Nothing restarts and no
+// flavor action runs.
 func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	s, r := materialsServer(t, true)
 	ms := labMaterials(t, false, "n1")
@@ -192,10 +192,9 @@ func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	}
 }
 
-// A delivery that stores new materials and fails before it grants them leaves the granted units on
-// the generation before. Its retry carries no materials, as chalkctl sends none once the node
-// reports the stored generation, and activates that generation all the same: it grants it and
-// restarts the units whose files it changed.
+// A delivery that stores new materials but fails before it grants them leaves the units on the old
+// generation. The retry has no materials, because chalkctl sends none once the node reports the
+// stored generation. It must still grant that generation and restart the units whose files changed.
 func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
 	s, r := materialsServer(t, true)
 	first := labMaterials(t, false, "n1")
@@ -206,7 +205,7 @@ func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
 	if materials.Digest(materialNamed(t, first, "client")) == materials.Digest(materialNamed(t, next, "client")) {
 		t.Fatal("the two generations hold the same client certificate")
 	}
-	// A file where the granted units' materials go.
+	// A file is in the way of the directory for the granted units' materials.
 	granted := filepath.Join(s.Loader.RunDir, "materials")
 	if err := os.RemoveAll(granted); err != nil {
 		t.Fatal(err)
@@ -231,12 +230,13 @@ func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
 	}
 }
 
-// A delivery of materials alone after one whose config for the granted units could not be written
-// writes that config before it restarts the units the failed delivery changed, and keeps the
-// baseline while it cannot; once it is applied whole, a retry of the config restarts nothing.
+// The first delivery could not write the config for the granted units. The next one delivers only
+// materials. It must write that config before it restarts the units the failed delivery changed,
+// and keep the baseline while it cannot. After one complete delivery, a retry of the config
+// restarts nothing.
 func TestApplyConfigWritesTheGrantedConfigForAShareAfterAFailure(t *testing.T) {
 	s, r := materialsServer(t, false)
-	// A file where demo's credentials go.
+	// A file is in the way of the directory for demo's credentials.
 	credentials := filepath.Join(s.Loader.RunDir, "credentials", "demo")
 	if err := os.RemoveAll(credentials); err != nil {
 		t.Fatal(err)
@@ -286,9 +286,8 @@ func TestApplyConfigWritesTheGrantedConfigForAShareAfterAFailure(t *testing.T) {
 	}
 }
 
-// A delivery that changes a material granted to a unit try-restarts the unit after its effects,
-// as the unit reads its credentials when it starts; one whose granted materials are unchanged
-// restarts nothing for them.
+// When a delivery changes a material granted to a unit, the unit gets a try-restart after the
+// effects, because it reads its credentials when it starts. Unchanged materials cause no restart.
 func TestDeliveryRestartsGrantedUnits(t *testing.T) {
 	s, r := materialsServer(t, true)
 	ms := labMaterials(t, false, "n1")
@@ -316,8 +315,8 @@ func TestDeliveryRestartsGrantedUnits(t *testing.T) {
 	}
 }
 
-// A delivery whose effects fail once it granted changed materials still restarts the units they
-// are granted to: its retry finds their files current and would restart nothing.
+// If the effects of a delivery fail after changed materials were granted, their units are still
+// restarted. A retry would find the files up to date and would not restart them.
 func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
 	s, r := materialsServer(t, true)
 	writeEffects(t, s, `{"demo": {"outputs": ["demo"], "restart": ["demo.service"]}, "failing": {"when": "true", "run": ["hook"]}}`)
@@ -331,9 +330,9 @@ func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
 	}
 }
 
-// grantedDemo is a node whose image grants demo.service the client certificate, and which holds
-// materials delivered with config; the files granted to demo.service last changed at changed on
-// the monotonic clock.
+// grantedDemo returns a node whose image grants the client certificate to demo.service. The node
+// already has materials, delivered with config. demo.service's granted files last changed at
+// changed on the monotonic clock.
 func grantedDemo(t *testing.T, changed time.Duration) (*Server, *tooltest.Runner, *nodev1.Materials) {
 	t.Helper()
 	s, r := materialsServer(t, true)
@@ -348,8 +347,8 @@ func grantedDemo(t *testing.T, changed time.Duration) (*Server, *tooltest.Runner
 	return s, r, ms
 }
 
-// showDemo is the rule that has systemctl show demo.service in state, started at since on the
-// monotonic clock.
+// showDemo returns the rule that makes systemctl show demo.service in state, started at since on
+// the monotonic clock.
 func showDemo(state string, since time.Duration) tooltest.Rule {
 	return tooltest.Rule{
 		Prefix: "systemctl show --property=Names,ActiveState,InactiveExitTimestampMonotonic demo.service",
@@ -357,8 +356,8 @@ func showDemo(state string, since time.Duration) tooltest.Rule {
 	}
 }
 
-// Status reports a granted unit as pending while it runs but started before its files last
-// changed, or failed; not once it started since, nor while it is inactive. Status only reads.
+// Status reports a granted unit as pending if it failed, or if it runs but started before its files
+// last changed. A unit that started later or is inactive is not pending. Status changes nothing.
 func TestStatusReportsPendingUnits(t *testing.T) {
 	changed := time.Hour
 	for _, c := range []struct {
@@ -392,9 +391,9 @@ func TestStatusReportsPendingUnits(t *testing.T) {
 	}
 }
 
-// A grant interrupted once the new materials were written leaves demo.service on the files before,
-// though it started since they last changed: Status reports it pending until a grant gives it the
-// new files and it starts again.
+// If a grant is interrupted after the new materials were written, demo.service still has its old
+// files, even though it started after they last changed. Status reports it as pending until a grant
+// gives it the new files and it starts again.
 func TestStatusReportsUnitsOfAnInterruptedGrantPending(t *testing.T) {
 	s, r, _ := grantedDemo(t, time.Hour)
 	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
@@ -427,8 +426,8 @@ func TestStatusReportsUnitsOfAnInterruptedGrantPending(t *testing.T) {
 	}
 }
 
-// A node that cannot tell which granted units are pending reports no materials, so no reader
-// takes the materials it holds for materials in use.
+// A node that cannot tell which granted units are pending reports no materials. Otherwise a reader
+// could assume that the materials are in use.
 func TestStatusWithoutUnitStatesReportsNoMaterials(t *testing.T) {
 	s, r, _ := grantedDemo(t, time.Hour)
 	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl show --property=Names", Err: errors.New("exit status 1")}}, r.Rules...)
@@ -441,8 +440,9 @@ func TestStatusWithoutUnitStatesReportsNoMaterials(t *testing.T) {
 	}
 }
 
-// A delivery whose granted files are current restarts the granted units that started before the
-// files last changed, as after a restart that failed; it restarts none that started since.
+// Even if the granted files are already up to date, a delivery restarts granted units that started
+// before the files last changed, as after a failed restart. It does not restart units that started
+// later.
 func TestDeliveryRestartsPendingUnits(t *testing.T) {
 	changed := time.Hour
 	s, r, ms := grantedDemo(t, changed)
@@ -463,8 +463,8 @@ func TestDeliveryRestartsPendingUnits(t *testing.T) {
 	}
 }
 
-// A delivery restarts a granted unit that failed, as one whose restart onto its files failed
-// before, with systemctl restart: try-restart leaves a failed unit as it is.
+// A delivery uses systemctl restart for a granted unit that failed, such as one whose earlier
+// restart failed. try-restart would not start it.
 func TestDeliveryRevivesFailedGrantedUnits(t *testing.T) {
 	changed := time.Hour
 	s, r, ms := grantedDemo(t, changed)

@@ -1,6 +1,8 @@
-# The kernel's consoles: where the kernel, the initrd and systemd write, and where systemd asks
-# for passphrases. The last one is /dev/console. While that is a virtual terminal,
-# chalkos-serial-log@ copies chalkd's lines from the journal to each serial port of the list.
+# The kernel's consoles. The kernel, the initrd and systemd write to them, and systemd asks for
+# passphrases there.
+#
+# The last one is /dev/console. If that is a virtual terminal, chalkos-serial-log@ copies chalkd's
+# lines from the journal to each serial port of the list.
 {
   chalkosLib,
   config,
@@ -12,17 +14,17 @@ let
   parameters = map (c: "console=${c}") config.chalkos.consoles;
   serialPort = import ./serial-port.nix pkgs;
   devices = map (c: lib.head (lib.splitString "," c)) config.chalkos.consoles;
-  # The entries that name a serial port, such as ttyS0, ttyAMA0 or ttyUSB0, or a hypervisor
-  # console, such as hvc0. An entry of another form, such as uart8250,mmio32,0xfe215040, names no
-  # device file, and only the kernel's messages reach it.
+  # The entries for a serial port, such as ttyS0, ttyAMA0 or ttyUSB0, or a hypervisor console, such
+  # as hvc0. Other entries, such as uart8250,mmio32,0xfe215040, have no device file and only get the
+  # kernel's messages.
   serialPorts = lib.filter (d: builtins.match "(tty[A-Za-z]+|hvc)[0-9]+" d != null) devices;
   terminalLast = builtins.match "tty[0-9]+" (lib.last devices) != null;
   instances = lib.optionals terminalLast (map (p: "chalkos-serial-log@${p}.service") serialPorts);
 in
 {
   options.chalkos.consoles = lib.mkOption {
-    # uniq: a second plain definition fails the build, so a platform's and an image's lists
-    # never join into one; a module overrides the lists of mkDefault.
+    # With uniq, a second plain definition fails the build, so the lists of a platform and an image
+    # are never merged. A module can still override a list set with mkDefault.
     type = lib.types.uniq (
       lib.types.nonEmptyListOf (lib.types.strMatching "[A-Za-z0-9]+(,[A-Za-z0-9]+)*")
     );
@@ -67,17 +69,18 @@ in
       }
     ];
 
-    # No account logs in on a node, so no serial port gets a getty: systemd's getty generator,
-    # which starts one on each serial console= and each hypervisor console, is masked.
+    # Nobody logs in to a node, so no serial port gets a getty. systemd's getty generator would
+    # start one on each serial console= and each hypervisor console, so mask it.
     systemd.generators.systemd-getty-generator = "/dev/null";
 
-    # chalkd's lines reach /dev/console, or the journal alone while the console runs on the
-    # screen. While /dev/console is a virtual terminal, journalctl copies them to each serial port
-    # of the list, where a BMC's serial-over-LAN shows them. It starts from the cursor it left, so
-    # a restart repeats no line, and from the boot's start the first time. It runs on a port that
-    # exists and has a UART: on x86 the 8250 driver registers ttyS0 whether a UART is there or
-    # not, so the port exists on a machine without one too, with type 0, unknown; QEMU's 16550 is
-    # of type 4. grep succeeds on a type other than 0 alone.
+    # chalkd's lines go to /dev/console, or only to the journal while the console runs on the
+    # screen. If /dev/console is a virtual terminal, journalctl copies them to each serial port of
+    # the list, so that a BMC's serial-over-LAN shows them. The first start copies from the
+    # beginning of the boot. A restart continues at the saved cursor, so no line is repeated.
+    #
+    # The unit only runs on a port that exists and has a UART. On x86, the 8250 driver registers
+    # ttyS0 even without a UART, with type 0 (unknown). QEMU's 16550 has type 4. grep only succeeds
+    # if the type is not 0.
     systemd.targets.multi-user.wants = instances;
     systemd.services."chalkos-serial-log@" = lib.mkIf (instances != [ ]) (
       lib.mkMerge [
@@ -87,15 +90,16 @@ in
         }
         {
           description = "chalkd's lines on the serial console %i";
-          # It follows chalkd for as long as the node runs, so it never stops restarting.
+          # It follows chalkd for as long as the node runs, so systemd must never stop restarting
+          # it.
           startLimitIntervalSec = 0;
-          # journalctl writes to a terminal without colours. A TERM of its own keeps systemd from
-          # asking the terminal for its type with an escape sequence, which would show on the port.
+          # Turn off journalctl's colours. Without TERM, systemd would ask the terminal for its type
+          # with an escape sequence, which would show on the port.
           environment = {
             SYSTEMD_COLORS = "0";
             TERM = "dumb";
           };
-          # As root it owns the journal's files; it writes only its cursor.
+          # The unit runs as root because root owns the journal's files. It only writes its cursor.
           serviceConfig = chalkosLib.sandbox.rootNoCaps // {
             ExecStart = lib.concatStringsSep " " [
               "${config.systemd.package}/bin/journalctl"
@@ -108,7 +112,7 @@ in
               "_SYSTEMD_UNIT=chalkd.service"
             ];
             Restart = "always";
-            # A hangup of the port ends journalctl; it starts again soon.
+            # journalctl ends when the port hangs up. Start it again soon.
             RestartSec = 1;
             RestartSteps = 3;
             RestartMaxDelaySec = 5;

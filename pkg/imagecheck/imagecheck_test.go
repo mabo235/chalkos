@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// fakeFacts answers each fact with its value or err, and records the facts asked and the input of
-// each ask.
+// fakeFacts answers each fact with its value or with err. It records the requested facts and their
+// inputs.
 type fakeFacts struct {
 	values map[string]any
 	err    error
@@ -36,7 +36,7 @@ func (f *fakeFacts) Fact(name string, input map[string]any) (any, error) {
 	return f.values[name], f.err
 }
 
-// serve serves f on a socket of its own and returns the facts a checker reads from it.
+// serve serves f on a new socket and returns the facts that a checker reads from it.
 func serve(t *testing.T, f Facts) *RemoteFacts {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "facts.sock")
@@ -50,7 +50,7 @@ func serve(t *testing.T, f Facts) *RemoteFacts {
 
 const doc = `{"apiVersion":"demo.example.org/v1alpha1","kind":"Demo","metadata":{"name":"one"},"spec":{"name":"first","replicas":12345678901234567890}}`
 
-// The documents pass as JSON objects, their numbers exact.
+// Documents are encoded as JSON objects, and their numbers stay exact.
 func TestEncodeDecode(t *testing.T) {
 	docs, err := DecodeRedacted([]string{doc})
 	if err != nil {
@@ -65,8 +65,8 @@ func TestEncodeDecode(t *testing.T) {
 	}
 }
 
-// A checker's facts come from chalkd over the socket: the value with its numbers exact, the input
-// command facts read, each fact asked once for one input, and an error as its message alone.
+// A checker gets its facts from chalkd over the socket. Numbers in values stay exact, and command
+// facts get their input. Each fact is requested once per input. An error only has its message.
 func TestFactsOverTheSocket(t *testing.T) {
 	f := &fakeFacts{values: map[string]any{"recorded": map[string]any{"size": json.Number("12345678901234567890")}}}
 	docs, err := DecodeRedacted([]string{doc})
@@ -83,7 +83,8 @@ func TestFactsOverTheSocket(t *testing.T) {
 	if !slices.Equal(f.asked, []string{"recorded"}) {
 		t.Errorf("asked %v, want recorded once", f.asked)
 	}
-	// The input is what chalkd's own loader gives a command of a delivery to the running image.
+	// The input is the same as the one that chalkd's own loader gives a command during a delivery
+	// to the running image.
 	got, _ := json.Marshal(f.inputs[0])
 	want, _ := json.Marshal(map[string]any{"config": rules.ConfigOf(docs), "oldConfig": rules.ConfigOf(config.Redacted{})})
 	if string(got) != string(want) {
@@ -95,8 +96,8 @@ func TestFactsOverTheSocket(t *testing.T) {
 	}
 }
 
-// Local runs a checker in this process with the input and result as protobuf JSON, the image's
-// system where it lies below the store's directory, and a facts socket the checker asks.
+// Local runs a checker in this process. The input and the result are protobuf JSON, the image's
+// system is given by its place below the store's directory, and the checker gets a facts socket.
 func TestLocal(t *testing.T) {
 	root := t.TempDir()
 	var system string
@@ -131,7 +132,7 @@ func TestLocal(t *testing.T) {
 	}
 }
 
-// Redact's form of a config is what the checker gets: a Secret's value never reaches it.
+// The checker gets the redacted form of a config, so it never sees a Secret's value.
 func TestEncodeOfRedactedDocuments(t *testing.T) {
 	docs, err := config.Parse(strings.NewReader("apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: s}\nspec: {data: {k: s3cret}}\n"))
 	if err != nil {
@@ -143,8 +144,8 @@ func TestEncodeOfRedactedDocuments(t *testing.T) {
 	}
 }
 
-// chalkd refuses a fact's input that is no JSON object, and a request beyond its bound, before it
-// loads a fact.
+// Before it loads a fact, chalkd refuses an input that is not a JSON object and a request that is
+// too large.
 func TestFactsRefuseABadInput(t *testing.T) {
 	f := &fakeFacts{}
 	r := serve(t, f)
@@ -164,7 +165,7 @@ func TestFactsRefuseABadInput(t *testing.T) {
 	}
 }
 
-// lockedFacts fails a fact asked while its handler's lock is free.
+// lockedFacts fails if a fact is requested while the handler's lock is not taken.
 type lockedFacts struct {
 	h *factsHandler
 }
@@ -177,7 +178,7 @@ func (f *lockedFacts) Fact(string, map[string]any) (any, error) {
 	return "ok", nil
 }
 
-// The handler loads facts one at a time, as a checker may ask on several connections at once.
+// The handler loads one fact at a time, because a checker may use several connections at once.
 func TestFactsOneAtATime(t *testing.T) {
 	f := &lockedFacts{}
 	f.h = &factsHandler{f: f}

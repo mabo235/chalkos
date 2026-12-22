@@ -10,7 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// An Operation of each kind survives JSON, and a deep copy shares nothing with the original.
+// An Operation of each kind survives a round trip through JSON, and a deep copy shares nothing with
+// the original.
 func TestOperationRoundTripsAndCopies(t *testing.T) {
 	now := metav1.Now().Rfc3339Copy()
 	prod := v1alpha1.LocalRef{Name: "prod"}

@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// fakeIPE lays out the securityfs files Load writes and reads, as the kernel shows them once a
-// policy named chalkos of version 0.4.0 is loaded.
+// fakeIPE creates the securityfs files that Load writes and reads. They look like those of the
+// kernel after a policy chalkos of version 0.4.0 is loaded.
 func fakeIPE(t *testing.T) Paths {
 	t.Helper()
 	dir := t.TempDir()
@@ -87,7 +87,7 @@ func TestLoadFailures(t *testing.T) {
 		t.Errorf("no policy file: %+v", got)
 	}
 	write(t, p.Policy, string(padded([]byte{0x30, 0x00})))
-	// The kernel refuses the policy: new_policy cannot be opened.
+	// Without new_policy, writing the policy fails, as when the kernel refuses it.
 	if err := os.Remove(filepath.Join(p.SecurityFS, "ipe/new_policy")); err != nil {
 		t.Fatal(err)
 	}

@@ -22,53 +22,56 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// Result is what a simulation gave: each run's trail and final record, and each cluster's
-// history of events.
+// Result has the trail and the final record of each run, and the history of events of each cluster.
 type Result struct {
-	// clusters and runs are the scenario's, in order.
+	// clusters and runs are the names from the scenario, in order.
 	clusters, runs []string
 	trails         map[string]string
 	records        map[string]*engine.Record
 	history        map[string][]simnode.Event
-	// faults are the faults an exploration injected, faultKeys their decisions' keys.
+	// faults describes the faults that an exploration injected. faultKeys has the keys of their
+	// decisions.
 	faults, faultKeys []string
-	// model is the scenario's model, compiled, states each cluster's model state after each
-	// change, and sometimes the model's sometimes invariants that held.
+	// model is the scenario's compiled model. states has each cluster's model state after each
+	// change. sometimes has the model's sometimes invariants, and whether they were true at some
+	// point.
 	model     *compiled
 	states    map[string][]snapshot
 	sometimes map[string]bool
 }
 
-// Sometimes reports, for each sometimes invariant of the model, whether it held at some point.
+// Sometimes reports for each sometimes invariant of the model whether it was true at some point.
 func (r *Result) Sometimes() map[string]bool { return r.sometimes }
 
-// Trail is the run's trail: the waves of its stages as it planned them, "wave <n>: <nodes>",
-// each preceded by "stage <name>" when it has several stages, then each line the run said, then
-// "run <state>", with the reason of a run that did not succeed. A plan the engine refused ends
-// the trail with "plan refused: <error>". The lines of the nodes of a wave that change at once
-// are grouped by node in the wave's order, so the trail does not depend on how their goroutines
-// interleaved.
+// Trail returns the run's trail. It starts with the planned waves, as "wave <n>: <nodes>". If the
+// run has several stages, "stage <name>" precedes the waves of each. Then come the lines that the
+// run reported, and "run <state>" with the reason if it did not succeed. If the engine refused the
+// plan, the trail ends with "plan refused: <error>".
+//
+// The nodes of a wave change at the same time. Their lines are grouped by node, in the wave's
+// order, so that the trail does not depend on the order of the goroutines.
 func (r *Result) Trail(run string) string { return r.trails[run] }
 
-// Record is the run's final record, nil when the engine refused its plan.
+// Record returns the run's final record, or nil if the engine refused its plan.
 func (r *Result) Record(run string) *engine.Record { return r.records[run] }
 
-// Events are the history of the cluster's nodes, as simnode records it.
+// Events returns the history of the cluster's nodes, as simnode records it.
 func (r *Result) Events(cluster string) []simnode.Event { return r.history[cluster] }
 
-// Simulate runs the scenario in a synctest bubble of t, whose clock starts at
-// 2000-01-01T00:00:00Z, so its waits take no real time and its times are the same on every run.
-// The caller must not be in a bubble. Simulate fails t when the scenario is not valid, as
-// Validate checks it, and reports each trigger that never fired, and each run that never
-// started, as an error of t.
+// Simulate runs the scenario in a synctest bubble of t. The bubble's clock starts at
+// 2000-01-01T00:00:00Z, so waits take no real time and all times are the same on every run. The
+// caller must not be in a bubble itself.
 //
-// Each run starts at its trigger, on its cluster, through its executor's view. Scripted answers
-// and health answer the calls they match while their windows are open; faults take effect at
-// their triggers and end after Lasting. The simulation ends once every run ended and nothing is
-// due any more that could start one: no trigger's delay, no fault's end and no node's boot.
+// Simulate fails t if the scenario is not valid (see Validate). It also reports each trigger that
+// never fired and each run that never started as an error of t.
 //
-// Simulate then checks the scenario's expectations, as Result.Expect does, and compares the
-// trails with its golden file, as Result.Golden does.
+// Each run starts at its trigger, on its cluster, through its executor's view. Scripted answers and
+// health apply while their windows are open. Faults start at their triggers and end after Lasting.
+// The simulation ends once every run ended and nothing is left that could start another: no delayed
+// trigger, no fault that still ends, and no node that still boots.
+//
+// At the end, Simulate checks the scenario's expectations (see Result.Expect) and compares the
+// trails with its golden file (see Result.Golden).
 func Simulate(t *testing.T, sc Scenario) *Result {
 	t.Helper()
 	res, problems := simulate(t, sc)
@@ -98,13 +101,13 @@ func clusterNames(sc Scenario) []string {
 	return names
 }
 
-// simulate is Simulate, which gives the simulation's problems rather than reporting them.
+// simulate is like Simulate, but returns the problems of the simulation instead of reporting them.
 func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	t.Helper()
 	return simulateWith(t, sc, simOptions{})
 }
 
-// simOptions configure exploration or a single crash sweep attempt.
+// simOptions configure an exploration or a single attempt of a crash sweep.
 type simOptions struct {
 	seed    uint64
 	explore *ExploreSpec
@@ -161,11 +164,12 @@ func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string
 	return res, problems
 }
 
-// unnamed is the root hash of the image the nodes run without a named one, which a reboot's trail
-// names 010101010101.
+// unnamed is the root hash of the image that nodes run if the scenario names none. The trail of a
+// reboot shows it as 010101010101.
 var unnamed = bytes.Repeat([]byte{1}, sha256.Size)
 
-// root is the image's root hash: its Root, else the SHA-256 of its name. Validate checked Root.
+// root returns the image's root hash: its Root, or else the SHA-256 of its name. Validate has
+// already checked Root.
 func (img Image) root() []byte {
 	if b, err := hex.DecodeString(img.Root); err == nil && len(b) > 0 {
 		return b
@@ -174,7 +178,7 @@ func (img Image) root() []byte {
 	return sum[:]
 }
 
-// cluster builds the simulated cluster of c, with its nodes' scripted answers and faults.
+// cluster builds the simulated cluster for c.
 func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 	images := map[string]Image{}
 	for _, img := range sc.Images {
@@ -235,8 +239,8 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 	return cl, nil
 }
 
-// run plans, starts and runs r on the cluster, through view, its executor's, with the record in
-// store, and gives its trail and final record.
+// run plans, starts and runs r on the cluster, through the executor's view and with the store in
+// ctl. It returns the run's trail and final record.
 func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCtl, r Run) (string, *engine.Record) {
 	out := ctl.out
 	e := &engine.Engine{Nodes: view, Executor: r.executor(), Say: out.say, Warn: out.say, Dial: view.Dial, FrontEnd: frontEnd{c}, Store: ctl.rec, Lease: ctl.lease}
@@ -288,8 +292,8 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 	}
 	rec = e.Record()
 	if rec == nil {
-		// Resume can refuse the plan before taking a fence. Keep the
-		// interrupted record available to a subsequent attempt.
+		// Resume can refuse the plan before it takes a fence. Return the interrupted record then,
+		// so that a later attempt can still use it.
 		out.say("run refused: %v", err)
 		return out.trail(req.Resume), req.Resume
 	}
@@ -304,16 +308,17 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 	return out.trail(rec), rec
 }
 
-// interruptions are when the interruptions the scenario's disruptions started end, by run ID and
-// node, so a resumed disruption's HandOver waits for the interruption its run started.
+// interruptions has the end times of the interruptions that the scenario's disruptions started, by
+// run ID and node. A resumed disruption then waits for the interruption that its run already
+// started.
 type interruptions struct {
 	mu   sync.Mutex
 	ends map[string]time.Time
 }
 
-// handOver is the HandOver of run r, whose ID is id, on cluster c: it records the attempt, then,
-// unless r withdraws, has the node interrupted as r's handOver says, once per run, and waits until
-// that interruption's end.
+// handOver is the HandOver function of run r with the ID id on cluster c. It records the attempt.
+// Unless r withdraws, it interrupts the node as r.HandOver says and waits until the interruption
+// ends. A second call for the same run does not interrupt the node again.
 func (in *interruptions) handOver(ctx context.Context, c *simnode.Cluster, r Run, id, node string) error {
 	c.Record(simnode.Event{Kind: KindRun, Run: r.Name, Executor: r.executor(), Detail: "handed over " + node})
 	if r.HandOver.Do == HandOverWithdraw {
@@ -340,11 +345,11 @@ func (in *interruptions) handOver(ctx context.Context, c *simnode.Cluster, r Run
 	}
 }
 
-// lines are what a run said.
+// lines are the lines that a run reported.
 type lines struct {
 	mu    sync.Mutex
 	lines []string
-	// said, when set, hears each line; dead, once set by a crash, drops them.
+	// said, when set, receives each line. dead is set by a crash, and later lines are dropped.
 	said func(string)
 	dead bool
 }
@@ -362,14 +367,14 @@ func (l *lines) say(format string, args ...any) {
 	l.lines = append(l.lines, line)
 }
 
-// kill ends the trail at a crash, after which the executor says nothing.
+// kill ends the trail at a crash.
 func (l *lines) kill() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.dead = true
 }
 
-// trail is the waves of rec's stages and the lines the run said, each line ending in a newline.
+// trail returns the waves of rec's stages and then the reported lines. Each line ends in a newline.
 func (l *lines) trail(rec *engine.Record) string {
 	var b strings.Builder
 	var waves [][]string
@@ -392,11 +397,12 @@ func (l *lines) trail(rec *engine.Record) string {
 	return b.String()
 }
 
-// grouped are the lines with those of the nodes of a wave that change at once grouped by node, in
-// the wave's order: each run of lines that start with names of nodes of one wave keeps each
-// node's lines in their order.
+// grouped sorts the lines of nodes that change at the same time. In each block of consecutive lines
+// about nodes of one wave, it groups the lines by node, in the wave's order. The lines of a node
+// keep their order.
 func grouped(lines []string, waves [][]string) []string {
-	// wave and at are a node's wave of more than one node and its place in it.
+	// wave and at have the wave of each node and its position there. Waves with a single node are
+	// left out.
 	wave, at := map[string]int{}, map[string]int{}
 	for i, w := range waves {
 		for j, name := range w {
@@ -422,7 +428,7 @@ func grouped(lines []string, waves [][]string) []string {
 	return out
 }
 
-// frontEnd delivers each node the version of its desired documents.
+// frontEnd delivers to each node the version of its desired documents.
 type frontEnd struct{ c *simnode.Cluster }
 
 func (frontEnd) BeforeStage(context.Context, *client.Conn, string) error { return nil }
@@ -440,21 +446,21 @@ func (f frontEnd) Delivery(_ context.Context, _ *client.Conn, node string, _ tim
 func (frontEnd) Applied(string, *nodev1.ApplyConfigResponse)         {}
 func (frontEnd) Finish(_ context.Context, _ string, err error) error { return err }
 
-// Version is the version of the documents docs as the simulated nodes run and are given them: the
-// first eight hex digits of their SHA-256.
+// Version returns the version of the documents docs on the simulated nodes: the first eight hex
+// digits of their SHA-256.
 func Version(docs string) string {
 	sum := sha256.Sum256([]byte(docs))
 	return hex.EncodeToString(sum[:4])
 }
 
-// read is the text of the file at path.
+// read returns the contents of the file at path.
 func read(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	return string(data), err
 }
 
-// structFacts are facts as an image's flavor-facts.json, whose fields a descriptor reads as
-// node.image; nil without facts.
+// structFacts encodes facts like an image's flavor-facts.json, which a descriptor reads as
+// node.image. It returns nil without facts.
 func structFacts(facts map[string]any) ([]byte, error) {
 	if facts == nil {
 		return nil, nil
@@ -462,7 +468,7 @@ func structFacts(facts map[string]any) ([]byte, error) {
 	return json.Marshal(facts)
 }
 
-// options are --set values as strings, as the command line gives them.
+// options converts --set values to strings, as the command line has them.
 func options(set map[string]map[string]any) engine.Options {
 	if len(set) == 0 {
 		return nil

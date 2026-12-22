@@ -24,18 +24,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
-// applyRequest is an ApplyConfig request once its config is translated: the identity the node
-// runs from now on, empty to keep its own; the config set it keeps, checked against the running
-// image's schemas; and the rest of the request.
+// applyRequest is an ApplyConfig request after its config was translated. It has the node's new
+// identity, which is empty to keep the current one. It also has the new config set, already checked
+// against the running image's schemas, and the original request.
 type applyRequest struct {
 	identity string
 	next     slot.Stored
 	msg      *nodev1.ApplyConfigRequest
-	// try is how long the config is on trial; zero applies it for good.
+	// try is how long the config is on trial. Zero applies it permanently.
 	try time.Duration
-	// trialRollback is set for the rollback of a trial to the config from before it, which met the
-	// image's rules that compare with the config they replace when it was delivered. Those rules do
-	// not run, as the boot's rollback of a trial runs none.
+	// trialRollback is set when a trial is rolled back to the config from before it. The image's
+	// rules that compare old and new config are skipped, because that config passed them when it
+	// was delivered. The rollback of a trial at boot skips them too.
 	trialRollback bool
 }
 
@@ -58,9 +58,9 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 	if err != nil {
 		return nil, err
 	}
-	// Upgrades write slots and the pending config; TryLock so a running upgrade, image rollback or
-	// trial deadline, which takes s.mu while it holds s.upgrading, refuses us instead of
-	// deadlocking.
+	// Upgrades write slots and the pending config. An upgrade, image rollback or trial deadline
+	// takes s.mu while it holds s.upgrading, so TryLock refuses this request where Lock would
+	// deadlock.
 	if req.Config != "" || req.DiscardPending {
 		if !s.upgrading.TryLock() {
 			return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; apply the config once it ended")
@@ -99,9 +99,9 @@ func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest
 	return s.apply(ctx, r)
 }
 
-// dryRun checks an ApplyConfig request as apply does, the trial's conditions with try, and
-// answers with what the delivery would do in place of doing it, the staged image's slot or the
-// pending config among it; the caller holds s.mu and, for a request with config, s.upgrading.
+// dryRun makes the same checks as apply, and those of a trial when try is set. It answers with what
+// the delivery would do, including the write to the staged image's slot or the pending config. The
+// caller holds s.mu and, for a request with config, s.upgrading.
 func (s *Server) dryRun(ctx context.Context, r applyRequest) (*nodev1.ApplyConfigResponse, error) {
 	d, err := s.planDelivery(ctx, r)
 	if err != nil {
@@ -146,9 +146,9 @@ func (s *Server) dryRun(ctx context.Context, r applyRequest) (*nodev1.ApplyConfi
 	return resp, nil
 }
 
-// apply delivers an ApplyConfig request whose config is translated: to the running image, then
-// to the staged image's slot or the pending config, as planSecond plans it before anything
-// changes. The caller holds s.mu and, for a request with config, s.upgrading.
+// apply delivers a translated ApplyConfig request to the running image, then to the staged image's
+// slot or the pending config. planSecond plans that second write before anything changes. The
+// caller holds s.mu and, for a request with config, s.upgrading.
 func (s *Server) apply(ctx context.Context, r applyRequest) (*nodev1.ApplyConfigResponse, error) {
 	d, err := s.planDelivery(ctx, r)
 	if err != nil {
@@ -165,36 +165,38 @@ func (s *Server) apply(ctx context.Context, r applyRequest) (*nodev1.ApplyConfig
 	return resp, err
 }
 
-// delivery is an ApplyConfig request that passed the checks made before the node changes; the
-// trust's own checks come first in commit.
+// delivery is an ApplyConfig request that passed the checks made before the node changes. Replacing
+// the trust makes checks of its own, at the start of commit.
 type delivery struct {
 	s   *Server
 	msg *nodev1.ApplyConfigRequest
 	// keep is set for a request without config: the node keeps its identity and documents.
 	keep bool
-	// dir is the running image's config slot, and stored the config written to it; unset with keep.
+	// dir is the running image's config slot, and stored is the config written to it. Both are
+	// unset with keep.
 	dir    string
 	stored slot.Stored
-	// replaced is the version of the config the slot held, which the delivery replaces; unset
-	// with keep.
+	// replaced is the version of the config that was in the slot before. It is unset with keep.
 	replaced string
-	// identity is the identity the node runs once the delivery is applied.
+	// identity is the node's identity after the delivery.
 	identity delivered
-	// clusterCA is the cluster CAs the node trusts once the delivery is applied.
+	// clusterCA has the cluster CAs the node trusts after the delivery.
 	clusterCA string
-	// materials writes the delivered materials on STATE; nil without materials.
+	// materials writes the delivered materials to STATE. It is nil when there are none.
 	materials func(stateDir string) error
-	// warnings are what the image's delivery check warned of.
+	// warnings are the warnings of the image's delivery check.
 	warnings []string
-	// held is set for a delivery of the config the slot runs already, which writes the slot no
-	// more: it applies the config and takes the effects, as the end of a trial's rollback does.
+	// held is set when the slot already has the config, as at the end of a trial's rollback. The
+	// delivery applies the config and takes its effects, but does not write the slot again.
 	held bool
 	// resumeEffects allows a plain ApplyConfig to reuse a failed attempt's checkpoints.
 	// Trial and rollback deliveries always run their effects.
 	resumeEffects bool
-	// written is set once the running slot holds the delivered config, written or held.
+	// written is set once the running slot has the delivered config, whether written now or already
+	// there.
 	written bool
-	// until, when set, is the latest the delivery may run once it wrote the slot: a trial's deadline.
+	// until is a trial's deadline, if set. The delivery must end by then once it has written the
+	// slot.
 	until time.Time
 	// machine is what the config adds to the machine's storage; empty with keep.
 	machine machineChange
@@ -206,12 +208,12 @@ type delivery struct {
 // refused request changes nothing. The caller discards the staged outputs of the delivery.
 func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, error) {
 	m := r.msg
-	// Without config the node keeps its own, which the materials are checked against.
+	// Without config, the materials are checked against the node's current config.
 	d := &delivery{s: s, msg: m, keep: r.identity == ""}
 	if d.keep && m.Materials == nil && len(m.NodeCertificate) == 0 && m.Trust == nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request delivers no config, materials, node certificate or trust")
 	}
-	// A node certificate is checked against what the node trusts when it arrives.
+	// A node certificate is checked against the trust the node has when the certificate arrives.
 	if m.Trust != nil && len(m.NodeCertificate) > 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "deliver the trust bundle and a node certificate one after the other")
 	}
@@ -235,20 +237,20 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if d.identity, err = s.parseIdentity(data); err != nil {
 		return nil, err
 	}
-	// The rules, the effects and the renderers see the node by the name its node certificate gives.
+	// The rules, effects and renderers get the node's name from its node certificate.
 	name, err := s.name()
 	if err != nil {
 		return nil, err
 	}
-	// The materials are checked against the running image's declarations, and the flavors check
-	// them and what the config gives them, before the rules.
+	// The materials are checked against the running image's declarations. The flavors then check
+	// them, together with what the config provides, before the rules run.
 	if d.materials, err = planMaterials(m.Materials, s.Loader.Contract.Secrets, materialsDir(s.Paths.StateDir)); err != nil {
 		return nil, err
 	}
 	if err := s.checkMaterialsTrust(m.Materials, m.Trust); err != nil {
 		return nil, err
 	}
-	// The image's delivery check sees what the delivery changes before the rules do.
+	// The image's delivery check runs before the rules.
 	check := hook.Delivery{Phase: hook.PhaseApply, DryRun: m.DryRun, Materials: deliveryMaterials(m.Materials),
 		Trust: hook.DeliveryTrust{Cluster: s.cluster(m.Trust), Replaced: m.Trust != nil, ClusterCA: d.clusterCA}, NodeCertificate: len(m.NodeCertificate) > 0}
 	if found {
@@ -260,23 +262,23 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if d.warnings, err = s.checkDelivery(ctx, s.runningHooks(), name, check); err != nil {
 		return nil, err
 	}
-	// What the rules, validators, effects and outputs read of the delivery and of the running slot.
-	// A delivery without config keeps the running slot's documents.
+	// These are the old and new documents that rules, validators, effects and outputs read. A
+	// delivery without config keeps the running slot's documents.
 	old := config.Redact(prev.Documents)
 	next := old
 	if !d.keep {
 		next = config.Redact(r.next.Documents)
 	}
-	// The running image checks the delivery in the stages of its checker, between the checks of
-	// the machine: its rules and validators here, its renderers last.
+	// The running image checks the delivery in stages, with the checks of the machine in between.
+	// Its rules and validators run here, and its renderers last.
 	img, err := s.runningImage()
 	if err != nil {
 		return nil, err
 	}
 	if !d.keep {
-		// The image's rules compare the config with the running slot's and the storage STATE
-		// records, and read the node's facts. A missing or mistyped fallback secret is refused
-		// before the node trusts the delivered cluster CAs.
+		// The rules compare the config with the running slot's and with the storage recorded on
+		// STATE. They also read the node's facts. A missing or mistyped fallback secret is refused
+		// here, before the node trusts the delivered cluster CAs.
 		f := s.factsFor(ctx, next, old, m.FallbackSecret)
 		in := rules.Input{Documents: next, Old: old, Node: name, Facts: f}
 		if r.trialRollback {
@@ -285,8 +287,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 		if err := img.Rules(in); err != nil {
 			return nil, s.elsewhere(err, d.identity.section, nil)
 		}
-		// The image's validators check what its rules do not; a delivery without config changes no
-		// document, so it runs none.
+		// A delivery without config changes no document, so it skips the image's validators.
 		if err := img.Validate(ctx, name, next); err != nil {
 			return nil, err
 		}
@@ -299,21 +300,21 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 			return nil, err
 		}
 	}
-	// A config on trial must be one its rollback undoes whole.
+	// A config can only go on trial if a rollback can undo all of it.
 	if r.try > 0 {
 		if err := checkTrial(found, d.replaced, r.next.Version, d.machine); err != nil {
 			return nil, err
 		}
 	}
-	// The effects compare the delivery with the running slot, the facts once it is applied with
-	// the facts loaded now, and the outputs rendered from it with those the node serves. Both read
-	// the documents with the schemas of the image whose slot holds them, the running image's.
+	// The effects depend on what changes in the documents, the facts and the rendered outputs. Old
+	// and new documents are both read with the running image's schemas, because the slot belongs to
+	// that image.
 	if d.fx, err = s.effectsOf(ctx, name, next, old, img.Schemas, m.FallbackSecret, m.DryRun); err != nil {
 		return nil, err
 	}
-	// Every output renders from the delivered documents and passes its check, so a delivery a
-	// service would reject is refused whole. A delivery without config changes no document, so an
-	// output that fails does not refuse it.
+	// Every output is rendered from the delivered documents and checked. If a service would reject
+	// one, the whole delivery is refused. A delivery without config changes no document, so a
+	// failing output does not refuse it.
 	if d.staged, err = s.renderOutputs(ctx, img, name, next, !d.keep, m.DryRun); err != nil {
 		s.refused(d.fx)
 		return nil, err
@@ -325,18 +326,20 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 //  1. the cluster CAs, which the flavor checked against what it keeps;
 //  2. the machine's storage, the identity and what the flavor derives from the config;
 //  3. the node certificate, the materials and what the flavor keeps of them;
-//  4. the running slot, last, which keeps the config it replaces as the image's previous one;
+//  4. the running slot, which keeps the replaced config as the image's previous one;
 //  5. the effects.
 //
-// Until the slot is written, STATE holds the identity and documents the node ran before, which a
-// boot applies whole. A retry applies the identity and the granted units' config again. The
-// baseline records what the delivery applies before its first change, so
-// a retry, or any later delivery, takes the effects of what a failed or interrupted attempt
-// changed. storage.json is the machine's, not an image's: applyStorage records the section once
-// its additive changes are made, so a retry makes none twice.
+// Until the slot is written, STATE has the old identity and documents, and a boot applies those
+// completely. A retry applies the identity and the granted units' config again.
 //
-// started reports whether a commit that failed got past its refusals, recording the attempt and
-// the cluster CAs' own checks, and may have changed the node. A refused commit changed nothing and
+// The baseline records what the delivery applies before its first change. A retry or any later
+// delivery can then take the effects of what a failed or interrupted attempt changed.
+//
+// storage.json belongs to the machine and not to an image. applyStorage records the section after
+// it has made the additive changes, so a retry does not repeat them.
+//
+// If commit fails, started reports whether the node may have changed. It is false when commit was
+// refused while recording the attempt or checking the new trust. Such a commit changed nothing and
 // records no activation.
 func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, started bool, err error) {
 	s, m := d.s, d.msg
@@ -360,10 +363,11 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 	return resp, true, err
 }
 
-// commitWith commits d and then writes second, which planSecond planned for d. The second write
-// follows once the running slot holds d's config, whatever the effects did: a delivery whose
-// effect failed is applied, so the image that boots next or the pending config takes it too, and
-// the error joins both failures, or the second write's warnings, which no response carries then.
+// commitWith commits d and then makes the write that planSecond planned for it. The second write
+// happens as soon as the running slot has d's config, even if an effect failed. The config counts
+// as applied then, so the next image or the pending config must get it too. If the commit failed,
+// the error also includes the second write's error or warnings, because there is no response to
+// carry them.
 func (d *delivery) commitWith(ctx context.Context, second secondWrite) (_ *nodev1.ApplyConfigResponse, started bool, err error) {
 	resp, started, err := d.commit(ctx)
 	if !d.written {
@@ -384,8 +388,8 @@ func (d *delivery) commitWith(ctx context.Context, second secondWrite) (_ *nodev
 	return resp, started, nil
 }
 
-// apply makes the changes of a commit after the cluster CAs and records them as the config's
-// activation.
+// apply makes the changes of a commit that follow the cluster CAs. It records their progress as the
+// config's activation.
 func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, err error) {
 	s, m := d.s, d.msg
 	// granted are the units whose granted materials the delivery changed.
@@ -397,9 +401,9 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		if err := s.applyMachine(ctx, d.machine, m.FallbackSecret); err != nil {
 			return nil, err
 		}
-		// Without materials, the delivery grants those the node holds: a retry after a delivery
-		// that kept materials but failed to grant them changes the granted units' files here,
-		// which applying the identity would grant again without restarting a unit.
+		// Without new materials, grant the ones the node already has. An earlier delivery may have
+		// stored materials but failed to grant them. Applying the identity would grant them too,
+		// but would not restart the units.
 		if d.materials == nil {
 			activation.step("grant materials")
 			var err error
@@ -407,7 +411,8 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 				return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 			}
 		}
-		// networkd and chrony read the identity's units and time servers again as their effects say.
+		// The effects later make networkd and chrony read the identity's units and time servers
+		// again.
 		activation.step("apply node identity")
 		if err := s.Loader.Apply(d.identity.data); err != nil {
 			return nil, fmt.Errorf("apply the identity: %w", err)
@@ -430,27 +435,28 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
 		}
 	}
-	// From the slot's write on, the client going away no longer stops the delivery.
+	// From here on, the delivery continues even if the client disconnects.
 	ctx, cancel := deliveryContext(ctx, s.lifetime(), d.until)
 	defer cancel()
-	// The documents and the identity are written in one rename.
+	// One rename writes both the documents and the identity.
 	if !d.keep && !d.held {
 		activation.step("store config")
 		d.stored.Identity = d.identity.data
 		if err := slot.WriteKeepingPrevious(d.dir, d.stored); err != nil {
-			// A write that failed once it replaced the slot leaves the slot holding the config, which
-			// the second write then follows.
+			// If the write failed after it replaced the slot, the slot has the new config. The
+			// second write must then still happen.
 			_, d.written = errors.AsType[*slot.ReplacedError](err)
 			return nil, fmt.Errorf("store the config: %w", err)
 		}
 	}
 	d.written = !d.keep
-	// A delivery of materials, or one that granted the units new files, restarts the granted
-	// units that do not run with their files.
+	// If the delivery had materials or granted new files, restart the granted units that still run
+	// with old files.
 	grantedChanged := d.materials != nil || len(granted) > 0
 	restarted, warnings, err := s.consume(ctx, d.fx, d.staged, activation, !d.keep, m.FallbackSecret, m.IgnoreReadiness)
 	if err != nil {
-		// The units' files are written: they are restarted now, whatever stopped the effects.
+		// The units' files are already written, so restart the units even though the effects
+		// failed.
 		if grantedChanged {
 			s.restartGranted(ctx, granted, nil)
 		}
@@ -461,9 +467,9 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			warnings = append(warnings, w)
 		}
 	}
-	// A delivery without config, as a rotation's, renews nothing: forced renewals would restart
-	// services on top of the restarts the rotation waits for. Renewals come after the loops started
-	// again, which would end a renewal under way.
+	// A delivery without config, such as a rotation's, forces no renewal. The renewal would restart
+	// services on top of the restarts the rotation waits for. Force the renewal only now, because
+	// restarting the loops earlier would have ended it.
 	if s.RenewOnApplyConfig && !d.keep && s.Renewal != nil && s.Renewal.Renew != nil {
 		log.Print("renewing the node certificate, as this test image does after each config")
 		s.Renewal.Force()
@@ -473,13 +479,14 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	return resp, nil
 }
 
-// restartGranted restarts, after a delivery of materials or one that granted new files, the units
-// whose granted files it changed and the pending ones, which an earlier delivery's restart left on the files before and
-// its retry finds current; but not those its effects restarted already: a unit reads its
-// credentials when it starts. A unit that runs, or is starting or stopping, is try-restarted, so
-// one that stopped meanwhile stays stopped; a pending unit that failed, which ran before, is
-// restarted. A restart that fails is a warning: the materials are delivered, and Status reports
-// the unit as pending.
+// restartGranted restarts the units whose granted files the delivery changed, because a unit reads
+// its credentials only when it starts. It also restarts the pending units: an earlier delivery's
+// restart left them on old files, and a retry finds those files unchanged. Units in restarted are
+// skipped, as the effects already restarted them.
+//
+// Units are restarted with try-restart, so a unit that has stopped stays stopped. A pending unit
+// that failed was running before, so it gets a full restart. A failed restart is only a warning:
+// the materials are delivered, and Status reports the unit as pending.
 func (s *Server) restartGranted(ctx context.Context, changed, restarted []string) string {
 	pending, err := s.pendingUnits(ctx)
 	if err != nil {

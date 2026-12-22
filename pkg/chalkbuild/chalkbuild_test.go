@@ -37,13 +37,13 @@ func run(args ...string) (status int, stdout, stderr string) {
 	return status, out.String(), errOut.String()
 }
 
-// Every command is described for its help and the reference pages.
+// Every command has the descriptions that its help and the reference pages need.
 func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, NewCommand())
 }
 
-// TestSign signs a copy of an image directory, also into a directory whose parent does not exist
-// yet, and names each disk image it signed.
+// TestSign signs a copy of an image directory and checks that each signed disk image is printed.
+// The parent of the output directory need not exist.
 func TestSign(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -56,15 +56,15 @@ func TestSign(t *testing.T) {
 	}
 }
 
-// TestSignNeedsCert refuses a sign without --cert as a usage error.
+// TestSignNeedsCert checks that sign without --cert is a usage error.
 func TestSignNeedsCert(t *testing.T) {
 	if status, _, stderr := run("sign", "--key", "db.key", "in", "out"); status != 2 || !strings.Contains(stderr, `required flag(s) "cert" not set`) {
 		t.Errorf("sign without --cert = %d, %q", status, stderr)
 	}
 }
 
-// TestOCISignAndPush writes an image directory's layout, signs it into a new layout and pushes
-// that, printing the pushed manifest by digest.
+// TestOCISignAndPush writes the layout of an image directory, signs it into a new layout and pushes
+// that. push prints the reference of the pushed manifest by digest.
 func TestOCISignAndPush(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -99,7 +99,8 @@ func TestOCISignAndPush(t *testing.T) {
 	}
 }
 
-// A pull of a container image whose registry lacks its contract tells how to push it.
+// Pulling a container image whose contract is missing from the registry prints a hint on how to
+// push it.
 func TestPullHintsAtTheContract(t *testing.T) {
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
 	ref := ocitest.Registry(t) + "/x/lab-container:v1"
@@ -115,8 +116,8 @@ func TestPullHintsAtTheContract(t *testing.T) {
 	}
 }
 
-// chalkbuild oci of a container build writes its layout and prints the runnable's and the
-// contract's digests; without --stream it says what is missing and how to pass it.
+// For a container build, chalkbuild oci writes the layout and prints the digests of the runnable
+// image and the contract. Without --stream it says what is missing and how to pass it.
 func TestOCIOfAContainerBuild(t *testing.T) {
 	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
 	out := filepath.Join(t.TempDir(), "oci")
@@ -139,7 +140,7 @@ func TestOCIOfAContainerBuild(t *testing.T) {
 	}
 }
 
-// containerLayout writes the layout of a container build with chalkbuild oci and returns it.
+// containerLayout writes the layout of a container build with chalkbuild oci and returns its path.
 func containerLayout(t *testing.T) string {
 	t.Helper()
 	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
@@ -150,10 +151,10 @@ func containerLayout(t *testing.T) string {
 	return out
 }
 
-// push of a container layout prints the runnable's reference and reports the contract on
-// stderr, on a registry with the referrers API and on one without; Read then finds the contract
-// by the tag. A pull of the layout brings back the same manifests, and a pull into a directory
-// the same contract layer, so a pushed and pulled container image keeps its digests.
+// Pushing a container layout prints the runnable image's reference and reports the contract on
+// stderr, with and without the referrers API. Read then finds the contract by the tag. A pushed and
+// pulled image keeps its digests: a pulled layout has the same manifests, and a pulled directory
+// the same contract layer.
 func TestPushContainerLayout(t *testing.T) {
 	layout := containerLayout(t)
 	built := ocitest.ReadLayout(t, layout)
@@ -197,7 +198,7 @@ func TestPushContainerLayout(t *testing.T) {
 	}
 }
 
-// sign refuses a container image's layout and its image directory, naming the format.
+// sign refuses the layout and the image directory of a container image, and names the format.
 func TestSignRefusesAContainerImage(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -211,7 +212,7 @@ func TestSignRefusesAContainerImage(t *testing.T) {
 	}
 }
 
-// inspect reports a layout through its format: as JSON for scripts, and as text.
+// inspect reports a layout as JSON for scripts and as text.
 func TestInspect(t *testing.T) {
 	disk := filepath.Join(t.TempDir(), "oci")
 	ocitest.Layout(t, builtImage(t), disk)

@@ -1,5 +1,5 @@
-# Check direct flake inputs against the corresponding go.mod requirements.
-# The build reads only the two manifests and never resolves or downloads modules.
+# Checks that direct flake inputs match the requirements in go.mod. The build only reads the two
+# manifests and never resolves or downloads modules.
 {
   pkgs,
   src,

@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// A write that fails leaves no files behind: the directory goes when writeState made it, its
-// files when it was there empty.
+// A failed write leaves no files behind. The directory is removed only if writeState created it.
 func TestWriteStateCleansUp(t *testing.T) {
 	failed := errors.New("disk full")
 	for name, existed := range map[string]bool{"made": false, "existed": true} {

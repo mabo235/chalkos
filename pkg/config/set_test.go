@@ -23,8 +23,9 @@ func schemas(t *testing.T) *schema.Schemas {
 	return s
 }
 
-// imageSchemas loads the fixture image whose Demo kind declares a real secretRef field, the way
-// the converter emits one: nullable, so an unset token is the anyOf's "null" branch.
+// imageSchemas loads the fixture image whose Demo kind has a real secretRef field. As in the
+// converter's output, the field is nullable, so an unset token matches the "null" branch of the
+// anyOf.
 func imageSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	s, err := schema.LoadSchemas("../../pkg/schema/schematest/fixtures/image/schemas")
@@ -66,7 +67,7 @@ func TestParseRejectsANonObjectDocument(t *testing.T) {
 	}
 }
 
-// A set needs no document but a SystemDisk, and gets the schemas' defaults.
+// The only document a set needs is a SystemDisk. It gets the schemas' defaults.
 func TestNewSetOfASystemDiskAlone(t *testing.T) {
 	s, err := parseSet(t, minimal)
 	if err != nil {
@@ -132,7 +133,7 @@ func TestNewSetRejects(t *testing.T) {
 	}
 }
 
-// TestSecrets finds the values of a set's Secrets by Secret and key.
+// TestSecrets looks up the values of a set's Secrets by Secret and key.
 func TestSecrets(t *testing.T) {
 	s, err := parseSet(t, minimal+"---\napiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: bgp}\nspec: {data: {password: s3cret}}\n")
 	if err != nil {
@@ -163,8 +164,8 @@ func TestCheckRefsFindsARealSecretRef(t *testing.T) {
 	}
 }
 
-// extraSchemaDir writes a tiny, extension-like schema to a temp directory: its "data" field is a
-// bare object, with no properties of its own, so nothing beneath it ever carries x-chalkos-ref.
+// extraSchemaDir writes a small extension-like schema to a temporary directory. Its "data" field is
+// a bare object without properties, so x-chalkos-ref cannot occur beneath it.
 func extraSchemaDir(t *testing.T) *schema.Schemas {
 	t.Helper()
 	dir := t.TempDir()
@@ -214,12 +215,12 @@ func TestCheckRefsIgnoresAnUnmarkedUserMapEntry(t *testing.T) {
 	}
 }
 
-// registryOf is a Registry of host whose password is the key of the Secret secret.
+// registryOf returns a Registry for host whose password is the given key of the Secret secret.
 func registryOf(host, secret, key string) string {
 	return fmt.Sprintf("---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: %s}\nspec: {host: %s, username: bot, password: {secretRef: {name: %s, key: %s}}}\n", host, host, secret, strconv.Quote(key))
 }
 
-// secretOf is the Secret name holding token under each of keys.
+// secretOf returns the Secret name with the value token under each of keys.
 func secretOf(name string, keys ...string) string {
 	data := make([]string, len(keys))
 	for i, k := range keys {
@@ -228,10 +229,10 @@ func secretOf(name string, keys ...string) string {
 	return fmt.Sprintf("---\napiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: %s}\nspec: {data: {%s}}\n", name, strings.Join(data, ", "))
 }
 
-// TestNewSetRefusesAKeyNoCredentialCanCarry refuses a secretRef that could not become a
-// credential file: systemd loads each file as the credential secret_<file> and refuses a unit
-// whose credential IDs are not valid file and fd names, printable ASCII without a colon and at
-// most 255 bytes with the prefix.
+// TestNewSetRefusesAKeyNoCredentialCanCarry refuses a secretRef that could not become a credential
+// file. systemd loads each file as the credential secret_<file> and refuses a unit with an invalid
+// credential ID. An ID must be a valid file and fd name: printable ASCII without a colon, and at
+// most 255 bytes including the prefix.
 func TestNewSetRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 	if _, err := parseSet(t, minimal+secretOf("ghcr", "token")+registryOf("ghcr.io", "ghcr", "token")); err != nil {
 		t.Errorf("err = %v", err)
@@ -241,7 +242,7 @@ func TestNewSetRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 			t.Errorf("key %q: %v", key, err)
 		}
 	}
-	// secret_ghcr.<key> is 255 bytes.
+	// With this key, secret_ghcr.<key> is 255 bytes long.
 	key := strings.Repeat("k", 243)
 	if _, err := parseSet(t, minimal+secretOf("ghcr", key)+registryOf("ghcr.io", "ghcr", key)); err != nil {
 		t.Errorf("a credential ID of 255 bytes: %v", err)
@@ -252,7 +253,8 @@ func TestNewSetRefusesAKeyNoCredentialCanCarry(t *testing.T) {
 	}
 }
 
-// A set keeps the references NewSet checked, as a Registry's password names its Secret's key.
+// A set keeps the references that NewSet checked, such as a Registry's password that refers to a
+// Secret's key.
 func TestSetRefs(t *testing.T) {
 	s, err := parseSet(t, minimal+secretOf("ghcr", "token")+registryOf("ghcr.io", "ghcr", "token"))
 	if err != nil {
@@ -266,7 +268,8 @@ func TestSetRefs(t *testing.T) {
 	}
 }
 
-// NewSet refuses a key reference to a Secret the set lacks, as checkRefs words it.
+// NewSet refuses a key reference to a Secret that is not in the set, with the message from
+// checkRefs.
 func TestNewSetRefusesAMissingSecret(t *testing.T) {
 	_, err := parseSet(t, minimal+registryOf("ghcr.io", "ghcr", "token"))
 	if err == nil || err.Error() != `Registry/ghcr.io: spec.password: Secret "ghcr" does not exist` {

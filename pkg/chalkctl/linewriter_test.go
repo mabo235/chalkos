@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// lineWriter is a writer safe for concurrent use that tells waiting once a line holds want.
+// lineWriter is a writer for concurrent use. It signals waiting when a line contains want.
 type lineWriter struct {
 	mu      sync.Mutex
 	buf     bytes.Buffer

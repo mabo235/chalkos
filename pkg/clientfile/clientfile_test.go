@@ -83,8 +83,8 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
-// TestConfigOfVersion1 refuses a client file of the version that named the nodes, saying how to
-// replace it.
+// TestConfigOfVersion1 checks that a client file of version 1, which listed the nodes, is refused
+// with advice on how to replace it.
 func TestConfigOfVersion1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
 	os.WriteFile(path, []byte(`{"version": 1, "cluster": "lab", "name": "alice", "role": "reader", "certificate": "", "key": "", "clusterCA": "", "nodes": {"n1": "10.0.0.11"}}`), 0o600)
@@ -93,8 +93,8 @@ func TestConfigOfVersion1(t *testing.T) {
 	}
 }
 
-// TestConfigOfVersion2 refuses a client file of an older version that named the cluster, saying
-// how to replace it, rather than refusing its fields as unknown.
+// TestConfigOfVersion2 checks that a client file of version 2 is refused for its version, with
+// advice on how to replace it, and not for unknown fields.
 func TestConfigOfVersion2(t *testing.T) {
 	now := time.Now()
 	clusterCA, _ := pki.NewClusterCA("lab", now)
@@ -110,7 +110,7 @@ func TestConfigOfVersion2(t *testing.T) {
 	}
 }
 
-// TestConfigNamesTheUser refuses a client file without the user's name.
+// TestConfigNamesTheUser checks that a client file without the user's name is refused.
 func TestConfigNamesTheUser(t *testing.T) {
 	now := time.Now()
 	clusterCA, _ := pki.NewClusterCA("lab", now)
@@ -124,8 +124,8 @@ func TestConfigNamesTheUser(t *testing.T) {
 	}
 }
 
-// A client file names its cluster and carries the cluster CAs; one of an older version is
-// refused with what to do.
+// A client file has its cluster's name and cluster CAs. A file of an older version is refused with
+// advice on what to do.
 func TestConfigNamesItsCluster(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("prod", now)

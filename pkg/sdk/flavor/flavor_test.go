@@ -17,7 +17,7 @@ type named string
 
 func (n named) Name() string { return string(n) }
 
-// filtering drops every document but those of its kind, and issues one payload per node.
+// filtering keeps only the documents of its kind, and issues one payload per node.
 type filtering struct {
 	named
 	kind string
@@ -33,7 +33,7 @@ func (f filtering) NodeDocuments(docs []config.Document) []config.Document {
 	return kept
 }
 
-// Check refuses two flavors of one name.
+// TestSetCheck proves that Check refuses two flavors with the same name.
 func TestSetCheck(t *testing.T) {
 	if err := (flavor.Set{named("a"), named("b")}).Check(); err != nil {
 		t.Errorf("distinct names refused: %v", err)
@@ -44,7 +44,8 @@ func TestSetCheck(t *testing.T) {
 	}
 }
 
-// NodeDocuments runs every flavor's filter in order; Hooks finds the flavors with a part.
+// TestSetDocuments proves that NodeDocuments runs every flavor's filter in order, and that Hooks
+// finds the flavors that have a part.
 func TestSetDocuments(t *testing.T) {
 	docs := []config.Document{{Kind: "Node"}, {Kind: "Addon"}}
 	s := flavor.Set{named("plain"), filtering{named("k"), "Node"}}
@@ -56,8 +57,8 @@ func TestSetDocuments(t *testing.T) {
 	}
 }
 
-// ViaFirst moves on past the nodes whose error next accepts, names the node of an error it stops
-// at, and says that none answered when every one failed.
+// TestViaFirst proves that ViaFirst moves on to the next node if next accepts the error. An error
+// at which it stops has the node's name. If every node failed, the error says that none answered.
 func TestViaFirst(t *testing.T) {
 	down := connect.NewError(connect.CodeUnavailable, "down")
 	answers := map[string]error{"a": down, "b": nil, "c": errors.New("refused")}

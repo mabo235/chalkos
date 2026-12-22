@@ -11,9 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 )
 
-// releaseCheck warns when a command meets a chalkd of another release than chalkctl's own, once
-// per release of chalkd: chalkctl and chalkd keep no compatibility between releases, so new
-// request fields are dropped, methods are unimplemented and new enum values look unknown.
+// releaseCheck warns when a command meets a chalkd of another release than chalkctl's, once per
+// release. chalkctl and chalkd are not compatible between releases: new request fields are dropped,
+// methods may be unimplemented, and new enum values look unknown.
 type releaseCheck struct {
 	// ours is chalkctl's release.
 	ours   string
@@ -22,8 +22,8 @@ type releaseCheck struct {
 	warned map[string]bool
 }
 
-// check warns once that the node called name runs chalkd of the release theirs, when that is
-// known and not chalkctl's.
+// check warns once if the node name runs chalkd of the release theirs and that differs from
+// chalkctl's. It does nothing if a release is unknown.
 func (r *releaseCheck) check(name, theirs string) {
 	if r == nil || !knownRelease(r.ours) || !knownRelease(theirs) || theirs == r.ours {
 		return
@@ -40,11 +40,11 @@ func (r *releaseCheck) check(name, theirs string) {
 	fmt.Fprintf(r.stderr, "chalkctl: warning: %s runs chalkd %s, this chalkctl is %s; use the chalkctl of the node's release\n", name, theirs, r.ours)
 }
 
-// knownRelease reports whether a program knows its release: a build that did not set it, such as
-// go build's, does not.
+// knownRelease reports whether v is a real release. A plain go build, for example, does not set
+// one.
 func knownRelease(v string) bool { return v != "" && v != "unknown" }
 
-// watch has check see the release of every Info answer of the node called name on conn.
+// watch returns conn with every Info answer passed to check for the node name.
 func (r *releaseCheck) watch(conn *client.Conn, name string) *client.Conn {
 	if r != nil {
 		conn.NodeServiceClient = releaseClient{NodeServiceClient: conn.NodeServiceClient, name: name, check: r}
@@ -52,7 +52,7 @@ func (r *releaseCheck) watch(conn *client.Conn, name string) *client.Conn {
 	return conn
 }
 
-// releaseClient is a node's client whose Info answers go to check.
+// releaseClient is a node's client that passes Info answers to check.
 type releaseClient struct {
 	nodev1connect.NodeServiceClient
 	name  string

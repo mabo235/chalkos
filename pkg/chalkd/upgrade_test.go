@@ -35,9 +35,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// TestUpgrade streams an image to the node: the header and the chunks reach the installation,
-// which may answer that the node runs the image already or boots it next already, and the node
-// reboots when asked to into an image it does not run. The node records the image's provenance.
+// TestUpgrade streams an image to the node and checks that the installation gets the header and the
+// chunks. The installation may report that the image already runs or already boots next. If asked
+// to, the node reboots, but not for an image it already runs. The node records the image's
+// provenance.
 func TestUpgrade(t *testing.T) {
 	c := newCreds(t)
 	image := bytes.Repeat([]byte("store hash uki "), 200000)
@@ -105,7 +106,7 @@ func TestUpgrade(t *testing.T) {
 			if !bytes.Equal(got, image) {
 				t.Errorf("the installation received %d bytes, want %d", len(got), len(image))
 			}
-			// An upgrade that installed or staged an image replaces the rollback's record.
+			// Installing or staging an image replaces the rollback's record.
 			if _, err := os.Stat(record); errors.Is(err, fs.ErrNotExist) != (tc.err == nil && !tc.result.AlreadyInstalled) {
 				t.Errorf("the record of the last rollback: %v", err)
 			}
@@ -123,9 +124,9 @@ func TestUpgrade(t *testing.T) {
 	}
 }
 
-// TestUpgradeStageOnly has the installation stop once the image is staged when the header says so,
-// and answers with the staged UKI and the image not active; without it, the installation
-// activates the image too, and the answer says it is.
+// TestUpgradeStageOnly checks that with stage_only the installation stops after staging, and the
+// response has the staged UKI and says that the image is not active. Without it, the image is
+// activated too, and the response says so.
 func TestUpgradeStageOnly(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -157,9 +158,9 @@ func TestUpgradeStageOnly(t *testing.T) {
 	}
 }
 
-// TestUpgradeWhoseActivationFails answers an upgrade whose image was staged and then not activated
-// with the activation's error, and keeps what a staged image needs: the record of its provenance,
-// and none of the rollback the staging replaced.
+// TestUpgradeWhoseActivationFails checks an upgrade that staged the image but failed to activate
+// it. The response is the activation's error. The image's provenance is recorded, and the record of
+// the rollback that the staging replaced is removed.
 func TestUpgradeWhoseActivationFails(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -190,10 +191,10 @@ func activateOn(s *Server, root []byte) (*nodev1.ActivateImageResponse, error) {
 	return resp, nil
 }
 
-// TestActivateImage activates the staged image through the boot disk's activation and answers with
-// the entry that boots it next, or that it boots next or runs already. It refuses a request without
-// an image, and passes an activation's refusal on as a failed precondition and any other failure
-// as internal.
+// TestActivateImage checks that the staged image is activated through the boot disk. The response
+// has the entry that boots it next, or says that the image already boots next or already runs. A
+// request without an image is refused. A refused activation is a failed precondition, and any other
+// failure is internal.
 func TestActivateImage(t *testing.T) {
 	s, _ := stagedServerOf(t, fixtureSchemas(t), "chalkos_2.efi", ".staged-chalkos_3.efi")
 	var asked [][]byte
@@ -232,9 +233,9 @@ func TestActivateImage(t *testing.T) {
 	}
 }
 
-// TestDeactivateImage undoes an activation through the boot disk's deactivation and answers
-// whether the image was inactive already. It refuses a request without an image, and passes a
-// refusal on as a failed precondition and any other failure as internal.
+// TestDeactivateImage checks that an activation is undone through the boot disk, and that the
+// response says whether the image was already inactive. A request without an image is refused. A
+// refused deactivation is a failed precondition, and any other failure is internal.
 func TestDeactivateImage(t *testing.T) {
 	s, _ := stagedServerOf(t, fixtureSchemas(t), "chalkos_2.efi", ".staged-chalkos_3.efi")
 	var asked [][]byte
@@ -269,16 +270,16 @@ func TestDeactivateImage(t *testing.T) {
 	}
 }
 
-// TestActivateImageRefusals activates on the boot disk and refuses what is staged before the config
-// slot: without an image staged, or with another one staged, the answer says so, and only the image
-// staged is refused for a config slot STATE does not keep. Each is a failed precondition, before
+// TestActivateImageRefusals checks that the staged image is checked before its config slot. If no
+// image or another image is staged, the error says so. A missing config slot in STATE is only
+// reported for the image that is staged. Each refusal is a failed precondition and happens before
 // anything changes.
 func TestActivateImageRefusals(t *testing.T) {
 	other := bytes.Repeat([]byte{'4'}, 32)
 	for _, tc := range []struct {
 		name string
 		root []byte
-		// prepare changes the node with the image staged as .staged-chalkos_3.efi.
+		// prepare changes the node, whose image is staged as .staged-chalkos_3.efi.
 		prepare func(t *testing.T, s *Server)
 		want    string
 	}{
@@ -286,12 +287,12 @@ func TestActivateImageRefusals(t *testing.T) {
 			if err := os.Remove(filepath.Join(s.Paths.ESP, "EFI", "Linux", ".staged-chalkos_3.efi")); err != nil {
 				t.Fatal(err)
 			}
-			// The retirement that removed the staged UKI removed its config slot too.
+			// Retiring the image removed its staged UKI and its config slot.
 			if err := slot.Retire(s.Loader.Slots, [][]byte{runningImage}); err != nil {
 				t.Fatal(err)
 			}
 		}, "activate: no image is staged in the inactive slot"},
-		// STATE keeps no config slot for the other image either.
+		// STATE has no config slot for the other image either.
 		{"another image staged", other, nil, "activate: the image staged in the inactive slot is " + hex.EncodeToString(stagedImage) + ", not " + hex.EncodeToString(other)},
 		{"the staged image without a config slot", stagedImage, func(t *testing.T, s *Server) {
 			if err := slot.Retire(s.Loader.Slots, [][]byte{runningImage}); err != nil {
@@ -315,8 +316,8 @@ func TestActivateImageRefusals(t *testing.T) {
 	}
 }
 
-// TestActivateImageWaitsForATrial refuses to activate the staged image while a config is on trial,
-// naming how to end it, and leaves the image staged.
+// TestActivateImageWaitsForATrial checks that activation is refused while a config is on trial. The
+// error says how to end the trial, and the image stays staged.
 func TestActivateImageWaitsForATrial(t *testing.T) {
 	s, r := stagedServerOf(t, fixtureSchemas(t), "chalkos_2.efi", ".staged-chalkos_3.efi")
 	rec := recordTrial(t, s, nextConfig)
@@ -333,8 +334,8 @@ func TestActivateImageWaitsForATrial(t *testing.T) {
 	}
 }
 
-// TestUpgradeRefusesMalformedHeaders refuses a header without an image, one naming a boot loader,
-// and one that asks to stop at staging and to reboot, as invalid before anything else.
+// TestUpgradeRefusesMalformedHeaders checks that a header is refused as invalid before anything
+// else happens if it has no image, has a boot loader, or asks for both stage_only and a reboot.
 func TestUpgradeRefusesMalformedHeaders(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -362,10 +363,10 @@ func TestUpgradeRefusesMalformedHeaders(t *testing.T) {
 	}
 }
 
-// TestUpgradeDeliversConfigOnlyForAdmins refuses an operator's upgrade that carries config or a
-// fallback secret before anything is installed, naming the admin role. An operator's upgrade
-// without them carries the running config over to the image, and an admin's keeps the config it
-// carries.
+// TestUpgradeDeliversConfigOnlyForAdmins checks that an operator's upgrade with config or a
+// fallback secret is refused before anything is installed, and that the error mentions the admin
+// role. Without them, an operator's upgrade gives the image the running config. An admin's upgrade
+// gives it the config in the request.
 func TestUpgradeDeliversConfigOnlyForAdmins(t *testing.T) {
 	c := newCreds(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -373,7 +374,7 @@ func TestUpgradeDeliversConfigOnlyForAdmins(t *testing.T) {
 		name           string
 		role           pki.Role
 		config, secret string
-		// want is the config the image's slot keeps; empty for a refused upgrade.
+		// want is the config in the image's slot afterwards. It is empty for a refused upgrade.
 		want string
 	}{
 		{"an operator with config", pki.RoleOperator, next, "", ""},
@@ -415,7 +416,7 @@ func TestUpgradeDeliversConfigOnlyForAdmins(t *testing.T) {
 	}
 }
 
-// dirStore is an image's store laid out in a directory, its paths those of the image.
+// dirStore is an image's store in a directory, with the same paths as in the image.
 type dirStore string
 
 func (d dirStore) ReadFile(name string) ([]byte, error) {
@@ -430,9 +431,10 @@ func (d dirStore) Resolve(name string) (string, error) {
 
 func (d dirStore) Dir() string { return filepath.Join(string(d), "nix", "store") }
 
-// imageWith is the store of an image whose system /nix/store/x holds a checker, the schemas
-// files, the facts s declares and, when facts is not empty, the chalktest flavor's facts. Its
-// checker is the test's own: s.CheckImage, an imagecheck.Local, runs s.Check in the test's process.
+// imageWith returns the store of an image whose system is /nix/store/x. It has a checker, the
+// schemas in files and the facts that s declares. If facts is not empty, it also has the chalktest
+// flavor's facts. The checker is s.CheckImage, an imagecheck.Local that runs s.Check in the test's
+// process.
 func imageWith(t *testing.T, s *Server, files map[string][]byte, facts string) dirStore {
 	t.Helper()
 	root := t.TempDir()
@@ -452,10 +454,11 @@ func imageWith(t *testing.T, s *Server, files map[string][]byte, facts string) d
 	return dirStore(root)
 }
 
-// newImage is the root hash of the store of the image the upgrade tests stage.
+// newImage is the root hash of the image that the upgrade tests stage.
 var newImage = bytes.Repeat([]byte{0xcd}, 32)
 
-// staged reads the config slot of the image the upgrade tests stage; found is false without one.
+// staged reads the config slot of the image that the upgrade tests stage. found is false if there
+// is none.
 func staged(t *testing.T, s *Server) (slot.Stored, bool) {
 	t.Helper()
 	stored, found, err := slot.Read(slot.Dir(s.Loader.Slots, newImage))
@@ -465,9 +468,9 @@ func staged(t *testing.T, s *Server) (slot.Stored, bool) {
 	return stored, found
 }
 
-// TestStageConfigCarriesTheRunningConfig writes the new image's slot from the running slot's
-// documents as delivered when the upgrade delivers none, as on a partial cluster, translated
-// with the new image's schemas.
+// TestStageConfigCarriesTheRunningConfig checks an upgrade without config, as on a partial cluster.
+// The new image's slot gets the running slot's documents as delivered, translated with the new
+// image's schemas.
 func TestStageConfigCarriesTheRunningConfig(t *testing.T) {
 	s, _ := configServer(t)
 	if _, err := s.stageConfig(context.Background(), imageWith(t, s, fixtureSchemas(t), ""), "/nix/store/x", "metal", newImage, "", ""); err != nil {
@@ -484,8 +487,8 @@ func TestStageConfigCarriesTheRunningConfig(t *testing.T) {
 	}
 }
 
-// TestStageConfigWritesTheDeliveredConfig keeps the config an upgrade delivers in the new image's
-// slot and leaves the running slot as it is.
+// TestStageConfigWritesTheDeliveredConfig checks that the config in an upgrade is written to the
+// new image's slot, and that the running slot does not change.
 func TestStageConfigWritesTheDeliveredConfig(t *testing.T) {
 	s, _ := configServer(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -500,8 +503,9 @@ func TestStageConfigWritesTheDeliveredConfig(t *testing.T) {
 	}
 }
 
-// TestStageConfigRefuses refuses config the image does not accept, and config that changes the
-// machine's storage destructively, saying how that is carried out; it writes no slot.
+// TestStageConfigRefuses checks that config is refused if the image does not accept it or if it
+// changes the machine's storage destructively. For storage, the error says how to make the change.
+// No slot is written.
 func TestStageConfigRefuses(t *testing.T) {
 	withoutDemo := fixtureSchemas(t)
 	delete(withoutDemo, "demo.example.org_v1alpha1_Demo.json")
@@ -524,7 +528,8 @@ func TestStageConfigRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)
 			}
-			// The running config is carried over, as for an operator, who cannot deliver config.
+			// Here the running config is carried over. That is also what an operator gets, who
+			// cannot deliver config.
 			if tc.config == "" && (err == nil || !strings.Contains(err.Error(), "upgrade with config the image accepts, from cluster files, which needs the admin role")) {
 				t.Errorf("err = %v, want the admin role named", err)
 			}
@@ -535,8 +540,9 @@ func TestStageConfigRefuses(t *testing.T) {
 	}
 }
 
-// volumeRules answer the commands that create the volume extraConfig adds on vdb, encrypted and
-// enrolled with the fallback secret checked against STATE's keyslot.
+// volumeRules returns the responses to the commands that create extraConfig's volume on vdb. The
+// volume is encrypted and enrolled with the fallback secret, which is checked against STATE's
+// keyslot.
 func volumeRules(s *Server) []tooltest.Rule {
 	dir := filepath.Join(s.Paths.StateDir, "storage")
 	return []tooltest.Rule{
@@ -548,10 +554,10 @@ func volumeRules(s *Server) []tooltest.Rule {
 	}
 }
 
-// TestStageConfigAddsAVolume makes the additive change an upgrade's config makes to the machine
-// at once, while the running image runs: the volume is created, enrolled with the fallback secret
-// and recorded in storage.json, and the new image's slot names it. The running slot does not.
-// Without the fallback secret the volume cannot be enrolled, and nothing changes.
+// TestStageConfigAddsAVolume checks that a volume added by an upgrade's config is created at once,
+// while the running image runs. The volume is enrolled with the fallback secret and recorded in
+// storage.json. The new image's slot has the volume, the running slot does not. Without the
+// fallback secret the volume cannot be enrolled, and nothing changes.
 func TestStageConfigAddsAVolume(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -580,9 +586,10 @@ func TestStageConfigAddsAVolume(t *testing.T) {
 	}
 }
 
-// TestStageConfigRetriedAfterTheVolume writes the slot again when an upgrade is retried after its
-// config's volume was created, as when the slot's write or the activation failed: storage.json
-// records the volume already, so the retry creates nothing again and needs no fallback secret.
+// TestStageConfigRetriedAfterTheVolume checks an upgrade that is repeated after its volume was
+// created, for example because writing the slot or the activation failed. The slot is written
+// again. storage.json already records the volume, so it is not created again and no fallback secret
+// is needed.
 func TestStageConfigRetriedAfterTheVolume(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -597,7 +604,7 @@ func TestStageConfigRetriedAfterTheVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The slot the first try wrote is gone, as one a failed activation retired.
+	// Remove the slot from the first attempt, as a failed activation would.
 	if err := slot.Retire(s.Loader.Slots, [][]byte{running}); err != nil {
 		t.Fatal(err)
 	}
@@ -613,10 +620,11 @@ func TestStageConfigRetriedAfterTheVolume(t *testing.T) {
 	}
 }
 
-// TestApplyConfigNamesAVolumeAnotherImageAdded refuses config for the running image that leaves out
-// a volume the config of another image added, as after a fallback from that image, and says to name
-// the volume, as the running image's config never named it, and that only a reinstall removes it.
-// While the other image's slot names it, the refusal says so.
+// TestApplyConfigNamesAVolumeAnotherImageAdded checks config for the running image that lacks a
+// volume added by another image's config, for example after a fallback from that image. The config
+// is refused. The running image's config never had the volume, so the error says to add it, and
+// that only a reinstall removes it. If the other image's slot still has the volume, the error says
+// that too.
 func TestApplyConfigNamesAVolumeAnotherImageAdded(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -629,7 +637,8 @@ func TestApplyConfigNamesAVolumeAnotherImageAdded(t *testing.T) {
 		!strings.Contains(err.Error(), "; the config of the image cdcdcdcdcdcd names volume extra") {
 		t.Errorf("err = %v, want the volume named", err)
 	}
-	// A reinstall removes the volume, but does not carry out a config that is to name it.
+	// The error may say that a reinstall removes the volume, but not that a reinstall carries out
+	// this config. The fix is to add the volume to the config.
 	if err != nil && (strings.Contains(err.Error(), "carries it out") || !strings.Contains(err.Error(), "; only a reinstall of n1 removes it")) {
 		t.Errorf("err = %v, want the volume named, and a reinstall only as what removes it", err)
 	}
@@ -645,8 +654,8 @@ func TestApplyConfigNamesAVolumeAnotherImageAdded(t *testing.T) {
 	}
 }
 
-// TestStageConfigNeedsConfig refuses an upgrade without config on a node whose running slot holds
-// no documents to carry over.
+// TestStageConfigNeedsConfig checks that an upgrade without config is refused if the running slot
+// has no documents to carry over.
 func TestStageConfigNeedsConfig(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	_, err := s.stageConfig(context.Background(), imageWith(t, s, fixtureSchemas(t), ""), "/nix/store/x", "metal", newImage, "", "")
@@ -655,9 +664,9 @@ func TestStageConfigNeedsConfig(t *testing.T) {
 	}
 }
 
-// TestUpgradeRetiresConfigSlots keeps the slots of the images the UKIs on the ESP boot, and of the
-// running one, and removes the others with their provenance, also after a refused upgrade, which
-// retired the image it refused.
+// TestUpgradeRetiresConfigSlots checks that an upgrade keeps the config slots of the running image
+// and of images that a UKI on the ESP boots. The other slots and their provenance are removed. This
+// also happens after a refused upgrade, which retires the refused image.
 func TestUpgradeRetiresConfigSlots(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -679,7 +688,7 @@ func TestUpgradeRetiresConfigSlots(t *testing.T) {
 	write(t, filepath.Join(s.Paths.StateDir, upgrade.ImagesRecord), string(data))
 	fakeImageSlots(t, s).install = func(_ context.Context, h upgrade.Header, _, _ string, _ bool, r io.Reader) (upgrade.Result, imageConfig, error) {
 		io.Copy(io.Discard, r)
-		// The refusal retires the image chalkos_3 boots.
+		// The refusal retires the image that chalkos_3 boots.
 		if err := os.Remove(filepath.Join(s.Paths.ESP, "EFI", "Linux", "chalkos_3+3.efi")); err != nil {
 			t.Error(err)
 		}
@@ -700,7 +709,7 @@ func TestUpgradeRetiresConfigSlots(t *testing.T) {
 	}
 }
 
-// TestOneUpgradeAtATime refuses a second upgrade while one runs.
+// TestOneUpgradeAtATime checks that a second upgrade is refused while one is running.
 func TestOneUpgradeAtATime(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -733,7 +742,7 @@ func TestOneUpgradeAtATime(t *testing.T) {
 	}
 }
 
-// lockWatcher runs commands as the fake runner, showing each sfdisk call to check first.
+// lockWatcher runs commands with the fake runner, and calls check before each sfdisk call.
 type lockWatcher struct {
 	*tooltest.Runner
 	check func(args []string)
@@ -746,8 +755,8 @@ func (w lockWatcher) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return w.Runner.Exec(ctx, c)
 }
 
-// TestUpgradeSharesTheStorageLock reads the boot disk's partition table only while holding the
-// lock ApplyConfig and ResetVolume change the node's storage under.
+// TestUpgradeSharesTheStorageLock checks that an upgrade reads the boot disk's partition table only
+// while it holds the lock that ApplyConfig and ResetVolume use to change the node's storage.
 func TestUpgradeSharesTheStorageLock(t *testing.T) {
 	s, r := newTestServer(t, normal, vda)
 	write(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=worker-metal\nCHALKOS_PLATFORM=metal\n")
@@ -763,7 +772,7 @@ func TestUpgradeSharesTheStorageLock(t *testing.T) {
 	part := imagepart.Part{Size: 1, SHA256: bytes.Repeat([]byte{1}, 32)}
 	h := upgrade.Header{ImageID: "chalkos", Platform: "metal", Architecture: "x86-64",
 		Image: storeslot.Image{RootHash: bytes.Repeat([]byte{2}, 32), Store: part, Verity: part}, UKI: part}
-	// The fake sfdisk prints no table, which ends the upgrade.
+	// The fake sfdisk prints no table, so the upgrade ends here.
 	if _, _, err := s.imageSlots().Install(context.Background(), h, "", "", false, bytes.NewReader(nil)); err == nil {
 		t.Fatal("the upgrade went on without a partition table")
 	}
@@ -776,9 +785,9 @@ func TestUpgradeSharesTheStorageLock(t *testing.T) {
 	s.mu.Unlock()
 }
 
-// TestStageConfigNamesNoOtherImageForItsOwnVolume refuses config for the staged image that leaves
-// out a volume the staged image's own earlier config added, and names no other image for it: the
-// slot being written is the one whose config added it.
+// TestStageConfigNamesNoOtherImageForItsOwnVolume checks config for the staged image that lacks a
+// volume added by that image's own earlier config. It is refused, but the error must not blame
+// another image, because the slot being written is the one that added the volume.
 func TestStageConfigNamesNoOtherImageForItsOwnVolume(t *testing.T) {
 	s, r := configServer(t)
 	r.Rules = volumeRules(s)
@@ -799,8 +808,8 @@ func TestStageConfigNamesNoOtherImageForItsOwnVolume(t *testing.T) {
 	}
 }
 
-// TestUpgradeCodes answers an upgrade whose install failed by what failed: an image the node
-// refuses fails the precondition, and a disk that is full is the node's own failure.
+// TestUpgradeCodes checks the code of a failed upgrade. An image the node refuses is a failed
+// precondition, and a full disk is the node's own failure.
 func TestUpgradeCodes(t *testing.T) {
 	c := newCreds(t)
 	for name, tc := range map[string]struct {

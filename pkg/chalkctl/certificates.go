@@ -25,13 +25,15 @@ type nodeRenewFlags struct {
 	ignoreRevoked bool
 }
 
-// nodeRenewCommand issues a node a new node certificate from its cluster's node issuer and delivers
-// it, or, without a node, every node of the cluster whose certificate is in its renewal window. The
-// node is reached even when its certificate expired: its chain is verified without dates, which
-// only this command and node certificate do. The node still verifies chalkctl's certificate as
+// nodeRenewCommand issues a new node certificate from the cluster's node issuer and delivers it to
+// the node. Without a node, it does this for every node of the cluster whose certificate is in its
+// renewal window.
+//
+// A node is reached even if its certificate has expired: its chain is verified without dates. Only
+// this command and node certificate do that. The node still verifies chalkctl's certificate as
 // usual.
 func (a *app) nodeRenewCommand() *cobra.Command {
-	// The certificate names the node's addresses, which only its config gives.
+	// The certificate contains the node's addresses, which are only in its config.
 	f := nodeRenewFlags{node: nodeFlags{needs: "node renew"}}
 	cmd := a.command(&cobra.Command{
 		Use:         "renew [<node>]",
@@ -78,8 +80,8 @@ func (a *app) nodeRenew(ctx context.Context, f nodeRenewFlags, pos []string) err
 	return a.renewNodes(ctx, f, s, due, true)
 }
 
-// servedCertificate is the node certificate the node presents, read without dates as node renew
-// reaches a node.
+// servedCertificate returns the certificate the node presents. Its dates are not checked, so an
+// expired one is returned too.
 func servedCertificate(ctx context.Context, s nodeSet, name string) (*x509.Certificate, error) {
 	t, err := s.target(name)
 	if err != nil {
@@ -96,14 +98,14 @@ func servedCertificate(ctx context.Context, s nodeSet, name string) (*x509.Certi
 	return conn.PeerCertificates()[0], nil
 }
 
-// renewNodes issues each node of names a new node certificate from the node issuer of its cluster
-// and delivers it, one node after the other, as a one-off over those nodes; due says the
-// certificates were due, and with it each renewal names when.
+// renewNodes issues each named node a new certificate from its cluster's node issuer and delivers
+// it, one node after the other, in a single one-off over those nodes. due means that the
+// certificates were due; each renewal then prints since when.
 func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names []string, due bool) error {
 	if err := deliver.RetiredListed(s.cluster.Cluster, *s.creds.secrets); err != nil {
 		return err
 	}
-	// With --ignore-revoked a moved cutoff is pushed to the other nodes too.
+	// With --ignore-revoked, a moved cutoff is also pushed to the other nodes.
 	read := names
 	if f.ignoreRevoked {
 		read = s.names()
@@ -124,7 +126,6 @@ func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names
 	return errors.Join(errs...)
 }
 
-// renewNode renews the node t's certificate.
 func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bool) error {
 	names, err := t.cluster.CertNames(t.name)
 	if err != nil {
@@ -153,7 +154,7 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		return err
 	}
 	if revoked != nil {
-		// The cutoff moves past the new certificate before the node gets it.
+		// Move the cutoff past the new certificate before the node gets it.
 		leaf, err := pki.ParseCertificate([]byte(cert.Certificate))
 		if err != nil {
 			return err
@@ -161,8 +162,8 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		if _, err := a.moveCutoff(ctx, f.node.Secrets, t, pki.IssuedAt(leaf)); err != nil {
 			return err
 		}
-		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
-		// they get it first; one that does not answer gets it with its next delivery.
+		// The other nodes refuse the new certificate only once they have the moved cutoff, so they
+		// get it first. A node that does not answer gets it with its next delivery.
 		r, err := runsetup.PushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
 		if err != nil {
 			return err
@@ -173,15 +174,15 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		}
 	}
 	err = a.deliverNodeCertificate(ctx, conn, t, cert)
-	// The renewal is reported once the node took the certificate.
+	// Report the renewal only after the node accepted the certificate.
 	if err == nil && due {
 		fmt.Fprintf(a.stdout, "renewed %s: its certificate was due from %s\n", t.name, dueFrom.UTC().Format(time.RFC3339))
 	}
 	return err
 }
 
-// nodeCertificateCommand prints the certificate a node presents: its subject and issuer, when it
-// starts, when it was issued, when it expires and when it is renewed.
+// nodeCertificateCommand prints the certificate a node presents: its subject, its issuer, and when
+// it starts, was issued, expires and is renewed.
 func (a *app) nodeCertificateCommand() *cobra.Command {
 	var f nodeFlags
 	var output flavor.Output
@@ -215,7 +216,7 @@ func (a *app) nodeCertificate(ctx context.Context, f nodeFlags, output flavor.Ou
 	if err != nil {
 		return err
 	}
-	// An expired certificate is shown too, as node renew reaches its node.
+	// Show an expired certificate too.
 	conn, err := dialNode(t, true)
 	if err != nil {
 		return err
@@ -240,8 +241,7 @@ func (a *app) nodeCertificate(ctx context.Context, f nodeFlags, output flavor.Ou
 	return nil
 }
 
-// deliverNodeCertificate delivers the node certificate cert to the node t and says until when it
-// is valid.
+// deliverNodeCertificate delivers cert to the node t and prints until when it is valid.
 func (a *app) deliverNodeCertificate(ctx context.Context, conn *client.Conn, t *target, cert pki.CertKey) error {
 	resp, err := runsetup.DeliverNodeCertificate(ctx, conn, t.name, []byte(cert.Certificate), []byte(cert.Key))
 	if err != nil {

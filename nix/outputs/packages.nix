@@ -7,10 +7,12 @@ args@{
 let
   inherit (args) testing docs;
   inherit (pkgs.stdenv.hostPlatform) system;
-  # chalkctl and chalkbuild as the flake's packages, whose version commands name the git revision
-  # they were built from. Only these two take it: a revision in a program of the images, or in the
-  # chalkbuild their oci attributes run, would rebuild every image on every commit. Their sbom is
-  # the CycloneDX SBOM a release publishes beside the binary.
+  # chalkctl and chalkbuild as packages of the flake. Their version commands show the git revision
+  # they were built from, and their sbom is the CycloneDX SBOM that a release publishes with the
+  # binary.
+  #
+  # Only these two packages get the revision. In a program of the images, or in the chalkbuild that
+  # the images' oci attributes run, it would rebuild every image on every commit.
   withRevision =
     program:
     program.overrideAttrs (
@@ -72,25 +74,25 @@ in
       test-secureboot = import ../testing/secureboot.nix { inherit pkgs; };
       test-secrets = testing.secrets;
 
-      # The documentation site.
       docs = docs.site;
 
       test-image = testing.test-metal;
-      # The test image on KVM, which chalklab runs for the core cluster test.
+      # The test image for KVM. chalklab runs it in the core cluster test.
       test-kvm-image = testing.test-kvm;
-      # The test image of the container platform, which the app container-test runs.
+      # The test image for the container platform. The app container-test runs it.
       test-container-image = testing.containerImage;
-      # The test image's OCI image layout, as mkImage's oci writes it.
+      # The OCI image layout of the test image, from mkImage's oci.
       test-image-oci = testing.test-metal.oci;
-      # The repart definitions of the test image's system region, which it ships.
+      # The repart definitions of the system region that the test image contains.
       test-repart-definitions = testing.test-metal.nixos.config.environment.etc."chalkos/repart.d".source;
       test-installer = testing.installer;
       test-upgrade-image = testing.upgradeImage;
       test-unhealthy-image = testing.unhealthyImage;
-      # The module from outside the image that TestUpgrade's module policy step hands to a node.
+      # A kernel module that is not part of the image. TestUpgrade gives it to a node to test the
+      # module policy.
       test-outside-module = testing.outsideModule;
 
-      # The installer without a Bootstrap CA: it accepts any client until it installs a node.
+      # An installer without a Bootstrap CA. It accepts any client until it has installed a node.
       installer = self.lib.mkInstaller { };
     }
 )

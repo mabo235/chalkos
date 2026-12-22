@@ -20,16 +20,17 @@ import (
 // action is one of the console's actions.
 type action struct {
 	key, title string
-	// unavailable says why the action does not apply now; empty when it does.
+	// unavailable says why the action cannot be used now. It is empty if it can.
 	unavailable string
-	// confirm is the question that names what the action does.
+	// confirm is the question that asks for confirmation. It says what the action does.
 	confirm string
-	// verb names the action in the confirmation's keys and in its failure.
+	// verb is the action's name in the confirmation's key hints and in its error.
 	verb string
 	run  func(ctx context.Context, c Client) (string, error)
 }
 
-// menu is the open actions menu: the list, or the confirmation of the action whose key is chosen.
+// menu is the open actions menu. It shows the list, or the confirmation of the action whose key is
+// in chosen.
 type menu struct {
 	selected int
 	chosen   string
@@ -38,10 +39,11 @@ type menu struct {
 // actionDoneMsg is the result or failure of an action, for the status line.
 type actionDoneMsg struct{ note string }
 
-// actionTimeout bounds an action's call; a rollback of the config runs the delivery's effects.
+// actionTimeout limits an action's call. It is long because a rollback of the config runs the
+// delivery's effects.
 const actionTimeout = 5 * time.Minute
 
-// actions are the console's actions for the node as last read.
+// actions returns the console's actions for the node's last known state.
 func (m *Model) actions() []action {
 	info, st := m.node.Info.Value, m.node.Status.Value
 	name := OneLine(cmp.Or(info.GetNodeName(), info.GetHostname(), "the node"))
@@ -62,7 +64,7 @@ func (m *Model) actions() []action {
 	}
 }
 
-// unavailableBeforeStatus says why a rollback does not apply without the node's status.
+// unavailableBeforeStatus says why a rollback is not possible while the node's status is unknown.
 func (m *Model) unavailableBeforeStatus(info *nodev1.InfoResponse) string {
 	switch {
 	case info.GetInstaller():
@@ -139,7 +141,8 @@ func (m *Model) clearFence(info *nodev1.InfoResponse, st *nodev1.StatusResponse,
 	return a
 }
 
-// openMenu opens the actions, or says why it does not: the image turns them off, or one runs.
+// openMenu opens the actions menu. If the image turns the actions off or an action is running, it
+// shows a note instead.
 func (m *Model) openMenu() {
 	switch {
 	case !m.o.Actions:
@@ -151,7 +154,7 @@ func (m *Model) openMenu() {
 	}
 }
 
-// find is the action of key in the actions for the node as last read.
+// find returns the action with this key for the node's last known state.
 func (m *Model) find(key string) action {
 	for _, a := range m.actions() {
 		if a.key == key {
@@ -161,9 +164,9 @@ func (m *Model) find(key string) action {
 	return action{}
 }
 
-// menuKey handles a key while the menu is open: the arrows choose, Enter or an action's letter
-// picks it, y confirms it, and Enter, Esc or n step back. A confirmed action acts on the node as
-// last read, which may have changed since it was picked.
+// menuKey handles a key while the menu is open. The arrows choose an action, Enter or its letter
+// picks it, and y confirms it. Enter, Esc and n go back. A confirmed action uses the node's last
+// known state, which may have changed since the action was picked.
 func (m *Model) menuKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.menu.chosen != "" {
 		switch k.String() {
@@ -211,15 +214,15 @@ func (m *Model) menuKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// choose asks for the confirmation of a, unless it does not apply.
+// choose asks for confirmation of a, unless it is unavailable.
 func (m *Model) choose(a action) {
 	if a.unavailable == "" {
 		m.menu.chosen = a.key
 	}
 }
 
-// menuView is the open menu: the actions, those that do not apply greyed out with the reason, or
-// the confirmation of the one chosen.
+// menuView renders the open menu. This is the list of actions, with unavailable ones greyed out
+// with the reason, or the confirmation of the chosen one.
 func (m *Model) menuView(width, height int) string {
 	if m.menu.chosen != "" {
 		a := m.find(m.menu.chosen)

@@ -19,12 +19,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// holdPending keeps docs, staged config on a node without a staged image, as the pending config
-// in place of any it held. No image is there to check it, so chalkd only parses it; the next
-// upgrade checks it and writes it to that image's slot. A dry run keeps nothing. The fallback
-// secret is refused rather than kept on STATE for an unknown time: the upgrade that adds an
-// encrypted volume carries it. The caller holds s.mu and s.upgrading, so no upgrade reads the
-// pending config while it is replaced.
+// holdPending stores docs as the node's pending config, replacing any earlier one. It is used for
+// staged config when no image is staged. No image can check the config yet, so chalkd only parses
+// it. The next upgrade checks it and writes it to the new image's slot. A dry run stores nothing.
+//
+// A fallback secret is refused, because it would stay on STATE for an unknown time. The upgrade
+// that adds an encrypted volume must carry it. The caller holds s.mu and s.upgrading, so no upgrade
+// reads the pending config while it is replaced.
 func (s *Server) holdPending(m *nodev1.ApplyConfigRequest, docs []config.Document) (*nodev1.ApplyConfigResponse, error) {
 	if m.FallbackSecret != "" {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "no image is staged, so the config is held pending for the next upgrade, which is stored without the fallback secret; the upgrade that adds an encrypted volume carries it")
@@ -49,9 +50,9 @@ func (s *Server) holdPending(m *nodev1.ApplyConfigRequest, docs []config.Documen
 	return &nodev1.ApplyConfigResponse{Pending: p}, nil
 }
 
-// secretValues refuses a Secret whose spec.data is no object of strings. No schema checks a
-// pending config, and Redact hides a value of another type by the zero value of its JSON type,
-// so two such configs that differ in that value alone would share a version.
+// secretValues refuses a Secret whose spec.data is not an object of strings. No schema checks a
+// pending config, and Redact replaces a value of another type with that type's zero value. Two
+// configs that differ only in such a value would then get the same version.
 func secretValues(docs []config.Document) error {
 	for _, d := range docs {
 		if !d.IsSecret() {
@@ -74,8 +75,9 @@ func secretValues(docs []config.Document) error {
 	return nil
 }
 
-// storePending keeps next, config as delivered and its version, as the node's pending config, in
-// place of any it held, and returns it as Status names it. The caller holds s.mu and s.upgrading.
+// storePending stores next as the node's pending config, replacing any earlier one. next has the
+// config as delivered and its version. The result is what Status reports. The caller holds s.mu and
+// s.upgrading.
 func (s *Server) storePending(next slot.Stored) (*nodev1.PendingConfig, error) {
 	if err := slot.Write(slot.Pending(s.Loader.Slots), slot.Stored{Delivered: next.Delivered, Version: next.Version}); err != nil {
 		return nil, fmt.Errorf("store the pending config: %w", err)
@@ -83,14 +85,14 @@ func (s *Server) storePending(next slot.Stored) (*nodev1.PendingConfig, error) {
 	log.Printf("config %s is held pending for the next upgrade, unchecked", next.Version)
 	p, err := s.pendingConfig()
 	if err != nil {
-		// The slot holds next all the same.
+		// The slot has the new config despite the error.
 		return nil, &slot.ReplacedError{Err: err}
 	}
 	return p, nil
 }
 
-// discardPending drops the node's pending config and answers with the one it dropped; a node
-// without one answers with none. The caller holds s.mu and s.upgrading.
+// discardPending removes the node's pending config. The response has the removed config, if there
+// was one. The caller holds s.mu and s.upgrading.
 func (s *Server) discardPending(m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	if !m.Staged || m.Config != "" || m.DryRun || m.FallbackSecret != "" || m.Materials != nil || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || m.Trust != nil || m.Try != nil || len(m.IgnoreUnits) > 0 {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "discard_pending goes with staged alone")
@@ -108,8 +110,8 @@ func (s *Server) discardPending(m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConf
 	return &nodev1.ApplyConfigResponse{Pending: p}, nil
 }
 
-// pendingConfig is the node's pending config, its version and when it was stored; nil without
-// one.
+// pendingConfig returns the version of the node's pending config and when it was stored, or nil if
+// there is none.
 func (s *Server) pendingConfig() (*nodev1.PendingConfig, error) {
 	dir := slot.Pending(s.Loader.Slots)
 	version, err := slot.Version(dir)
@@ -119,8 +121,8 @@ func (s *Server) pendingConfig() (*nodev1.PendingConfig, error) {
 	if version == "" {
 		return nil, nil
 	}
-	// Status reads without s.mu, so an upgrade or a discard may remove the pending config between
-	// the two reads; it is gone then, rather than stored at the zero time.
+	// Status reads without s.mu, so an upgrade or discard may remove the pending config between the
+	// two reads. It then counts as gone. Otherwise it would be reported as stored at the zero time.
 	since, ok, err := slot.Written(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read when the pending config was stored: %w", err)
@@ -131,29 +133,30 @@ func (s *Server) pendingConfig() (*nodev1.PendingConfig, error) {
 	return &nodev1.PendingConfig{Version: version, Since: timestamppb.New(since)}, nil
 }
 
-// configSource is where the config an upgrade gives its image comes from.
+// configSource is where the config for an upgrade's image comes from.
 type configSource int
 
 const (
-	// fromUpgrade is config the upgrade carries.
+	// fromUpgrade is the config sent with the upgrade.
 	fromUpgrade configSource = iota
 	// fromPending is the node's pending config.
 	fromPending
-	// fromRunning is the running slot's config, carried over.
+	// fromRunning is the running slot's config.
 	fromRunning
 )
 
-// imageConfig is the config an upgrade gives the image it installs.
+// imageConfig is the config for the image that an upgrade installs.
 type imageConfig struct {
 	docs []config.Document
 	from configSource
-	// pending is the version of the node's pending config, used or not; empty without one.
+	// pending is the version of the node's pending config, whether it is used or not. It is empty
+	// if there is none.
 	pending string
 }
 
-// upgradeConfig is the config an upgrade gives the image it installs, the first there is of:
-// text, the config the upgrade carries; the node's pending config; the running slot's documents
-// as they were delivered. The caller holds s.mu.
+// upgradeConfig returns the config for the image an upgrade installs. It uses the first that
+// exists: text, which was sent with the upgrade, the node's pending config, or the running slot's
+// documents as delivered. The caller holds s.mu.
 func (s *Server) upgradeConfig(text string) (imageConfig, error) {
 	stored, held, err := slot.Read(slot.Pending(s.Loader.Slots))
 	if err != nil {
@@ -181,8 +184,8 @@ func (s *Server) upgradeConfig(text string) (imageConfig, error) {
 	return c, nil
 }
 
-// refused is the error of an upgrade whose image refused the config c, which err says why,
-// naming where the config came from and what to do about it. name is the node's name.
+// refused returns the error for an upgrade whose image refused the config c because of err. It says
+// where the config came from and what to do about it. name is the node's name.
 func (c imageConfig) refused(err error, name string) error {
 	switch c.from {
 	case fromUpgrade:
@@ -190,26 +193,27 @@ func (c imageConfig) refused(err error, name string) error {
 	case fromRunning:
 		return fmt.Errorf("the node's config does not suit the image: %w; upgrade with config the image accepts, from cluster files, which needs the admin role", err)
 	}
-	// A pending config is kept without the fallback secret, so only an upgrade that carries config
-	// of its own can carry the secret too.
+	// A pending config is stored without the fallback secret. Only an upgrade that sends its own
+	// config can also send the secret.
 	if client.IsReason(err, storage.ReasonNoFallbackSecret) {
 		return fmt.Errorf("the pending config %s does not suit the image: %w; a pending config is kept without the fallback secret, so upgrade with the config from cluster files, which carries the secret and needs the admin role", c.pending, err)
 	}
 	return fmt.Errorf("the pending config %s does not suit the image: %w; chalkctl config apply --staged %s replaces it, and chalkctl config discard %s drops it", c.pending, err, name, name)
 }
 
-// settlePending drops the pending config c names, the one the upgrade's image took or replaced,
-// once the image is staged: an upgrade that fails before that keeps it for the next one, and one
-// whose activation fails once the image is staged settles it too. A failed
-// removal is only logged; Status keeps naming the pending config and config discard drops it. It
-// returns the config's fate for the upgrade's answer, nil when the node held none or reading it
-// failed, which is logged. The caller holds s.upgrading.
+// settlePending removes the pending config after an upgrade staged its image, whether the image
+// took that config or replaced it. An upgrade that fails before staging keeps it for the next one.
+// If only the activation fails, the config is still removed.
+//
+// A failed removal is only logged. Status then still shows the pending config, and config discard
+// can remove it. The result says what happened to the config, for the upgrade's response. It is nil
+// if there was none, or if it could not be read, which is logged. The caller holds s.upgrading.
 func (s *Server) settlePending(c imageConfig, rootHash []byte) *nodev1.PendingOutcome {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c.pending == "" {
-		// No slot was written, as for an image the node runs already or the known-good image, so a
-		// pending config the node holds stays.
+		// No slot was written, because the node already runs this image or it is the known-good
+		// image. The pending config therefore stays.
 		p, err := s.pendingConfig()
 		if err != nil {
 			log.Printf("the upgrade's answer names no pending config: %v", err)

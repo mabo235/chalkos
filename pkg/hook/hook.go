@@ -1,9 +1,10 @@
-// Package hook writes hooks: the gates, actions, facts, health and plan hooks of a flavor's
-// orchestration descriptor. A hook program built with Serve answers chalkd's ProgramRequests; a
-// flavor plugin of chalkd returns the same Handlers, which chalkd runs in its own process. The
-// arguments and facts of a hook are Go structs, whose JSON Schema Describe derives, so a hook's
-// interface is written once. The package imports the generated hook API, protobuf and the
-// standard library alone, so chalkd and third-party programs link it.
+// Package hook helps to write hooks: the gates, actions, facts, health and plan hooks of a flavor's
+// orchestration descriptor. A hook program built with Serve answers chalkd's ProgramRequests. A
+// flavor plugin of chalkd returns the same Handlers, and chalkd runs them in its own process.
+//
+// The arguments and facts of a hook are Go structs. Describe derives their JSON Schema, so a hook's
+// interface is only written once. The package only imports the generated hook API, protobuf and the
+// standard library, so that chalkd and third-party programs can link it.
 package hook
 
 import (
@@ -29,34 +30,34 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
-// APIVersion is the protocol's version, which every ProgramRequest names.
+// APIVersion is the version of the protocol. Every ProgramRequest contains it.
 const APIVersion = "hook.chalkos.dev/v1"
 
-// DefaultTimeout is how long a call of a hook without Timeout may run.
+// DefaultTimeout limits a call of a hook that does not set Timeout.
 const DefaultTimeout = 30 * time.Second
 
-// Call is what a hook is told about its call.
+// Call is the information that a hook gets about its call.
 type Call struct {
-	// ID names the call in the journal.
+	// ID identifies the call in the journal.
 	ID                       string
 	Hook, Cluster, Run, Step string
-	// Target is the node the hook is about; empty for a cluster-wide hook. Self is the node it
-	// runs on.
+	// Target is the node that the call is about. It is empty for a cluster-wide hook. Self is the
+	// node that the hook runs on.
 	Target, Self string
 	Attempt      uint32
 	Staged       bool
-	// Deadline is when the call's answer is of no more use.
+	// Deadline is the time after which the answer is no longer needed.
 	Deadline time.Time
-	// Peer is the client whose call runs the hook, as chalkd verified it; nil on the console, for
-	// chalkd's own calls such as the node health hooks.
+	// Peer is the client that called the hook, as verified by chalkd. It is nil on the console and
+	// for chalkd's own calls, such as those of the node health hooks.
 	Peer *hookv1.Peer
-	// Log writes the hook's log lines to the call's log, which chalkd puts in the journal with the
-	// call's ID; slog's default logger when nil. A built-in hook logs through it: chalkd's own
-	// default logger is not the call's.
+	// Log writes to the call's log, which chalkd puts in the journal with the call's ID. If it is
+	// nil, slog's default logger is used. A built-in hook must log through Log, because chalkd's
+	// default logger does not belong to the call.
 	Log *slog.Logger
 }
 
-// Result is a hook's answer with facts of type F.
+// Result is a hook's answer, with facts of type F.
 type Result[F any] struct {
 	result     hookv1.RunResponse_Result
 	retryAfter time.Duration
@@ -65,19 +66,19 @@ type Result[F any] struct {
 	facts      *F
 }
 
-// OK answers that the hook is done, with facts a later step reads.
+// OK returns the answer that the hook is done. Later steps can read its facts.
 func OK[F any](facts F, format string, args ...any) Result[F] {
 	return Result[F]{result: hookv1.RunResponse_RESULT_OK, message: fmt.Sprintf(format, args...), facts: &facts}
 }
 
-// Retry answers that the hook is not done yet: the caller asks again after after, which must be
-// positive; a Retry without a delay is the hook's failure.
+// Retry returns the answer that the hook is not done yet. The caller asks again after the delay
+// after. It must be positive, otherwise the hook counts as failed.
 func Retry[F any](after time.Duration, format string, args ...any) Result[F] {
 	return Result[F]{result: hookv1.RunResponse_RESULT_RETRY, retryAfter: after, message: fmt.Sprintf(format, args...)}
 }
 
-// Denied answers that the run must not proceed, for reason, one the hook declares with Reasons:
-// "NAME", in the flavor's domain, or "domain/NAME".
+// Denied returns the answer that the run must not proceed. reason is one that the hook declares
+// with Reasons, either "NAME" in the flavor's domain or "domain/NAME".
 func Denied[F any](reason, format string, args ...any) Result[F] {
 	return Result[F]{result: hookv1.RunResponse_RESULT_DENIED, reason: reason, message: fmt.Sprintf(format, args...)}
 }
@@ -85,44 +86,46 @@ func Denied[F any](reason, format string, args ...any) Result[F] {
 // Option sets a part of a hook's schema.
 type Option func(*hookv1.HookSchema)
 
-// Timeout bounds one call of the hook; DefaultTimeout without.
+// Timeout limits each call of the hook. The default is DefaultTimeout.
 func Timeout(d time.Duration) Option {
 	return func(s *hookv1.HookSchema) { s.Timeout = durationpb.New(d) }
 }
 
-// Reasons are the reasons the hook may deny with, as "NAME" or "domain/NAME".
+// Reasons sets the reasons with which the hook may deny, as "NAME" or "domain/NAME".
 func Reasons(reasons ...string) Option {
 	return func(s *hookv1.HookSchema) { s.Reasons = append(s.Reasons, reasons...) }
 }
 
-// Handler is a hook: its schema and how it runs.
+// Handler is a hook: its schema and the function that runs it.
 type Handler struct {
 	schema *hookv1.HookSchema
 	run    func(ctx context.Context, c Call, args *structpb.Struct) (*hookv1.RunResponse, error)
 }
 
-// Name is the hook's name.
+// Name returns the hook's name.
 func (h Handler) Name() string { return h.schema.GetName() }
 
-// Schema is a copy of the hook's interface, as Describe lists it.
+// Schema returns a copy of the hook's schema, as listed by Describe.
 func (h Handler) Schema() *hookv1.HookSchema { return proto.CloneOf(h.schema) }
 
-// Run runs the hook for the call with args, which it decodes into its arguments' type, refusing
-// unknown or mistyped fields and nulls the type does not allow. The error is the hook's failure, never a denial: a program exits
-// non-zero for it, and chalkd answers HOOK_FAILED.
+// Run runs the hook for the call with args. It decodes args into the type of the hook's arguments.
+// It refuses unknown fields, fields of the wrong type, and nulls that the type does not allow. An
+// error means that the hook failed and never that it denied. A program then exits non-zero, and
+// chalkd answers HOOK_FAILED.
 func (h Handler) Run(ctx context.Context, c Call, args *structpb.Struct) (*hookv1.RunResponse, error) {
 	return h.run(ctx, c, args)
 }
 
-// Read is a hook that reads alone: a gate, facts, health or plan hook. It is never fenced and its
-// results are never cached.
+// Read returns a hook that only reads: a gate, facts, health or plan hook. Its calls have no fence,
+// and its results are not cached.
 func Read[A, F any](name string, fn func(ctx context.Context, c Call, a A) Result[F], opts ...Option) Handler {
 	return handler(name, hookv1.HookSchema_EFFECT_READ, fn, opts)
 }
 
-// Write is a hook that may change something: an action. Calls carry a fence, and chalkd keeps its
-// final result per run and step, so a repeated call gets it without running the hook again. A
-// write hook looks before it acts: chalkd may run it again after a lost answer.
+// Write returns a hook that may change something, which is an action. Its calls have a fence.
+// chalkd stores its final result per run and step, so a repeated call gets the stored result. The
+// hook must check the current state before it acts, because chalkd may run it again if an answer
+// was lost.
 func Write[A, F any](name string, fn func(ctx context.Context, c Call, a A) Result[F], opts ...Option) Handler {
 	return handler(name, hookv1.HookSchema_EFFECT_WRITE, fn, opts)
 }
@@ -149,7 +152,8 @@ func handler[A, F any](name string, effect hookv1.HookSchema_Effect, fn func(con
 	}
 	return Handler{schema: s, run: func(ctx context.Context, c Call, args *structpb.Struct) (*hookv1.RunResponse, error) {
 		var a A
-		// encoding/json decodes a null to the zero value, which the hook cannot tell from a value.
+		// encoding/json decodes a null as the zero value, and the hook could not tell the
+		// difference.
 		if err := checkNulls(argsSchema, args.AsMap(), "/args"); err != nil {
 			return nil, fmt.Errorf("hook %s: its arguments: %w", name, err)
 		}
@@ -169,7 +173,7 @@ var (
 	validReason = regexp.MustCompile(`^([a-z0-9]([a-z0-9.-]*[a-z0-9])?/)?[A-Z][A-Z0-9_]*$`)
 )
 
-// checkSchema checks what a hook's options set: its name, reasons and timeout.
+// checkSchema checks the hook's name, reasons and timeout.
 func checkSchema(s *hookv1.HookSchema) error {
 	if !validName.MatchString(s.Name) {
 		return fmt.Errorf("the name does not match %s", validName)
@@ -185,7 +189,7 @@ func checkSchema(s *hookv1.HookSchema) error {
 	return nil
 }
 
-// response is the RunResponse of r, a result of the hook of schema s.
+// response returns r as a RunResponse. s is the schema of the hook.
 func (r Result[F]) response(s *hookv1.HookSchema) (*hookv1.RunResponse, error) {
 	resp := &hookv1.RunResponse{Result: r.result, Message: r.message}
 	switch r.result {
@@ -216,8 +220,8 @@ func (r Result[F]) response(s *hookv1.HookSchema) (*hookv1.RunResponse, error) {
 	return resp, nil
 }
 
-// Describe is the Description of the hooks, sorted by name, with copies of their schemas. Two
-// hooks of one name are a program's bug: it panics.
+// Describe returns the Description of the hooks, sorted by name, with copies of their schemas. It
+// panics if two hooks have the same name, because that is a bug in the program.
 func Describe(handlers ...Handler) *hookv1.Description {
 	d := &hookv1.Description{ApiVersions: []string{APIVersion}}
 	seen := map[string]bool{}
@@ -232,7 +236,7 @@ func Describe(handlers ...Handler) *hookv1.Description {
 	return d
 }
 
-// decode decodes a Struct into v through JSON, refusing fields v lacks.
+// decode decodes a Struct into v through JSON. It refuses fields that v does not have.
 func decode(s *structpb.Struct, v any) error {
 	data, err := s.MarshalJSON()
 	if err != nil {
@@ -243,8 +247,8 @@ func decode(s *structpb.Struct, v any) error {
 	return dec.Decode(v)
 }
 
-// checkNulls refuses a null in v, a JSON value at the pointer at, where its schema s allows none.
-// Fields s lacks are left to the decoder, which refuses them.
+// checkNulls returns an error for a null in v where the schema s does not allow one. at is the JSON
+// pointer of v. Fields that are not in s are ignored, because the decoder refuses them.
 func checkNulls(s map[string]any, v any, at string) error {
 	switch v := v.(type) {
 	case nil:
@@ -277,9 +281,9 @@ func checkNulls(s map[string]any, v any, at string) error {
 	return nil
 }
 
-// toStruct is v, which encoding/json encodes as an object, as a Struct, at the JSON pointer at.
-// A Struct holds numbers as float64: an integer it cannot hold exactly is an error, not a
-// silently different value.
+// toStruct converts v to a Struct. encoding/json must encode v as an object. at is its JSON
+// pointer. A Struct stores numbers as float64, so an integer that float64 cannot represent exactly
+// is an error. It would otherwise change silently.
 func toStruct(v any, at string) (*structpb.Struct, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -298,8 +302,8 @@ func toStruct(v any, at string) (*structpb.Struct, error) {
 	return s, s.UnmarshalJSON(data)
 }
 
-// checkIntegers refuses an integer in v, JSON decoded with UseNumber at the pointer at, that
-// float64 does not hold exactly, as some beyond ±2^53.
+// checkIntegers returns an error for an integer in v that float64 cannot represent exactly, which
+// is possible beyond ±2^53. v is JSON decoded with UseNumber, and at is its JSON pointer.
 func checkIntegers(v any, at string) error {
 	switch v := v.(type) {
 	case json.Number:
@@ -326,7 +330,8 @@ func checkIntegers(v any, at string) error {
 	return nil
 }
 
-// mustStruct is a schema as a Struct, through JSON, as structpb.NewStruct takes no []string.
+// mustStruct converts a schema to a Struct. It goes through JSON, because structpb.NewStruct does
+// not accept a []string.
 func mustStruct(m map[string]any) *structpb.Struct {
 	s, err := toStruct(m, "")
 	if err != nil {

@@ -11,11 +11,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
-// x86 is the architecture of the lab's images.
+// x86 is the architecture of the test images.
 var x86, _ = arch.ByName("x86-64")
 
-// TestLayoutCheck compares tables against the lab's definitions: the image's partitions in order,
-// counted in the disk's sectors, then only volumes of the system disk.
+// TestLayoutCheck compares partition tables with the lab's definitions. The image's partitions must
+// come first, in order and with sizes in the disk's sectors, followed only by volumes of the system
+// disk.
 func TestLayoutCheck(t *testing.T) {
 	l, err := repartdef.ParseLayout(labDefinitions, "x86-64")
 	if err != nil {
@@ -70,8 +71,9 @@ func TestLayoutCheck(t *testing.T) {
 	}
 }
 
-// TestParseLayoutTakesTheImageDefinitions takes the definitions the test image ships as they
-// are, as chalkos builds them for every image, and writes them with STATE's encryption.
+// TestParseLayoutTakesTheImageDefinitions checks that the definitions in the test image, which
+// chalkos builds the same way for every image, are accepted unchanged and can be written with
+// STATE's encryption.
 func TestParseLayoutTakesTheImageDefinitions(t *testing.T) {
 	dir := os.Getenv("CHALKOS_TEST_IMAGE_DEFINITIONS")
 	if dir == "" {
@@ -89,7 +91,8 @@ func TestParseLayoutTakesTheImageDefinitions(t *testing.T) {
 	}
 }
 
-// TestWriteDefinitionsRefuses refuses a definition with a key it may not set, before it writes any.
+// TestWriteDefinitionsRefuses checks that nothing is written if a definition has a key that is not
+// allowed.
 func TestWriteDefinitionsRefuses(t *testing.T) {
 	state := labDefinitions["50-state.conf"]
 	if err := writeDefinitions(t.TempDir(), map[string]string{"50-state.conf": state + "CopyFiles=/etc:/etc\n"}, storage.EncryptionNone); err == nil || !strings.Contains(err.Error(), "sets CopyFiles") {

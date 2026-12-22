@@ -1,5 +1,5 @@
-# The acmedb upgrade against the flavor's model: db-2 leads, so it goes last and hands its lead
-# off before its reboot; each voter catches up for 20s after its boot.
+# The acmedb upgrade with the flavor's model. db-2 leads, so it goes last and hands its lead off
+# before its reboot. Each voter needs 20s to catch up after its boot.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: model-upgrade

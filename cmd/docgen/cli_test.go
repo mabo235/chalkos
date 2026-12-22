@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// testTree is a program with a command, a group, a hidden command and a completion command.
+// testTree returns a program with a command, a group, a hidden command and a completion command.
 func testTree() *cobra.Command {
 	root := &cobra.Command{Use: "tool", Short: "A tool", Long: "Runs things in <dir>.", RunE: func(*cobra.Command, []string) error { return nil }}
 	root.PersistentFlags().Bool("verbose", false, "print more")
@@ -90,8 +90,8 @@ func TestWriteCLI(t *testing.T) {
 			t.Errorf("tool.md lacks %q:\n%s", want, page)
 		}
 	}
-	// The completion command gets one page, with every shell's usage line and the command that
-	// loads its script, and none for each shell.
+	// The completion command gets a single page with the usage line of every shell and the command
+	// that loads its script. The shells get no pages of their own.
 	page, _ = os.ReadFile(filepath.Join(out, "tool_completion.md"))
 	for _, want := range []string{
 		"description: \"Write a shell completion script\"",
@@ -153,8 +153,8 @@ func TestProseKeepsCode(t *testing.T) {
 	}
 }
 
-// The programs' pages hold every command a user can run; chalkcfg, which runs on nodes without
-// logins, has no completion command.
+// Every program has a completion command except chalkcfg, which runs on nodes, where nobody logs
+// in.
 func TestProgramsHaveCompletion(t *testing.T) {
 	var names []string
 	for _, root := range programs() {
@@ -170,7 +170,7 @@ func TestProgramsHaveCompletion(t *testing.T) {
 	}
 }
 
-// The completion command's page describes it in the site's words instead of cobra's.
+// The page of the completion command uses docgen's description instead of cobra's.
 func TestCompletionDescribed(t *testing.T) {
 	for _, root := range programs() {
 		if root.CompletionOptions.DisableDefaultCmd {
@@ -183,8 +183,8 @@ func TestCompletionDescribed(t *testing.T) {
 	}
 }
 
-// A link of help to the site becomes a link to the page, titled by the heading it points to or
-// else by the page's title.
+// A link to the site in the help becomes a link to the page. Its text is the heading it points to,
+// or the page's title.
 func TestSiteLinks(t *testing.T) {
 	docs := t.TempDir()
 	os.MkdirAll(filepath.Join(docs, "how-it-works", "node"), 0o755)
@@ -208,22 +208,22 @@ func TestSiteLinks(t *testing.T) {
 	}
 }
 
-// addresses is a flag value of a type pflag does not know, as chalkctl's --address.
+// addresses is a flag value of a type pflag does not know, like the one of chalkctl's --address.
 type addresses []string
 
 func (addresses) String() string   { return "" }
 func (addresses) Set(string) error { return nil }
 func (addresses) Type() string     { return "[NODE=]ADDR" }
 
-// unknownValue is a flag value of a type docgen does not name.
+// unknownValue is a flag value of a type docgen has no words for.
 type unknownValue struct{}
 
 func (unknownValue) String() string   { return "" }
 func (unknownValue) Set(string) error { return nil }
 func (unknownValue) Type() string     { return "ipNet" }
 
-// A flag's type is in the words of the page of config kinds; one docgen does not know shows as
-// pflag names it.
+// Flag types use the words of the config kinds page. A type docgen does not know keeps pflag's
+// name.
 func TestFlagType(t *testing.T) {
 	fs := pflag.NewFlagSet("t", pflag.ContinueOnError)
 	fs.StringToString("map", nil, "")
@@ -240,7 +240,7 @@ func TestFlagType(t *testing.T) {
 	}
 }
 
-// A default the help names at its end is cut off and kept; parentheses elsewhere stay.
+// A default at the end of the help is cut off and returned. Parentheses elsewhere stay.
 func TestDescribedDefault(t *testing.T) {
 	for usage, want := range map[string][]string{
 		"file to write (default the thing's directory)":                       {" (default the thing's directory)", "the thing's directory"},

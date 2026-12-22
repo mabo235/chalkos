@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestLookups finds each architecture by every name and number it goes by, and none for those of
-// architectures chalkos builds no images for.
+// TestLookups finds each architecture by all its names and numbers, and finds nothing for
+// architectures that chalkos does not support.
 func TestLookups(t *testing.T) {
 	for _, a := range All {
 		for name, got := range map[string]func() (Arch, bool){
@@ -52,9 +52,9 @@ func TestLookups(t *testing.T) {
 	}
 }
 
-// TestGPTTypesFile checks that gpt-types.json, which the installer's Nix module reads, names the
-// ESP and the store partition types of every architecture in All, as repart names them, with the
-// table's GUIDs, and nothing else.
+// TestGPTTypesFile checks gpt-types.json, which the installer's Nix module reads. It must contain
+// exactly the ESP type and the store partition types of every architecture in All, under repart's
+// names and with the GUIDs of All.
 func TestGPTTypesFile(t *testing.T) {
 	data, err := os.ReadFile("gpt-types.json")
 	if err != nil {

@@ -44,9 +44,10 @@ func TestGet(t *testing.T) {
 		{[]string{"get", "Peer", "uplink", "-o", "yaml"}, "apiVersion: bgp.example.org/v1alpha1\nkind: Peer\nmetadata:\n  name: uplink\nspec:\n  asn: 4200000001\n  labels:\n    zone-a: z1\n  port: 179\n  tags:\n    - a\n    - b\n"},
 		{[]string{"get", "Site", "-o", "yaml"}, "items: []\nkind: List\n"},
 		{[]string{"get", "Site", "-o", "jsonpath={.spec}"}, ""},
-		// A range ends with each document, so the next document starts its own.
+		// Each document gets its own expression state, so a range in one document does not affect
+		// the next.
 		{[]string{"get", "Peer", "-o", "jsonpath={range .spec.tags[*]}{@} {end}"}, "\na b \n"},
-		// Numbers compare as numbers in filters and templates.
+		// Filters and templates compare numbers as numbers.
 		{[]string{"get", "Peer", "backup", "-o", "jsonpath={.spec.neighbors[?(@.asn==65001)].ip}"}, "10.0.0.1\n"},
 		{[]string{"get", "Peer", "backup", "-o", "jsonpath={.spec.neighbors[?(@.asn>65001)].ip}"}, "10.0.0.2\n"},
 		{[]string{"get", "Peer", "-o", "go-template={{if eq .spec.port 179}}{{.metadata.name}}{{end}}"}, "\nuplink\n"},
@@ -87,7 +88,7 @@ func TestGetJSON(t *testing.T) {
 	}
 }
 
-// A declared kind without documents is an empty result, and says so on stderr alone.
+// A declared kind without documents gives an empty result, with a message on stderr only.
 func TestGetEmptyKind(t *testing.T) {
 	out, errOut, status := run(t, testNode(t), "get", "Site")
 	if status != 0 || out != "" || !strings.Contains(errOut, "the node has no Site documents") {
@@ -124,12 +125,12 @@ func TestGetFails(t *testing.T) {
 	}
 }
 
-// Every visible command has the descriptions and examples its reference page shows.
+// Every visible command has the descriptions and examples that its reference page needs.
 func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, NewCommand())
 }
 
-// Nodes have no logins to complete commands in.
+// Nodes have no logins, so chalkcfg has no completion command.
 func TestNoCompletion(t *testing.T) {
 	root := NewCommand()
 	root.InitDefaultCompletionCmd()
@@ -138,8 +139,8 @@ func TestNoCompletion(t *testing.T) {
 	}
 }
 
-// YAML numbers keep an integer's digits, and a float written with an exponent gets a point, which
-// YAML 1.1 needs to read it as a float.
+// In YAML output, integers keep all their digits. A float with an exponent gets a decimal point,
+// because YAML 1.1 does not read it as a float otherwise.
 func TestYAMLNumbers(t *testing.T) {
 	var obj map[string]any
 	if err := jsonfile.DecodeExact([]byte(`{"a":1e3,"b":2.5,"c":1E-7,"d":12345678901234567890,"e":-0.5e10}`), &obj); err != nil {

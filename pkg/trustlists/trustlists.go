@@ -1,6 +1,6 @@
-// Package trustlists is the revocation list and the retired names as the secrets file signs them
-// and nodes keep them, trust.json, which holds them on a node, and the check that refuses a
-// certificate by them. chalkd and the cluster registry both refuse by it.
+// Package trustlists has the signed revocation list and the signed list of retired names. The
+// secrets file has these lists, and a node keeps them in trust.json. chalkd and the cluster
+// registry use this package to refuse certificates by them.
 package trustlists
 
 import (
@@ -14,9 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Revocation is a cutoff: node and client certificates of Name issued before IssuedBefore (by
-// pki.IssuedAt) are refused everywhere; a certificate issued later is valid, so a node reinstalled
-// under its name works again.
+// Revocation refuses all node and client certificates of Name that were issued before IssuedBefore,
+// according to pki.IssuedAt. Certificates issued later are valid, so a node that is reinstalled
+// with the same name works again.
 type Revocation struct {
 	Name         string    `json:"name"`
 	IssuedBefore time.Time `json:"issuedBefore"`
@@ -29,35 +29,36 @@ type Revocations struct {
 	Entries []Revocation `json:"entries"`
 }
 
-// Retired is the list of names that can never be issued again.
+// Retired is the list of names for which certificates can never be issued again.
 type Retired struct {
 	Version uint64   `json:"version"`
 	Names   []string `json:"names"`
 }
 
-// SignedList is a list as the secrets file keeps and nodes receive it: its JSON and the cluster
-// CA's signature over those bytes.
+// SignedList is a list in the form in which the secrets file has it and nodes receive it. It has
+// the JSON of the list and the cluster CA's signature over those bytes.
 type SignedList struct {
 	Version   uint64 `json:"version"`
 	List      []byte `json:"list"`
 	Signature []byte `json:"signature"`
 }
 
-// File is trust.json, the cluster, its node issuers, the trust generation and the lists a node
-// holds. The lists are kept as signed, so whoever reads the file verifies them again.
+// File is the content of trust.json: the cluster, its node issuers, the trust generation and the
+// node's lists. The lists keep their signatures, so that every reader of the file verifies them
+// again.
 type File struct {
 	Cluster     string      `json:"cluster"`
 	NodeIssuer  string      `json:"nodeIssuer"`
 	Generation  uint64      `json:"generation,omitempty"`
 	Revocations *SignedList `json:"revocations,omitempty"`
 	Retired     *SignedList `json:"retired,omitempty"`
-	// CrossSigned is the new cluster CA cross-signed by the old one, PEM, during a rotation of
-	// the cluster CA until its finish.
+	// CrossSigned is the new cluster CA cross-signed by the old one, in PEM. It is set during a
+	// rotation of the cluster CA, until the rotation finishes.
 	CrossSigned string `json:"crossSigned,omitempty"`
 }
 
-// Lists are the revocation list and the retired names, verified and decoded. A list not given is
-// empty, of version zero.
+// Lists are the verified and decoded revocation list and list of retired names. A list that was not
+// given is empty and has version zero.
 type Lists struct {
 	Revocations Revocations
 	Retired     Retired
@@ -75,8 +76,8 @@ func Verify(revocations, retired *SignedList, clusterCAs []*x509.Certificate) (L
 	return l, nil
 }
 
-// verify checks a signed list's signature against the cluster CAs and decodes it into v, whose
-// version must be the one the list is given as. A missing list decodes to nothing.
+// verify checks a list's signature against the cluster CAs and decodes the list into v. The version
+// in the list must be the one in l. If l is nil, v is not changed.
 func verify(kind string, l *SignedList, clusterCAs []*x509.Certificate, v any, version *uint64) error {
 	if l == nil {
 		return nil
@@ -95,10 +96,10 @@ func verify(kind string, l *SignedList, clusterCAs []*x509.Certificate, v any, v
 	return nil
 }
 
-// IsRetired reports whether the name is retired.
+// IsRetired reports whether name is retired.
 func (l Lists) IsRetired(name string) bool { return slices.Contains(l.Retired.Names, name) }
 
-// Cutoff is the name's cutoff, if it has one.
+// Cutoff returns the time before which certificates of name are revoked, if there is one.
 func (l Lists) Cutoff(name string) (time.Time, bool) {
 	i := slices.IndexFunc(l.Revocations.Entries, func(e Revocation) bool { return e.Name == name })
 	if i < 0 {
@@ -107,8 +108,8 @@ func (l Lists) Cutoff(name string) (time.Time, bool) {
 	return l.Revocations.Entries[i].IssuedBefore, true
 }
 
-// Refuses says why the lists refuse a certificate, by its subject's common name: its name is
-// retired, or it was issued before its name's cutoff. nil passes it.
+// Refuses returns an error if the lists refuse a certificate. This is the case if the common name
+// of its subject is retired, or if it was issued before that name's cutoff.
 func (l Lists) Refuses(cert *x509.Certificate) error {
 	name := cert.Subject.CommonName
 	if l.IsRetired(name) {

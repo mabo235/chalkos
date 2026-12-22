@@ -19,11 +19,11 @@ import (
 // TableAPIVersion is the version of an image's hooks.json.
 const TableAPIVersion = "hooks.chalkos.dev/v1"
 
-// TableFile is the hook table's name in an image's contract directory.
+// TableFile is the name of the hook table in an image's contract directory.
 const TableFile = "hooks.json"
 
-// The roles a hook may require, as pki names them. The node role is the other nodes' of the
-// cluster: chalkd tells the hook which node calls in its ProgramRequest's peer.
+// The roles that a hook can require, with pki's names. The node role is for the other nodes of the
+// cluster. The peer in a ProgramRequest says which node calls.
 const (
 	RoleReader   = "reader"
 	RoleOperator = "operator"
@@ -31,8 +31,8 @@ const (
 	RoleNode     = "node"
 )
 
-// Table is an image's hook table: every hook of its flavor, and the hooks chalkd itself calls at
-// its points.
+// Table is an image's hook table. It has every hook of the flavor and says which ones chalkd calls
+// itself.
 type Table struct {
 	APIVersion string           `json:"apiVersion"`
 	Flavor     string           `json:"flavor"`
@@ -42,28 +42,30 @@ type Table struct {
 	schemas map[string]*hookv1.HookSchema
 }
 
-// Points are the hooks of a table that chalkd calls itself, by their names; empty for none.
+// Points names the hooks of a table that chalkd calls itself. A name is empty if there is no such
+// hook.
 type Points struct {
-	// DeliveryCheck is the hook chalkd calls before a delivery changes the node, as DeliveryCheck
-	// declares it.
+	// DeliveryCheck is the hook that chalkd calls before a delivery changes the node. See the
+	// function DeliveryCheck.
 	DeliveryCheck string `json:"deliveryCheck,omitempty"`
 }
 
-// Entry is one hook of a table: a program, run with Sandbox, with the role a caller needs and the
-// schema the hook describes.
+// Entry is a hook in a table: a program with its sandbox, the role that a caller needs, and the
+// hook's schema.
 type Entry struct {
 	Program []string `json:"program,omitempty"`
 	Role    string   `json:"role"`
-	// Sandbox are the hook's systemd service settings on top of chalkd's hardened ones, as
-	// chalkosLib.sandbox gives them: a setting to a string, a number, a bool or a list of strings.
+	// Sandbox has the hook's systemd service settings, which are added to chalkd's hardened ones.
+	// chalkosLib.sandbox generates them. A value is a string, a number, a bool or a list of
+	// strings.
 	Sandbox map[string]any  `json:"sandbox,omitempty"`
 	Schema  json.RawMessage `json:"schema"`
-	// Materials are the materials, and node for the node's own certificate, a program hook gets as
-	// its credentials material_<material>.<file>.
+	// Materials are the materials that a program hook gets as its credentials
+	// material_<material>.<file>. The name node stands for the node's own certificate.
 	Materials []string `json:"materials,omitempty"`
 }
 
-// ParseTable reads a hook table, refusing another version, unknown fields and malformed entries.
+// ParseTable parses a hook table. It refuses another version, unknown fields and malformed entries.
 func ParseTable(data []byte) (*Table, error) {
 	var t Table
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -81,7 +83,7 @@ func ParseTable(data []byte) (*Table, error) {
 		return nil, errors.New("hooks.json names no flavor")
 	}
 	t.schemas = make(map[string]*hookv1.HookSchema, len(t.Hooks))
-	// In order, so a table with several problems always reports the same one.
+	// Sorted, so that a table with several problems always reports the same one.
 	for _, name := range slices.Sorted(maps.Keys(t.Hooks)) {
 		s, err := t.Hooks[name].check(name)
 		if err != nil {
@@ -95,7 +97,8 @@ func ParseTable(data []byte) (*Table, error) {
 	return &t, nil
 }
 
-// checkPoints checks that each point names a hook of the table of the shape the point calls.
+// checkPoints checks that each point names a hook in the table with the effect, arguments and
+// timeout that the point needs.
 func (t *Table) checkPoints() error {
 	name := t.Points.DeliveryCheck
 	if name == "" {
@@ -115,7 +118,7 @@ func (t *Table) checkPoints() error {
 	return nil
 }
 
-// check checks the entry of the hook called name and returns its schema.
+// check checks the entry of the hook name and returns its schema.
 func (e Entry) check(name string) (*hookv1.HookSchema, error) {
 	switch {
 	case len(e.Program) == 0:
@@ -144,7 +147,8 @@ func (e Entry) check(name string) (*hookv1.HookSchema, error) {
 	return &s, nil
 }
 
-// Hook is the entry called name and a copy of its schema; false without one, as on a nil table.
+// Hook returns the entry of the hook name and a copy of its schema. It returns false if there is
+// none or the table is nil.
 func (t *Table) Hook(name string) (Entry, *hookv1.HookSchema, bool) {
 	if t == nil {
 		return Entry{}, nil, false

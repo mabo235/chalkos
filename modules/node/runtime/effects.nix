@@ -1,6 +1,6 @@
-# Effects: what a delivery does to the node's services once it is applied. An effect restarts or
-# reloads units or runs a command when one of its outputs changed,
-# the documents of one of its kinds did, or its CEL rule holds.
+# Effects: what a delivery does to the node's services after it is applied. An effect restarts or
+# reloads units or runs a command. It is due when one of its outputs or a document of one of its
+# kinds changed, or when its CEL rule is true.
 {
   chalkosLib,
   config,
@@ -12,9 +12,9 @@ let
   inherit (chalkosLib.internal) refuse kindProblems;
   outputs = config.chalkos.outputs;
 
-  # What is wrong with the kinds of an effect, each prefixed with `where`: a kind the image does
-  # not declare, or Secret. A Secret's values count for the kinds whose secretRef fields name
-  # them. An effect fires on a withheld kind's documents as on any other's.
+  # Problems with the kinds of an effect, each prefixed with `where`: kinds the image does not
+  # declare, and Secret. A changed Secret value counts as a change of the kinds whose secretRef
+  # fields refer to it. Withheld kinds are allowed.
   effectKindProblems =
     where: kinds:
     let
@@ -161,8 +161,7 @@ let
 
   effects = config.chalkos.effects;
   effectOrder = lib.toposort (a: b: lib.elem a effects.${b}.after) (lib.attrNames effects);
-  # What is wrong with an effect: missing references, invalid prerequisites, no trigger or no
-  # action.
+  # Problems with an effect: missing references, invalid prerequisites, no trigger or no action.
   effectProblems =
     name: e:
     let
@@ -191,7 +190,7 @@ let
       e.waitFor != null && !(lib.hasPrefix "/nix/store/" (lib.head e.waitFor.argv))
     ) "${where}.waitFor.argv: the executable must be in the image's store"
     ++ effectKindProblems "${where}.kinds" e.kinds;
-  # An effect as chalkd reads it.
+  # An effect in the format chalkd reads.
   effectJSON =
     _: e:
     {

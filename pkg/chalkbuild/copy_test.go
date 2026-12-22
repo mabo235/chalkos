@@ -26,7 +26,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// parse is the reference s.
+// parse parses the reference s.
 func parse(t *testing.T, s string) name.Reference {
 	t.Helper()
 	r, err := name.ParseReference(s)
@@ -36,7 +36,7 @@ func parse(t *testing.T, s string) name.Reference {
 	return r
 }
 
-// rawManifest is a manifest as a registry stores it: its bytes and its media type.
+// rawManifest is a manifest with the exact bytes and media type that a registry stores.
 type rawManifest struct {
 	raw       []byte
 	mediaType types.MediaType
@@ -45,9 +45,10 @@ type rawManifest struct {
 func (m rawManifest) RawManifest() ([]byte, error)        { return m.raw, nil }
 func (m rawManifest) MediaType() (types.MediaType, error) { return m.mediaType, nil }
 
-// manifestList pushes two Docker images, for linux/amd64 and linux/arm64, to repo on the registry
-// host and a Docker manifest list of them, written with an indentation go-containerregistry
-// would not write, by tag. It returns the list's bytes and digest and the images' digests.
+// manifestList pushes two Docker images, for linux/amd64 and linux/arm64, and a tagged Docker
+// manifest list of them to repo on host. The list is indented in a way go-containerregistry would
+// not write, so a copy that re-encodes it is noticed. It returns the list's bytes and digest and
+// the digests of the images.
 func manifestList(t *testing.T, host, repo, tag string) (raw []byte, digest v1.Hash, children []v1.Hash) {
 	t.Helper()
 	var entries []string
@@ -86,9 +87,8 @@ func manifestList(t *testing.T, host, repo, tag string) (raw []byte, digest v1.H
 	return raw, digest, children
 }
 
-// checkList checks that ref names the manifest list of raw on its registry, with its bytes and
-// media type, and that the registry holds each child under the list's repository as a Docker
-// image.
+// checkList checks that ref is the manifest list raw with the same bytes and media type. Each child
+// must be in the list's repository as a Docker image.
 func checkList(t *testing.T, ref string, raw []byte, children []v1.Hash) {
 	t.Helper()
 	r := parse(t, ref)
@@ -110,9 +110,9 @@ func checkList(t *testing.T, ref string, raw []byte, children []v1.Hash) {
 	}
 }
 
-// TestCopyManifestList copies a Docker manifest list of two platforms from a registry into a
-// directory and from there to another registry, where the list and its images keep their bytes,
-// media types and digests. Each copy again finds the image there already.
+// TestCopyManifestList copies a Docker manifest list of two platforms from a registry to a
+// directory, and from there to another registry. The list and its images keep their bytes, media
+// types and digests. Repeating a copy finds the image already there.
 func TestCopyManifestList(t *testing.T) {
 	src, dst := ocitest.Registry(t), ocitest.Registry(t)
 	raw, digest, children := manifestList(t, src, "k8s/kube-apiserver", "v1.37.3")
@@ -143,7 +143,7 @@ func TestCopyManifestList(t *testing.T) {
 		t.Errorf("copy to the directory again = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 
-	// The directory serves the list under the name of the registry the cluster files pin.
+	// In the directory, the list has the name of the original registry, which cluster files pin.
 	pinned := "registry.k8s.io/kube-apiserver:v1.37.3@" + digest.String()
 	if status, stdout, stderr := run("copy", "--from", dir, "--to", dst, pinned); status != 0 || stdout != "copied "+pinned+" to "+dst+"\n" {
 		t.Fatalf("copy to the registry = %d, stdout %q, stderr %q", status, stdout, stderr)
@@ -154,9 +154,8 @@ func TestCopyManifestList(t *testing.T) {
 	}
 }
 
-// TestCopyToIPv6Registries copies from a directory to two registries at IPv6 literals over TLS,
-// verified by --ca and presenting the certificate of --client-file, with the references of a
-// --refs file, one by digest alone.
+// TestCopyToIPv6Registries copies from a directory to two TLS registries at literal IPv6 addresses.
+// It uses --ca, --client-file and a --refs file, in which one reference has only a digest.
 func TestCopyToIPv6Registries(t *testing.T) {
 	dir := t.TempDir()
 	src := ocitest.Registry(t)
@@ -193,15 +192,16 @@ func TestCopyToIPv6Registries(t *testing.T) {
 		}
 	}
 
-	// Without the client file the registry answers nothing, and copy says which copies failed.
+	// The registry refuses requests without the client file, and copy lists the copies that failed.
 	status, _, stderr = run("copy", "--from", images, "--ca", caFile, "--to", host1, "--to", host2, tagged)
 	if status != 1 || !strings.Contains(stderr, "certificate required") || !strings.Contains(stderr, "2 of 2 copies failed") {
 		t.Errorf("copy without a client file = %d, stderr %q", status, stderr)
 	}
 }
 
-// TestCopyRefusesTags refuses a reference without a digest, copies the others and fails, and
-// with --allow-tags copies what the tag names and prints its digest.
+// TestCopyRefusesTags checks that a reference without a digest is refused while the others are
+// still copied, and that the command then fails. With --allow-tags, copy resolves the tag and
+// prints its digest.
 func TestCopyRefusesTags(t *testing.T) {
 	src := ocitest.Registry(t)
 	_, digest, _ := manifestList(t, src, "library/busybox", "1.37.0")
@@ -218,7 +218,7 @@ func TestCopyRefusesTags(t *testing.T) {
 	}
 }
 
-// TestCopyArguments refuses a copy without references or without --to as a usage error.
+// TestCopyArguments checks that a copy without references or without --to is a usage error.
 func TestCopyArguments(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no reference": {"copy", "--to", "images"},
@@ -232,8 +232,8 @@ func TestCopyArguments(t *testing.T) {
 	}
 }
 
-// TestDestinations tells registry hosts from directories, and maps references below a registry
-// host as a cluster registry serves them.
+// TestDestinations checks how registry hosts are told from directories, and how references map to
+// paths on a cluster registry.
 func TestDestinations(t *testing.T) {
 	for to, want := range map[string]bool{
 		"[fdc8:a1b2:c3d4:ff::11]:5000": true,
@@ -263,7 +263,7 @@ func TestDestinations(t *testing.T) {
 	}
 }
 
-// pinnedRef is ref, a repository with a tag, pinned to img's digest.
+// pinnedRef adds img's digest to ref, a repository with a tag.
 func pinnedRef(t *testing.T, ref string, img v1.Image) string {
 	t.Helper()
 	d, err := img.Digest()
@@ -273,14 +273,14 @@ func pinnedRef(t *testing.T, ref string, img v1.Image) string {
 	return ref + "@" + d.String()
 }
 
-// unpinned is ref without its digest.
+// unpinned returns ref without its digest.
 func unpinned(ref string) string {
 	name, _, _ := strings.Cut(ref, "@")
 	return name
 }
 
-// copiedAs is what copy prints after the reference of an image of ocitest.FormatImages: its format
-// and referrers, for a format whose images have referrers.
+// copiedAs returns what copy prints after the reference of an image: its format and referrers if it
+// has referrers.
 func copiedAs(t *testing.T, fi ocitest.FormatImage) string {
 	t.Helper()
 	descs, err := fi.Image.Descriptors()
@@ -297,7 +297,7 @@ func copiedAs(t *testing.T, fi ocitest.FormatImage) string {
 	return ""
 }
 
-// checkRead checks that ref, on a registry, names an image of ms's format and header.
+// checkRead checks that the image at ref, on a registry, has the format and header of ms.
 func checkRead(t *testing.T, how, ref string, ms *ociimage.Manifests) {
 	t.Helper()
 	a, err := ociimage.Read(context.Background(), ref, nil)
@@ -306,9 +306,9 @@ func checkRead(t *testing.T, how, ref string, ms *ociimage.Manifests) {
 	}
 }
 
-// checkDirEntries checks that the copy directory's index.json names the root of ms by name, then
-// each referrer by its artifact type alone, without a name containerd's image import would take
-// for an image's, and nothing else.
+// checkDirEntries checks that the copy directory's index.json has exactly the entries of ms: its
+// root by name, then each referrer by artifact type. Referrers must have no name, or containerd's
+// image import would take them for images.
 func checkDirEntries(t *testing.T, dir, name string, ms *ociimage.Manifests) {
 	t.Helper()
 	idx, err := layout.ImageIndexFromPath(dir)
@@ -331,15 +331,15 @@ func checkDirEntries(t *testing.T, dir, name string, ms *ociimage.Manifests) {
 		if i == 0 {
 			wantName = name
 		}
-		// The root's entry may come from another writer, which names another artifact type.
+		// Another writer may have added the root's entry with a different artifact type.
 		if got.Digest != want[i].Digest || i > 0 && got.ArtifactType != want[i].ArtifactType || got.Annotations[nameAnnotation] != wantName {
 			t.Errorf("index.json's entry %d = %+v, want %s of the artifact type %q named %q", i, got, want[i].Digest, want[i].ArtifactType, wantName)
 		}
 	}
 }
 
-// checkEmpty checks that a failed copy left the directory to uncreated, or the registry to
-// without a repository.
+// checkEmpty checks that a failed copy did not create the directory to, or any repository on the
+// registry to.
 func checkEmpty(t *testing.T, to string) {
 	t.Helper()
 	if !isRegistry(to) {
@@ -357,9 +357,9 @@ func checkEmpty(t *testing.T, to string) {
 	}
 }
 
-// TestCopyEveryFormat copies an image of each format, between registries with and without the
-// referrers API, into a directory and from there on: every manifest of its format goes along,
-// so Read finds the image at each destination, and a second copy finds it there already.
+// TestCopyEveryFormat copies an image of each format between registries with and without the
+// referrers API, into a directory, and from there on. Every manifest of the format is copied, so
+// Read finds the image at each destination. A second copy finds it already there.
 func TestCopyEveryFormat(t *testing.T) {
 	ctx := context.Background()
 	for _, fi := range ocitest.FormatImages(t) {
@@ -369,8 +369,9 @@ func TestCopyEveryFormat(t *testing.T) {
 					src, dst := newSrc(t, nil), newDst(t, nil)
 					from := pinnedRef(t, src+"/x/"+fi.Format.Name()+":v1", fi.Image.Root)
 					ocitest.PushManifests(t, fi.Image, from)
-					// copy names an image below a registry by a reference without a port, so the
-					// registry-to-registry copy runs copyTo on the image fromRegistry read.
+					// copy refuses a registry with a port in the reference, as the test's registry
+					// has. So this case reads the image with fromRegistry and calls copyTo
+					// directly.
 					published := pinnedRef(t, "ghcr.io/example/"+fi.Format.Name()+":v1", fi.Image.Root)
 
 					r, err := parseImageRef(from)
@@ -410,7 +411,7 @@ func TestCopyEveryFormat(t *testing.T) {
 						t.Errorf("copy from the directory again = %d, %q, %q", status, stdout, stderr)
 					}
 
-					// A tag names the image in the directory, as --allow-tags reads it.
+					// With --allow-tags, a tag finds the image in the directory.
 					other := filepath.Join(t.TempDir(), "other")
 					want := "resolved " + unpinned(from) + " to " + from + "\ncopied " + from + copiedAs(t, fi) + " to " + other + "\n"
 					if status, stdout, stderr := run("copy", "--allow-tags", "--from", dir, "--to", other, unpinned(from)); status != 0 || stdout != want {
@@ -423,7 +424,7 @@ func TestCopyEveryFormat(t *testing.T) {
 	}
 }
 
-// describe names every referrer, with the plural for more than one.
+// describe lists every referrer and uses the plural for more than one.
 func TestDescribe(t *testing.T) {
 	rootHash := strings.Repeat("cd", 32)
 	ms := ocitest.ContainerImage(t, rootHash)
@@ -446,8 +447,8 @@ func TestDescribe(t *testing.T) {
 }
 
 // TestCopyCompletesAContainerImage copies a container image to a registry and a directory that
-// hold its runnable manifest under the name but not its contract: the copy adds the contract
-// rather than finding the image there already.
+// already have its runnable manifest but not its contract. The copy must add the contract and not
+// report the image as already there.
 func TestCopyCompletesAContainerImage(t *testing.T) {
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
 	contract, _ := ms.Referrers[0].Digest()
@@ -487,9 +488,12 @@ func TestCopyCompletesAContainerImage(t *testing.T) {
 	checkDirEntries(t, dir, unpinned(from), ms)
 }
 
-// TestCopyRefusesChalkosImagesItCannotCarry refuses, from a registry and from a directory, and
-// copies nothing of: a runnable image without its contract, with the hint for its source; a
-// contract named by its own digest; and an index that holds a chalkos image's root manifest.
+// TestCopyRefusesChalkosImagesItCannotCarry checks that copy refuses these sources, from a registry
+// and from a directory, and copies nothing:
+//
+//   - a runnable image without its contract, with a hint that fits the source;
+//   - a contract given by its own digest;
+//   - an index that contains a chalkos image without its contract.
 func TestCopyRefusesChalkosImagesItCannotCarry(t *testing.T) {
 	rootHash := strings.Repeat("cd", 32)
 	bare := ocitest.Runnable(t, "lab-container", rootHash, ocitest.ContainerContract(rootHash))
@@ -518,7 +522,7 @@ func TestCopyRefusesChalkosImagesItCannotCarry(t *testing.T) {
 
 	const pushHint = "chalkbuild: push the container image's OCI layout with chalkbuild push"
 	const dirHint = "chalkbuild: copy the image into the directory again from a registry that holds its contract"
-	const inIndex = "the root manifest of a chalkos image of the container format; a chalkos image's root is one manifest, which copy copies by its digest"
+	const inIndex = "no chalkos referrer"
 	for name, tc := range map[string]struct {
 		from, ref string
 		want      []string
@@ -573,8 +577,8 @@ func TestCopyRefusesChalkosImagesItCannotCarry(t *testing.T) {
 	}
 }
 
-// TestCopyPlainImages copies images of no chalkos format as they are: a plain image, and a
-// KubeVirt containerDisk, whose annotations name the chalkos image its disk holds.
+// TestCopyPlainImages checks that images without a chalkos format are copied as they are. One is a
+// KubeVirt containerDisk, whose annotations name the chalkos image on its disk.
 func TestCopyPlainImages(t *testing.T) {
 	disk := mutate.Annotations(ocitest.Plain(t), map[string]string{
 		ociimage.NameAnnotation: "node-kvm", ociimage.RootHashAnnotation: strings.Repeat("cd", 32),
@@ -603,9 +607,9 @@ func TestCopyPlainImages(t *testing.T) {
 	}
 }
 
-// TestCopyChecksASharedChildOnce copies an index whose levels each name the one index below twice:
-// copy checks and writes each manifest once, so its requests grow with the depth, not with the
-// 2^depth paths through the indexes.
+// TestCopyChecksASharedChildOnce copies nested indexes, each of which lists the next one twice.
+// copy must handle each manifest once, so its requests grow with the depth and not with the 2^depth
+// paths.
 func TestCopyChecksASharedChildOnce(t *testing.T) {
 	const depth = 12
 	idx := mutate.AppendManifests(empty.Index, mutate.IndexAddendum{Add: ocitest.Plain(t)})
@@ -630,9 +634,9 @@ func TestCopyChecksASharedChildOnce(t *testing.T) {
 	}
 }
 
-// TestCopyFetchesNoForeignLayer copies a container image with a foreign layer, which names a URL
-// to fetch it from, into a directory: copy leaves the layer out, as a push does, and never asks
-// the URL.
+// TestCopyFetchesNoForeignLayer copies a container image with a foreign layer into a directory.
+// Such a layer has a URL to fetch it from. Like a push, copy leaves the layer out and never
+// requests the URL.
 func TestCopyFetchesNoForeignLayer(t *testing.T) {
 	var asked atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -661,4 +665,80 @@ func TestCopyFetchesNoForeignLayer(t *testing.T) {
 		t.Errorf("copy asked the foreign layer's URL %d times", n)
 	}
 	checkDirEntries(t, dir, unpinned(from), ms)
+}
+
+// TestIndexCopyAndPull joins two images under one tag, copies the index through a directory to
+// another registry, and pulls each architecture's image from the copy.
+func TestIndexCopyAndPull(t *testing.T) {
+	src, dst := ocitest.Registry(t), ocitest.ReferrersRegistry(t)
+	repo := src + "/lab/node-metal"
+	var refs []string
+	for a, root := range map[string]string{"x86-64": strings.Repeat("ab", 32), "arm64": strings.Repeat("cd", 32)} {
+		h, c := ocitest.Header(), ocitest.Contract()
+		h.Architecture, h.RootHash = a, root
+		c.Metadata = ocitest.Metadata("node-metal", h)
+		refs = append(refs, ocitest.Push(t, ocitest.Image(t, h, c), repo+":v1-"+a))
+	}
+	status, stdout, stderr := run(append([]string{"index", repo + ":v1"}, refs...)...)
+	if status != 0 || !strings.HasPrefix(stdout, repo+"@sha256:") {
+		t.Fatalf("index = %d, %q, %q", status, stdout, stderr)
+	}
+	_, digest, _ := strings.Cut(strings.TrimSpace(stdout), "@")
+	from := repo + ":v1@" + digest
+	dir := filepath.Join(t.TempDir(), "images")
+	const what = " (index of chalkos images for x86-64, arm64)"
+	if status, stdout, stderr := run("copy", "--to", dir, from); status != 0 || stdout != "copied "+from+what+" to "+dir+"\n" {
+		t.Fatalf("copy to the directory = %d, %q, %q", status, stdout, stderr)
+	}
+	published := "ghcr.io/example/node-metal:v1@" + digest
+	for _, want := range []string{"copied " + published + what + " to " + dst + "\n", dst + " holds " + published + " already\n"} {
+		if status, stdout, stderr := run("copy", "--from", dir, "--to", dst, published); status != 0 || stdout != want {
+			t.Fatalf("copy to the registry = %d, %q, %q; want %q", status, stdout, stderr, want)
+		}
+	}
+	if status, stdout, stderr := run("copy", "--to", dir, from); status != 0 || stdout != dir+" holds "+from+" already\n" {
+		t.Errorf("copy to the directory again = %d, %q, %q", status, stdout, stderr)
+	}
+	copied := dst + "/ghcr.io/example/node-metal:v1"
+	for _, a := range []string{"x86-64", "arm64"} {
+		got, err := ociimage.ReadFor(t.Context(), copied, a, nil)
+		if err != nil || got.Header.Architecture != a || !strings.HasSuffix(got.Index, digest) {
+			t.Errorf("the copy's image for %s = %+v, %v", a, got, err)
+		}
+	}
+	if status, _, stderr := run("pull", "--arch", "amd64", copied, filepath.Join(t.TempDir(), "out")); status != 2 || !strings.Contains(stderr, "x86-64 or arm64") {
+		t.Errorf("pull of an unknown architecture = %d, %q", status, stderr)
+	}
+	// The store of the test's images is no real one, so the pull fails its check, but names the image.
+	arm64, err := ociimage.ReadFor(t.Context(), copied, "arm64", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, _, stderr := run("pull", "--layout", "--arch", "arm64", copied, filepath.Join(t.TempDir(), "out")); status != 1 || !strings.Contains(stderr, "pull "+arm64.Reference+": its store") {
+		t.Errorf("pull of the arm64 image = %d, %q; want it to read %s", status, stderr, arm64.Reference)
+	}
+}
+
+// TestCopyContainerIndex copies an index of a container image with the image's contract, which the
+// index does not name.
+func TestCopyContainerIndex(t *testing.T) {
+	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	src, dst := ocitest.Registry(t), ocitest.Registry(t)
+	root := ocitest.PushManifests(t, ms, src+"/x/lab-container:v1-x86-64")[0]
+	status, stdout, stderr := run("index", src+"/x/lab-container:v1", root)
+	if status != 0 {
+		t.Fatalf("index = %d, %q", status, stderr)
+	}
+	_, digest, _ := strings.Cut(strings.TrimSpace(stdout), "@")
+	dir := filepath.Join(t.TempDir(), "images")
+	from, published := src+"/x/lab-container:v1@"+digest, "ghcr.io/example/lab-container:v1@"+digest
+	if status, _, stderr := run("copy", "--to", dir, from); status != 0 {
+		t.Fatalf("copy to the directory = %d, %q", status, stderr)
+	}
+	if status, _, stderr := run("copy", "--from", dir, "--to", dst, published); status != 0 {
+		t.Fatalf("copy to the registry = %d, %q", status, stderr)
+	}
+	if a, err := ociimage.Read(t.Context(), dst+"/ghcr.io/example/lab-container:v1", nil); err != nil || a.ContractReference == "" {
+		t.Errorf("the copy = %+v, %v; want it with its contract", a, err)
+	}
 }

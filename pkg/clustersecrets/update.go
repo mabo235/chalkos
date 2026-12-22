@@ -14,11 +14,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// ErrPartChanged is a save refused because the part of the file a run owns changed since it read
-// it: another run of the cluster, or a hand edit, wrote there.
+// ErrPartChanged is returned if a save is refused because the run's part of the file has changed
+// since the run read it. Another run of the cluster or a manual edit has written to it.
 var ErrPartChanged = errors.New("the run's part of the secrets file changed")
 
-// PartChangedError is ErrPartChanged with the store versions the run read and found.
+// PartChangedError is an ErrPartChanged with the store version the run read and the one it found.
 type PartChangedError struct {
 	Read, Have uint64
 }
@@ -29,9 +29,9 @@ func (e *PartChangedError) Error() string {
 
 func (e *PartChangedError) Is(target error) bool { return target == ErrPartChanged }
 
-// runPart is what a run owns of the file: everything a rotation, a revocation, a delivery or a
-// bring-up changes. Writers outside a run, as chalkctl client new, change the longest client
-// lifetime alone, which Merge takes the maximum of.
+// runPart is the part of the file that belongs to a run: everything that a rotation, a revocation,
+// a delivery or a bring-up changes. Writers outside a run, such as chalkctl client new, only change
+// the longest client lifetime, for which Merge takes the maximum.
 type runPart struct {
 	CA                 Material             `json:"ca"`
 	NodeIssuer         Material             `json:"nodeIssuer"`
@@ -48,18 +48,19 @@ func (s Secrets) runPart() runPart {
 	return runPart{s.CA, s.NodeIssuer, s.Materials, s.Rotation, s.TrustGeneration, s.Revocations, s.Retired, s.PendingRevocations, s.Initialized}
 }
 
-// Part is the digest of what a run owns in s.
+// Part returns the digest of the run's part of s.
 func Part(s Secrets) string {
 	data, _ := json.Marshal(s.runPart())
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// Merge is fresh, the file as it is now, with run's part written into it; read is Part of the
-// copy the run last loaded, and readVersion its store version. It refuses with a
-// *PartChangedError when fresh's part is not what the run read any more. The store version is
-// fresh's; the writer moves it on. The longest client lifetime is merged by its maximum, as a
-// client issued meanwhile may have raised it.
+// Merge returns fresh, the current content of the file, with the part of run written into it. read
+// is the Part of the copy that the run last loaded, and readVersion is its store version. If the
+// part in fresh has changed since then, the error is a *PartChangedError.
+//
+// The store version stays that of fresh; the writer increases it. The longest client lifetime is
+// the maximum of both, because a client issued meanwhile may have raised it.
 func Merge(fresh, run Secrets, read string, readVersion uint64) (Secrets, error) {
 	if Part(fresh) != read {
 		return Secrets{}, &PartChangedError{Read: readVersion, Have: fresh.StoreVersion}
@@ -79,42 +80,43 @@ func Merge(fresh, run Secrets, read string, readVersion uint64) (Secrets, error)
 	return out, nil
 }
 
-// Codec decodes and encodes a secrets file: plain JSON, age or SOPS with a command's identities.
-// Update calls Decode before Encode, so a codec may keep what Decode read for Encode, as SOPS
-// patches the ciphertext it read.
+// Codec decodes and encodes a secrets file as plain JSON, age or SOPS, with a command's identities.
+// Update calls Decode before Encode, so a codec may keep state between them. SOPS needs this
+// because it patches the ciphertext it read.
 type Codec interface {
 	Decode(data []byte) (Secrets, error)
 	Encode(s Secrets) ([]byte, error)
 }
 
-// JSONCodec is the codec of a plaintext secrets file.
+// JSONCodec is the Codec for a plaintext secrets file.
 type JSONCodec struct{}
 
 func (JSONCodec) Decode(data []byte) (Secrets, error) { return ReadJSON(data) }
 func (JSONCodec) Encode(s Secrets) ([]byte, error)    { return s.Encode() }
 
-// Rotating reports whether the file records a rotation.
+// Rotating reports whether a rotation is in progress.
 func (s Secrets) Rotating() bool { return s.Rotation != nil }
 
-// Wait is how a command waits for the secrets file's lock while another command holds it:
-// Waiting, when set, is called once when it has to wait, and the wait ends with Ctx.
+// Wait says how to wait for the secrets file's lock. Waiting, when set, is called once if another
+// command has the lock. The wait ends when Ctx does.
 type Wait struct {
 	Ctx     context.Context
 	Waiting func()
 }
 
-// Written is a Codec that acts once the file is written, while the lock is held, as on the files
-// that go with the secrets file, such as its public half.
+// Written can be implemented by a Codec to act after the file was written, while it is still
+// locked. It is for files that belong to the secrets file, such as its public half.
 type Written interface {
 	Written(s Secrets) error
 }
 
-// Update locks path, waiting for another writer as w says, decodes it, lets change edit it,
-// encodes and replaces it, and unlocks: a writer holds the lock for one write, so other commands
-// write between its saves. A codec that is Written acts on what was written before
-// the lock is released. The file's previous version is kept as Replace keeps it, unless the file
-// records a rotation: it then stays the one from before the rotation, as Overwrite leaves it. A
-// change that returns an error leaves the file as it is.
+// Update locks the file at path, waiting as w says, decodes it, calls change, and encodes and
+// replaces it. If change returns an error, the file stays as it is. The lock is held for a single
+// write, so other commands can write between the saves of a run. If the codec implements Written,
+// that is called before the lock is released.
+//
+// The previous version is kept as in Replace. If the file already records a rotation, the previous
+// version is not updated, as in Overwrite. It stays the version from before the rotation.
 func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error {
 	lock, err := lockFileWait(w, path)
 	if err != nil {
@@ -137,8 +139,8 @@ func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error
 	if err != nil {
 		return err
 	}
-	// The lock keeps other commands out, but not an editor or a checkout, whose change made while
-	// the file was encoded would be lost.
+	// The lock does not keep out an editor or a checkout. If one changed the file while it was
+	// encoded, that change must not be lost.
 	if again, err := os.ReadFile(path); err != nil {
 		return fmt.Errorf("read the secrets file again before replacing it: %w", err)
 	} else if !bytes.Equal(again, data) {
@@ -152,7 +154,7 @@ func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error
 	if _, unsynced := errors.AsType[*UnsyncedError](err); err != nil && !unsynced {
 		return err
 	}
-	// A file written whose directory was not synced is written all the same.
+	// The file was written even if its directory could not be synced.
 	if after, ok := codec.(Written); ok {
 		if werr := after.Written(s); werr != nil {
 			return werr
@@ -161,8 +163,8 @@ func Update(w Wait, path string, codec Codec, change func(*Secrets) error) error
 	return err
 }
 
-// ReadLocked reads and decodes the file at path under its lock, waiting for a writer that holds
-// it as w says, so it never reads a write half done by another process's Update.
+// ReadLocked locks the file at path, waiting as w says, and reads and decodes it. The lock prevents
+// reading while another process is inside Update.
 func ReadLocked(w Wait, path string, codec Codec) (Secrets, error) {
 	lock, err := lockFileWait(w, path)
 	if err != nil {
@@ -176,8 +178,8 @@ func ReadLocked(w Wait, path string, codec Codec) (Secrets, error) {
 	return codec.Decode(data)
 }
 
-// lockFileWait takes the lock of lockFile, waiting while another command holds it: it calls
-// w.Waiting once when it has to, and gives up with w.Ctx's error once that ends first.
+// lockFileWait takes the same lock as lockFile but waits while another command has it. It calls
+// w.Waiting once if it has to wait, and returns the error of w.Ctx if that ends first.
 func lockFileWait(w Wait, path string) (*os.File, error) {
 	lock, err := lockFile(path)
 	if !errors.Is(err, ErrLocked) {

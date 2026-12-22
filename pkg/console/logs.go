@@ -15,74 +15,74 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
-// The Logs tab keeps the last maxLogLines lines of the journal, asks for the last replayLines when
-// a stream starts, and takes up to logBatch lines of a stream at a time.
+// The Logs tab keeps the last maxLogLines lines of the journal. A new stream starts with the last
+// replayLines lines. Up to logBatch lines are taken from a stream at a time.
 const (
 	maxLogLines = 5000
 	replayLines = maxLogLines
 	logBatch    = 256
 )
 
-// While the console reads the journal itself, it asks chalkd for it again after a backoff that
-// starts at firstRetry and doubles up to lastRetry.
+// While the console reads the journal itself, it retries chalkd after a delay. The delay starts at
+// firstRetry and doubles up to lastRetry.
 const (
 	firstRetry = 10 * time.Second
 	lastRetry  = 2 * time.Minute
 )
 
-// errorLine finds the journal lines the Logs tab marks as errors.
+// errorLine matches the journal lines that the Logs tab marks as errors.
 var errorLine = regexp.MustCompile(`(?i)\b(error|failed|fail|fatal|panic)\b`)
 
-// logs is the Logs tab: the journal of the boot, following, through chalkd or, while chalkd does
-// not answer, read by the console itself; filtered by a unit, searched, and wrapped. It reads the
-// journal once it first comes on screen, and stops while the console is idle.
+// logs is the Logs tab. It follows the journal of the current boot through chalkd, or reads it
+// itself while chalkd does not answer. The lines can be filtered by unit, searched and wrapped. The
+// tab starts reading when it is first opened and stops while the console is idle.
 type logs struct {
 	o Options
 	c Client
-	// unit filters the journal; empty for every unit.
+	// unit filters the journal. It is empty for all units.
 	unit  string
 	lines []string
-	// gen numbers the streams. shown is the stream whose lines are on screen, zero while none
-	// runs, and cancel ends it; pending is a stream that replaces it once its first lines come,
-	// until which the lines on screen stay.
+	// gen numbers the streams. shown is the stream whose lines are on screen, or zero, and cancel
+	// ends it. pending is a new stream that replaces it when its first lines arrive. The old lines
+	// stay on screen until then.
 	gen           int
 	shown         int
 	cancel        context.CancelFunc
 	pending       int
 	pendingLocal  bool
 	pendingCancel context.CancelFunc
-	// started is set once the tab came on screen, and stopped while the console is idle.
+	// started is set when the tab is first opened. stopped is set while the console is idle.
 	started, stopped bool
-	// local is set while the lines on screen are the console's own reading, because chalkd's
-	// stream failed with why. retry says whether to ask chalkd again, at retryAt, after backoff.
+	// local is set while the console reads the journal itself, because chalkd's stream failed with
+	// why. retry says whether to try chalkd again, at retryAt. backoff is the delay.
 	local   bool
 	why     error
 	retry   bool
 	retryAt time.Time
 	backoff time.Duration
-	// done is set once the stream on screen ended, with ended as why.
+	// done is set when the stream on screen has ended. ended says why.
 	done  bool
 	ended error
-	// search is the text typed after / while searching.
+	// search is the text typed after /.
 	search    string
 	searching bool
 	query     string
-	// matches index the lines that hold query, and match the one shown.
+	// matches has the indexes of the lines that contain query. match is the one shown.
 	matches []int
 	match   int
-	// jump is a line to bring on screen at the next view; -1 for none.
+	// jump is a line to scroll to at the next view, or -1.
 	jump   int
 	picker *unitPicker
-	// offset is the first line on screen; follow keeps the last lines on screen. wrap breaks
-	// long lines at the width instead of cutting them. width and height are those of the last
-	// view, which the keys scroll by.
+	// offset is the first line on screen. follow keeps the last lines on screen. wrap wraps long
+	// lines, which are cut otherwise. width and height are those of the last view, and the scroll
+	// keys use them.
 	offset        int
 	follow        bool
 	wrap          bool
 	width, height int
 }
 
-// unitPicker is the open list of units to filter the journal by.
+// unitPicker is the open list of units for the filter.
 type unitPicker struct {
 	units    []string
 	err      error
@@ -90,7 +90,7 @@ type unitPicker struct {
 	selected int
 }
 
-// allUnits is the picker's first entry, which shows the journal of every unit.
+// allUnits is the first entry of the picker, which turns the filter off.
 const allUnits = "all units"
 
 func newLogs(o Options) *logs { return &logs{o: o, jump: -1, follow: true} }
@@ -100,32 +100,32 @@ func (l *logs) Applies(*nodev1.InfoResponse) bool { return true }
 func (l *logs) Init(c Client) tea.Cmd             { l.c = c; return nil }
 func (l *logs) Capturing() bool                   { return l.searching || l.picker != nil }
 
-// logStream is one stream of journal lines; err is set before lines closes.
+// logStream is a stream of journal lines. err is set before lines is closed.
 type logStream struct {
 	lines chan string
 	err   error
 }
 
-// logLinesMsg carries lines of the stream gen, which goes on.
+// logLinesMsg has new lines of the stream gen, which is still running.
 type logLinesMsg struct {
 	gen    int
 	stream *logStream
 	lines  []string
 }
 
-// logEndMsg says that the stream gen ended, and why.
+// logEndMsg says that the stream gen has ended, and why.
 type logEndMsg struct {
 	gen int
 	err error
 }
 
-// unitsMsg carries the active units for the picker.
+// unitsMsg has the active units for the picker.
 type unitsMsg struct {
 	units []string
 	err   error
 }
 
-// open starts a stream of chalkd's Logs or, when local, of the console's own journal.
+// open starts a stream of chalkd's Logs. If local is set, the console reads the journal itself.
 func (l *logs) open(local bool) (int, context.CancelFunc, tea.Cmd) {
 	l.gen++
 	ctx, cancel := context.WithCancel(context.Background())
@@ -147,8 +147,8 @@ func (l *logs) open(local bool) (int, context.CancelFunc, tea.Cmd) {
 	return l.gen, cancel, next(l.gen, s)
 }
 
-// start replaces the streams and the lines on screen with a new stream, of chalkd or, when local,
-// of the console's own journal.
+// start ends all streams, clears the lines and starts a new stream. If local is set, the console
+// reads the journal itself.
 func (l *logs) start(local bool) tea.Cmd {
 	l.stop()
 	var cmd tea.Cmd
@@ -158,7 +158,7 @@ func (l *logs) start(local bool) tea.Cmd {
 	return cmd
 }
 
-// switchTo starts a pending stream, of chalkd or, when local, of the console's own journal.
+// switchTo starts a pending stream. If local is set, the console reads the journal itself.
 func (l *logs) switchTo(local bool) tea.Cmd {
 	if l.pendingCancel != nil {
 		l.pendingCancel()
@@ -169,7 +169,7 @@ func (l *logs) switchTo(local bool) tea.Cmd {
 	return cmd
 }
 
-// stop ends every stream; the lines stay on screen.
+// stop ends all streams. The lines stay on screen.
 func (l *logs) stop() {
 	for _, cancel := range []context.CancelFunc{l.cancel, l.pendingCancel} {
 		if cancel != nil {
@@ -179,7 +179,7 @@ func (l *logs) stop() {
 	l.shown, l.pending, l.cancel, l.pendingCancel = 0, 0, nil, nil
 }
 
-// next waits for the stream's next lines and takes those that came with them.
+// next waits for the stream's next lines and returns all that are available.
 func next(gen int, s *logStream) tea.Cmd {
 	return func() tea.Msg {
 		line, ok := <-s.lines
@@ -202,8 +202,8 @@ func next(gen int, s *logStream) tea.Cmd {
 	}
 }
 
-// transient reports whether a stream of chalkd ended as chalkd stops, restarts or hangs, after
-// which it answers again.
+// transient reports whether a stream ended because chalkd stopped, restarted or hung. It will
+// answer again after that.
 func transient(err error) bool {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnavailable, connect.CodeCanceled, connect.CodeDeadlineExceeded, connect.CodeAborted:
@@ -212,8 +212,8 @@ func transient(err error) bool {
 	return err == nil || errors.Is(err, context.Canceled)
 }
 
-// fallBack reads the journal itself, as chalkd's stream failed with err, and asks chalkd again
-// after the next backoff when err says chalkd may answer again.
+// fallBack makes the console read the journal itself after chalkd's stream failed with err. If err
+// is transient, chalkd is tried again after the next delay.
 func (l *logs) fallBack(err error) tea.Cmd {
 	if l.pending != 0 && l.pendingLocal {
 		return nil
@@ -223,7 +223,7 @@ func (l *logs) fallBack(err error) tea.Cmd {
 	return l.switchTo(true)
 }
 
-// scheduleRetry sets when to ask chalkd again, after a stream that ended with err.
+// scheduleRetry sets when to try chalkd again after a stream ended with err.
 func (l *logs) scheduleRetry(err error) {
 	l.retry = transient(err)
 	if !l.retry {
@@ -246,7 +246,7 @@ func (l *logs) Update(msg tea.Msg) (Tab, tea.Cmd) {
 		code := connect.CodeOf(msg.Info.Err)
 		switch {
 		case !l.local && l.shown != 0 && (code == connect.CodeUnavailable || code == connect.CodeDeadlineExceeded):
-			// chalkd does not answer, or hangs, so its stream gives nothing either.
+			// chalkd does not answer, so its stream will not deliver anything either.
 			return l, l.fallBack(msg.Info.Err)
 		case (l.local || l.shown == 0) && l.retry && msg.Info.Err == nil && !l.o.Now().Before(l.retryAt):
 			return l, l.switchTo(false)
@@ -283,8 +283,8 @@ func (l *logs) Update(msg tea.Msg) (Tab, tea.Cmd) {
 	return l, nil
 }
 
-// add takes the lines of a stream: those of the stream on screen, or the first of the pending
-// one, which then replaces it.
+// add handles new lines of a stream. The first lines of the pending stream make it replace the one
+// on screen.
 func (l *logs) add(msg logLinesMsg) tea.Cmd {
 	switch msg.gen {
 	case l.pending:
@@ -311,12 +311,13 @@ func (l *logs) add(msg logLinesMsg) tea.Cmd {
 	return next(msg.gen, msg.stream)
 }
 
-// end handles the end of a stream: chalkd's on screen falls back to the console's own reading, a
-// pending one of chalkd is tried again later, and the console's own reading that ends says why.
+// end handles the end of a stream. If it was chalkd's stream on screen, the console reads the
+// journal itself. If it was a pending one of chalkd, it is tried again later. If the console's own
+// reading ended, the tab says why.
 func (l *logs) end(msg logEndMsg) tea.Cmd {
 	switch {
 	case msg.gen == l.pending && l.pendingLocal:
-		// The console's own reading fails too.
+		// The console cannot read the journal itself either.
 		l.pending, l.pendingCancel = 0, nil
 		l.done, l.ended = true, msg.err
 	case msg.gen == l.pending:
@@ -335,9 +336,9 @@ func (l *logs) end(msg logEndMsg) tea.Cmd {
 	return nil
 }
 
-// key handles a key: the picker and the search take every key while open; u opens the picker,
-// / the search, n and N go to the next and previous match, w turns wrapping on and off, and the
-// rest scroll.
+// key handles a key. The picker and the search take every key while they are open. Otherwise u
+// opens the picker, / starts a search, n and N go to the next and previous match, w toggles
+// wrapping, and other keys scroll.
 func (l *logs) key(k tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case l.picker != nil:
@@ -371,8 +372,7 @@ func (l *logs) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// scroll moves the lines on screen by k, and follows the journal again once the last line is on
-// screen.
+// scroll scrolls the lines by k. It follows the journal again when the last line is on screen.
 func (l *logs) scroll(k tea.KeyPressMsg) {
 	last := l.lastStart(l.width, l.height)
 	if l.follow {
@@ -433,11 +433,11 @@ func (l *logs) searchKey(k tea.KeyPressMsg) {
 		}
 		return
 	}
-	// A key that types nothing, such as Tab or Ctrl+A, has no text.
+	// Keys that type nothing, such as Tab or Ctrl+A, have no text.
 	l.search += OneLine(k.Text)
 }
 
-// findMatches finds the lines that hold the query, ignoring case.
+// findMatches finds the lines that contain the query, ignoring case.
 func (l *logs) findMatches() {
 	l.matches = nil
 	if l.query == "" {
@@ -452,7 +452,7 @@ func (l *logs) findMatches() {
 	l.match = min(l.match, max(0, len(l.matches)-1))
 }
 
-// step moves the match shown by delta and brings it on screen.
+// step moves to another match by delta and scrolls to it.
 func (l *logs) step(delta int) {
 	if len(l.matches) == 0 {
 		return
@@ -461,8 +461,8 @@ func (l *logs) step(delta int) {
 	l.jump = l.matches[l.match]
 }
 
-// rows are the screen rows of line i: the line in its style, cut to width, or broken at width
-// while wrapping.
+// rows returns the screen rows of line i in its style. The line is wrapped at width if wrapping is
+// on, otherwise cut.
 func (l *logs) rows(i, width int) []string {
 	line := l.lines[i]
 	switch {
@@ -477,7 +477,7 @@ func (l *logs) rows(i, width int) []string {
 	return strings.Split(ansi.Hardwrap(line, width, true), "\n")
 }
 
-// lastStart is the first line on screen when the last line is at the bottom.
+// lastStart returns the first line to show so that the last line is at the bottom.
 func (l *logs) lastStart(width, height int) int {
 	if !l.wrap {
 		return max(0, len(l.lines)-height)
@@ -491,7 +491,7 @@ func (l *logs) lastStart(width, height int) int {
 	return 0
 }
 
-// View renders the status row and only the lines on screen, which keeps a long journal cheap.
+// View renders the status row and only the visible lines, which keeps a long journal cheap.
 func (l *logs) View(width, height int) string {
 	if l.picker != nil {
 		return l.pickerView(width, height)
@@ -518,8 +518,8 @@ func (l *logs) View(width, height int) string {
 	return top + "\n" + block(strings.Join(rows, "\n"), width, h)
 }
 
-// statusRow says what the tab shows: the unit, whether it follows and wraps, the search, and
-// whether the console reads the journal itself; then the tab's keys, where they fit.
+// statusRow shows the unit, whether the tab follows and wraps, the search, and whether the console
+// reads the journal itself. If there is room, it adds the tab's keys.
 func (l *logs) statusRow(width int) string {
 	row := "this boot, " + allUnits
 	if l.unit != "" {

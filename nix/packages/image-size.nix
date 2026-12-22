@@ -1,13 +1,13 @@
-# What an image's store and UKI take, from its raw image and repart's report:
+# Measures the space that an image's store and UKI take, from its raw image and repart's report:
 #
 #   chalkos-image-size measure RAW REPART_OUTPUT
-#     prints the bytes of the store's data and of its hash tree as its dm-verity superblock counts
-#     them, which an upgrade sends: the data is the erofs the root hash covers, less than its
-#     partition holds.
+#     prints the bytes of the store's data and of its hash tree, which an upgrade sends. The numbers
+#     come from the dm-verity superblock. The data is the erofs covered by the root hash, which is
+#     smaller than its partition.
 #   chalkos-image-size fits NAME RAW REPART_OUTPUT UKI UKIS STORE_SIZE STORE_VERITY_SIZE ESP_SIZE
-#     fails when the store's data takes more than 80% of STORE_SIZE, its hash tree more than 80% of
-#     STORE_VERITY_SIZE, or UKIS copies of the UKI more than 80% of ESP_SIZE. Sizes are repart's,
-#     as 3G; a size of - skips that part.
+#     fails if the store's data takes more than 80% of STORE_SIZE, its hash tree more than 80% of
+#     STORE_VERITY_SIZE, or UKIS copies of the UKI more than 80% of ESP_SIZE. Sizes are in repart's
+#     format, such as 3G. A size of - skips that part.
 {
   lib,
   writeShellApplication,
@@ -39,8 +39,8 @@ writeShellApplication {
       dataBlocks=$(field 72 8)
       rm "$superblock"
 
-      # The tree as veritysetup lays it out: the superblock's block, then levels of SHA-256
-      # digests up to a single block.
+      # The tree in veritysetup's layout: one block for the superblock, then levels of SHA-256
+      # digests, up to a single block.
       perBlock=$((hashBlockSize / 32))
       hashBlocks=$(((512 + hashBlockSize - 1) / hashBlockSize))
       n=$dataBlocks

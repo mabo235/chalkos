@@ -1,8 +1,10 @@
-// Package display is the display schema status.chalkos.dev/v1: the facts a flavor's status hook
-// answers, which chalkctl status, statusview and the console render the same way for every
-// flavor. A status is a list of blocks, each a line with an optional table under it and a flag
-// that marks it as a problem. A hook written in Go answers a Status; a hook in another language
-// declares Schema as its facts schema, which an image's build checks.
+// Package display has the display schema status.chalkos.dev/v1. These are the facts of a flavor's
+// status hook, which chalkctl status, statusview and the console show in the same way for every
+// flavor. A status is a list of blocks. Each block has a line, an optional table under it, and a
+// flag that marks it as a problem.
+//
+// A hook written in Go returns a Status. A hook in another language declares Schema as its facts
+// schema, and the image's build checks this.
 package display
 
 import (
@@ -17,43 +19,43 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// APIVersion names the display schema.
+// APIVersion is the version of the display schema.
 const APIVersion = "status.chalkos.dev/v1"
 
-// Status is a status hook's facts.
+// Status is the facts of a status hook.
 type Status struct {
 	Blocks []Block `json:"blocks"`
 }
 
-// Block is a line of the status, with an optional table under it. Problem marks what is wrong:
-// chalkctl status counts it among the node's problems and the console shows it in its warning
-// colour.
+// Block is a line of the status with an optional table under it. If Problem is set, chalkctl status
+// counts the block as one of the node's problems, and the console shows it in its warning colour.
 type Block struct {
 	Line    string `json:"line"`
 	Table   *Table `json:"table,omitempty"`
 	Problem bool   `json:"problem,omitempty"`
 }
 
-// Table is a table under a block's line: its column headings and its rows of cells.
+// Table is the table under a block's line, with column headings and rows of cells.
 type Table struct {
 	Columns []string   `json:"columns"`
 	Rows    [][]string `json:"rows"`
 }
 
-// schema is the facts schema of a hook that answers a Status.
+// schema is the facts schema of a hook that returns a Status.
 var schema = hook.Describe(hook.Read("status", func(context.Context, hook.Call, hook.None) hook.Result[Status] {
 	return hook.OK(Status{}, "")
 })).Hooks[0].Facts
 
-// Schema is the JSON Schema of a status hook's facts, as Describe gives it of a hook that answers
-// a Status.
+// Schema returns the JSON Schema of a status hook's facts, as Describe generates it for a hook that
+// returns a Status.
 func Schema() *structpb.Struct { return proto.CloneOf(schema) }
 
-// IsSchema reports whether s, a hook's facts schema, is the display schema, with or without the
-// order of its properties.
+// IsSchema reports whether s, a hook's facts schema, is the display schema. s may lack the order of
+// the properties.
 func IsSchema(s *structpb.Struct) bool { return s != nil && hook.SameSchema(s, schema) }
 
-// Decode reads a status hook's facts, as a decoded JSON object, refusing fields the schema lacks.
+// Decode decodes a status hook's facts from a decoded JSON object. It refuses fields that are not
+// in the schema.
 func Decode(facts map[string]any) (Status, error) {
 	data, err := json.Marshal(facts)
 	if err != nil {
@@ -68,16 +70,17 @@ func Decode(facts map[string]any) (Status, error) {
 	return s, nil
 }
 
-// Hooks are the hooks an orchestration descriptor names for its flavor's status: Hook, which a
-// reader may call, and Admin, which the renderers call only with the admin role or on the console.
-// Either is empty when the descriptor names none.
+// Hooks are the status hooks in a flavor's orchestration descriptor. A client with the reader role
+// may call Hook. Admin is only called with the admin role or on the console. Each is empty if the
+// descriptor does not have it.
 type Hooks struct {
 	Hook  string `json:"hook"`
 	Admin string `json:"admin"`
 }
 
-// HooksOf reads the status hooks of an image's orchestration.json, empty without a descriptor. It
-// reads the status alone, so a renderer links no part of the descriptor's checks.
+// HooksOf returns the status hooks in an image's orchestration.json. They are empty without a
+// descriptor. It only reads this part, so that a renderer does not link the code that checks
+// descriptors.
 func HooksOf(orchestration []byte) (Hooks, error) {
 	if len(orchestration) == 0 {
 		return Hooks{}, nil

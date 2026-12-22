@@ -14,26 +14,26 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// Renewer issues node certificates for a run: the engine renews a node's certificate within its
-// renewal window after the node's other steps, when the cluster's flavor holds no node issuer to
-// renew them itself.
+// Renewer issues node certificates for a run. The engine renews a node's certificate after the
+// node's other steps, if it is within its renewal window. A Renewer is used when the cluster's
+// flavor has no node issuer and cannot renew the certificates itself.
 type Renewer interface {
-	// Renew issues the node a certificate and key, PEM, in place of the one it holds: a renewer
-	// refuses a node whose certificate its trust revokes. checked is the certificate the node
-	// presented to that check, nil where the renewer checked none; the run then delivers the new
-	// key only to a node that presents it.
+	// Renew issues a new certificate and key for the node, as PEM. It refuses a node whose current
+	// certificate is revoked. checked is the certificate the node presented for that check, or nil
+	// if none was checked. If it is set, the run delivers the new key only to a node that presents
+	// this certificate.
 	Renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error)
 }
 
-// NotRenewed is the error a Renewer returns to leave a node's certificate as it is: the run warns
-// with Reason and goes on with the node and the others.
+// NotRenewed is returned by a Renewer to leave a node's certificate unchanged. The run shows Reason
+// as a warning and continues.
 type NotRenewed struct{ Reason string }
 
 func (e *NotRenewed) Error() string { return e.Reason }
 
-// renewAfter renews the node's certificate once its steps are done, unless the run leaves it on
-// trial, when chalkd takes no other delivery. A node that refuses the certificate for its state,
-// as one that runs no config, keeps its old one with a warning: the next run renews it.
+// renewAfter renews the node's certificate once its steps are done. It skips a node left on trial,
+// because chalkd then accepts no other delivery. If the node's state does not allow the new
+// certificate, for example because it runs no config, this is a warning and the next run renews it.
 func (e *Engine) renewAfter(ctx context.Context, n *node) error {
 	e.mu.Lock()
 	r := e.nodeRecord(n.name)
@@ -52,16 +52,17 @@ func (e *Engine) renewAfter(ctx context.Context, n *node) error {
 	return err
 }
 
-// ensureCertificate gives the node a new node certificate when the one its status reports, as the
-// plan read it, is within its renewal window, two thirds into its lifetime as pki.RenewAt has it.
-// A node whose status names no dates, a run without a Renewer and a node the Renewer answers
-// NotRenewed for are left alone. A resume reads the node's status anew, so a certificate the
-// resumed run delivered is not due and is not issued again.
+// ensureCertificate gives the node a new certificate when the current one is due for renewal, two
+// thirds into its lifetime (see pki.RenewAt). It uses the status that the plan read. It does
+// nothing if there is no Renewer, if the Renewer returns NotRenewed, or if the status has no dates.
+// A resume reads the status again, so a certificate that the interrupted run delivered is not
+// issued twice.
 func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if e.Renewer == nil {
 		return nil
 	}
-	// A plan that did not read the node's status, as a delivery to one node's, reads it here.
+	// Some plans do not read the node's status, for example a delivery to one node. Read it here
+	// then.
 	if n.status == nil {
 		if err := e.call(ctx, n.name, flavor.Fetch(&n.status, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
 			return conn.Status(ctx, &nodev1.StatusRequest{})
@@ -94,8 +95,8 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if err != nil {
 		return flavor.Named(n.name, err)
 	}
-	// The renewal keeps what the reboot before it expects, which tells a resume that the node
-	// rebooted, so a renewal that fails does not have the resume reboot the node again.
+	// Keep what the last reboot expects. A resume uses it to see that the node already rebooted.
+	// Without it, a failed renewal would make the resume reboot the node again.
 	e.mu.Lock()
 	state, expect := Pending, &Expect{}
 	if r := e.nodeRecord(n.name); r != nil {
@@ -110,9 +111,9 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 		return err
 	}
 	err = e.call(ctx, n.name, func(conn *client.Conn) error {
-		// The delivery dials the node anew by its name, which may reach another instance the
-		// cluster still trusts but the cutoff check never saw: every handshake that carries the key
-		// must present the certificate checked.
+		// This call dials the node again by its name. It could reach another instance that the
+		// cluster still trusts but that never passed the cutoff check. Every handshake for the new
+		// key must therefore present the certificate that was checked.
 		if checked != nil {
 			if err := conn.PinPeer(checked); err != nil {
 				return err

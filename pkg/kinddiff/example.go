@@ -5,8 +5,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Example reports validation of one saved document against each image. Only schema
-// field paths leave the comparison, never values, map keys or validation errors.
+// Example is the result of validating one saved document against each image. It only discloses
+// schema field paths, and never values, map keys or validation errors.
 type Example struct {
 	Source         string   `json:"source"`
 	Kind           string   `json:"kind"`

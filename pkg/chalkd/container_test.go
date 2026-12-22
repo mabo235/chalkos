@@ -19,8 +19,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// A container's paths differ from a node's in the kernel's command line and boot ID, which are
-// container-init's, and in the firmware, TPM and security file system, which are out of reach.
+// A container's paths differ from a node's in two ways. container-init provides the kernel command
+// line and boot ID, and the firmware, TPM and security file system are not accessible.
 func TestContainerPaths(t *testing.T) {
 	root := t.TempDir()
 	p, c := PathsUnder(root), containerPathsUnder(root)
@@ -38,7 +38,7 @@ func TestContainerPaths(t *testing.T) {
 	}
 }
 
-// A container runs its one image, which counts as blessed; it has no ESP to read.
+// A container has only one image, which counts as blessed, and no ESP to read.
 func TestContainerBootStatus(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	s.Container = true
@@ -49,9 +49,9 @@ func TestContainerBootStatus(t *testing.T) {
 	}
 }
 
-// On the container platform chalkd refuses what needs a disk, firmware or a reboot, with
-// FAILED_PRECONDITION and the reason UNSUPPORTED_ON_PLATFORM, before the mode and role checks, and
-// serves the rest.
+// On the container platform, chalkd refuses what needs a disk, firmware or a reboot. The error is
+// FAILED_PRECONDITION with the reason UNSUPPORTED_ON_PLATFORM, and comes before the mode and role
+// checks. Everything else is served.
 func TestContainerRefusals(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -78,22 +78,23 @@ func TestContainerRefusals(t *testing.T) {
 	if !strings.Contains(err.Error(), "reboot is unsupported on the container platform: restart the container instead") {
 		t.Errorf("Reboot = %v", err)
 	}
-	// The refusal comes before the role check: a reader, who may not reboot, learns why too.
+	// The refusal comes before the role check, so even a reader, who may not reboot, learns the
+	// reason.
 	if err := callErr(dial(t, addr, c.clients[pki.RoleReader]), "Reboot"); !client.IsReason(err, reason.UnsupportedOnPlatform) {
 		t.Errorf("Reboot as a reader = %v", err)
 	}
 }
 
-// containerServed are the node API's procedures a container serves as a node does. Each procedure
-// is here or in containerRefusals, so a new one fails TestContainerStance until someone decides
-// whether a container can serve it.
+// containerServed are the node API's procedures that a container serves like any node. Every
+// procedure must be here or in containerRefusals. A new one fails TestContainerStance until someone
+// decides whether a container can serve it.
 var containerServed = []string{
 	"Info", "Contract", "Status", "Logs", "Diagnostics", "RunDiagnostic", "Shutdown", "Fence",
 	"ApplyConfig", "GetConfig", "RollbackConfig", "ConfirmConfig", "UpdateTrust", "IssueNodeCertificate",
 }
 
-// Each procedure of the node API is either refused or served on the container platform, never
-// both, and each of the two lists names procedures of the node API alone.
+// Every procedure of the node API is either refused or served on the container platform, never
+// both. The two lists contain only procedures of the node API.
 func TestContainerStance(t *testing.T) {
 	procedure := func(name string) string { return "/" + nodev1connect.NodeServiceName + "/" + name }
 	served := map[string]bool{}
@@ -121,8 +122,8 @@ func TestContainerStance(t *testing.T) {
 	}
 }
 
-// A container reports the host's clock without asking chrony, no module policy of its own and no
-// volumes, whatever STATE records; none of them is a problem.
+// A container reports the host's clock without asking chrony. It reports no module policy and no
+// volumes, whatever STATE records. None of this counts as a problem.
 func TestContainerStatus(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	s.Container = true
@@ -146,7 +147,8 @@ func TestContainerStatus(t *testing.T) {
 	}
 }
 
-// A container's storage is the host's: a delivery changes none, whatever its section adds.
+// A container uses its host's storage, so a delivery never changes storage, whatever its section
+// adds.
 func TestContainerLeavesStorageAlone(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	s.Container = true

@@ -5,11 +5,15 @@
 // source: chalkos/hook/v1/hook.proto
 
 // The hook protocol: how clients run a flavor's hooks on a node, and how chalkd runs a hook
-// program. A hook is a gate, an action, a facts or health check or a plan step of the flavor's
-// orchestration descriptor. chalkd runs built-in hooks, written in Go in its flavor plugin, in its
-// own process, and hook programs, which the image ships, one process per call in a transient
-// systemd unit, writing a ProgramRequest as JSON to the program's standard input and reading one
-// ProgramResponse from its standard output. Both kinds describe themselves with a Description.
+// program.
+//
+// A hook is a gate, an action, a facts or health check, or a plan step in the flavor's
+// orchestration descriptor. There are two kinds, and both describe themselves with a Description:
+//
+//   - Built-in hooks are written in Go in chalkd's flavor plugin and run in chalkd's own process.
+//   - Hook programs are shipped by the image. chalkd runs one process per call in a transient
+//     systemd unit. It writes a ProgramRequest as JSON to the program's standard input and reads one
+//     ProgramResponse from its standard output.
 
 package hookv1
 
@@ -140,9 +144,9 @@ type HookSchema_Effect int32
 
 const (
 	HookSchema_EFFECT_UNSPECIFIED HookSchema_Effect = 0
-	// Reads alone: gates, facts, health and plan hooks. Never fenced, never cached.
+	// Only reads: gates, facts, health and plan hooks. Never fenced, never cached.
 	HookSchema_EFFECT_READ HookSchema_Effect = 1
-	// May change something: actions. Fenced, and chalkd caches its final result per (run, step).
+	// May change something: actions. Fenced, and chalkd caches the final result per (run, step).
 	HookSchema_EFFECT_WRITE HookSchema_Effect = 2
 )
 
@@ -190,24 +194,26 @@ func (HookSchema_Effect) EnumDescriptor() ([]byte, []int) {
 // A call of one hook.
 type RunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The hook, as the image's hooks.json names it, such as "settle".
+	// The hook's name in the image's hooks.json, such as "settle".
 	Hook string `protobuf:"bytes,1,opt,name=hook,proto3" json:"hook,omitempty"`
 	// The cluster the call belongs to.
 	Cluster string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	// The run the call belongs to; run and step are the result cache's key.
+	// The run the call belongs to. The result cache is keyed by run and step.
 	Run string `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
-	// Names the call within the run, with the node it is about: "upgrade/n3/beforeReboot/settle".
+	// The call's name within the run, including the node it is about:
+	// "upgrade/n3/beforeReboot/settle".
 	Step string `protobuf:"bytes,4,opt,name=step,proto3" json:"step,omitempty"`
 	// The node the hook is about; empty for a cluster-wide hook such as a health check.
 	Target string `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
-	// Checked by chalkd against the hook's argument schema before the hook runs.
+	// The hook's arguments. chalkd checks them against the hook's argument schema before the hook
+	// runs.
 	Args *structpb.Struct `protobuf:"bytes,6,opt,name=args,proto3" json:"args,omitempty"`
 	// How often the caller asked for this step before, counting from 1.
 	Attempt uint32 `protobuf:"varint,7,opt,name=attempt,proto3" json:"attempt,omitempty"`
-	// Run the hook from the image staged in the inactive slot, as a plan hook runs.
+	// Run the hook from the image staged in the inactive slot, as plan hooks do.
 	Staged bool `protobuf:"varint,8,opt,name=staged,proto3" json:"staged,omitempty"`
-	// The call's ID in the journal, 8 to 32 lower-case hex digits, which a caller that follows the
-	// hook's log lines chooses; empty lets chalkd choose one.
+	// The call's ID in the journal, 8 to 32 lower-case hex digits. A caller that follows the hook's
+	// log lines chooses it; if empty, chalkd chooses one.
 	CallId        string `protobuf:"bytes,9,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -313,16 +319,16 @@ type RunResponse struct {
 	RetryAfter *durationpb.Duration   `protobuf:"bytes,2,opt,name=retry_after,json=retryAfter,proto3" json:"retry_after,omitempty"`
 	// Shown to the operator and recorded in the trail as the hook wrote it.
 	Message string `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	// Output a later step reads; checked against the hook's facts schema.
+	// Output for a later step to read. chalkd checks it against the hook's facts schema.
 	Facts *structpb.Struct `protobuf:"bytes,4,opt,name=facts,proto3" json:"facts,omitempty"`
-	// Why a RESULT_DENIED was given; the reasons a hook may give are part of its schema.
+	// Why the hook answered RESULT_DENIED. The hook's schema lists the reasons it may give.
 	Reason *v1.ReasonDetail `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The result chalkd recorded for (run, step) earlier.
+	// Whether this is the result chalkd recorded for (run, step) earlier.
 	Replayed bool `protobuf:"varint,6,opt,name=replayed,proto3" json:"replayed,omitempty"`
-	// The last lines of the hook's log as the hook wrote them, each cut at 4 KiB, for RESULT_DENIED;
-	// a failed call's error ends in them.
+	// For RESULT_DENIED, the last lines of the hook's log as the hook wrote them, each cut at 4 KiB.
+	// When a call fails, its error ends with these lines.
 	LogTail []string `protobuf:"bytes,7,rep,name=log_tail,json=logTail,proto3" json:"log_tail,omitempty"`
-	// The call's ID in the journal: CHALKOS_CALL_ID of every line the hook logged.
+	// The call's ID in the journal. Every line the hook logged carries it as CHALKOS_CALL_ID.
 	CallId        string `protobuf:"bytes,8,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -420,17 +426,17 @@ type ProgramRequest struct {
 	// "hook.chalkos.dev/v1".
 	ApiVersion string                `protobuf:"bytes,1,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
 	Method     ProgramRequest_Method `protobuf:"varint,2,opt,name=method,proto3,enum=chalkos.hook.v1.ProgramRequest_Method" json:"method,omitempty"`
-	// Also $CHALKOS_CALL_ID.
+	// The call's ID, also in $CHALKOS_CALL_ID.
 	CallId string `protobuf:"bytes,3,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
-	// When the call's answer is of no more use: a program that starts later exits 3 without running
-	// the hook. Unset, the call has no deadline.
+	// When the call's answer stops being useful. A program that starts later exits 3 without running
+	// the hook. If unset, the call has no deadline.
 	Deadline *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=deadline,proto3" json:"deadline,omitempty"`
 	// The call, for METHOD_RUN.
 	Run *RunRequest `protobuf:"bytes,5,opt,name=run,proto3" json:"run,omitempty"`
 	// The node the program runs on.
 	Self string `protobuf:"bytes,6,opt,name=self,proto3" json:"self,omitempty"`
-	// The client whose call runs the hook, as chalkd verified it; unset on the console, for chalkd's
-	// own calls such as the node health hooks.
+	// The client whose call runs the hook, as chalkd verified it. Unset for calls from the console
+	// and for chalkd's own calls, such as the node health hooks.
 	Peer          *Peer `protobuf:"bytes,7,opt,name=peer,proto3" json:"peer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -515,7 +521,7 @@ func (x *ProgramRequest) GetPeer() *Peer {
 	return nil
 }
 
-// A verified client of the node API, as a hook is told of the call that runs it.
+// A verified client of the node API, as chalkd describes it to a hook.
 type Peer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The role its certificate gives: "node", "admin", "operator" or "reader".
@@ -604,7 +610,8 @@ func (x *Peer) GetFingerprint() string {
 	return ""
 }
 
-// What a hook program writes to its standard output, as JSON: exactly one, then it exits 0.
+// What a hook program writes to its standard output, as JSON. It writes exactly one response, then
+// exits 0.
 type ProgramResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Response:
@@ -687,8 +694,8 @@ func (*ProgramResponse_Run) isProgramResponse_Response() {}
 
 func (*ProgramResponse_Description) isProgramResponse_Response() {}
 
-// What a program answers to METHOD_DESCRIBE, and chalkd hooks describe prints of chalkd's built-in
-// hooks: the interface they implement, from their own code.
+// The interface of a set of hooks, generated from their own code. A program answers METHOD_DESCRIBE
+// with it, and `chalkd hooks describe` prints it for chalkd's built-in hooks.
 type Description struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ApiVersions   []string               `protobuf:"bytes,1,rep,name=api_versions,json=apiVersions,proto3" json:"api_versions,omitempty"`
@@ -750,13 +757,13 @@ type HookSchema struct {
 	Args *structpb.Struct `protobuf:"bytes,3,opt,name=args,proto3" json:"args,omitempty"`
 	// JSON Schema of the facts.
 	Facts *structpb.Struct `protobuf:"bytes,4,opt,name=facts,proto3" json:"facts,omitempty"`
-	// How long one call may run; the caller's deadline is the shorter of the two.
+	// How long one call may run. If the caller's deadline is earlier, that applies instead.
 	Timeout *durationpb.Duration `protobuf:"bytes,5,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	// Reasons the hook may answer RESULT_DENIED with, as "QUORUM_AT_RISK" or "domain/NAME".
+	// Reasons the hook may give with RESULT_DENIED, as "QUORUM_AT_RISK" or "domain/NAME".
 	Reasons []string `protobuf:"bytes,6,rep,name=reasons,proto3" json:"reasons,omitempty"`
-	// JSON pointers of the arguments of type credential, as "/args/password" or
-	// "/args/users/*/token", so a client can hide their values in what it shows. chalkd passes them
-	// to the hook as they are and does not look for them in what the hook logs or answers.
+	// JSON pointers of the arguments of type credential, such as "/args/password" or
+	// "/args/users/*/token". A client uses them to hide the values in what it shows. chalkd passes
+	// the values to the hook unchanged and does not look for them in what the hook logs or answers.
 	Credentials   []string `protobuf:"bytes,7,rep,name=credentials,proto3" json:"credentials,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

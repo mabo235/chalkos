@@ -42,12 +42,13 @@ type issuerAndSerial struct {
 	Serial *big.Int
 }
 
-// of reports whether s names the certificate c.
+// of reports whether s identifies the certificate c.
 func (s issuerAndSerial) of(c *x509.Certificate) bool {
 	return bytes.Equal(c.RawIssuer, s.Issuer.FullBytes) && c.SerialNumber.Cmp(s.Serial) == 0
 }
 
-// rsaEncryption reports whether a signer's DigestEncryptionAlgorithm is RSA, the one supported.
+// rsaEncryption reports whether a signer's DigestEncryptionAlgorithm is RSA. No other algorithm is
+// supported.
 func rsaEncryption(oid asn1.ObjectIdentifier) bool {
 	return oid.Equal(oidRSA) || oid.Equal(oidSHA256WithRSA)
 }
@@ -75,9 +76,9 @@ type spcIndirectData struct {
 	}
 }
 
-// verifyPKCS7 checks an Authenticode signature over the image's digest and returns the
-// certificates of its signers whose signatures verify, and every certificate it carries, as far
-// as it could read them.
+// verifyPKCS7 checks an Authenticode signature against the image's digest. signers are the
+// certificates of the signers whose signatures verify. carried are all certificates in the
+// signature, also on an error, unless they could not be read.
 func verifyPKCS7(der []byte, digest []byte) (signers, carried []*x509.Certificate, err error) {
 	var ci contentInfo
 	if rest, err := asn1.Unmarshal(der, &ci); err != nil || !ci.ContentType.Equal(oidSignedData) {
@@ -131,8 +132,8 @@ func verifyPKCS7(der []byte, digest []byte) (signers, carried []*x509.Certificat
 	return signers, certs, nil
 }
 
-// verifySigner checks one signer: its authenticated attributes name the Authenticode content and
-// its digest, and its certificate signed them.
+// verifySigner checks one signer. Its authenticated attributes must have the Authenticode content
+// type and the digest of the content, and its certificate's key must have signed them.
 func verifySigner(si signerInfo, certs []*x509.Certificate, contentDigest []byte) (*x509.Certificate, error) {
 	if !si.DigestAlgorithm.Algorithm.Equal(oidSHA256) {
 		return nil, errors.New("a signer's digest is not SHA-256")
@@ -170,7 +171,7 @@ func verifySigner(si signerInfo, certs []*x509.Certificate, contentDigest []byte
 	if signer == nil {
 		return nil, errors.New("a signature does not carry its signer's certificate")
 	}
-	// Many firmwares verify RSA signatures alone.
+	// Many firmwares verify only RSA signatures.
 	if _, ok := signer.PublicKey.(*rsa.PublicKey); !ok {
 		return nil, fmt.Errorf("the certificate %q that signed the image has a key other than RSA, which many firmwares do not verify", signer.Subject)
 	}
@@ -189,18 +190,19 @@ func verifySigner(si signerInfo, certs []*x509.Certificate, contentDigest []byte
 // oidData is the PKCS #7 content type of plain data.
 var oidData = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}
 
-// signPKCS7 signs content as a time-based authenticated variable's signature is made, as
-// sbvarsign makes it: DER SignedData, not wrapped in a ContentInfo, with the content left out,
-// the signer's certificate, and one signer without authenticated attributes whose RSA PKCS #1
-// v1.5 signature covers the SHA-256 of the content.
+// signPKCS7 signs content in the form that a time-based authenticated variable needs, like
+// sbvarsign. The result is a DER SignedData without a ContentInfo around it. It has the signer's
+// certificate but not the content. The one signer has no authenticated attributes, and its RSA PKCS
+// #1 v1.5 signature covers the SHA-256 of the content.
 func signPKCS7(content []byte, cert *x509.Certificate, key *rsa.PrivateKey) ([]byte, error) {
 	return signedDataOf(content, cert, key, contentInfo{ContentType: oidData})
 }
 
-// SignAttached signs content as the kernel reads a signed IPE policy: a DER ContentInfo of
-// SignedData that carries the content as data, the signer's certificate, and one signer without
-// authenticated attributes whose RSA PKCS #1 v1.5 signature covers the SHA-256 of the content.
-// It is what openssl cms -sign -noattr -nodetach -binary -outform der writes.
+// SignAttached signs content in the form in which the kernel reads a signed IPE policy. The result
+// is a DER ContentInfo with a SignedData, which has the content as data and the signer's
+// certificate. The one signer has no authenticated attributes, and its RSA PKCS #1 v1.5 signature
+// covers the SHA-256 of the content. openssl cms -sign -noattr -nodetach -binary -outform der
+// writes the same.
 func SignAttached(content []byte, signer KeyPair) ([]byte, error) {
 	octets, err := asn1.Marshal(content)
 	if err != nil {
@@ -219,7 +221,7 @@ func SignAttached(content []byte, signer KeyPair) ([]byte, error) {
 	})
 }
 
-// AttachedContent returns the content of a signature SignAttached made, without checking the
+// AttachedContent returns the content of a signature made by SignAttached. It does not check the
 // signature.
 func AttachedContent(der []byte) ([]byte, error) {
 	var ci contentInfo
@@ -244,9 +246,9 @@ func AttachedContent(der []byte) ([]byte, error) {
 	return content, nil
 }
 
-// signedDataOf is the DER SignedData of one signer without authenticated attributes whose RSA
-// PKCS #1 v1.5 signature covers the SHA-256 of content, with the certificate and ci, which
-// carries the content or leaves it out.
+// signedDataOf returns a DER SignedData with the certificate and ci, which may include the content
+// or leave it out. The one signer has no authenticated attributes, and its RSA PKCS #1 v1.5
+// signature covers the SHA-256 of content.
 func signedDataOf(content []byte, cert *x509.Certificate, key *rsa.PrivateKey, ci contentInfo) ([]byte, error) {
 	sha256Alg := pkix.AlgorithmIdentifier{Algorithm: oidSHA256, Parameters: asn1.NullRawValue}
 	digest := sha256.Sum256(content)
@@ -269,9 +271,9 @@ func signedDataOf(content []byte, cert *x509.Certificate, key *rsa.PrivateKey, c
 	})
 }
 
-// verifyDetached checks a signature signPKCS7 made, or one like it, over content: a signer of the
-// certificate's issuer and serial number, without authenticated attributes, signed the SHA-256 of
-// content with the certificate's key.
+// verifyDetached checks a signature over content that has the form signPKCS7 produces. A signer
+// with the certificate's issuer and serial number, and without authenticated attributes, must have
+// signed the SHA-256 of content with the certificate's key.
 func verifyDetached(der, content []byte, cert *x509.Certificate) error {
 	var sd signedData
 	if rest, err := asn1.Unmarshal(der, &sd); err != nil {

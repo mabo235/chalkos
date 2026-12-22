@@ -58,7 +58,7 @@ func (a *app) nodeDiag(ctx context.Context, f nodePinFlags, output flavor.Output
 	return a.runDiagnostic(ctx, conn, pos[1], args)
 }
 
-// diagnosticArguments are a diagnostic's arguments, each given as <parameter>=<value>.
+// diagnosticArguments parses a diagnostic's arguments, each given as <parameter>=<value>.
 func diagnosticArguments(words []string) (map[string]string, error) {
 	args := map[string]string{}
 	for _, w := range words {
@@ -93,8 +93,8 @@ func (a *app) listDiagnostics(ctx context.Context, conn *client.Conn, output fla
 	return w.Flush()
 }
 
-// parameterUsage is how a parameter is given, <name>=<value>, in brackets when a call may leave
-// it out; the value is an int's range or the parameter's type.
+// parameterUsage returns how a parameter is given: <name>=<value>, in brackets if it is optional.
+// The value is shown as the range of an int or as the parameter's type.
 func parameterUsage(p *nodev1.DiagnosticParameter) string {
 	value := p.Type
 	if p.Type == "int" && p.Min != nil && p.Max != nil {
@@ -107,8 +107,8 @@ func parameterUsage(p *nodev1.DiagnosticParameter) string {
 	return usage
 }
 
-// parameterNotes is a parameter's description, with an enum's values, a pattern's regex and
-// the default.
+// parameterNotes returns a parameter's description with the values of an enum, the regex of a
+// pattern and the default.
 func parameterNotes(p *nodev1.DiagnosticParameter) string {
 	notes := p.Description
 	if len(p.Values) > 0 {

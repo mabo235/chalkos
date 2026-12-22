@@ -1,5 +1,6 @@
-// Package imagepart describes the parts an image is sent in, its store, the store's hash tree,
-// its UKI and its boot loader, by size and SHA-256, and receives them from a stream.
+// Package imagepart describes the parts in which an image is sent by their size and SHA-256, and
+// receives them from a stream. The parts are the store, the store's hash tree, the UKI and the boot
+// loader.
 package imagepart
 
 import (
@@ -9,18 +10,18 @@ import (
 	"io"
 )
 
-// Part is a part of an image: its size in bytes and the SHA-256 of its content.
+// Part is a part of an image, with its size in bytes and the SHA-256 of its content.
 type Part struct {
 	Size   int64
 	SHA256 []byte
 }
 
-// chunk is how much of a part is read and written at once.
+// chunk is the number of bytes that are read and written at a time.
 const chunk = 4 << 20
 
-// Receive reads the part, exactly its size, from r and writes it to w, then checks its SHA-256.
-// The part's name, what, names it in errors. Whatever follows the part in r is left unread. w
-// receives the bytes before their sum is checked; on an error, what w holds is unverified.
+// Receive reads exactly the part's size from r, writes it to w and then checks its SHA-256. It does
+// not read past the part. what is the part's name for errors. The bytes are written to w before the
+// SHA-256 is checked, so after an error the content of w must not be trusted.
 func (p Part) Receive(w io.Writer, r io.Reader, what string) error {
 	if p.Size < 0 {
 		return fmt.Errorf("the %s has a negative size %d", what, p.Size)

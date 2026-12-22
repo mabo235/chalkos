@@ -8,14 +8,15 @@ import (
 	"time"
 )
 
-// A stop request lets the wave that runs end, released, and stops the run before the next; the
-// record says Stopped, requested, with nothing left open.
+// TestStopBetweenWaves proves that a stop request lets the current wave finish, with its nodes
+// released, and stops the run before the next one. The record says Stopped with the reason
+// "requested", and nothing is left open.
 func TestStopBetweenWaves(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	stopper := NewStopper()
 	images := map[string]Image{"w1": testImage{"next", root(2)}, "w2": testImage{"next", root(2)}}
 	req := Request{Kind: KindUpgrade, Nodes: []string{"w1", "w2"}, All: l.names(), Images: images, Until: UntilReboot, MaxUnavailable: 1, Timeout: 5 * time.Second}
-	// The first wave's release asks for the stop, as a Ctrl-C during it does.
+	// The stop is requested during the first wave's release, like a Ctrl-C at that point.
 	l.onUncordon = func() error {
 		if !stopper.Stop() {
 			t.Error("no run listens for the stop")
@@ -40,8 +41,8 @@ func TestStopBetweenWaves(t *testing.T) {
 	}
 }
 
-// A run that stops at once, as at a second Ctrl-C, and one that fails, record what they left open
-// on their nodes.
+// TestOpenAfterAStopOrAFailure proves that a run that fails or stops at once, as after a second
+// Ctrl-C, records what it left open on its nodes.
 func TestOpenAfterAStopOrAFailure(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())

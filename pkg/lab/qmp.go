@@ -19,8 +19,8 @@ type QMP struct {
 	dec  *json.Decoder
 }
 
-// dialQMP connects to a QMP socket, retrying until ctx expires because QEMU creates the
-// socket shortly after it starts.
+// dialQMP connects to a QMP socket. It retries until ctx ends, because QEMU creates the socket
+// shortly after it starts.
 func dialQMP(ctx context.Context, path string) (*QMP, error) {
 	var d net.Dialer
 	var conn net.Conn
@@ -34,8 +34,7 @@ func dialQMP(ctx context.Context, path string) (*QMP, error) {
 	if err != nil {
 		return nil, err
 	}
-	// QEMU serves one client at a time and leaves others waiting for its greeting, so ctx bounds
-	// the wait.
+	// QEMU serves one client at a time, and others wait for its greeting. ctx limits this wait.
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
 	q := &QMP{conn: conn, dec: json.NewDecoder(conn)}
 	err = q.handshake()

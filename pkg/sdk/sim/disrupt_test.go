@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// disruption is the acmedb lab with a disruption d of db-1 whose infrastructure does what h says,
-// and no scripted answers.
+// disruption returns the acmedb lab with a disruption d of db-1. Its infrastructure does what h
+// says, and no answers are scripted.
 func disruption(t *testing.T, h HandOver) Scenario {
 	t.Helper()
 	sc := lab(t)
@@ -19,7 +19,7 @@ func disruption(t *testing.T, h HandOver) Scenario {
 	return sc
 }
 
-// count is how many of the events sel selects.
+// count returns how many of the events sel matches.
 func count(t *testing.T, events []simnode.Event, sel string) int {
 	t.Helper()
 	tr := mustTrigger(t, sel)
@@ -32,8 +32,8 @@ func count(t *testing.T, events []simnode.Event, sel string) int {
 	return n
 }
 
-// interrupted is how many reboots of db-1 its infrastructure made, and executed how many the
-// engine sent.
+// interrupted returns how many reboots of db-1 came from its infrastructure, and how many from the
+// engine.
 func interrupted(events []simnode.Event) (interrupted, executed int) {
 	for _, e := range events {
 		switch {
@@ -47,7 +47,7 @@ func interrupted(events []simnode.Event) (interrupted, executed int) {
 	return interrupted, executed
 }
 
-// A disruption whose node keeps its boot, as after a live migration, holds and releases it once,
+// If the node keeps its boot, as after a live migration, the disruption holds and releases it once
 // and reboots nothing.
 func TestDisruptLiveBoot(t *testing.T) {
 	r := Simulate(t, disruption(t, HandOver{Do: HandOverKeep, For: 2 * time.Minute}))
@@ -56,8 +56,8 @@ func TestDisruptLiveBoot(t *testing.T) {
 		Order("hook drain on db-1", "run d handed over db-1", "hook uncordon on db-1"))
 }
 
-// A disruption whose infrastructure reboots the node finds it healthy in its new boot, without a
-// Reboot of the engine's.
+// If the infrastructure reboots the node, the disruption finds it healthy in its new boot. The
+// engine sends no Reboot itself.
 func TestDisruptReboots(t *testing.T) {
 	r := Simulate(t, disruption(t, HandOver{Do: HandOverReboot, For: 3 * time.Minute}))
 	r.Expect(t, RunEnds("d", engine.Succeeded), Released("db-1"), Order("run d handed over db-1", "reboot db-1", "boot db-1", "hook uncordon on db-1"))
@@ -66,7 +66,8 @@ func TestDisruptReboots(t *testing.T) {
 	}
 }
 
-// A request withdrawn before approval releases the node at once, without the wait for its health.
+// If the request is withdrawn before approval, the node is released at once, without waiting for
+// its health.
 func TestDisruptWithdrawn(t *testing.T) {
 	r := Simulate(t, disruption(t, HandOver{Do: HandOverWithdraw}))
 	r.Expect(t, RunEnds("d", engine.Succeeded).Reason("not handed over"), Released("db-1"), NotRebooted("db-1"),
@@ -76,8 +77,8 @@ func TestDisruptWithdrawn(t *testing.T) {
 	}
 }
 
-// An executor that crashes during the drain hands nothing over; its resume holds the node again
-// and hands it over once.
+// An executor that crashes during the drain has not handed over the node. Its resume holds the node
+// again and hands it over once.
 func TestDisruptCrashedBeforeHandOver(t *testing.T) {
 	sc := disruption(t, HandOver{Do: HandOverKeep, For: time.Minute})
 	sc.Runs[0].Crash = mustTrigger(t, "hook drain on db-1")
@@ -92,8 +93,8 @@ func TestDisruptCrashedBeforeHandOver(t *testing.T) {
 	}
 }
 
-// An executor that crashes after the hand-over leaves the node handed over and held; its resume
-// hands it over again, which waits for the interruption under way, and does not drain it again.
+// An executor that crashes after the hand-over leaves the node held. Its resume calls HandOver
+// again, which waits for the interruption that is already running. The node is not drained again.
 func TestDisruptResumedAtHandedOver(t *testing.T) {
 	sc := disruption(t, HandOver{Do: HandOverReboot, For: 3 * time.Minute})
 	sc.Runs[0].Crash = mustTrigger(t, "run d handed over db-1 +10s")
@@ -110,7 +111,7 @@ func TestDisruptResumedAtHandedOver(t *testing.T) {
 	}
 }
 
-// A quorum gate that denies fails the run before anything held db-1 or handed it over.
+// If the quorum gate denies, the run fails before db-1 is held or handed over.
 func TestDisruptQuorumDenies(t *testing.T) {
 	sc := disruption(t, HandOver{Do: HandOverKeep, For: time.Minute})
 	sc.Hooks = []Answer{{Hook: "quorum", Answers: []string{"DENIED LAGGING db-3 is behind"}}}
@@ -121,7 +122,7 @@ func TestDisruptQuorumDenies(t *testing.T) {
 	}
 }
 
-// A disrupt run takes one node and a handOver, which no other kind takes.
+// A disrupt run needs exactly one node and a handOver. No other kind of run accepts a handOver.
 func TestDisruptValidation(t *testing.T) {
 	for _, c := range []struct {
 		change func(r *Run)

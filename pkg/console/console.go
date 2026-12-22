@@ -1,7 +1,7 @@
-// Package console is the console on a machine's screen: a live view of the node, which chalkd
-// serves to it on its console socket, with a header of the node's identity and health, tabs for
-// its status, network, storage and logs, the tab of the image's flavor, which its status hooks
-// fill, and actions for a node that chalkctl cannot reach.
+// Package console is the console on a machine's screen, a live view of the node. It gets its data
+// from chalkd's console socket. A header shows the node's identity and health. Tabs show its
+// status, network, storage and logs, and one tab shows the output of the flavor's status hooks.
+// Actions help with a node that chalkctl cannot reach.
 package console
 
 import (
@@ -22,27 +22,28 @@ import (
 // Tab is one tab of the console.
 type Tab interface {
 	Title() string
-	// Applies tells whether the tab shows for the node's Info, such as its flavor.
+	// Applies reports whether to show the tab for a node with this Info, for example because of its
+	// flavor.
 	Applies(info *nodev1.InfoResponse) bool
 	Init(c Client) tea.Cmd
 	Update(msg tea.Msg) (Tab, tea.Cmd)
 	View(width, height int) string
 }
 
-// Capturer is a tab that takes every key while it reads text or a choice, such as a search.
+// Capturer is a tab that can take every key, for example while the user types a search.
 type Capturer interface {
 	Capturing() bool
 }
 
-// Source is what one source of data gave last: its value, when it came, and why the reads since
-// failed. A panel keeps showing Value while Err is set.
+// Source is the last result from a source of data: the value, when it was read, and the error of
+// the reads since then. Panels keep showing Value while Err is set.
 type Source[T any] struct {
 	Value T
 	At    time.Time
 	Err   error
 }
 
-// Set records the result of a read at now; a failed read keeps the value before.
+// Set records the result of a read at now. A failed read keeps the previous value.
 func (s *Source[T]) Set(v T, err error, now time.Time) {
 	if err != nil {
 		s.Err = err
@@ -51,11 +52,11 @@ func (s *Source[T]) Set(v T, err error, now time.Time) {
 	s.Value, s.At, s.Err = v, now, nil
 }
 
-// Describe is err, of a call to chalkd, as the console shows it: as client.Describe words it.
+// Describe rewords an error of a call to chalkd for the screen, like client.Describe.
 func Describe(err error) error { return client.Describe(err, client.Hints{}) }
 
-// Problem says why the source fails and since when its data is old, on one line; empty while it
-// does not.
+// Problem says on one line why the source fails and how old its data is. It is empty if the source
+// works.
 func (s Source[T]) Problem(what string) string {
 	switch {
 	case s.Err == nil:
@@ -66,49 +67,51 @@ func (s Source[T]) Problem(what string) string {
 	return OneLine(fmt.Sprintf("%s: %v; shown as of %s", what, Describe(s.Err), s.At.Local().Format(time.TimeOnly)))
 }
 
-// NodeMsg is what the console read of the node, which every tab gets after each read.
+// NodeMsg is the result of one read of the node. Every tab gets it after each read.
 type NodeMsg struct {
 	Info   Source[*nodev1.InfoResponse]
 	Status Source[*nodev1.StatusResponse]
 	Disks  Source[*nodev1.DisksResponse]
 }
 
-// Normal reports whether the node is installed and runs its own image: neither maintenance mode
-// nor the installer.
+// Normal reports whether the node is installed and runs its own image. It is false in maintenance
+// mode and on the installer.
 func (n NodeMsg) Normal() bool {
 	i := n.Info.Value
 	return i.GetMode() == nodev1.Mode_MODE_NORMAL && !i.GetInstaller()
 }
 
-// TickMsg comes to every tab each interval, and to a tab as it comes on screen. A tab that reads
-// data of its own, such as diagnostics, reads it on ticks while Shown, and stops reading while
-// Idle: no key was pressed for a while, so nobody may be watching.
+// TickMsg is sent to every tab at each interval, and to a tab when it is opened. A tab with data of
+// its own, such as diagnostics, reads it on ticks while Shown is set. It stops while Idle is set,
+// because no key was pressed for a while and nobody may be watching.
 type TickMsg struct {
 	Shown bool
 	Idle  bool
 	Now   time.Time
 }
 
-// Options set up a Model. Zero fields mean the node's own.
+// Options configure a Model. Zero fields use the node's real sources.
 type Options struct {
-	// Actions says whether the image allows the console's actions.
+	// Actions reports whether the image allows the console's actions.
 	Actions bool
-	// Interval is the time between two reads of the node; 2 seconds by default.
+	// Interval is the time between two reads of the node. The default is 2 seconds.
 	Interval time.Duration
-	// Now is the clock and Uptime how long the machine has run. Tests fix them.
+	// Now is the clock, and Uptime returns how long the machine has been running. Tests use fixed
+	// values.
 	Now    func() time.Time
 	Uptime func() (time.Duration, error)
-	// Journal follows the journal of the boot, or of unit, itself, while chalkd does not answer.
+	// Journal follows the journal of the current boot, or only that of unit, without chalkd. It is
+	// used while chalkd does not answer.
 	Journal func(ctx context.Context, unit string, line func(string)) error
-	// Units lists the active units, which the logs' filter offers.
+	// Units lists the active units for the filter of the logs.
 	Units func(ctx context.Context) ([]string, error)
-	// DNSServers lists the DNS servers the node asks.
+	// DNSServers lists the DNS servers that the node uses.
 	DNSServers func() ([]string, error)
-	// Asks are systemd's password requests, which the console answers.
+	// Asks reads systemd's password requests, which the console answers.
 	Asks askpassword.Agent
 }
 
-// withDefaults fills the zero fields with the node's own.
+// withDefaults sets the zero fields to the node's real sources.
 func (o Options) withDefaults() Options {
 	o.Interval = cmp.Or(o.Interval, 2*time.Second)
 	if o.Now == nil {
@@ -129,19 +132,20 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// readTimeout bounds one read of the node.
+// readTimeout limits one read of the node.
 const readTimeout = 10 * time.Second
 
-// idleAfter is how long the console waits for a key before it counts as idle; idleInterval is
-// then the time between two reads of the node.
+// The console counts as idle after idleAfter without a key. It then reads the node only every
+// idleInterval.
 const (
 	idleAfter    = 5 * time.Minute
 	idleInterval = 30 * time.Second
 )
 
-// The addresses the header shows in maintenance mode and on the installer are read every
-// addressesEvery, as each read runs a diagnostic, a transient unit; once they stayed the same for
-// addressesSettle, or while the console is idle, every idleInterval.
+// In maintenance mode and on the installer, the header shows the node's addresses. Each read of
+// them runs a diagnostic in a transient unit, so they are only read every addressesEvery. Once they
+// have not changed for addressesSettle, or while the console is idle, they are read every
+// idleInterval.
 const (
 	addressesEvery  = 5 * time.Second
 	addressesSettle = time.Minute
@@ -152,19 +156,18 @@ type Model struct {
 	c             Client
 	o             Options
 	width, height int
-	// tabs are the console's tabs; shown indexes those that apply, and active is the shown tab on
-	// screen.
+	// tabs are all tabs. shown has the indexes of those that apply, and active is the position in
+	// shown of the open tab.
 	tabs   []Tab
 	shown  []int
 	active int
 	node   NodeMsg
-	// addresses are the node's addresses beyond link-local, which the header shows in
-	// maintenance mode and on the installer; read when they were last read, and changed when
-	// they last changed.
+	// addresses are the node's addresses that are not link-local, for the header in maintenance
+	// mode and on the installer. The times say when they were last read and when they last changed.
 	addresses        Source[[]string]
 	addressesRead    time.Time
 	addressesChanged time.Time
-	// ctx ends with Close, and with it the watch of the password requests.
+	// ctx ends with Close, which also ends the watch of the password requests.
 	ctx         context.Context
 	cancel      context.CancelFunc
 	asks        []askpassword.Request // the password requests as last read, oldest first
@@ -175,19 +178,19 @@ type Model struct {
 	asksChanged <-chan struct{}       // signals a change of the requests' directory; nil without a watch
 	askNote     string                // why the last answer did not reach its request
 	reading     bool
-	// lastKey is when the last key came; idle is set once none came for idleAfter. tickGen numbers
-	// the chain of ticks, which a key that ends the idle time starts anew.
+	// lastKey is the time of the last key. idle is set after idleAfter without one. tickGen numbers
+	// the chain of ticks. A key that ends the idle time starts a new chain.
 	lastKey time.Time
 	idle    bool
 	tickGen int
 	menu    *menu
 	// running is set while an action runs.
 	running bool
-	// note is the result or error of the last action, or why the actions are off.
+	// note is the result or error of the last action, or says why the actions are off.
 	note string
 }
 
-// New returns the console of the node c reaches.
+// New returns a console for the node that c talks to.
 func New(c Client, o Options) *Model {
 	o = o.withDefaults()
 	tabs := []Tab{newOverview(), newNetwork(o), newStorage(), newLogs(o), newFlavor()}
@@ -197,13 +200,13 @@ func New(c Client, o Options) *Model {
 	return m
 }
 
-// Close stops the console's watch of the password requests.
+// Close ends the console's watch of the password requests.
 func (m *Model) Close() { m.cancel() }
 
 func (m *Model) Init() tea.Cmd {
 	m.lastKey = m.o.Now()
-	// Without a watch, such as before systemd made the requests' directory, the ticks read the
-	// requests and try to watch them again.
+	// There may be no watch yet, because systemd has not created the directory for the requests.
+	// The ticks then read the requests and try to watch them again.
 	cmds := []tea.Cmd{m.read(), m.tick(), m.readAsks(), m.watchAsks()}
 	for _, t := range m.tabs {
 		cmds = append(cmds, t.Init(m.c))
@@ -211,7 +214,7 @@ func (m *Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// tickMsg starts each read of the node; gen is the chain of ticks it belongs to.
+// tickMsg starts a read of the node. gen is the chain of ticks it belongs to.
 type tickMsg struct{ gen int }
 
 func (m *Model) tick() tea.Cmd {
@@ -222,7 +225,7 @@ func (m *Model) tick() tea.Cmd {
 	return tea.Tick(interval, func(time.Time) tea.Msg { return tickMsg{gen: gen} })
 }
 
-// readMsg is what one read of the node gave.
+// readMsg is the result of one read of the node.
 type readMsg struct {
 	info          *nodev1.InfoResponse
 	infoErr       error
@@ -245,8 +248,8 @@ func (m *Model) addressesInterval(now time.Time) time.Duration {
 	return addressesEvery
 }
 
-// read reads Info and Disks, Status in normal mode, and the addresses in maintenance mode and on
-// the installer, unless a read runs.
+// read reads Info and Disks, in normal mode also Status, and in maintenance mode and on the
+// installer also the addresses. It does nothing if a read is already running.
 func (m *Model) read() tea.Cmd {
 	if m.reading {
 		return nil
@@ -343,7 +346,7 @@ func (m *Model) broadcast(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// ticks passes a TickMsg to every tab, Shown to the one on screen.
+// ticks sends a TickMsg to every tab. Shown is set for the open tab.
 func (m *Model) ticks() tea.Cmd {
 	now := m.o.Now()
 	cmds := make([]tea.Cmd, len(m.tabs))
@@ -353,10 +356,11 @@ func (m *Model) ticks() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// current is the index in tabs of the tab on screen.
+// current returns the index in tabs of the open tab.
 func (m *Model) current() int { return m.shown[m.active] }
 
-// applying lists the tabs that apply to the node's Info; until Info comes, the built-in ones.
+// applying lists the tabs that apply to the node's Info. Before Info is known, these are the
+// built-in ones.
 func (m *Model) applying() []int {
 	var shown []int
 	for i, t := range m.tabs {
@@ -367,14 +371,14 @@ func (m *Model) applying() []int {
 	return shown
 }
 
-// reshow updates the shown tabs and keeps the one on screen where it still applies.
+// reshow updates the shown tabs and keeps the open one if it still applies.
 func (m *Model) reshow() {
 	current := m.current()
 	m.shown = m.applying()
 	m.active = max(0, slices.Index(m.shown, current))
 }
 
-// show puts the n-th shown tab on screen and tells it so.
+// show opens the n-th shown tab and tells it.
 func (m *Model) show(n int) tea.Cmd {
 	if n < 0 || n >= len(m.shown) || n == m.active {
 		return nil
@@ -386,10 +390,10 @@ func (m *Model) show(n int) tea.Cmd {
 	return cmd
 }
 
-// key handles a key, a tea.KeyPressMsg, or a paste, a tea.PasteMsg: it ends the idle time, then a
-// password request on screen takes it, the actions menu while open, a capturing tab while it
-// captures, then the console's own keys, and the tab on screen the rest. Only a password request
-// and a capturing tab take a paste.
+// key handles a key (tea.KeyPressMsg) or a paste (tea.PasteMsg) and ends the idle time. The first
+// of these that applies gets it: a password request on screen, the open actions menu, a capturing
+// tab, the console's own keys, the open tab. Only a password request and a capturing tab accept a
+// paste.
 func (m *Model) key(msg tea.Msg) tea.Cmd {
 	m.lastKey = m.o.Now()
 	var resume tea.Cmd
@@ -437,7 +441,7 @@ func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// View is the screen on the alternate screen, without a cursor.
+// View renders the console on the alternate screen, without a cursor.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.screen())
 	v.AltScreen = true
@@ -469,7 +473,7 @@ func (m *Model) screen() string {
 	return strings.Join(slices.Concat(top, []string{block(body, m.width, height)}, bottom), "\n")
 }
 
-// tabsLine names the shown tabs by their numbers, the one on screen reversed.
+// tabsLine lists the shown tabs with their numbers. The open one is reversed.
 func (m *Model) tabsLine() string {
 	titles := make([]string, len(m.shown))
 	for n, i := range m.shown {
@@ -482,7 +486,7 @@ func (m *Model) tabsLine() string {
 	return fit(strings.Join(titles, " "), m.width)
 }
 
-// keysLine names the console's keys.
+// keysLine lists the console's keys.
 func (m *Model) keysLine() string {
 	actions := "a actions"
 	if !m.o.Actions {

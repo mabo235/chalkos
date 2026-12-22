@@ -34,8 +34,8 @@ func certificateNames(list []*nodev1.CertificateStatus) []string {
 	return names
 }
 
-// The node's certificates show without a problem until a renewal fails, which shows with the
-// certificate it renews.
+// The node's certificates show no problem until a renewal fails. The failure then shows on the
+// certificate being renewed.
 func TestStatusCertificatesShowAFailingRenewal(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -50,7 +50,6 @@ func TestStatusCertificatesShowAFailingRenewal(t *testing.T) {
 		}
 	}
 
-	// A failing renewal shows with the certificate it renews.
 	s.Renewal = NewNodeRenewal(s.Certificate, func(context.Context, []byte) (string, error) {
 		return "", errors.New("connection refused")
 	})
@@ -75,9 +74,9 @@ func TestStatusCertificatesOfAPlainNode(t *testing.T) {
 	}
 }
 
-// A node whose image has no issuer renews its node certificate only when told to, so once it is
-// due, or expired, the status says so and names the command with the node's name; with the
-// renewal running as in normal mode or without it.
+// A node whose image has no issuer renews its node certificate only when told to. Once the
+// certificate is due or expired, the status says so and shows the command with the node's name.
+// This must hold with and without the renewal loop of normal mode.
 func TestStatusNamesTheNodeToRenew(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
@@ -129,7 +128,7 @@ func TestStatusTime(t *testing.T) {
 
 func TestStatusNamesTheClusterCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
-	// Issued so long ago that it expires within the year; the node trusts it besides its own.
+	// This CA is old enough to expire within the year. The node trusts it in addition to its own.
 	clusterCA, err := pki.NewClusterCA("lab", time.Now().Add(-pki.CAValidity+100*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +148,8 @@ func TestStatusNamesTheClusterCA(t *testing.T) {
 	}
 }
 
-// chronyc fails on every status while chronyd is down; its standard error shows once, in the
-// status, and not in chalkd's log on each call.
+// chronyc fails on every status while chronyd is down. Its standard error is shown once in the
+// status and is not logged on each call.
 func TestStatusTimeWhileChronydIsDown(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	r.Rules = append(r.Rules, tooltest.Rule{Prefix: "chronyc -n -c tracking", Err: &tool.Error{Command: "chronyc -n -c tracking", Code: 1, Stderr: "506 Cannot talk to daemon\n"}})

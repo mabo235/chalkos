@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// edgeCluster is a second Cluster, edge, beside the test cluster lab, whose node gw no test
-// reaches.
+// edgeCluster is a second Cluster, edge, for use next to the test cluster lab. No test reaches its
+// node gw.
 const edgeCluster = `---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
@@ -36,15 +36,20 @@ spec:
     gw: {address: 10.0.0.1}
 `
 
-// TestContextWorkflow runs the command lines of a person who works on two clusters of one
-// repository with contexts, in an empty $XDG_CONFIG_HOME and under umask 0, against an in-process
-// chalkd: client new for each cluster, context list and use, status with and without -c, a
-// reissue after the client expired, a handed-over client file imported with context set, and
-// context delete. It checks config.yaml and the mode of every file on disk.
+// TestContextWorkflow runs the commands of a person who works on two clusters of one repository
+// with contexts. It starts with an empty $XDG_CONFIG_HOME and umask 0, and uses an in-process
+// chalkd. At the end it checks config.yaml and the mode of every file on disk. The steps are:
+//
+//   - client new for each cluster
+//   - context list and use
+//   - status with and without -c
+//   - a reissue after the client expired
+//   - context set with a client file from someone else
+//   - context delete
 func TestContextWorkflow(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
-	// Secrets of two days ago issue a client that expired.
+	// The secrets are two days old, so they issue a client that has already expired.
 	ta := newTestAppAt(t, time.Now().Add(-48*time.Hour))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg"))
 	ta.configDir = contexts.Dir()
@@ -68,7 +73,7 @@ func TestContextWorkflow(t *testing.T) {
 	}
 	clients := filepath.Join(ta.configDir, "clients")
 
-	// One client per cluster; the first context is the current one.
+	// Create one client per cluster. The first context becomes the current one.
 	out, err := run("client", "new", "-c", "lab", "--name", "alice", "--role", "operator")
 	if err != nil || !strings.HasPrefix(out, "context lab: client alice with the operator role, expires on ") || !strings.HasSuffix(out, "; lab is the current context\n") {
 		t.Fatalf("client new -c lab = %q, %v", out, err)
@@ -85,7 +90,8 @@ func TestContextWorkflow(t *testing.T) {
 		t.Errorf("status in the context lab: %v", err)
 	}
 
-	// From the context edge, -c lab takes lab's client, the one context of these files and lab.
+	// With edge as the current context, -c lab uses lab's client. That context is the only one with
+	// these files and the cluster lab.
 	if out, err := run("context", "use", "edge"); err != nil || out != "current context: edge (cluster edge of "+ta.fleetFile+")\n" {
 		t.Errorf("context use edge = %q, %v", out, err)
 	}
@@ -99,7 +105,8 @@ func TestContextWorkflow(t *testing.T) {
 		t.Errorf("context show lab --ca = %q, want lab's cluster CAs", out)
 	}
 
-	// An expired client names the command that reissues it, which keeps its name and role.
+	// The error for an expired client gives the command that reissues it. The new client keeps the
+	// name and role.
 	expired := ta.writeConfig(t, "alice", pki.RoleOperator, time.Hour, time.Now().Add(-2*time.Hour))
 	data, _ = os.ReadFile(expired)
 	writeFile(t, filepath.Join(clients, "lab.json"), string(data))
@@ -120,8 +127,8 @@ func TestContextWorkflow(t *testing.T) {
 		t.Errorf("client new into a context of another cluster: %v", err)
 	}
 
-	// A client file handed over, imported into a context of the same files and cluster: two
-	// contexts then hold clients of lab.
+	// Import a client file from someone else into a context with the same files and cluster. Two
+	// contexts then have clients of lab.
 	bob := filepath.Join(t.TempDir(), "bob.json")
 	if out, err := run("client", "new", "-c", "lab", "--name", "bob", "--role", "reader", "--out", bob); err != nil || !strings.HasPrefix(out, "wrote "+bob+" for bob with the reader role") {
 		t.Fatalf("client new --out = %q, %v", out, err)
@@ -139,7 +146,7 @@ func TestContextWorkflow(t *testing.T) {
 		t.Errorf("context delete bob-lab = %q, %v", out, err)
 	}
 
-	// A certificate directory for skopeo, outside the contexts.
+	// Write a certificate directory for skopeo, which is not part of any context.
 	certs := filepath.Join(ta.dir, "registry-certs")
 	if out, err := run("client", "new", "-c", "lab", "--name", "push", "--role", "admin", "--ttl", "8h", "--certs-dir", certs); err != nil || !strings.HasPrefix(out, "wrote "+filepath.Join(certs, "client.cert")+", client.key and ca.crt for push with the admin role, cluster lab; the certificate expires on ") {
 		t.Errorf("client new --certs-dir = %q, %v", out, err)
@@ -197,9 +204,8 @@ contexts:
 	}
 }
 
-// A context's client in the last third of its lifetime draws a warning naming the reissue.
-// A config file others may write draws a warning from chalkctl as New builds it, before its
-// streams are bound, and the command runs.
+// chalkctl warns when others can write the config file, and the command still runs. The warning
+// must also work with New, which reads the contexts before the command's streams are set.
 func TestNewWarnsOfAWritableConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -248,8 +254,8 @@ func TestContextClientExpiresSoon(t *testing.T) {
 	}
 }
 
-// A CA rotation's finish names the contexts of the cluster whose client the new cluster CA did
-// not issue, with the command that reissues each.
+// After a CA rotation finishes, chalkctl lists the contexts of the cluster whose client the new
+// cluster CA did not issue, with the command that reissues each client.
 func TestContextReissues(t *testing.T) {
 	ta := newTestApp(t)
 	alice := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour, time.Now())

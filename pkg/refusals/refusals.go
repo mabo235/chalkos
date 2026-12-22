@@ -1,12 +1,14 @@
-// Package refusals is the format in which an output's renderer or a validator says what it
-// refuses of a node's documents. The program prints one JSON object on standard output,
+// Package refusals defines how an output's renderer or a validator reports what it refuses in a
+// node's documents. The program prints one JSON object on standard output:
 //
 //	{"refusals": [{"kind": "BGPPeer", "name": "fabric", "path": "spec.interfaces", "message": "..."}]}
 //
-// naming each field by its document's kind and name and its path as written; chalkd reports each
-// as "<Kind>/<name>: <path>: <message>". Standard error goes to the node's journal alone, since
-// it can echo the documents. A refusal cannot carry a secret's value: the program reads the
-// documents without the Secrets and other secret values hashed.
+// Each refusal identifies a field by the kind and name of its document and its path. chalkd reports
+// it as "<Kind>/<name>: <path>: <message>". Standard error goes only to the node's journal, because
+// it may contain the documents.
+//
+// A refusal cannot contain a secret's value. The program reads the documents without the Secrets,
+// and other secret values are hashed.
 package refusals
 
 import (
@@ -22,7 +24,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/constants"
 )
 
-// A Refusal is a document's field that a program refuses, and why.
+// A Refusal says which field of a document a program refuses, and why.
 type Refusal struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
@@ -30,9 +32,9 @@ type Refusal struct {
 	Message string `json:"message"`
 }
 
-// String is the refusal as chalkd reports it: "<Kind>/<name>: <path>: <message>", without the
-// path for a refusal of a whole document, and as the message alone for one of no document, such
-// as a kind's rule, whose message names what it is about.
+// String returns the refusal as chalkd reports it: "<Kind>/<name>: <path>: <message>". The path is
+// left out if the whole document is refused. A refusal without a document, such as that of a kind's
+// rule, is only the message, which then says what it is about.
 func (r Refusal) String() string {
 	if where := r.Where(); where != "" {
 		return where + ": " + r.Message
@@ -40,8 +42,8 @@ func (r Refusal) String() string {
 	return r.Message
 }
 
-// Where is what String puts before the message: "<Kind>/<name>: <path>", "<Kind>/<name>" for a
-// whole document, and nothing for no document.
+// Where returns the part of String before the message: "<Kind>/<name>: <path>", or "<Kind>/<name>"
+// for a whole document. It is empty without a document.
 func (r Refusal) Where() string {
 	switch {
 	case r.Name == "":
@@ -52,22 +54,21 @@ func (r Refusal) Where() string {
 	return r.Kind + "/" + r.Name + ": " + r.Path
 }
 
-// An Error is a refusal as a Go error. Code around a check passes it on unchanged, so every
-// program that shares the check refuses alike and chalkd reports the refusal once.
+// An Error is a refusal as a Go error. Code around a check must pass it on unchanged. All programs
+// that share the check then report the same refusal, and chalkd shows it once.
 type Error struct{ Refusal }
 
 func (e *Error) Error() string { return e.String() }
 
-// Errorf is the Error of the field at path, such as spec.interfaces or spec.terms[0].match, of
-// the document kind/name, with the message format gives. The message says what is wrong and how
-// to fix it.
+// Errorf returns an Error for the field at path in the document kind/name. path looks like
+// spec.interfaces or spec.terms[0].match. The message should say what is wrong and how to fix it.
 func Errorf(kind, name, path, format string, args ...any) error {
 	return &Error{Refusal{Kind: kind, Name: name, Path: path, Message: fmt.Sprintf(format, args...)}}
 }
 
-// Split returns the refusals of the Errors in err's tree, each once, in errors.As order, and the
-// errors that hold no Error. Text a %w wraps around an Error is dropped, since the Error names its
-// document and field already.
+// Split walks err's tree and returns the refusals of all Errors, each once and in errors.As order,
+// and the errors that contain no Error. Text that a %w adds around an Error is dropped, because the
+// Error already includes its document and field.
 func Split(err error) ([]Refusal, []error) {
 	var rs []Refusal
 	var others []error
@@ -97,31 +98,31 @@ func Split(err error) ([]Refusal, []error) {
 	return rs, others
 }
 
-// holdsError reports whether err's tree holds an Error.
+// holdsError reports whether err's tree contains an Error.
 func holdsError(err error) bool {
 	_, ok := errors.AsType[*Error](err)
 	return ok
 }
 
-// DocumentName is a document's name, as every kind's schema holds metadata.name to it.
+// DocumentName matches a valid document name. The schema of every kind applies it to metadata.name.
 var DocumentName = constants.DocumentName
 
 var (
-	// kind is a kind's name, as a kind's schema declares it.
+	// kind matches the name of a kind, as a schema declares it.
 	kind = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
-	// path is a field's path: names, dots and list indices, without spaces or colons, so that the
-	// reported line reads unambiguously.
+	// path matches the path of a field: names, dots and list indices. It allows no spaces or
+	// colons, so that the reported line is unambiguous.
 	path = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+|\[[0-9]+\])*$`)
 )
 
-// Unprintable reports whether c would break the reported line, act on the operator's terminal or
-// reorder the text around it: a C0 or C1 control character, a line break and CSI among them, DEL,
-// and a bidirectional control such as U+202E.
+// Unprintable reports whether c could break the reported line, control the operator's terminal or
+// reorder the text around it. These are the C0 and C1 control characters, including line breaks and
+// CSI, DEL, and bidirectional controls such as U+202E.
 func Unprintable(c rune) bool {
 	return unicode.IsControl(c) || unicode.Is(unicode.Bidi_Control, c)
 }
 
-// Printable is s with each rune Unprintable reports replaced by a space.
+// Printable returns s with every Unprintable rune replaced by a space.
 func Printable(s string) string {
 	return strings.Map(func(c rune) rune {
 		if Unprintable(c) {
@@ -131,8 +132,9 @@ func Printable(s string) string {
 	}, s)
 }
 
-// Check refuses a refusal outside the format: a kind, a document name or a path that is none,
-// and a message that is empty, longer than MaxMessage bytes or holds a rune Unprintable reports.
+// Check returns an error if the refusal does not fit the format. The kind, the document name and
+// the path must be valid. The message must not be empty, longer than MaxMessage bytes or contain an
+// Unprintable rune.
 func (r Refusal) Check() error {
 	switch {
 	case !kind.MatchString(r.Kind):
@@ -151,22 +153,22 @@ func (r Refusal) Check() error {
 	return nil
 }
 
-// Report is what a program prints: its refusals, none for a config it accepts.
+// Report is what a program prints. It has no refusals if the program accepts the config.
 type Report struct {
 	Refusals []Refusal `json:"refusals"`
 }
 
-// MaxReport bounds what one program may print, and MaxMessage what one refusal says. A delivery's
-// refusal holds the refusals of every output, so these bound each output's share of it, not its
-// whole length.
+// MaxReport limits the output of one program, and MaxMessage the message of one refusal, both in
+// bytes. The refusal of a delivery combines the refusals of all outputs, so its total length is not
+// limited by these.
 const (
 	MaxReport  = 64 << 10
 	MaxMessage = 1 << 10
 )
 
-// Parse reads what a program printed: nothing, or one Report in the exact format and nothing
-// after it. It returns the refusals each once, in the order printed; an error quotes no more than
-// the kind, name or path Check refuses. A report past MaxReport bytes is refused.
+// Parse reads the output of a program: either nothing or exactly one Report, at most MaxReport
+// bytes long. It returns each refusal once, in the printed order. An error quotes at most the
+// invalid kind, name or path.
 func Parse(data []byte) ([]Refusal, error) {
 	if len(data) > MaxReport {
 		return nil, fmt.Errorf("it holds more than %d bytes", MaxReport)
@@ -203,8 +205,8 @@ func Parse(data []byte) ([]Refusal, error) {
 	return out, nil
 }
 
-// parseRefusal reads a refusal of a report: an object of the four string fields, each spelled as
-// Refusal's tags spell it.
+// parseRefusal reads one refusal of a report. It must be an object with exactly the four string
+// fields, spelled as in Refusal's tags.
 func parseRefusal(raw json.RawMessage) (Refusal, error) {
 	var r Refusal
 	f, ok := fields(raw, "kind", "name", "path", "message")
@@ -222,8 +224,9 @@ func parseRefusal(raw json.RawMessage) (Refusal, error) {
 	return r, nil
 }
 
-// fields is the JSON object raw by its keys, when it holds exactly the keys given, compared by
-// case, unlike encoding/json's decoding into a struct; a key given twice is refused as well.
+// fields returns the values of the JSON object raw by key. It returns false unless the object has
+// exactly the given keys, each once. The comparison is case-sensitive, unlike when encoding/json
+// decodes into a struct.
 func fields(raw json.RawMessage, keys ...string) (map[string]json.RawMessage, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
@@ -248,7 +251,7 @@ func fields(raw json.RawMessage, keys ...string) (map[string]json.RawMessage, bo
 	return out, len(out) == len(keys)
 }
 
-// Encode is the report of rs as a program prints it, on one line.
+// Encode returns the report of rs as a program prints it, on one line.
 func Encode(rs []Refusal) ([]byte, error) {
 	if rs == nil {
 		rs = []Refusal{}
@@ -260,8 +263,9 @@ func Encode(rs []Refusal) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// Message is how chalkd refuses a config with rs, which several programs may have reported:
-// "the config is refused: " and each refusal once, as String gives it, joined by "; ".
+// Message returns chalkd's message for a config refused with rs, which may come from several
+// programs. It is "the config is refused: " followed by the String of each refusal, each once and
+// joined by "; ".
 func Message(rs []Refusal) string {
 	var lines []string
 	for _, r := range rs {

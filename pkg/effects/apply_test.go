@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Apply reloads what runs, restarts in the units' order, and restarts a failed unit after
+// Apply reloads the running units, restarts units in their order, and restarts a failed unit after
 // resetting it.
 func TestApply(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{
@@ -43,7 +43,8 @@ func TestApply(t *testing.T) {
 	}
 }
 
-// A restart that fails says what is left to do by hand, and why from the unit's hint.
+// If a restart fails, the error says what is left to do by hand, and gives the reason from the
+// unit's hint.
 func TestApplyFails(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl try-restart", Err: errors.New("exit status 1")}}}
 	a := ActionsOf(map[string]Definition{
@@ -57,8 +58,8 @@ func TestApplyFails(t *testing.T) {
 	}
 }
 
-// ByHand quotes the arguments of a command to run that white space, quotes or an empty argument
-// would change, so the operator runs the command's own arguments.
+// ByHand quotes arguments that are empty or that a shell would change, so that the operator can
+// copy the command.
 func TestByHandQuotesArguments(t *testing.T) {
 	a := Actions{Run: [][]string{{"/bin/task", "--label", "blue green", "", "it's"}}}
 	want := `; the delivery is applied, so run /bin/task --label 'blue green' '' 'it'\''s' by hand once that is fixed, or deliver it again`

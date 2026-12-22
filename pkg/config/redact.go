@@ -14,17 +14,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Redacted are config documents with every secret value hidden. Only Redact and the readers of
-// documents Redact wrote produce it, so a program that takes Redacted never sees a secret value.
-// No document is redacted twice: Redact takes documents with their values, which Redacted does not
-// convert to. The zero value holds no documents.
+// Redacted holds config documents with every secret value hidden. Only Redact, and the functions
+// that read documents Redact wrote, can create one. Code that takes a Redacted therefore never sees
+// a secret value. It cannot be redacted twice, because Redact takes plain documents and a Redacted
+// does not convert to them. The zero value contains no documents.
 type Redacted struct {
 	docs Documents
 }
 
-// Redact returns docs with secret values hidden: a Secret's spec.data values by hideValue, and
-// the data and stringData of embedded v1 Secret objects by their SHA-256. It needs no schemas, so
-// it hides the same values for any image.
+// Redact returns docs with the secret values hidden. A Secret's spec.data values are hidden by
+// hideValue. The data and stringData values of embedded v1 Secret objects are replaced by their
+// SHA-256. Redact needs no schemas, so it hides the same values for any image.
 func Redact(docs []Document) Redacted {
 	out := make(Documents, len(docs))
 	for i, d := range docs {
@@ -34,8 +34,8 @@ func Redact(docs []Document) Redacted {
 	return Redacted{docs: out}
 }
 
-// RedactedObjects wraps objects that Redact wrote earlier. It trusts its caller that they were
-// redacted when written.
+// RedactedObjects wraps objects that Redact wrote earlier. The caller must make sure that they were
+// redacted.
 func RedactedObjects(objects []map[string]any) Redacted {
 	docs := make(Documents, len(objects))
 	for i, obj := range objects {
@@ -45,7 +45,7 @@ func RedactedObjects(objects []map[string]any) Redacted {
 }
 
 // ParseRedacted reads a stream of documents that Redact wrote earlier, such as a node's served
-// config. It trusts its caller that they were redacted when written.
+// config. The caller must make sure that they were redacted.
 func ParseRedacted(r io.Reader) (Redacted, error) {
 	docs, err := Parse(r)
 	if err != nil {
@@ -54,16 +54,16 @@ func ParseRedacted(r io.Reader) (Redacted, error) {
 	return Redacted{docs: docs}, nil
 }
 
-// Documents are the redacted documents, in their order. The slice is the caller's; the objects
-// are shared.
+// Documents returns the redacted documents in order. The caller owns the slice, but the objects in
+// it are shared.
 func (r Redacted) Documents() Documents {
 	return slices.Clone(r.docs)
 }
 
-// Len is the number of documents.
+// Len returns the number of documents.
 func (r Redacted) Len() int { return len(r.docs) }
 
-// Objects are the documents' objects, in their order.
+// Objects returns the documents' objects in order.
 func (r Redacted) Objects() []map[string]any {
 	out := make([]map[string]any, len(r.docs))
 	for i, d := range r.docs {
@@ -72,10 +72,10 @@ func (r Redacted) Objects() []map[string]any {
 	return out
 }
 
-// Defaulted is r with the schemas' defaults filled in, so documents another image delivered mean
-// what this image's defaults make of them. A document of a kind schemas does not accept is left
-// out, as no rule of this image reads it. The defaults are the schemas' own, so the documents stay
-// redacted.
+// Defaulted returns r with the schemas' defaults filled in. It gives documents that were delivered
+// to another image the meaning they have with this image's defaults. Documents of a kind that
+// schemas does not accept are left out, because no rule of this image reads them. The documents
+// stay redacted, because the defaults come only from the schemas.
 func (r Redacted) Defaulted(schemas *schema.Schemas) Redacted {
 	var out Documents
 	for _, d := range r.docs {
@@ -89,8 +89,9 @@ func (r Redacted) Defaulted(schemas *schema.Schemas) Redacted {
 	return Redacted{docs: out}
 }
 
-// TranslateRedacted is Translate of redacted documents. Secret reference checks need the keys
-// alone and a hidden value keeps its JSON type, so redacted documents pass as the originals would.
+// TranslateRedacted is Translate for redacted documents. They pass the same checks as the
+// originals, because secret reference checks only need the keys, and a hidden value keeps its JSON
+// type.
 func TranslateRedacted(name string, docs Redacted, schemas *schema.Schemas, t Target) (Redacted, identity.Identity, error) {
 	set, id, err := Translate(name, docs.docs, schemas, t)
 	if err != nil {
@@ -99,9 +100,9 @@ func TranslateRedacted(name string, docs Redacted, schemas *schema.Schemas, t Ta
 	return Redacted{docs: set.Documents()}, id, nil
 }
 
-// CheckRedacted checks docs as Translate does for the image t describes, short of what a whole
-// node needs (a SystemDisk and the translation), and returns them with their defaults. Image tests
-// use it.
+// CheckRedacted checks docs like Translate for the image t describes, and returns them with their
+// defaults. It leaves out what only a whole node needs: a SystemDisk and the translation. Image
+// tests use it.
 func CheckRedacted(docs Redacted, schemas *schema.Schemas, t Target) (Redacted, error) {
 	if err := t.refuseUnsupported(docs.docs); err != nil {
 		return Redacted{}, err
@@ -113,7 +114,7 @@ func CheckRedacted(docs Redacted, schemas *schema.Schemas, t Target) (Redacted, 
 	return Redacted{docs: set.Documents()}, nil
 }
 
-// hidden is the document's object with its secret values hidden.
+// hidden returns the document's object with its secret values hidden.
 func (d Document) hidden() map[string]any {
 	if d.IsSecret() {
 		return hideSecret(d.Object)
@@ -124,8 +125,8 @@ func (d Document) hidden() map[string]any {
 	return d.Object
 }
 
-// hideSecret returns a Secret's object with the values of spec.data hidden by hideValue, and
-// spec.data or spec hidden whole where it is no object.
+// hideSecret returns a Secret's object with the values of spec.data hidden by hideValue. If
+// spec.data or spec is not an object, it is hidden as a whole.
 func hideSecret(obj map[string]any) map[string]any {
 	out := maps.Clone(obj)
 	spec, ok := obj["spec"].(map[string]any)
@@ -143,12 +144,12 @@ func hideSecret(obj map[string]any) map[string]any {
 	return out
 }
 
-// secretFields are the fields of an embedded Secret object that hold its values.
+// secretFields are the fields of an embedded Secret object that contain its values.
 var secretFields = []string{"data", "stringData"}
 
 // hideEmbedded returns v with the values of each embedded Secret object hashed, and whether it hid
-// any. Parts without a Secret object are shared. Values of any type are hashed, so any change
-// changes the document's hash.
+// any. Parts without a Secret object are shared with v. Values of any type are hashed, so any
+// change of one changes the document's hash.
 func hideEmbedded(v any) (any, bool) {
 	switch v := v.(type) {
 	case map[string]any:
@@ -194,16 +195,17 @@ func hideEmbedded(v any) (any, bool) {
 	return v, false
 }
 
-// embeddedSecret tells whether obj is a core v1 Secret. Kubernetes parses both v1 and /v1 as the
-// core group; the kind matches in any casing, as a refused Secret is still not to be shown.
+// embeddedSecret reports whether obj is a core v1 Secret. Kubernetes parses both v1 and /v1 as the
+// core group. The kind matches in any casing: such a Secret is refused, but its values must still
+// not be shown.
 func embeddedSecret(obj map[string]any) bool {
 	apiVersion, _ := obj["apiVersion"].(string)
 	kind, _ := obj["kind"].(string)
 	return strings.TrimPrefix(apiVersion, "/") == "v1" && strings.EqualFold(kind, "Secret")
 }
 
-// SecretField tells whether the field of d at path, keys and list indexes in decimal, holds values
-// Redact replaces, or is one.
+// SecretField reports whether the field of d at path contains values that Redact replaces, or is
+// such a value. The path consists of keys and decimal list indexes.
 func SecretField(d Document, path []string) bool {
 	if d.IsSecret() {
 		return len(path) >= 2 && path[0] == "spec" && path[1] == "data"
@@ -229,8 +231,8 @@ func SecretField(d Document, path []string) bool {
 	return false
 }
 
-// hideData hides the data of a Secret or an embedded Secret object: each value of an object by
-// leaf, and data that is no object whole.
+// hideData hides the data of a Secret or an embedded Secret object. It applies leaf to each value
+// of an object, and hides data that is not an object as a whole.
 func hideData(data any, leaf func(any) any) any {
 	m, ok := data.(map[string]any)
 	if !ok {
@@ -243,7 +245,7 @@ func hideData(data any, leaf func(any) any) any {
 	return hidden
 }
 
-// hashValue is the hex SHA-256 of v: of a string as it is, of any other value as its JSON.
+// hashValue returns the hex SHA-256 of v. A string is hashed as it is, any other value as its JSON.
 func hashValue(v any) any {
 	s, isString := v.(string)
 	if !isString {
@@ -254,8 +256,9 @@ func hashValue(v any) any {
 	return hex.EncodeToString(sum[:])
 }
 
-// hideValue hides a Secret value: a string by its SHA-256, anything else by the zero value of
-// its JSON type, so a schema refuses the hidden document as it would the original.
+// hideValue hides a Secret value. A string becomes its SHA-256, and anything else becomes the zero
+// value of its JSON type. A schema therefore refuses the hidden document just as it would the
+// original.
 func hideValue(v any) any {
 	switch v := v.(type) {
 	case string:
@@ -272,8 +275,9 @@ func hideValue(v any) any {
 	return nil
 }
 
-// HidesSecrets tells whether Redact hides values of d: a Secret, or a document that embeds core v1
-// Secret objects with values. A redacted copy of such a document does not hold what d holds.
+// HidesSecrets reports whether Redact hides values of d. That is the case for a Secret and for a
+// document that embeds core v1 Secret objects with values. A redacted copy of such a document is
+// not complete.
 func (d Document) HidesSecrets() bool {
 	if d.IsSecret() {
 		return true

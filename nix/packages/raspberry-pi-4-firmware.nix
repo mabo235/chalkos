@@ -1,7 +1,9 @@
 # The files a Raspberry Pi 4 Model B needs to start UEFI, from a release of the Pi Firmware Task
-# Force, with their licences and a README that names their sources. pkg/install/raspberrypi.go pins
-# the same files, and its test TestPiFirmwarePackage checks this package against the pins. The
-# release's other files, such as its Wi-Fi firmware, stay out.
+# Force. The package has their licences and a README with their sources. It leaves out the release's
+# other files, such as the Wi-Fi firmware.
+#
+# pkg/install/raspberrypi.go pins the same files, and its test TestPiFirmwarePackage compares this
+# package with the pins.
 {
   fetchurl,
   lib,
@@ -11,8 +13,9 @@
 }:
 let
   version = "1.54-rc";
-  # The commits the release was built from: raspberrypi/firmware for the boot files and overlays
-  # and, by an older one, for the device tree, and the release's submodules of EDK2.
+  # The commits the release was built from. firmware is the commit of raspberrypi/firmware for the
+  # boot files and overlays, and deviceTree an older one for the device tree. The others are the
+  # release's EDK2 submodules.
   firmware = "91b6aa582cc560cc1553219377a109c90adfedfa";
   deviceTree = "b49983637106e5fb33e2ae60d8c15a53187541e4";
   edk2 = "6bee033c69e2c4050cb65c378d282b8f23ca0a36";

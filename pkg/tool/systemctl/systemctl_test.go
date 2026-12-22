@@ -25,7 +25,7 @@ func TestShow(t *testing.T) {
 	}
 }
 
-// Without units systemctl shows the manager's properties; a value may hold "=".
+// Without units systemctl shows the manager's properties. A value may contain "=".
 func TestShowManager(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl show", Out: "SystemState=running\nEnvironment=A=1\n"}}}
 	got, err := Show(context.Background(), r, nil, "SystemState", "Environment")
@@ -105,8 +105,8 @@ func TestIsActive(t *testing.T) {
 	}
 }
 
-// Started reads each unit's state and when it last began to start, to the microsecond on the
-// monotonic clock; a unit never started has no time.
+// Started returns each unit's state and when it last began to start, in microseconds on the
+// monotonic clock. The time is zero for a unit that never started.
 func TestStarted(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{
 		Prefix: "systemctl show --property=Names,ActiveState,InactiveExitTimestampMonotonic a.service b.service",
@@ -122,8 +122,8 @@ func TestStarted(t *testing.T) {
 	}
 }
 
-// Started refuses an answer that does not show the units asked for, in their order, or whose
-// time it cannot read.
+// Started refuses output that does not have the requested units in their order, or that has a time
+// it cannot parse.
 func TestStartedRefusesOtherAnswers(t *testing.T) {
 	for name, out := range map[string]string{
 		"missing":    "Names=a.service\nActiveState=active\nInactiveExitTimestampMonotonic=0\n",

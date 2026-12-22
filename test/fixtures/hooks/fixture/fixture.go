@@ -1,7 +1,13 @@
-// Package fixture is the hooks of the test image's fixture hook program: a read hook that echoes,
-// a write hook that retries once, a hook that denies, one with a credential, one that shows what
-// its unit's sandbox lets it see, the image's delivery check, the chalktest flavor's status hooks,
-// thin clients of the chalktest agent, and one that reads a material it is granted.
+// Package fixture has the hooks of the test image's fixture hook program:
+//
+//   - echo, a read hook, and settle, a write hook that retries once
+//   - refuse, which always denies
+//   - token, which takes a credential
+//   - peek, which shows what its unit's sandbox lets it see
+//   - check-delivery, the image's delivery check
+//   - status and status-admin, the status hooks of the chalktest flavor
+//   - agent-status and agent-dial, thin clients of the chalktest agent
+//   - material-digest, which reads a material granted to it
 package fixture
 
 import (
@@ -23,7 +29,7 @@ type echoArgs struct {
 	Message string `json:"message"`
 }
 
-// echoFacts' Peers stay nil, which encodes as null.
+// Peers of echoFacts is always nil, which is encoded as null.
 type echoFacts struct {
 	Message string   `json:"message"`
 	Self    string   `json:"self"`
@@ -38,8 +44,8 @@ type peekArgs struct {
 	Path string `json:"path"`
 }
 
-// peekFacts are the entries of a directory, or why it could not be read, and the capability
-// bounding set of the hook's process, as /proc/self/status gives it in hex.
+// peekFacts has the entries of a directory, or the error from reading it. It also has the
+// capability bounding set of the hook's process in hex, from /proc/self/status.
 type peekFacts struct {
 	Entries            []string `json:"entries"`
 	Error              string   `json:"error,omitempty"`
@@ -58,7 +64,7 @@ type countFacts struct {
 	Attempt uint32 `json:"attempt"`
 }
 
-// Handlers are the fixture's hooks.
+// Handlers returns the fixture's hooks.
 func Handlers() []hook.Handler {
 	return []hook.Handler{
 		hook.Read("echo", func(_ context.Context, c hook.Call, a echoArgs) hook.Result[echoFacts] {
@@ -128,17 +134,17 @@ func Handlers() []hook.Handler {
 	}
 }
 
-// TokenCredential is the credential of the material chalktestToken, which material-digest reads.
+// TokenCredential is the credential with the material chalktestToken, which material-digest reads.
 const TokenCredential = "material_chalktestToken.value"
 
-// RefusedMessage is the Greeting message the delivery check refuses.
+// RefusedMessage is the message of a Greeting that the delivery check refuses.
 const RefusedMessage = "refuse this delivery"
 
-// BusyFile is the file whose presence makes the delivery check answer that the node is busy.
+// BusyFile is a file that makes the delivery check answer that the node is busy while it exists.
 const BusyFile = "/run/chalktest-busy"
 
-// checkDelivery refuses config whose Greeting's message is RefusedMessage and answers busy while
-// BusyFile exists.
+// checkDelivery refuses config with a Greeting whose message is RefusedMessage. It answers that the
+// node is busy while BusyFile exists.
 func checkDelivery(_ context.Context, _ hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
 	if d.Config != nil {
 		for _, doc := range d.Config.Documents {
@@ -154,8 +160,8 @@ func checkDelivery(_ context.Context, _ hook.Call, d hook.Delivery) hook.Result[
 	return hook.OK(hook.DeliveryFacts{}, "%s delivery checked", d.Phase)
 }
 
-// Status is the chalktest flavor's status of the node self: a line, and the fixture's hooks in a
-// table.
+// Status returns the chalktest flavor's status of the node self: a line, and a table of the
+// fixture's hooks.
 func Status(self string) display.Status {
 	return display.Status{Blocks: []display.Block{
 		{Line: "fixture: answering on " + self},

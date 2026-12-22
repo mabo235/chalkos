@@ -1,16 +1,24 @@
-# The tiers CI runs the flake's checks in, by name. Fast checks build no image and run on every
-# ready pull request and push to main, as one job; image checks build the images other checks
-# share, fetch the test registry's images or boot a NixOS test VM, and run there too, one job
-# each; end-to-end checks boot the test images or build images of their own, one job each,
-# nightly and on a ready pull request by its labels. So does go-race, whose Go tests under the
-# race detector take too long for every pull request. e2eLabels maps each label that selects
-# end-to-end checks to its checks: e2e:<name> to e2e-<name>, e2e:examples to the examples'
-# checks, e2e:release to the checks that build the release images, one job each, e2e:race to
-# go-race, and e2e:container to none: it runs the job container of ci.yml, outside the flake's
-# checks. Every check is in exactly one tier, and every name a tier lists is a check. lint names
-# the fast checks that a draft pull request runs in place of the tiers, in one job. noRetry names
-# the checks whose job fails on their first failed build instead of building once more, as a
-# failure there is a finding that a retry must not turn into a pass: go-race's data race.
+# The tiers in which CI runs the flake's checks. Every check is in exactly one tier, and every name
+# in a tier is a check.
+#
+# - Fast checks build no image. They run in one job, on every ready pull request and push to main.
+# - Image checks build the images that other checks share, fetch the test registry's images or boot a
+#   NixOS test VM. They run at the same times, with one job each.
+# - End-to-end checks boot the test images or build their own images. They run nightly, and on a ready
+#   pull request with the right label, with one job each. go-race is in this tier too, because the
+#   race detector is too slow for every pull request.
+#
+# e2eLabels maps each label to the end-to-end checks it selects:
+#
+# - e2e:<name> selects e2e-<name>.
+# - e2e:examples selects the examples' checks.
+# - e2e:release selects the checks that build the release images, one job each.
+# - e2e:race selects go-race.
+# - e2e:container selects no check. It runs the job container of ci.yml.
+#
+# lint has the fast checks that a draft pull request runs, in one job, instead of the tiers. noRetry
+# has the checks whose job is not retried after a failed build, because a retry could hide a real
+# finding: a data race in go-race.
 { lib, names }:
 let
   examples = [ "example-extensions" ];

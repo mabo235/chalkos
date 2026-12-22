@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestSparseLeavesHolesForZeros copies a file that holds 64 MiB of written zeros between its data
-// into a copy that allocates little more than the data, and is the same byte for byte.
+// TestSparseLeavesHolesForZeros checks that the copy of a file with 64 MiB of written zeros has the
+// same content but allocates little more than the other data.
 func TestSparseLeavesHolesForZeros(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")

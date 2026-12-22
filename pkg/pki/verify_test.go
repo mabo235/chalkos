@@ -6,9 +6,8 @@ import (
 	"time"
 )
 
-// TestVerifyClient verifies a client of the cluster CA, also through the node issuer it presents,
-// at the time given: not once it expired, nor against roots without its cluster CA, nor without
-// roots.
+// A client of the cluster CA verifies, also through a node issuer it presents. It does not verify
+// after it has expired, against roots without its cluster CA, or without roots.
 func TestVerifyClient(t *testing.T) {
 	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	roots, err := BundlePool(clusterCA.Certificate)

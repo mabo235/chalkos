@@ -26,7 +26,7 @@ func certificateStatus(name string, cert, issuer *x509.Certificate, problem stri
 	return st
 }
 
-// issuerIn returns the certificate of cas that signed cert; nil when none did.
+// issuerIn returns the certificate in cas that signed cert, or nil.
 func issuerIn(cert *x509.Certificate, cas []*x509.Certificate) *x509.Certificate {
 	for _, ca := range cas {
 		if cert.CheckSignatureFrom(ca) == nil {
@@ -36,15 +36,16 @@ func issuerIn(cert *x509.Certificate, cas []*x509.Certificate) *x509.Certificate
 	return nil
 }
 
-// leafProblem warns once less than a third of a certificate's lifetime remains, when it is due
-// for renewal.
+// leafProblem warns when less than a third of a certificate's lifetime remains. The certificate is
+// due for renewal then.
 func leafProblem(cert *x509.Certificate, now time.Time) string {
 	return materialLeafProblem(cert, nil, materials.LeafSpec{}, now)
 }
 
-// materialLeafProblem warns once a leaf of the spec is due, when a delivery issues it anew:
-// renewBefore before it expires, or in the last third of its lifetime without renewBefore. A due
-// leaf whose issuer expires no later names it: a leaf issued from it lasts no longer.
+// materialLeafProblem warns when a leaf of the spec is due, which means the next delivery issues it
+// again. A leaf is due renewBefore before it expires, or in the last third of its lifetime if
+// renewBefore is not set. If the issuer expires no later than the leaf, the warning mentions the
+// issuer, because a new leaf would not last longer.
 func materialLeafProblem(cert, issuer *x509.Certificate, spec materials.LeafSpec, now time.Time) string {
 	var problem string
 	switch {
@@ -78,8 +79,7 @@ func caProblem(cert *x509.Certificate, now time.Time, warning time.Duration) str
 	return ""
 }
 
-// readPEMCertificate reads the first certificate of a PEM file, such as one that holds its
-// key too.
+// readPEMCertificate reads the first certificate of a PEM file. The file may also contain a key.
 func readPEMCertificate(path string) (*x509.Certificate, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

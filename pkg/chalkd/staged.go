@@ -23,10 +23,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// stagedImage is the root hash of the image in the inactive slot that the node keeps a config slot
-// for, staged or active (booting next), which everything that reads or writes its config treats
-// alike; nil without one. A node with no config slot but the running image's has none, whatever
-// the ESP holds.
+// stagedImage returns the root hash of the image in the inactive slot that the node keeps a config
+// slot for, or nil if there is none. The image may be staged or active (booting next). Everything
+// that reads or writes its config treats the two alike. A node whose only config slot is the
+// running image's has no staged image, whatever is on the ESP.
 func (s *Server) stagedImage() ([]byte, error) {
 	sl, ok, err := s.stagedEntry()
 	if err != nil || !ok {
@@ -35,26 +35,26 @@ func (s *Server) stagedImage() ([]byte, error) {
 	return sl.entry.RootHash, nil
 }
 
-// secondSlot is the image in the inactive slot, as stagedEntry finds it: its UKI, the entry that
-// boots it next while it is active or the staged UKI while it is not, and the entry the node
-// booted.
+// secondSlot is the image in the inactive slot, as found by stagedEntry. If the image is active,
+// entry is the one that boots it next. Otherwise entry is the staged UKI. booted is the entry the
+// node booted.
 type secondSlot struct {
 	entry, booted esp.Entry
 	active        bool
 }
 
-// knownGood reports whether the image is the node's known-good image, as upgrade.KnownGood tells:
-// an active one a rollback from a boot that was not found healthy staged. An image staged and not
-// active never is.
+// knownGood reports whether the image is the node's known-good image, as decided by
+// upgrade.KnownGood. That is an active image, staged by a rollback from a boot that was not found
+// healthy. An image that is staged but not active is never known-good.
 func (sl secondSlot) knownGood() bool {
 	return sl.active && upgrade.KnownGood(sl.entry, sl.booted)
 }
 
-// stagedEntry finds the image in the inactive slot, as stagedImage names it: the entry that boots
-// next instead of the booted one, or else the UKI staged under its staged name; false without
-// either.
+// stagedEntry finds the image in the inactive slot for stagedImage. It looks for an entry that
+// boots next instead of the booted one, then for a UKI under its staged name. It returns false if
+// there is neither.
 func (s *Server) stagedEntry() (secondSlot, bool, error) {
-	// A container runs the one image it was started from: it stages none.
+	// A container always runs the image it was started from, so it has no staged image.
 	if s.Container {
 		return secondSlot{}, false, nil
 	}
@@ -88,10 +88,10 @@ func (s *Server) stagedEntry() (secondSlot, bool, error) {
 	return secondSlot{entry: e, booted: booted}, true, nil
 }
 
-// keepsKnownGood refuses config for the image of the root hash while it is the node's known-good
-// image, which boots with the config it last ran. text, the config delivered, passes when it is
-// that config; empty delivers none. It reports whether the image is the known-good one. The caller
-// holds s.mu.
+// keepsKnownGood refuses new config for the image with the root hash if it is the node's known-good
+// image, which must boot with the config it last ran. text is the delivered config. It passes if it
+// is the config the image already has, or if it is empty. The result reports whether the image is
+// the known-good one. The caller holds s.mu.
 func (s *Server) keepsKnownGood(rootHash []byte, text string) (bool, error) {
 	sl, ok, err := s.stagedEntry()
 	if err != nil {
@@ -121,12 +121,14 @@ func (s *Server) keepsKnownGood(rootHash []byte, text string) (bool, error) {
 	return true, nil
 }
 
-// applyStaged writes the request's config to the slot of the image in the inactive slot, staged
-// or active, once that image's checker passed it against the running config and the machine; the
-// storage changes it makes use the request's fallback secret. dry_run answers with the plan and
-// changes nothing. Nothing the running image runs changes. Without a staged image the config is
-// held pending for the next upgrade; with one, a pending config stays as it is. The caller holds
-// s.mu.
+// applyStaged writes the request's config to the config slot of the image in the inactive slot,
+// whether that image is staged or active. The image's checker first checks the config against the
+// running config and the machine. Storage changes use the request's fallback secret. Nothing
+// changes for the running image.
+//
+// With dry_run, it returns the plan and changes nothing. Without a staged image, the config is kept
+// as the pending config for the next upgrade. With a staged image, an existing pending config is
+// not touched. The caller holds s.mu.
 func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	if m.Config == "" || m.Materials != nil || len(m.NodeCertificate) > 0 || len(m.NodeKey) > 0 || m.Trust != nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "a request for the staged image delivers config alone, with the fallback secret: the materials, the certificates and the cluster CAs are the node's")
@@ -146,14 +148,14 @@ func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) 
 	if err != nil {
 		return nil, err
 	}
-	// A dry run plans the version the slot would hold in place of the one it holds.
+	// The version currently in the slot, which a dry run reports as replaced.
 	var held string
 	if m.DryRun {
 		if held, err = slot.Version(slot.Dir(s.Loader.Slots, staged)); err != nil {
 			return nil, fmt.Errorf("read the staged image's config slot: %w", err)
 		}
 	}
-	// The known-good image's own config, delivered again, changes nothing.
+	// Delivering the known-good image's own config again changes nothing.
 	if knownGood {
 		resp := &nodev1.ApplyConfigResponse{}
 		if m.DryRun {
@@ -162,7 +164,7 @@ func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) 
 		return resp, nil
 	}
 	platform := readOSRelease(s.Paths.OSRelease)["CHALKOS_PLATFORM"]
-	// A dry run has the image check the config, as a delivery does, and stops before the machine
+	// A dry run lets the image check the config like a real delivery, but stops before the machine
 	// or the slot changes.
 	if m.DryRun {
 		var w slotWrite
@@ -199,30 +201,33 @@ func (s *Server) applyStaged(ctx context.Context, m *nodev1.ApplyConfigRequest) 
 	return resp, nil
 }
 
-// secondWrite is what config delivered to the running image writes besides the running slot: the
-// slot of the image in the inactive slot, which that image checks first, as every slot is checked
-// by the image that boots it, or else the pending config, unchecked until the next upgrade.
-// Neither is set for a delivery without config or a node that has neither.
+// secondWrite is what a delivery to the running image writes besides the running slot. If there is
+// an image in the inactive slot, it is that image's config slot, which the image checks first.
+// Otherwise it is the pending config, which is not checked until the next upgrade. Neither is set
+// for a delivery without config, or on a node that has neither.
 type secondWrite struct {
-	// image is the root hash of the staged image, slot its slot as that image's checker passed it,
-	// and held the version the slot holds until it is written.
+	// image is the root hash of the staged image. slot is its new config slot, after the image's
+	// checker passed it. held is the version in the slot until then.
 	image []byte
 	slot  slotWrite
 	held  string
-	// pending is the version of the pending config the delivery replaces with next, the config
-	// as delivered.
+	// pending is the version of the pending config that the delivery replaces. next is its
+	// replacement, the config as delivered.
 	pending string
 	next    slot.Stored
-	// warnings say what the delivery leaves as it is: the config of the known-good image.
+	// warnings say what the delivery does not change, which is the config of the known-good image.
 	warnings []string
 }
 
-// planSecond plans the secondWrite of the delivery d before anything changes, so a refusal by the
-// staged image refuses the delivery whole. A known-good image counts as none: it keeps the config
-// it last ran, and the pending config is replaced instead. The staged image checks the config
-// against the storage as d leaves it, since d's changes are made first and the staged image's on
-// top of them, so each image's rules see the storage its change starts from. The caller holds s.mu
-// and s.upgrading.
+// planSecond plans the secondWrite of the delivery d before anything changes. If the staged image
+// refuses the config, the whole delivery is refused.
+//
+// A known-good image keeps the config it last ran, so it is treated as if there were no staged
+// image, and the pending config is replaced instead.
+//
+// The changes of d are made first and those of the staged image on top of them. The staged image
+// therefore checks the config against the storage as d leaves it. The caller holds s.mu and
+// s.upgrading.
 func (s *Server) planSecond(ctx context.Context, d *delivery) (secondWrite, error) {
 	if d.keep {
 		return secondWrite{}, nil
@@ -265,11 +270,12 @@ func (s *Server) planSecond(ctx context.Context, d *delivery) (secondWrite, erro
 	return secondWrite{image: staged, slot: w, held: held}, nil
 }
 
-// stagedRefusal is the refusal of a delivery for err, the staged image's refusal; secret is the
-// request's fallback secret. chalkctl sends the secret only when the running image's storage
-// enrolls it, so a staged image that adds an encrypted volume of its own is refused without it,
-// and the refusal names config apply --staged with the secrets file. The reason
-// NO_FALLBACK_SECRET of the staged image's refusal tells this refusal apart.
+// stagedRefusal wraps err, the staged image's refusal, into the refusal of the delivery. secret is
+// the request's fallback secret.
+//
+// chalkctl sends the secret only if the running image's storage needs it. A staged image that adds
+// an encrypted volume of its own is then refused with the reason NO_FALLBACK_SECRET. In that case
+// the error suggests config apply --staged with the secrets file.
 func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 	var hint string
 	if secret == "" && client.IsReason(err, storage.ReasonNoFallbackSecret) {
@@ -278,22 +284,24 @@ func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 	return fmt.Errorf("the image %x staged in the inactive slot: %w%s", staged[:6], err, hint)
 }
 
-// write writes what planSecond planned once the running image applied version, and adds it to
-// resp. A failed write leaves the slot or the pending config as it was and fails the delivery,
-// naming what it did so far, with the volumes the staged image's storage change recorded before it
-// failed; the running image runs the config all the same, and the delivery
-// sent again writes it. The caller holds s.mu.
+// write carries out the plan of planSecond after the running image applied version, and adds the
+// result to resp. The caller holds s.mu.
 //
-// The staged image's storage changes go first, recorded in storage.json, and its slot after:
-// every boot sets up the volumes storage.json records and no others, so the slot never names a
-// volume that does not exist. At worst a recorded volume no slot names yet is left, which every
-// boot mounts and a delivery sent again finds made.
+// If a write fails, the slot or the pending config stays as it was and the delivery fails. The
+// error lists what was done so far, including volumes the staged image's storage change recorded
+// before it failed. The running image still runs the config, and sending the delivery again writes
+// the rest.
+//
+// The staged image's storage changes are made and recorded in storage.json before its slot is
+// written. A boot only sets up volumes that storage.json records, so the slot never refers to a
+// volume that does not exist. The worst case is a recorded volume that no slot uses yet. Every boot
+// mounts it, and a repeated delivery finds it already made.
 func (w secondWrite) write(ctx context.Context, s *Server, version, secret string, resp *nodev1.ApplyConfigResponse) error {
 	resp.Warnings = append(resp.Warnings, w.warnings...)
 	switch {
 	case w.image != nil:
-		// The running image made its changes to the machine by now, which planSecond planned the
-		// staged image's on top of.
+		// The running image has already made its changes to the machine. planSecond planned the
+		// staged image's changes on top of them.
 		mc, err := s.machineChanges(w.slot.machine.section)
 		if err == nil {
 			err = s.applyMachine(ctx, mc, secret)
@@ -330,11 +338,13 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 	return nil
 }
 
-// recordedSince is what storage.json records beyond recorded, from before a change that failed.
-// A change records all its volumes at once after it made them: a failure before the record leaves
-// none, one after it (as when a new volume's units do not start) leaves them all. A partition made
-// before a failure that kept it from the record is not listed; the change sent again finds it
-// made. A record that cannot be read lists none, which is logged.
+// recordedSince returns the changes in storage.json since recorded, which was read before a change
+// that failed.
+//
+// A change records all its volumes at once, after making them. If it fails before that, none are
+// listed. If it fails later, for example because a new volume's units do not start, all are listed.
+// A partition that was made but not recorded is not listed, and repeating the change finds it
+// already made. If the record cannot be read, the error is logged and nothing is listed.
 func (s *Server) recordedSince(recorded storage.Section) []storage.Change {
 	after, _, err := s.recorded()
 	if err != nil {
@@ -344,9 +354,9 @@ func (s *Server) recordedSince(recorded storage.Section) []storage.Change {
 	return storage.Changes(recorded, after)
 }
 
-// didOf is what a delivery whose answer is resp did, for an error that loses the answer: its
-// storage changes, the units it restarted and its warnings, in parentheses after a space; empty
-// when it did none of them.
+// didOf describes what a delivery with the response resp did, for an error that replaces the
+// response. It lists storage changes, restarted units and warnings in parentheses after a space. It
+// returns "" if there are none.
 func didOf(resp *nodev1.ApplyConfigResponse) string {
 	var did []string
 	for _, c := range resp.Changes {
@@ -364,8 +374,8 @@ func didOf(resp *nodev1.ApplyConfigResponse) string {
 	return " (" + strings.Join(did, "; ") + ")"
 }
 
-// plan adds to resp, a dry run's answer, what write would write: the staged image's slot and the
-// storage changes its config makes, or the pending config.
+// plan adds to resp, the response of a dry run, what write would write. That is the staged image's
+// slot and the storage changes of its config, or the pending config.
 func (w secondWrite) plan(resp *nodev1.ApplyConfigResponse) {
 	resp.Warnings = append(resp.Warnings, w.warnings...)
 	switch {
@@ -378,7 +388,7 @@ func (w secondWrite) plan(resp *nodev1.ApplyConfigResponse) {
 	}
 }
 
-// stagedWarnings are the warnings of the staged image's check, which name that image.
+// stagedWarnings returns the warnings of the staged image's check, each with the image it is about.
 func (w secondWrite) stagedWarnings() []string {
 	var out []string
 	for _, warning := range w.slot.warnings {
@@ -387,8 +397,8 @@ func (w secondWrite) stagedWarnings() []string {
 	return out
 }
 
-// stagedVersion is the version of the config slot of the image the boot status names as staged;
-// empty without one.
+// stagedVersion returns the config version in the slot of the image that boot reports as staged, or
+// "" if there is none.
 func (s *Server) stagedVersion(boot *nodev1.BootStatus) (string, error) {
 	if boot.GetStaged() == nil {
 		return "", nil

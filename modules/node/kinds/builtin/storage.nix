@@ -1,13 +1,13 @@
-# The node's storage: the system disk with the encryption of the node's storage, and the volumes.
-# The facts the rules read, facts.recorded, facts.disks and facts.fallback, are declared in
-# base/storage.nix with the chalkos-storage command that reads them.
+# The node's storage: the system disk, the encryption and the volumes. The rules read
+# facts.recorded, facts.disks and facts.fallback. base/storage.nix declares them, together with the
+# chalkos-storage command that reads them.
 { chalkosLib, lib, ... }:
 let
   inherit (lib) mkOption types;
   inherit (chalkosLib.internal) builtin;
   inherit (chalkosLib.internal.api) groups apiVersions;
-  # A size as repart reads it, in powers of 1024: at most 18 digits without a suffix and 15, 12, 9,
-  # 6 or 3 with K, M, G, T or P, so it stays below 2^63 bytes, which a rule reads as an int.
+  # A size in repart's format, in powers of 1024. The limits on the digits keep it below 2^63 bytes,
+  # because rules read it as an int.
   sizePattern = "[0-9]{1,18}|[0-9]{1,15}K|[0-9]{1,12}M|[0-9]{1,9}G|[0-9]{1,6}T|[0-9]{1,3}P";
   size = types.strMatching sizePattern;
   sizeLimit = "at most 18 digits without a suffix, and 15, 12, 9, 6 or 3 with K, M, G, T or P";
@@ -55,33 +55,35 @@ let
       };
     };
   };
-  # The storage kinds' rules compare the delivered documents with the section STATE records,
-  # facts.recorded, rather than with the running config: the machine has one storage, which a
-  # slot's config may grow but not undo. Null facts.recorded, as at an install, has nothing to
-  # compare with. A recorded value is "" where the documents say null, and a raw volume's format
-  # is recorded as "".
+  # The rules of the storage kinds compare the delivered documents with the section recorded on
+  # STATE, facts.recorded, and not with the running config. The machine has one storage, which the
+  # config of a slot can extend but not undo.
+  #
+  # facts.recorded is null at an install, when there is nothing to compare with. A recorded value is
+  # "" where the documents have null, and a raw volume's format is recorded as "".
   storageAPI = apiVersions.storage;
   systemDiskSpec = ''config["${storageAPI}"].SystemDisk.map(k, config["${storageAPI}"].SystemDisk[k].spec)[0]'';
   orEmpty = x: ''(${x} == null ? "" : ${x})'';
-  # A recorded volume's format as the documents write it: an empty one is a raw volume's.
+  # A recorded volume's format as the documents write it. Raw volumes are recorded with an empty
+  # format.
   shown = x: ''(${x} == "" ? "raw" : ${x})'';
-  # Binds v to volume n's spec, sd to the SystemDisk's and r to the volume's recorded definition,
-  # null without one, around expr. The rules read facts.disks only for a volume with a disk of its
-  # own, so a node whose volumes all live on the system disk runs no command for it.
+  # Binds these names around expr: v is the spec of volume n, sd the spec of the SystemDisk, and r
+  # the volume's recorded definition or null. The rules only read facts.disks for a volume with its
+  # own disk, so a node with all volumes on the system disk does not run that command.
   bindVolume =
     expr:
     "cel.bind(v, documents[n].spec, cel.bind(sd, ${systemDiskSpec}, cel.bind(r, n in facts.recorded.volumes ? facts.recorded.volumes[n] : null, ${expr})))";
-  # The volume's definition as the recorded section writes it.
+  # The volume's definition in the form of the recorded section.
   volDisk = ''(v.disk == null ? "system" : n)'';
   volFormat = ''(v.format == "raw" ? "" : v.format)'';
   volEncryption = "(v.encryption.mode != null ? v.encryption.mode : sd.encryption.mode)";
-  # The reason a change from the recorded size needs the volume recreated, or "" if it does not.
-  # - A larger size, or filling the disk instead of a size, only grows the partition.
-  # - Sizes of the same bytes, such as 1G and 1024M, are the same size.
+  # Why a change from the recorded size needs the volume recreated, or "" if it does not. A larger
+  # size, or filling the disk instead of a fixed size, only grows the partition. Sizes with the same
+  # number of bytes, such as 1G and 1024M, are equal.
   sizeReason =
     size: recorded:
     ''(${size} == ${recorded} || ${size} == "" ? "" : ${recorded} == "" ? "size " + ${size} + " instead of filling its disk" : bytes(${size}) < bytes(${recorded}) ? "smaller: " + ${size} + " instead of " + ${recorded} : "")'';
-  # Whether two sizes differ, as sizes of the same bytes do not.
+  # Whether two sizes differ in bytes.
   sizeChanged =
     a: b: "(${a} != ${b} && !(isSize(${a}) && isSize(${b}) && bytes(${a}) == bytes(${b})))";
   encryptionReason =
@@ -97,8 +99,9 @@ let
   needsReset = "r != null && ${volDisk} == r.disk && !(${movedByRef}) && !(${unresolved}) && size(${resetReasons}) > 0";
   volChanges = "r == null || ${volFormat} != r.format || ${volEncryption} != r.encryption || ${sizeChanged (orEmpty "v.size") "r.size"} || ${orEmpty "v.mountPoint"} != r.mountPoint";
   missingDisk = "${ownDisk} && facts.disks[n].pinned && !facts.disks[n].present && (${volChanges})";
-  # A rule over each Volume document n: `bad` holds for none, and `message` describes each it
-  # holds for. Both are CEL expressions over n and the names bindVolume binds.
+  # A rule over every Volume document n. It refuses the volumes for which `bad` is true and
+  # describes each with `message`. Both are CEL expressions over n and the names that bindVolume
+  # binds.
   volumeRule =
     {
       takes,
@@ -112,16 +115,17 @@ let
       messageExpression = ''documents.filter(n, ${bindVolume bad}).map(n, ${bindVolume message}).join("; ")'';
     };
   reinstall = ''"; only a reinstall of " + node.name + " carries it out"'';
-  # The new volumes that get the fallback keyslot, encrypted with TPM2 on a node with a fallback.
+  # The new volumes that get the fallback keyslot: those encrypted with TPM2 on a node with a
+  # fallback.
   enrolled = "documents.filter(n, !(n in facts.recorded.volumes) && ${bindVolume ''${volEncryption} == "tpm2"''})";
 in
 {
   chalkos.kinds = {
     SystemDisk = builtin groups.storage // {
       description = "The disk that holds the node's system region and VAR, and the encryption of the node's storage.";
-      # VAR holds the running node's data, so a change it would be recreated for takes a
-      # reinstall; a larger VAR, or one that fills the disk, only grows. VAR is never raw, so a
-      # recorded VAR without a format shows as none.
+      # VAR has the running node's data, so a change that would recreate it needs a reinstall. A
+      # larger VAR, or one that fills the disk, only grows. VAR is never raw, so a recorded VAR
+      # without a format is shown as none.
       rules =
         let
           bindVar =
@@ -178,10 +182,11 @@ in
     Volume = builtin groups.storage // {
       multiple = true;
       description = "A partition for the node's data, on the system disk or on a disk of its own, which the node creates and mounts.";
-      # chalkctl storage reset recreates a volume in place, on the disk it lives on; moving a volume
-      # to another disk, by its disk or by a reference that finds another disk, and removing it,
-      # take a reinstall. A disk reference that cannot be resolved is a mistake in the config, or a
-      # missing disk when it finds none, which neither carries out.
+      # chalkctl storage reset recreates a volume in place, on its current disk. These changes need
+      # a reinstall: removing a volume, and moving it to another disk, either by changing its disk
+      # or because the reference now finds another disk. A disk reference that cannot be resolved is
+      # a mistake in the config or, if it finds nothing, a missing disk. Neither a reset nor a
+      # reinstall fixes that.
       rules = [
         (volumeRule {
           takes = "reinstall";
@@ -222,8 +227,8 @@ in
               : "Volume " + n + ": its disk " + n + " (" + facts.disks[n].identity + ") is not plugged in; plug it in"
           '';
         })
-        # A volume the running image's config never named was added by another image's config,
-        # or an earlier one of the image a slot is written for, which the running slot is not.
+        # A recorded volume that the running image's config never had was added by another image's
+        # config, or by an earlier config of the image that a slot is written for.
         {
           description = "No volume the machine records is left out of the config.";
           takes = "reinstall";
@@ -234,11 +239,13 @@ in
               : "Volume " + n + ": an earlier config of this image or another added it, with an upgrade or chalkctl config apply --staged, and it stays on the node; name it in this config too; only a reinstall of " + node.name + " removes it").join("; ")
           '';
         }
-        # New encrypted volumes are enrolled with the fallback secret, which must open the node's
-        # existing fallback keyslot, so a mistyped one cannot leave volumes whose fallbacks differ.
-        # A refusal for want of the secret carries the reason NO_FALLBACK_SECRET, by which chalkd
-        # tells the refusal of an upgrade that gave the image the pending config apart; its
-        # message is worded as storage.NoFallbackSecret (pkg/storage/section.go) is.
+        # New encrypted volumes are enrolled with the fallback secret. It must open the node's
+        # existing fallback keyslot, so that a mistyped secret cannot give volumes different
+        # fallbacks.
+        #
+        # If the secret is missing, the refusal has the reason NO_FALLBACK_SECRET. chalkd uses it to
+        # recognise this refusal when an upgrade gave the image the pending config. The message must
+        # match storage.NoFallbackSecret in pkg/storage/section.go.
         {
           description = "A new TPM2-encrypted volume, on a node with a fallback, comes with the fallback secret.";
           rule = ''facts.recorded == null || ${systemDiskSpec}.encryption.fallback == "none" || size(${enrolled}) == 0 || facts.fallback.sent'';
@@ -252,8 +259,8 @@ in
         }
       ];
       spec = {
-        # A volume with a disk occupies it alone: no two volumes give one disk reference, every
-        # key compared as written and a key left out equal to another left out.
+        # A volume with its own disk uses the whole disk, so no two volumes may have the same disk
+        # reference. Every key is compared as written, and two missing keys are equal.
         disk = chalkosLib.mkOption {
           type = types.nullOr diskRef;
           unique = {

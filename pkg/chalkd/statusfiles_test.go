@@ -28,13 +28,13 @@ func certificateNamed(list []*nodev1.CertificateStatus, name string) *nodev1.Cer
 	return list[i]
 }
 
-// TestStatusReportsMaterials reports the x509-ca materials and the leaves the node holds.
+// TestStatusReportsMaterials checks that Status reports the node's x509-ca materials and leaves.
 func TestStatusReportsMaterials(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
 	s.Certificate = loadedCertificate(t, c, c.node)
 	ms := labMaterials(t, true, "n1")
-	// A leaf issued from the first CA, as a declared leaf is.
+	// A leaf issued by the first CA, like a declared leaf.
 	i := slices.IndexFunc(ms.Materials, func(m *nodev1.Material) bool { return materials.Type(m.Type) == materials.X509CA })
 	f, err := materials.FilesOf(ms.Materials[i])
 	if err != nil {
@@ -69,13 +69,13 @@ func TestStatusReportsMaterials(t *testing.T) {
 	}
 }
 
-// TestStatusNotesALeafDueByRenewBefore notes a leaf as due once less than its renewBefore remains,
-// as the running image declares it, before the last third of its lifetime passed.
+// TestStatusNotesALeafDueByRenewBefore checks that a leaf is reported as due once less than its
+// declared renewBefore remains, even if the last third of its lifetime has not started.
 func TestStatusNotesALeafDueByRenewBefore(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
 	s.Certificate = loadedCertificate(t, c, c.node)
-	// The client leaf is issued now for a year.
+	// The client leaf is issued now and valid for a year.
 	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,9 @@ func TestStatusNotesALeafDueByRenewBefore(t *testing.T) {
 	}
 }
 
-// TestStatusReportsDeclaredFiles reports the certificates and trusted keys of the files the image
-// declares, a missing file as its certificate's problem unless it is optional.
+// TestStatusReportsDeclaredFiles checks that Status reports the certificates and trusted keys in
+// the files the image declares. A missing file is reported as its certificate's problem, unless it
+// is optional.
 func TestStatusReportsDeclaredFiles(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)

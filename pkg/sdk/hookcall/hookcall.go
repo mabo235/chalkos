@@ -1,5 +1,5 @@
-// Package hookcall calls one hook of a node's HookService and turns its answer into a result and
-// errors a caller can act on: chalkctl's node hook and a flavor's operations share it.
+// Package hookcall calls one hook of a node's HookService. It converts the answer to a result or an
+// error that a caller can act on. chalkctl's node hook and the flavors' operations use it.
 package hookcall
 
 import (
@@ -20,11 +20,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Request is a call: the RunRequest's fields a caller sets.
+// Request is a hook call, with the fields of RunRequest that a caller sets.
 type Request struct {
 	Hook, Cluster, Run, Step, Target, CallID string
 	Args                                     *structpb.Struct
-	// Attempt counts the caller's asks of the step from 1; 0 sends 1.
+	// Attempt counts the caller's calls of the step, starting at 1. 0 is sent as 1.
 	Attempt uint32
 	Staged  bool
 }
@@ -37,7 +37,7 @@ type Answer struct {
 	CallID   string
 }
 
-// Denied is a DENIED answer: the hook's reason, as "domain/NAME", and its message.
+// Denied is a DENIED answer. It has the hook's reason, as "domain/NAME", and its message.
 type Denied struct {
 	Hook, Reason, Message string
 }
@@ -46,13 +46,14 @@ func (d *Denied) Error() string {
 	return fmt.Sprintf("%s denied it: %s: %s", d.Hook, d.Reason, d.Message)
 }
 
-// Done reports whether the denial's reason is one of done, by full reason or by name alone.
+// Done reports whether the denial's reason is in done, either as the full reason or as the name
+// without the domain.
 func (d *Denied) Done(done []string) bool {
 	_, name, _ := strings.Cut(d.Reason, "/")
 	return slices.Contains(done, d.Reason) || slices.Contains(done, name)
 }
 
-// Retry is a RETRY answer: the delay the hook asked for, and its message.
+// Retry is a RETRY answer. It has the delay that the hook asked for and its message.
 type Retry struct {
 	Hook    string
 	After   time.Duration
@@ -63,9 +64,9 @@ func (r *Retry) Error() string {
 	return fmt.Sprintf("%s answered RETRY in %s: %s", r.Hook, r.After, r.Message)
 }
 
-// Failed is a hook that failed rather than answered, or was called wrong: chalkd's HOOK_FAILED
-// or HOOK_ARGS error, whose message carries the hook's last log lines. Calling it again fails
-// the same way.
+// Failed means that the hook failed without an answer or was called wrongly. It is chalkd's
+// HOOK_FAILED or HOOK_ARGS error, whose message includes the hook's last log lines. Another call
+// would fail the same way.
 type Failed struct {
 	Hook string
 	Err  error
@@ -74,9 +75,9 @@ type Failed struct {
 func (f *Failed) Error() string { return f.Err.Error() }
 func (f *Failed) Unwrap() error { return f.Err }
 
-// Call runs the hook on conn. An OK answer is the Answer; DENIED, RETRY and a failed hook are a
-// *Denied, *Retry or *Failed error; any other error is the call's, which may not have reached the
-// node.
+// Call runs the hook on conn. It returns an Answer if the hook answered OK. DENIED, RETRY and a
+// failed hook return a *Denied, *Retry or *Failed error. Any other error is from the call itself,
+// which may not have reached the node.
 func Call(ctx context.Context, conn *client.Conn, r Request) (*Answer, error) {
 	resp, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(client.Unbounded(ctx), &hookv1.RunRequest{
 		Hook: r.Hook, Cluster: r.Cluster, Run: r.Run, Step: r.Step, Target: r.Target, Args: r.Args,
@@ -100,9 +101,9 @@ func Call(ctx context.Context, conn *client.Conn, r Request) (*Answer, error) {
 	return nil, fmt.Errorf("%s answered %s", r.Hook, resp.Result)
 }
 
-// Describe writes the arguments as "name: value" pairs in name order, each value as JSON, and
-// "(credential)" for one the hook's schema marks as a credential, at any depth its JSON pointers
-// name, with * for every element or key.
+// Describe formats the arguments as "name: value" pairs in name order, with each value as JSON. A
+// value that the hook's schema marks as a credential is shown as "(credential)". The schema's JSON
+// pointers can mark values at any depth, with * for every element or key.
 func Describe(args map[string]any, schema *hookv1.HookSchema) string {
 	hidden := Redact(args, schema)
 	var parts []string
@@ -112,17 +113,18 @@ func Describe(args map[string]any, schema *hookv1.HookSchema) string {
 	return strings.Join(parts, ", ")
 }
 
-// credentialText stands for a credential's value.
+// credentialText replaces a credential's value.
 const credentialText = "(credential)"
 
-// Redact is a copy of args with every value the schema marks as a credential replaced.
+// Redact returns a copy of args in which every value that the schema marks as a credential is
+// replaced.
 func Redact(args map[string]any, schema *hookv1.HookSchema) map[string]any {
 	out, _ := redact(map[string]any{"args": args}, schema.GetCredentials()).(map[string]any)
 	hidden, _ := out["args"].(map[string]any)
 	return hidden
 }
 
-// redact copies v with the values at each pointer replaced.
+// redact returns a copy of v in which the values at the pointers are replaced.
 func redact(v any, pointers []string) any {
 	v = schema.DeepCopy(v)
 	for _, p := range pointers {

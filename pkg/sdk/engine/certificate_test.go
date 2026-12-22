@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// testRenewer issues node certificates from a node issuer and counts them; checked is the
-// certificate it reports it checked the node's, nil for none.
+// testRenewer issues node certificates from a node issuer and counts them. checked is the
+// certificate it reports as checked, or nil.
 type testRenewer struct {
 	t          *testing.T
 	nodeIssuer pki.CertKey
@@ -43,13 +43,13 @@ func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, *x5
 	return []byte(cert.Certificate), []byte(cert.Key), r.checked, err
 }
 
-// withCertificate gives the node a node certificate of the lifetime, which began the time ago.
+// withCertificate gives the node a certificate with this lifetime that was issued the time ago.
 func withCertificate(n *fakeNode, ago, lifetime time.Duration) {
 	start := time.Now().Add(-ago)
 	n.cert = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old", NotBefore: timestamppb.New(start), NotAfter: timestamppb.New(start.Add(lifetime))}
 }
 
-// deliverWith runs a delivery of config v2 to every node with the renewer, which may be nil.
+// deliverWith delivers config v2 to every node with the renewer, which may be nil.
 func (l *lab) deliverWith(out *lines, r Renewer) (*Record, error) {
 	e := l.engineOf(out)
 	e.Renewer = r
@@ -66,7 +66,7 @@ func (l *lab) deliverWith(out *lines, r Renewer) (*Record, error) {
 
 func TestRunRenewsADueCertificate(t *testing.T) {
 	l := newLab(t, "w1", "w2")
-	// w1's certificate is three quarters through its year; w2's a quarter.
+	// w1 has used three quarters of its certificate's year, and w2 a quarter.
 	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
 	withCertificate(l.nodes["w2"], 3*30*24*time.Hour, pki.LeafValidity)
 	r := newTestRenewer(t)
@@ -97,9 +97,9 @@ func TestRunRenewsADueCertificate(t *testing.T) {
 	}
 }
 
-// A run delivers a renewed certificate only to a node that presents the certificate the renewer
-// checked against the node's cutoff: the delivery dials the node anew, and another instance
-// answering by its name gets no key.
+// TestRunDeliversARenewalOnlyToTheNodeChecked proves that a renewed certificate only goes to a node
+// that presents the certificate the renewer checked. The delivery dials the node again, so another
+// instance may answer under its name. That instance must not get the key.
 func TestRunDeliversARenewalOnlyToTheNodeChecked(t *testing.T) {
 	l := newLab(t, "w1")
 	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
@@ -112,7 +112,8 @@ func TestRunDeliversARenewalOnlyToTheNodeChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out lines
-	// The lab reaches its nodes over sockets without TLS, so no handshake presents the one checked.
+	// The lab reaches its nodes over sockets without TLS, so no node can present the checked
+	// certificate.
 	_, err = l.deliverWith(&out, r)
 	if want := "no TLS connection to pin the node's certificate on"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("run = %v, want %q\n%s", err, want, &out)
@@ -134,8 +135,8 @@ func TestRunWithoutARenewer(t *testing.T) {
 	}
 }
 
-// A resume reads the node's status anew: a certificate the resumed run delivered is not due, so
-// it is not issued again.
+// TestResumeAfterEnsureCertificate proves that a resume does not issue a certificate again that the
+// interrupted run already delivered.
 func TestResumeAfterEnsureCertificate(t *testing.T) {
 	l := newLab(t, "w1")
 	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
@@ -152,8 +153,9 @@ func TestResumeAfterEnsureCertificate(t *testing.T) {
 	}
 }
 
-// A node that runs no config, whose certificate is due, still gets its config delivered: chalkd
-// refuses a certificate alone there, so the renewal follows the delivery.
+// TestRunDeliversConfigBeforeTheRenewal proves that a node without config still gets its config
+// when its certificate is due. chalkd refuses a certificate on its own in that state, so the
+// renewal comes after the config.
 func TestRunDeliversConfigBeforeTheRenewal(t *testing.T) {
 	l := newLab(t, "w1")
 	l.nodes["w1"].config = ""
@@ -171,8 +173,8 @@ func TestRunDeliversConfigBeforeTheRenewal(t *testing.T) {
 	}
 }
 
-// A reboot of a node that runs no config, whose certificate is due, goes through: the renewal
-// chalkd refuses there is left to a later run.
+// TestRebootWithARefusedRenewal proves that the reboot of a node without config succeeds although
+// its certificate is due. chalkd refuses the renewal there, and a later run makes up for it.
 func TestRebootWithARefusedRenewal(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].config = ""
@@ -188,9 +190,9 @@ func TestRebootWithARefusedRenewal(t *testing.T) {
 	}
 }
 
-// A reboot whose renewal after it fails, as when the node does not present the certificate the
-// renewer checked, keeps the record that the node rebooted: a resume waits for that boot and
-// reboots the node no second time.
+// TestResumeAfterAFailedRenewalDoesNotRebootAgain covers a reboot after which the renewal fails,
+// for example because the node does not present the checked certificate. The record still shows
+// that the node rebooted. A resume waits for that boot and does not reboot the node a second time.
 func TestResumeAfterAFailedRenewalDoesNotRebootAgain(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
@@ -233,15 +235,15 @@ func TestResumeAfterAFailedRenewalDoesNotRebootAgain(t *testing.T) {
 	}
 }
 
-// skipRenewer answers NotRenewed for every node.
+// skipRenewer returns NotRenewed for every node.
 type skipRenewer struct{}
 
 func (skipRenewer) Renew(_ context.Context, node string) ([]byte, []byte, *x509.Certificate, error) {
 	return nil, nil, nil, &NotRenewed{Reason: node + " is revoked; its certificate is not renewed"}
 }
 
-// A node the renewer answers NotRenewed for keeps its certificate with a warning, and the run goes
-// on with it and the other nodes.
+// TestRunSkipsARenewalTheRenewerDeclines proves that NotRenewed only causes a warning. The node
+// keeps its certificate and the run continues with it and the other nodes.
 func TestRunSkipsARenewalTheRenewerDeclines(t *testing.T) {
 	l := newLab(t, "w1", "w2")
 	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)

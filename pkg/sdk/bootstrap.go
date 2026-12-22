@@ -13,11 +13,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// CheckImageBootstrapCA refuses an image whose metadata names a Bootstrap CA that issued none of
-// the client certificates, as chalkd would accept them: chained to it, with the intermediates a
-// certificate presents, and as an admin. A node that boots the image in maintenance mode accepts
-// clients of that CA alone, also after an install that failed after activating the image, so it
-// would refuse every one of them, and the error wraps ErrBootstrapRefused and names the image's
+// CheckImageBootstrapCA refuses an image whose Bootstrap CA would not accept any of the client
+// certificates as an admin, by the same check chalkd makes. A node that boots the image in
+// maintenance mode accepts only clients of that CA. This also applies after an install that
+// activated the image and then failed. The error wraps ErrBootstrapRefused and names the image's
 // CAs. An image without a Bootstrap CA accepts any client in maintenance mode and passes.
 func CheckImageBootstrapCA(md schema.Metadata, clients []tls.Certificate) error {
 	if md.BootstrapCA == "" {
@@ -41,9 +40,10 @@ func CheckImageBootstrapCA(md schema.Metadata, clients []tls.Certificate) error 
 		ErrBootstrapRefused, describeCAs(cas))
 }
 
-// acceptsAsAdmin reports whether a node that verifies clients by pool accepts c as an admin, as
-// chalkd decides: c's chain, its certificate and the intermediates it presents, verifies, and
-// pki.ClientRole of the chains is admin, which needs a certificate the pool's CA issued directly.
+// acceptsAsAdmin reports whether a node that verifies clients against pool accepts c as an admin.
+// It decides as chalkd does. The certificate must verify, together with the intermediates it
+// presents, and pki.ClientRole must be admin. That role needs a certificate issued directly by a CA
+// in the pool.
 func acceptsAsAdmin(c tls.Certificate, pool *x509.CertPool, now time.Time) bool {
 	presented := make([]*x509.Certificate, 0, len(c.Certificate))
 	for _, der := range c.Certificate {
@@ -61,8 +61,8 @@ func acceptsAsAdmin(c tls.Certificate, pool *x509.CertPool, now time.Time) bool 
 	return ok && role == pki.RoleAdmin
 }
 
-// describeCAs names CA certificates by subject and the start of their fingerprint, as "the
-// Bootstrap CA acme bootstrap 2027 (ab12cd34)".
+// describeCAs lists CA certificates by common name and the start of their fingerprint, for example
+// "the Bootstrap CA acme bootstrap 2027 (ab12cd34)".
 func describeCAs(cas []*x509.Certificate) string {
 	names := make([]string, len(cas))
 	for i, ca := range cas {
@@ -71,7 +71,7 @@ func describeCAs(cas []*x509.Certificate) string {
 	return bootstrapCAs(names)
 }
 
-// bootstrapCAs names Bootstrap CAs by their names.
+// bootstrapCAs formats the names of Bootstrap CAs for an error message.
 func bootstrapCAs(names []string) string {
 	if len(names) == 1 {
 		return "the Bootstrap CA " + names[0]
@@ -79,9 +79,9 @@ func bootstrapCAs(names []string) string {
 	return "the Bootstrap CAs " + strings.Join(names, ", ")
 }
 
-// describeAcceptableCAs names the CAs of a TLS certificate request, DER subjects, by their
-// common name, as "the Bootstrap CA acme bootstrap 2027"; a subject that does not decode is
-// named by its text.
+// describeAcceptableCAs lists the CAs of a TLS certificate request by common name, for example "the
+// Bootstrap CA acme bootstrap 2027". The subjects are DER; one that does not decode is shown in
+// hex.
 func describeAcceptableCAs(subjects [][]byte) string {
 	names := make([]string, len(subjects))
 	for i, der := range subjects {

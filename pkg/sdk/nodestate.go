@@ -14,24 +14,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// NodeStateDir is the directory NodeState writes a node's STATE into, and what that STATE is for.
+// NodeStateDir says where NodeState writes a node's STATE, and what goes into it besides the node's
+// own configuration.
 type NodeStateDir struct {
-	// Path must not exist or be empty: one that holds files may be another node's state.
+	// Path must not exist, or be empty. A directory with files may be another node's state.
 	Path string
-	// RootHash is the root hash of the image's store, whose config slot NodeState writes.
+	// RootHash is the root hash of the image's store. NodeState writes the config slot of that
+	// image.
 	RootHash []byte
-	// Fence is the fence STATE starts with, the cluster's last command's, as an install seeds
-	// it; nil writes none.
+	// Fence is the fence of the cluster's last command, which STATE starts with, as after an
+	// install. With nil, no fence is written.
 	Fence *fencefile.Record
 }
 
-// NodeState writes into s.Path the STATE an install in place leaves on the node r names, which no
-// install reaches on the container platform: the node certificate from the cluster's node issuer,
-// the cluster CAs and the trust, the fence, the storage section, the config slot of the image, and
-// last the installed marker. d is what Check returned for r.Documents against c, the image's
-// contract. The node's materials follow with its first config apply, as after an install. A
-// container node has no disk, so its SystemDisk must leave its storage unencrypted, without a
-// fallback. Writing fails without leaving files behind.
+// NodeState writes the STATE of a container node into s.Path. The container platform has no
+// install, so NodeState writes what an install in place would leave on the node: the node
+// certificate from the cluster's node issuer, the cluster CAs and the trust, the fence, the storage
+// section and the config slot of the image. The installed marker comes last.
+//
+// d is what Check returned for r.Documents against the image's contract c. The node gets its
+// materials with its first config apply, as it does after an install. A container node has no disk,
+// so its SystemDisk must set encryption mode none and fallback none. A failed write leaves no files
+// behind.
 func NodeState(s NodeStateDir, r InstallRequest, c Contract, d Delivery) error {
 	if err := checkEmpty(s.Path); err != nil {
 		return err
@@ -76,7 +80,7 @@ func NodeState(s NodeStateDir, r InstallRequest, c Contract, d Delivery) error {
 	})
 }
 
-// checkEmpty refuses a directory that holds files.
+// checkEmpty refuses a directory that contains files. A missing directory passes.
 func checkEmpty(dir string) error {
 	entries, err := os.ReadDir(dir)
 	switch {
@@ -90,8 +94,8 @@ func checkEmpty(dir string) error {
 	return nil
 }
 
-// writeState makes dir, which is empty or missing, and runs write; after a failure it removes what
-// it wrote, and dir when it made it, so the command runs again.
+// writeState creates dir if it is missing, and runs write. dir must be empty or missing. After a
+// failure it removes what was written, and dir if it created it, so that the command can run again.
 func writeState(dir string, write func() error) error {
 	_, err := os.Stat(dir)
 	made := errors.Is(err, fs.ErrNotExist)

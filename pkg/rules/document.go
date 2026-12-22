@@ -14,18 +14,18 @@ import (
 	"cel.dev/cel-go/common/types/traits"
 )
 
-// documentFunction is the function document(kind, name) expands to. The parser cannot read its
-// name from a rule's text, so a rule calls it through document alone.
+// documentFunction is the function that document(kind, name) expands to. The parser does not accept
+// this name in the text of a rule, so rules can call it only through document.
 const documentFunction = "@chalkos_document"
 
-// documentConfig is the variable document(kind, name) reads config from, which evaluation binds
-// to config. The parser cannot read its name either, so no loop or cel.bind variable of a rule
-// shadows it, as one named config would shadow config.
+// documentConfig is the variable that document(kind, name) reads. It has the same value as config.
+// The parser does not accept its name in a rule either, so a rule's own variable cannot shadow it.
+// A loop or cel.bind variable called config would shadow config.
 const documentConfig = "@chalkos_config"
 
-// documents gives change rules document(kind, name): the document of the kind by that name as
-// config holds it, or null. The kind is a string literal the macro resolves to its apiVersion,
-// so a kind the image lacks fails the rule's compilation.
+// documents provides document(kind, name) to change rules. It returns the document of that kind and
+// name in config, or null. The kind must be a string literal, which the macro resolves to its
+// apiVersion. A rule with a kind that the image does not have therefore does not compile.
 func documents(apiVersions map[string]string) cel.EnvOption {
 	return cel.Lib(documentLib{apiVersions})
 }
@@ -44,8 +44,8 @@ func (l documentLib) CompileOptions() []cel.EnvOption {
 
 func (documentLib) ProgramOptions() []cel.ProgramOption { return nil }
 
-// expand turns document(kind, name) into the lookup of name among config's documents of the
-// kind's apiVersion and kind.
+// expand replaces document(kind, name) with a lookup in config by the kind's apiVersion, the kind
+// and the name.
 func (l documentLib) expand(eh cel.MacroExprFactory, _ celast.Expr, args []celast.Expr) (celast.Expr, *common.Error) {
 	kind, ok := stringLiteral(args[0])
 	if !ok {
@@ -58,7 +58,7 @@ func (l documentLib) expand(eh cel.MacroExprFactory, _ celast.Expr, args []celas
 	return eh.NewCall(documentFunction, eh.NewIdent(documentConfig), eh.NewLiteral(types.String(apiVersion)), eh.NewLiteral(types.String(kind)), args[1]), nil
 }
 
-// stringLiteral is the string e is, when it is a string literal.
+// stringLiteral returns the value of e if it is a string literal.
 func stringLiteral(e celast.Expr) (string, bool) {
 	if e.Kind() != celast.LiteralKind {
 		return "", false
@@ -67,8 +67,8 @@ func stringLiteral(e celast.Expr) (string, bool) {
 	return string(s), ok
 }
 
-// lookupDocument is config[apiVersion][kind][name], or null where config holds none of them or
-// name is no string, as a null reference is.
+// lookupDocument returns config[apiVersion][kind][name], or null if there is no such document. It
+// also returns null if name is not a string, for example because a reference is null.
 func lookupDocument(args ...ref.Val) ref.Val {
 	v := args[0]
 	for _, key := range args[1:] {

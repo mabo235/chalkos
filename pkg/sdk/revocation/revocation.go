@@ -1,8 +1,9 @@
-// Package revocation changes a cluster's revocation lists, as chalkctl node revoke, unrevoke,
-// prune-revoked and remove do and the controller's Operations do: it takes a token of the cluster,
-// runs its pending revocations, writes the lists into the store, has the cluster's flavor take the
-// revocation, and pushes the new trust to every node. Each step is a call of its own, so an
-// executor can record what it is about to write before it writes it.
+// Package revocation changes a cluster's revocation lists. chalkctl node revoke, unrevoke,
+// prune-revoked and remove use it, and so do the controller's Operations.
+//
+// A change takes a token of the cluster, runs its pending revocations and writes the lists into the
+// store. It then runs the flavor's revoke hooks and pushes the new trust to every node. Each step
+// is a separate call, so that an executor can record what it is about to write before it writes it.
 package revocation
 
 import (
@@ -19,24 +20,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
-// ErrUnchanged is what a change passed to Lists returns to write nothing.
+// ErrUnchanged is returned by a function passed to Lists when there is nothing to write.
 var ErrUnchanged = errors.New("the lists are unchanged")
 
 // Change is a change of one cluster's lists.
 type Change struct {
-	// Secrets are the cluster's secrets as the change leaves them.
+	// Secrets are the cluster's secrets. Each write updates them.
 	Secrets *clustersecrets.Secrets
-	// Update reads the store again, has change change the secrets it holds then, writes them
-	// unless change returned ErrUnchanged, and returns them as written, or as read. It retries
-	// another writer's conflict.
+	// Update reads the store again, applies change to its secrets and writes them. If change
+	// returns ErrUnchanged, it writes nothing. It returns the secrets as written or as read. If
+	// another writer causes a conflict, it retries.
 	Update func(ctx context.Context, change func(*clustersecrets.Secrets) error) (clustersecrets.Secrets, error)
-	// Setup reaches the cluster's nodes and gives its documents and the bundle of its images; its
-	// Secrets must be Secrets, so its pending revocations and trust bundles follow the change. Nil
-	// without cluster documents, as chalkctl with a secrets file alone: the change then takes no
-	// token, runs no flavor part and pushes nothing.
+	// Setup reaches the cluster's nodes and provides its documents and the bundle of its images.
+	// Its Secrets must be the same pointer as Secrets, so that pending revocations and trust
+	// bundles follow the change. Setup is nil without cluster documents, for example when chalkctl
+	// only has a secrets file. The change then takes no token, runs no hooks and pushes nothing.
 	Setup *runsetup.Setup
-	// Store is the cluster's run store, which the token goes into; Lease, when set, the executor's
-	// hold of the cluster, which Take checks before it raises the nodes.
+	// Store is the cluster's run store, where the token is recorded. Lease, when set, is the
+	// executor's lease on the cluster. Take checks it before it raises the nodes' fences.
 	Store engine.Store
 	Lease engine.Lease
 
@@ -44,9 +45,9 @@ type Change struct {
 	fence client.Fence
 }
 
-// Fence takes a token of the cluster over every node that answers and raises them to it, refusing
-// a store older than the nodes' trust before anything changes, and gives each node the trust it
-// lacks.
+// Fence takes a token of the cluster and raises every node that answers to it. It refuses a store
+// older than the nodes' trust before anything changes. It also sends the trust bundle to nodes that
+// missed it.
 func (c *Change) Fence(ctx context.Context) error {
 	if c.Setup == nil {
 		return nil
@@ -64,7 +65,7 @@ func (c *Change) Fence(ctx context.Context) error {
 	return nil
 }
 
-// Context is ctx carrying the token Fence took; ctx as it is before.
+// Context returns ctx with the token that Fence took. Before Fence it returns ctx unchanged.
 func (c *Change) Context(ctx context.Context) context.Context {
 	if c.ctx == nil {
 		return ctx
@@ -72,10 +73,10 @@ func (c *Change) Context(ctx context.Context) context.Context {
 	return client.WithFence(ctx, c.fence)
 }
 
-// Token is the token Fence took.
+// Token returns the token that Fence took, and whether it took one.
 func (c *Change) Token() (client.Fence, bool) { return c.fence, c.ctx != nil }
 
-// RunPending runs the cluster's pending revocations under its token and drops those that succeed
+// RunPending runs the cluster's pending revocations under its token, and removes those that succeed
 // from the store.
 func (c *Change) RunPending(ctx context.Context) {
 	if c.Setup == nil {
@@ -100,8 +101,8 @@ func (c *Change) RunPending(ctx context.Context) {
 	c.Setup.RunPending(c.Context(ctx))
 }
 
-// Lists writes change into the store as it is then, and returns the trust generation before it.
-// ErrUnchanged from change comes back, and nothing is written.
+// Lists applies change to the lists in the store and returns the trust generation from before. If
+// change returns ErrUnchanged, nothing is written and Lists returns that error.
 func (c *Change) Lists(ctx context.Context, change func(*clustersecrets.Secrets) error) (from uint64, err error) {
 	from = c.Secrets.TrustGeneration
 	_, err = c.update(ctx, func(s *clustersecrets.Secrets) error {
@@ -111,8 +112,8 @@ func (c *Change) Lists(ctx context.Context, change func(*clustersecrets.Secrets)
 	return from, err
 }
 
-// update writes change through Update and keeps what it wrote, or read, as the secrets the change
-// leaves.
+// update applies change through Update. It then sets c.Secrets to the secrets that were written or
+// read.
 func (c *Change) update(ctx context.Context, change func(*clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
 	s, err := c.Update(ctx, change)
 	if err == nil || errors.Is(err, ErrUnchanged) {
@@ -126,10 +127,10 @@ func (c *Change) Listed(name string) bool {
 	return c.Setup != nil && !c.Setup.Cluster.Partial() && c.Setup.Cluster.Fleet().Pool(name) != nil
 }
 
-// Entry has the cluster's flavor take the revocation of name, retired or with its cutoff: the
-// revoke phase of the descriptor of its images, under the token. One that fails is recorded
-// pending in the store, which the cluster's next command runs again, and Entry reports it pending
-// with a warning. A name the documents do not list takes nothing.
+// Entry runs the revoke phase of the cluster's flavor for the revocation of name, under the token.
+// retired says that the name is retired and has no cutoff. If the phase fails, Entry warns, records
+// the revocation as pending in the store and returns pending. The cluster's next command then runs
+// it again. Entry does nothing for a name that the cluster documents do not list.
 func (c *Change) Entry(ctx context.Context, name string, retired bool) (pending bool, err error) {
 	if !c.Listed(name) {
 		return false, nil
@@ -149,10 +150,10 @@ func (c *Change) Entry(ctx context.Context, name string, retired bool) (pending 
 	return true, err
 }
 
-// RemovePhase runs the remove phase of the descriptor of the cluster's images about the node
-// name, under the token, as the run of the ID run: chalkd keeps each action's result by run and
-// step, so the same run again repeats no action that answered. A cluster whose images declare no
-// remove actions does nothing.
+// RemovePhase runs the remove phase of the cluster's flavor for the node name, under the token. run
+// is the run ID. chalkd keeps the result of each action by run and step, so repeating a run does
+// not repeat actions that already answered. RemovePhase does nothing if the images declare no
+// remove actions.
 func (c *Change) RemovePhase(ctx context.Context, name, run string) error {
 	if c.Setup == nil {
 		return nil
@@ -167,9 +168,9 @@ func (c *Change) RemovePhase(ctx context.Context, name, run string) error {
 	return c.Setup.RunActions(c.Context(ctx), b, "remove", run, orchestration.PlaceStep, name, nil)
 }
 
-// Push gives every node of the cluster its trust bundle, under the token, once the trust
-// generation moved on from from. A push that fails, and a node that refuses the bundle, fail it
-// once every node was asked.
+// Push sends every node of the cluster its trust bundle, under the token. It does nothing if the
+// trust generation is still from. It asks every node before it reports a failed push or a refused
+// bundle.
 func (c *Change) Push(ctx context.Context, from uint64) (runsetup.PushReport, error) {
 	if c.Setup == nil || c.Secrets.TrustGeneration == from {
 		return runsetup.PushReport{}, nil

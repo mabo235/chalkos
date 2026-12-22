@@ -6,15 +6,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// Status records what chalkos-storage did at boot, for chalkd to report; it is written to
-// /run/chalkos/storage-status.json.
+// Status is what chalkos-storage did at boot. It is written to /run/chalkos/storage-status.json,
+// and chalkd reports it.
 type Status struct {
-	// Installed is false when STATE holds no storage section and /var is on tmpfs.
+	// Installed is false if STATE has no storage section. /var is then on tmpfs.
 	Installed bool                  `json:"installed"`
 	Disks     map[string]DiskStatus `json:"disks"`
 }
 
-// DiskStatus is one disk's outcome; Error is empty when its volumes were created and opened.
+// DiskStatus is one disk's outcome. Error is empty if its volumes were created.
 type DiskStatus struct {
 	Device string `json:"device,omitempty"`
 	Error  string `json:"error,omitempty"`

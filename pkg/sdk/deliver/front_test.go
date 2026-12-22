@@ -45,7 +45,8 @@ func (o *out) output() deliver.Output {
 	}
 }
 
-// labNode is the cluster lab with n1, and a simulated n1 that runs its system disk alone.
+// labNode returns the cluster lab with n1, and a connection to a simulated n1 that runs only its
+// system disk document.
 func labNode(t *testing.T) (*deliver.Cluster, *client.Conn) {
 	t.Helper()
 	c := delivertest.Cluster(t, "n1")
@@ -58,7 +59,7 @@ func labNode(t *testing.T) (*deliver.Cluster, *client.Conn) {
 	return c, conn
 }
 
-// TestPrepareDiffSaysWhatChanges checks that a diff says what the delivery changes, shows the
+// TestPrepareDiffSaysWhatChanges proves that a diff reports what the delivery changes, shows the
 // whole diff and builds no request.
 func TestPrepareDiffSaysWhatChanges(t *testing.T) {
 	c, conn := labNode(t)
@@ -79,8 +80,8 @@ func TestPrepareDiffSaysWhatChanges(t *testing.T) {
 	}
 }
 
-// TestPrepareBuildsTheRequest checks a staged delivery to a node without a staged image: the
-// node holds it pending, so it carries no fallback secret, and staged config carries no
+// TestPrepareBuildsTheRequest prepares a staged delivery to a node without a staged image. The node
+// keeps the config pending, so the request carries no fallback secret. Staged config carries no
 // materials.
 func TestPrepareBuildsTheRequest(t *testing.T) {
 	c, conn := labNode(t)
@@ -99,8 +100,8 @@ func TestPrepareBuildsTheRequest(t *testing.T) {
 	}
 }
 
-// TestPrepareRefusesMaterialsWithoutSecrets keeps chalkctl's wording: --materials needs the
-// secrets file.
+// TestPrepareRefusesMaterialsWithoutSecrets proves that --materials without the secrets file is
+// refused with chalkctl's wording.
 func TestPrepareRefusesMaterialsWithoutSecrets(t *testing.T) {
 	c, conn := labNode(t)
 	var o out
@@ -110,8 +111,8 @@ func TestPrepareRefusesMaterialsWithoutSecrets(t *testing.T) {
 	}
 }
 
-// TestFrontRefusesANodeTheClusterLacks checks that the engine's calls refuse a node the fleet
-// documents do not list.
+// TestFrontRefusesANodeTheClusterLacks proves that the engine's calls refuse a node missing from
+// the cluster files.
 func TestFrontRefusesANodeTheClusterLacks(t *testing.T) {
 	c, conn := labNode(t)
 	var o out

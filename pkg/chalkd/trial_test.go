@@ -27,11 +27,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// nextConfig is baseConfig with another name in the Demo, which restarts demo.service.
+// nextConfig is baseConfig with another name in the Demo. Delivering it restarts demo.service.
 var nextConfig = strings.Replace(baseConfig, "name: first", "name: second", 1)
 
-// recordTrial delivers next for good and records it as on trial for an hour, as a trial's
-// delivery leaves the node: the slot runs next and keeps baseConfig as its previous config.
+// recordTrial delivers next without a trial, then writes a record that puts it on trial for an
+// hour. This leaves the node as a trial's delivery would: the slot runs next, with baseConfig as
+// its previous config.
 func recordTrial(t *testing.T, s *Server, next string) trialRecord {
 	t.Helper()
 	if _, err := sendConfig(s, next); err != nil {
@@ -49,8 +50,8 @@ func recordTrial(t *testing.T, s *Server, next string) trialRecord {
 	return r
 }
 
-// trialOpenOn reports whether STATE holds a trial record, read under s.mu so that a deadline's
-// rollback has finished.
+// trialOpenOn reports whether STATE has a trial record. It takes s.mu, so a rollback at the
+// deadline has finished before it reads.
 func trialOpenOn(t *testing.T, s *Server) bool {
 	t.Helper()
 	s.mu.Lock()
@@ -76,9 +77,10 @@ func statusOf(t *testing.T, s *Server) *nodev1.StatusResponse {
 	return resp
 }
 
-// TestConfirmConfig ends a trial once the node is healthy, with the units the trial ignores left
-// out of the check: Status shows the trial until then, an unhealthy node and another version are
-// refused, and a confirmation sent again succeeds while the node runs the version.
+// TestConfirmConfig checks that a confirmation ends the trial if the node is healthy, and that the
+// health check leaves out the units the trial ignores. Status shows the trial until then. An
+// unhealthy node or another version is refused. Repeating the confirmation succeeds while the node
+// runs the version.
 func TestConfirmConfig(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -127,10 +129,12 @@ func TestConfirmConfig(t *testing.T) {
 	}
 }
 
-// TestTrialState classifies a trial by its slot: applied while the slot runs the version on trial
-// and keeps the one before; ended while it runs the one before, also after an interrupted write
-// left both links on it; lost otherwise, as while it runs the version on trial but keeps another
-// previous config.
+// TestTrialState checks the state of a trial for each state of its slot:
+//
+//   - applied: the slot runs the version on trial, with the one from before as its previous config.
+//   - ended: the slot runs the version from before, even if an interrupted write left both links on
+//     it.
+//   - lost: anything else, such as the version on trial with another previous config.
 func TestTrialState(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -173,8 +177,8 @@ func TestTrialState(t *testing.T) {
 	check(trialLost)
 }
 
-// TestChangesWaitForATrial refuses every delivery, a volume reset, an upgrade and an image rollback
-// while a config is on trial, names how to end it, and changes nothing.
+// TestChangesWaitForATrial checks that deliveries, volume resets, upgrades and image rollbacks are
+// refused while a config is on trial. The error says how to end the trial, and nothing changes.
 func TestChangesWaitForATrial(t *testing.T) {
 	s, r := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -226,8 +230,8 @@ func TestChangesWaitForATrial(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigEndsATrial rolls the config on trial back on request and ends the trial, so
-// the node takes deliveries again.
+// TestRollbackConfigEndsATrial checks that a rollback on request ends the trial, after which the
+// node takes deliveries again.
 func TestRollbackConfigEndsATrial(t *testing.T) {
 	s, _ := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -245,8 +249,9 @@ func TestRollbackConfigEndsATrial(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigChecksTheTrialFirst refuses another version, and a node without a trial, before
-// the health check: an unhealthy node answers FAILED_PRECONDITION, not UNAVAILABLE.
+// TestConfirmConfigChecksTheTrialFirst checks that another version, or a node without a trial, is
+// refused before the health check. An unhealthy node then returns FAILED_PRECONDITION, not
+// UNAVAILABLE.
 func TestConfirmConfigChecksTheTrialFirst(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -269,8 +274,8 @@ func TestConfirmConfigChecksTheTrialFirst(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigTrialChanged refuses to confirm a trial whose record changed while the node's
-// health was checked, so the client asks again.
+// TestConfirmConfigTrialChanged checks that a confirmation is refused if the trial's record changed
+// during the health check. The client can then try again.
 func TestConfirmConfigTrialChanged(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -287,8 +292,8 @@ func TestConfirmConfigTrialChanged(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigNotApplied refuses a trial whose slot no longer runs the config on trial: one
-// whose slot keeps another previous config, and one rolled back.
+// TestConfirmConfigNotApplied checks that a trial cannot be confirmed if its slot has another
+// previous config, or if it was rolled back.
 func TestConfirmConfigNotApplied(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -314,9 +319,9 @@ func TestConfirmConfigNotApplied(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigAfterTheDeadline refuses a trial past its deadline without checking the node's
-// health, unless the rollback at the deadline failed: then the confirmation checks the node and
-// ends the trial and its retries.
+// TestConfirmConfigAfterTheDeadline checks that a trial past its deadline is refused without a
+// health check. If the rollback at the deadline failed, the confirmation does check the node, and
+// it ends the trial and the retries.
 func TestConfirmConfigAfterTheDeadline(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -353,8 +358,8 @@ func TestConfirmConfigAfterTheDeadline(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigCorruptRecord fails a confirmation on a trial record that cannot be read, and
-// Status leaves the trial out and says why.
+// TestConfirmConfigCorruptRecord checks that a confirmation fails if the trial record cannot be
+// read. Status then leaves out the trial and reports the reason.
 func TestConfirmConfigCorruptRecord(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -376,7 +381,7 @@ func TestConfirmConfigCorruptRecord(t *testing.T) {
 	}
 }
 
-// TestReadTrialRefusesNoDeadline refuses a record without a deadline.
+// TestReadTrialRefusesNoDeadline checks that a record without a deadline is refused.
 func TestReadTrialRefusesNoDeadline(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeTrial(dir, trialRecord{Slot: "ab", Version: "v2", Previous: "v1"}); err != nil {
@@ -387,8 +392,8 @@ func TestReadTrialRefusesNoDeadline(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigFailingKeepsTheTrial keeps the trial open when the rollback on request fails,
-// so the config on trial still waits for its confirmation or its deadline.
+// TestRollbackConfigFailingKeepsTheTrial checks that the trial stays open if a rollback on request
+// fails. It can still be confirmed or reach its deadline.
 func TestRollbackConfigFailingKeepsTheTrial(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -396,7 +401,7 @@ func TestRollbackConfigFailingKeepsTheTrial(t *testing.T) {
 	s, _ := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new slot directory.
+	// No new slot directory can be created here.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -412,9 +417,9 @@ func TestRollbackConfigFailingKeepsTheTrial(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigKeepsATrialItCannotRemove rolls the config on trial back even when the trial's
-// record cannot be removed, warns of it, and keeps the record and the deadline. The next delivery
-// finds the trial ended and removes the record.
+// TestRollbackConfigKeepsATrialItCannotRemove checks a rollback that cannot remove the trial's
+// record. The config is still rolled back, with a warning, and the record and the deadline stay.
+// The next delivery finds the trial ended and removes the record.
 func TestRollbackConfigKeepsATrialItCannotRemove(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -466,9 +471,9 @@ func TestRollbackConfigKeepsATrialItCannotRemove(t *testing.T) {
 	}
 }
 
-// TestChangesPassAnEndedTrial lets every change through a trial record whose slot runs the config
-// from before the trial already, as after a rollback whose record a crash or a failed removal
-// kept, and removes the record.
+// TestChangesPassAnEndedTrial checks that every change is allowed if the trial's slot already runs
+// the config from before it, and that the record is removed. A crash or a failed removal after a
+// rollback can leave such a record.
 func TestChangesPassAnEndedTrial(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -513,7 +518,7 @@ func TestChangesPassAnEndedTrial(t *testing.T) {
 	}
 }
 
-// lostTrial records a trial whose slot runs neither its config nor the one from before it.
+// lostTrial records a trial whose slot runs neither the config on trial nor the one from before it.
 func lostTrial(t *testing.T, s *Server) trialRecord {
 	t.Helper()
 	rec := recordTrial(t, s, nextConfig)
@@ -524,8 +529,8 @@ func lostTrial(t *testing.T, s *Server) trialRecord {
 	return rec
 }
 
-// TestChangesDropALostTrial lets a change pass a trial whose slot runs neither its config nor the
-// one from before it, and removes its record, as its deadline would.
+// TestChangesDropALostTrial checks that a change is allowed if the trial's slot runs neither of its
+// configs. The record is removed, as it would be at the deadline.
 func TestChangesDropALostTrial(t *testing.T) {
 	s, _ := configServer(t)
 	lostTrial(t, s)
@@ -537,8 +542,8 @@ func TestChangesDropALostTrial(t *testing.T) {
 	}
 }
 
-// TestLostTrialKeepsARecordItCannotRemove refuses a change with INTERNAL when the record of a lost
-// trial cannot be removed, and settling the trial arms the deadline to try again.
+// TestLostTrialKeepsARecordItCannotRemove checks that a change is refused with INTERNAL if the
+// record of a lost trial cannot be removed. Settling the trial then arms the deadline to try again.
 func TestLostTrialKeepsARecordItCannotRemove(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -565,8 +570,8 @@ func TestLostTrialKeepsARecordItCannotRemove(t *testing.T) {
 	}
 }
 
-// TestChangesStopAtAnEndedTrialTheyCannotRemove refuses a change with INTERNAL when the record of
-// a trial that ended cannot be removed, and keeps the record.
+// TestChangesStopAtAnEndedTrialTheyCannotRemove checks that a change is refused with INTERNAL if
+// the record of an ended trial cannot be removed. The record stays.
 func TestChangesStopAtAnEndedTrialTheyCannotRemove(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -590,9 +595,9 @@ func TestChangesStopAtAnEndedTrialTheyCannotRemove(t *testing.T) {
 	}
 }
 
-// TestConfirmConfigDuringARollbackAttempt refuses with UNAVAILABLE a confirmation during whose
-// health check the deadline tried to roll the trial back again, failing as before or otherwise,
-// so the client asks again.
+// TestConfirmConfigDuringARollbackAttempt checks a confirmation during whose health check another
+// rollback attempt at the deadline failed, with the same error or a different one. It is refused
+// with UNAVAILABLE so that the client tries again.
 func TestConfirmConfigDuringARollbackAttempt(t *testing.T) {
 	for name, attempt := range map[string]func(*trialRecord){
 		"the same failure": func(r *trialRecord) { r.Attempts++ },
@@ -620,9 +625,9 @@ func TestConfirmConfigDuringARollbackAttempt(t *testing.T) {
 	}
 }
 
-// waitForLock waits until a goroutine whose stack names fn blocks on a mutex. It reads the Go
-// runtime's goroutine dump, where a goroutine that waits for a sync.Mutex shows
-// sync.runtime_SemacquireMutex; a runtime that names the wait otherwise makes it time out.
+// waitForLock waits until a goroutine with fn in its stack blocks on a mutex. It looks for
+// sync.runtime_SemacquireMutex in the Go runtime's goroutine dump. If a Go version renames that
+// function, waitForLock times out.
 func waitForLock(t *testing.T, fn string) {
 	t.Helper()
 	buf := make([]byte, 1<<20)
@@ -636,9 +641,9 @@ func waitForLock(t *testing.T, fn string) {
 	})
 }
 
-// TestConfirmConfigTrialRecordedMeanwhile refuses with UNAVAILABLE a confirmation that found no
-// trial before it took the lock and finds one of its version under it: the node's health was not
-// checked for that trial.
+// TestConfirmConfigTrialRecordedMeanwhile checks a confirmation that finds no trial at first, but
+// finds one of its version after it takes the lock. It is refused with UNAVAILABLE, because the
+// node's health was not checked for that trial.
 func TestConfirmConfigTrialRecordedMeanwhile(t *testing.T) {
 	s, _ := configServer(t)
 	r := recordTrial(t, s, nextConfig)
@@ -662,7 +667,7 @@ func TestConfirmConfigTrialRecordedMeanwhile(t *testing.T) {
 	}
 }
 
-// expire runs the deadline of the trial r as the timer armed last would.
+// expire runs the deadline of the trial r, as if the latest timer had fired.
 func expire(s *Server, r trialRecord) {
 	s.mu.Lock()
 	armed := s.trial.armed
@@ -678,7 +683,7 @@ func sendTrial(s *Server, text string, d time.Duration) (*nodev1.ApplyConfigResp
 	return resp, nil
 }
 
-// trialServer is configServer whose trial deadlines stop with the test.
+// trialServer returns a configServer whose trial deadlines are stopped when the test ends.
 func trialServer(t *testing.T) *Server {
 	t.Helper()
 	s, _ := configServer(t)
@@ -686,9 +691,9 @@ func trialServer(t *testing.T) *Server {
 	return s
 }
 
-// TestApplyConfigOnTrial delivers the config through the pipeline as any delivery, records the
-// trial with the config from before it and the units its health check leaves out, and arms its
-// deadline.
+// TestApplyConfigOnTrial checks that config on trial is delivered like any other. The trial is
+// recorded with the config from before it and the units its health check ignores, and its deadline
+// is armed.
 func TestApplyConfigOnTrial(t *testing.T) {
 	s := trialServer(t)
 	before := time.Now()
@@ -716,11 +721,12 @@ func TestApplyConfigOnTrial(t *testing.T) {
 	}
 }
 
-// TestTrialRollsBackAtItsDeadline rolls the config back through the pipeline once the deadline
-// passed unconfirmed: demo.service restarts, the node runs the config from before the trial and
-// keeps the one on trial as its previous config, and the trial ends. Fake time stands still while
-// the delivery writes files, so the trial's deadline, which bounds the delivery too, cannot pass
-// during it.
+// TestTrialRollsBackAtItsDeadline checks that an unconfirmed trial is rolled back at its deadline.
+// demo.service restarts, the node runs the config from before the trial with the one on trial as
+// its previous config, and the trial ends.
+//
+// The deadline also limits the delivery. The test uses fake time, which does not advance while the
+// delivery writes files, so the deadline cannot pass during the delivery.
 func TestTrialRollsBackAtItsDeadline(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := trialServer(t)
@@ -747,8 +753,8 @@ func TestTrialRollsBackAtItsDeadline(t *testing.T) {
 	})
 }
 
-// TestTrialRefusals refuses a trial of anything a rollback cannot undo, without config to roll
-// back to, or of the config the node runs, and records no trial.
+// TestTrialRefusals checks that a trial is refused if a rollback could not undo it, if there is no
+// config to roll back to, or if the node already runs the config. No trial is recorded.
 func TestTrialRefusals(t *testing.T) {
 	s := trialServer(t)
 	s.Run.(*tooltest.Runner).Rules = volumeRules(s)
@@ -784,12 +790,12 @@ func TestTrialRefusals(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryAfterTheTrialEnded finishes the trial of a node that runs the config from before
-// it already: after a rollback on request whose record a crash kept, and after an interrupted
-// write left both links on that config. Delivering that config again restarts nothing, and the
-// record goes. A record of a later trial is
-// not this deadline's and stays, whether of another version or of the same one with another
-// deadline.
+// TestTrialExpiryAfterTheTrialEnded checks a deadline on a node that already runs the config from
+// before the trial. That happens if a crash kept the record after a rollback on request, or if an
+// interrupted write left both links on that config. Delivering the config again restarts nothing,
+// and the record is removed.
+//
+// The record of a later trial of another version stays.
 func TestTrialExpiryAfterTheTrialEnded(t *testing.T) {
 	s := trialServer(t)
 	r := s.Run.(*tooltest.Runner)
@@ -838,9 +844,8 @@ func TestTrialExpiryAfterTheTrialEnded(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryOfAnEarlierTrial leaves a trial alone whose deadline is not the one that
-// expired, although it is of the same version: the deadline of an earlier trial of that version
-// does not roll it back.
+// TestTrialExpiryOfAnEarlierTrial checks that the deadline of an earlier trial does not roll back a
+// later trial of the same version.
 func TestTrialExpiryOfAnEarlierTrial(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -855,9 +860,10 @@ func TestTrialExpiryOfAnEarlierTrial(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryRetries keeps the trial open when its rollback fails, with the failure and the
-// attempts in the record and the failure in Status, and rolls back once the rollback goes through.
-// A rollback refused before it changed the node leaves the trial to a confirmation.
+// TestTrialExpiryRetries checks that the trial stays open if its rollback fails. The record has the
+// error and the number of attempts, and Status has the error. The trial is rolled back once an
+// attempt succeeds. If the rollback was refused before it changed the node, the trial can still be
+// confirmed.
 func TestTrialExpiryRetries(t *testing.T) {
 	s := trialServer(t)
 	s.trial.retryAfter = time.Hour
@@ -894,8 +900,8 @@ func TestTrialExpiryRetries(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryFailingPartWay records that a rollback at the deadline failed once it changed the
-// node, and a confirmation is then refused: a rollback on request finishes the trial's.
+// TestTrialExpiryFailingPartWay checks a rollback at the deadline that fails after it changed the
+// node. The record says so, and a confirmation is refused. A rollback on request finishes it.
 func TestTrialExpiryFailingPartWay(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -910,7 +916,7 @@ func TestTrialExpiryFailingPartWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new slot directory.
+	// No new slot directory can be created here.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -934,9 +940,9 @@ func TestTrialExpiryFailingPartWay(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryFailingBeforeItChanges records that a rollback at the deadline failed before it
-// changed the node, as when the attempt cannot go to the effects' baseline, and a confirmation
-// still keeps the config.
+// TestTrialExpiryFailingBeforeItChanges checks a rollback at the deadline that fails before it
+// changes the node, here because its attempt cannot be recorded in the effects' baseline. The trial
+// can still be confirmed.
 func TestTrialExpiryFailingBeforeItChanges(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -950,7 +956,8 @@ func TestTrialExpiryFailingBeforeItChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A baseline left by an earlier delivery is compared with, and its directory takes no attempt.
+	// There is a baseline from an earlier delivery, but its directory is not writable, so the
+	// attempt cannot be recorded.
 	write(t, s.Paths.EffectsBaseline, `{"documents": [], "facts": {}, "outputs": {}}`)
 	dir := filepath.Dir(s.Paths.EffectsBaseline)
 	if err := os.Chmod(dir, 0o555); err != nil {
@@ -973,10 +980,10 @@ func TestTrialExpiryFailingBeforeItChanges(t *testing.T) {
 	}
 }
 
-// TestResumeTrial arms a recorded trial as chalkd starts: one past its deadline rolls back at
-// once; a record a crash left before the slot was written goes once the running config is
-// delivered again. A record that cannot be read stays, and every change is refused until a
-// rollback removes it.
+// TestResumeTrial checks how chalkd handles a recorded trial when it starts. A trial past its
+// deadline is rolled back at once. If a crash left the record before the slot was written, the
+// running config is delivered again and the record is removed. A record that cannot be read stays,
+// and every change is refused until a rollback removes it.
 func TestResumeTrial(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1011,9 +1018,9 @@ func TestResumeTrial(t *testing.T) {
 	}
 }
 
-// TestResumeTrialStopsWithChalkd ends the delivery that finishes a trial's rollback, and a
-// rollback at the deadline, once the context ResumeTrial was given ends, as when chalkd stops,
-// before their own timeout; the trial stays open for the next start.
+// TestResumeTrialStopsWithChalkd checks that the rollback of a trial, or the delivery that finishes
+// it, stops when the context given to ResumeTrial ends, as when chalkd stops. It does not wait for
+// its own timeout. The trial stays open for the next start.
 func TestResumeTrialStopsWithChalkd(t *testing.T) {
 	for name, prepare := range map[string]func(*testing.T, *Server, *trialRecord){
 		"ended": func(t *testing.T, s *Server, _ *trialRecord) {
@@ -1051,8 +1058,8 @@ func TestResumeTrialStopsWithChalkd(t *testing.T) {
 	}
 }
 
-// TestResumeTrialAfterChalkdStopped leaves a trial alone when chalkd stopped before ResumeTrial
-// took the locks: the next start settles it.
+// TestResumeTrialAfterChalkdStopped checks that ResumeTrial does nothing if chalkd stopped before
+// it took the locks. The next start settles the trial.
 func TestResumeTrialAfterChalkdStopped(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1074,8 +1081,8 @@ func TestResumeTrialAfterChalkdStopped(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryAfterChalkdStopped leaves a trial alone when its deadline fires once chalkd
-// stopped: the record takes no failure, and the next start settles the trial.
+// TestTrialExpiryAfterChalkdStopped checks that a deadline that fires after chalkd stopped does
+// nothing. It records no failure, and the next start settles the trial.
 func TestTrialExpiryAfterChalkdStopped(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1094,8 +1101,8 @@ func TestTrialExpiryAfterChalkdStopped(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryKeepsARecordItCannotRemove arms the deadline again when the record of a trial
-// that ended cannot be removed, so the trial is not lost.
+// TestTrialExpiryKeepsARecordItCannotRemove checks that the deadline is armed again if the record
+// of an ended trial cannot be removed. Otherwise the trial would be lost.
 func TestTrialExpiryKeepsARecordItCannotRemove(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -1120,9 +1127,9 @@ func TestTrialExpiryKeepsARecordItCannotRemove(t *testing.T) {
 	}
 }
 
-// TestRestoreTrialAtBoot restores the config from before an open trial, as chalkos-config does
-// before it applies the slot, and removes the record. A trial that was never applied or ended
-// leaves the slot as it is. A record that cannot be read stays.
+// TestRestoreTrialAtBoot checks that the config from before an open trial is restored and the
+// record removed. chalkos-config does this before it applies the slot. If the trial was never
+// applied or has ended, the slot does not change. A record that cannot be read stays.
 func TestRestoreTrialAtBoot(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1171,8 +1178,8 @@ func TestRestoreTrialAtBoot(t *testing.T) {
 	}
 }
 
-// checkExpiredAtBoot checks that the boot kept the record of the trial rec with its deadline
-// moved to the boot's time, so chalkd rolls the trial back as it starts.
+// checkExpiredAtBoot checks that the boot kept the record rec with its deadline moved to the time
+// of the boot. chalkd then rolls the trial back when it starts.
 func checkExpiredAtBoot(t *testing.T, s *Server, rec trialRecord, booted time.Time) {
 	t.Helper()
 	r, open, err := readTrial(s.Paths.StateDir)
@@ -1188,8 +1195,8 @@ func checkExpiredAtBoot(t *testing.T, s *Server, rec trialRecord, booted time.Ti
 	}
 }
 
-// TestRestoreTrialAtBootUnreadableSlot keeps the record of a trial whose slot cannot be read, with
-// its deadline moved to the boot's time.
+// TestRestoreTrialAtBootUnreadableSlot checks that if the trial's slot cannot be read, the record
+// stays with its deadline moved to the time of the boot.
 func TestRestoreTrialAtBootUnreadableSlot(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1207,8 +1214,8 @@ func TestRestoreTrialAtBootUnreadableSlot(t *testing.T) {
 	checkExpiredAtBoot(t, s, rec, booted)
 }
 
-// TestRollbackConfigRemovesAnUnreadableTrial removes a trial record that cannot be read, which
-// refuses every other change, and rolls the config back.
+// TestRollbackConfigRemovesAnUnreadableTrial checks that a rollback works with a trial record that
+// cannot be read, and removes it. Every other change is refused in that state.
 func TestRollbackConfigRemovesAnUnreadableTrial(t *testing.T) {
 	s, _ := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1229,8 +1236,8 @@ func TestRollbackConfigRemovesAnUnreadableTrial(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigKeepsAnUnreadableTrialItCannotRollBack keeps a trial record that cannot be
-// read when the rollback is refused: the record goes only once the config is rolled back.
+// TestRollbackConfigKeepsAnUnreadableTrialItCannotRollBack checks that an unreadable trial record
+// stays if the rollback is refused. It is only removed after the config was rolled back.
 func TestRollbackConfigKeepsAnUnreadableTrialItCannotRollBack(t *testing.T) {
 	s, _ := configServer(t)
 	recordTrial(t, s, nextConfig)
@@ -1243,9 +1250,9 @@ func TestRollbackConfigKeepsAnUnreadableTrialItCannotRollBack(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigFinishesAnUnreadableTrial delivers the config the slot runs again when it is
-// the version asked for, as after a rollback at the deadline that wrote the slot and failed after,
-// and removes the record that cannot be read.
+// TestRollbackConfigFinishesAnUnreadableTrial checks a rollback to the version the slot already
+// runs, with a trial record that cannot be read. A rollback at the deadline that failed after
+// writing the slot leaves this state. The config is delivered again and the record is removed.
 func TestRollbackConfigFinishesAnUnreadableTrial(t *testing.T) {
 	s, _ := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1262,8 +1269,9 @@ func TestRollbackConfigFinishesAnUnreadableTrial(t *testing.T) {
 	checkRolledBack(t, s, rec)
 }
 
-// TestRestoreTrialAtBootFailing keeps the record of a trial whose slot cannot be restored, with
-// its deadline moved to the boot's time, so chalkd rolls the trial back as it starts.
+// TestRestoreTrialAtBootFailing checks that if the trial's slot cannot be restored, the record
+// stays with its deadline moved to the time of the boot. chalkd then rolls the trial back when it
+// starts.
 func TestRestoreTrialAtBootFailing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -1271,7 +1279,7 @@ func TestRestoreTrialAtBootFailing(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new link.
+	// No new link can be created here.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -1286,14 +1294,15 @@ func TestRestoreTrialAtBootFailing(t *testing.T) {
 	checkExpiredAtBoot(t, s, rec, booted)
 }
 
-// failRestartOnce has the next restart of demo.service fail.
+// failRestartOnce makes the next restart of demo.service fail.
 func failRestartOnce(s *Server) *tooltest.Runner {
 	r := s.Run.(*tooltest.Runner)
 	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1"), Times: 1}}, r.Rules...)
 	return r
 }
 
-// openTrialOf sends next on trial for an hour, with retries an hour apart, and returns its record.
+// openTrialOf delivers next on trial for an hour, with an hour between retries, and returns the
+// trial's record.
 func openTrialOf(t *testing.T, s *Server, next string) trialRecord {
 	t.Helper()
 	s.trial.retryAfter = time.Hour
@@ -1307,8 +1316,8 @@ func openTrialOf(t *testing.T, s *Server, next string) trialRecord {
 	return r
 }
 
-// checkRolledBack checks that the slot runs the config from before the trial r and keeps the
-// one on trial as its previous config.
+// checkRolledBack checks that the slot runs the config from before the trial r, with the one on
+// trial as its previous config.
 func checkRolledBack(t *testing.T, s *Server, r trialRecord) {
 	t.Helper()
 	running, _ := slot.Version(slotOf(t, s))
@@ -1318,11 +1327,13 @@ func checkRolledBack(t *testing.T, s *Server, r trialRecord) {
 	}
 }
 
-// TestTrialExpiryFinishesAFailedRestart keeps the trial open when its rollback at the deadline
-// wrote the slot and a restart failed after it: the slot runs the config from before the trial,
-// but demo.service still runs the one on trial. Status says the rollback changed the node, a
-// confirmation is refused, and the next attempt delivers the running config again, restarts
-// demo.service and only then ends the trial.
+// TestTrialExpiryFinishesAFailedRestart checks a rollback at the deadline that wrote the slot but
+// failed to restart demo.service. The slot runs the config from before the trial, while
+// demo.service still runs the one on trial.
+//
+// The trial stays open, Status says that the rollback changed the node, and a confirmation is
+// refused. The next attempt delivers the running config again, restarts demo.service and then ends
+// the trial.
 func TestTrialExpiryFinishesAFailedRestart(t *testing.T) {
 	s := trialServer(t)
 	first := openTrialOf(t, s, nextConfig)
@@ -1353,9 +1364,9 @@ func TestTrialExpiryFinishesAFailedRestart(t *testing.T) {
 	checkRolledBack(t, s, rec)
 }
 
-// TestTrialExpiryUndoesAFailedTrialDelivery rolls back a trial whose delivery restarted
-// demo.service on the config on trial and failed after it: the rollback at the deadline restarts
-// demo.service on the config from before the trial again.
+// TestTrialExpiryUndoesAFailedTrialDelivery checks a trial whose delivery failed after it restarted
+// demo.service with the config on trial. The rollback at the deadline restarts demo.service with
+// the config from before the trial.
 func TestTrialExpiryUndoesAFailedTrialDelivery(t *testing.T) {
 	s := trialServer(t)
 	s.trial.retryAfter = time.Hour
@@ -1380,9 +1391,9 @@ func TestTrialExpiryUndoesAFailedTrialDelivery(t *testing.T) {
 	checkRolledBack(t, s, rec)
 }
 
-// TestTrialDeliveryFailingWithAnUnreadableSlot keeps the trial open with its deadline armed when
-// its delivery failed and the slot cannot be read after, and says the slot could not be read
-// rather than that the config on trial runs.
+// TestTrialDeliveryFailingWithAnUnreadableSlot checks a trial whose delivery failed and whose slot
+// cannot be read afterwards. The trial stays open with its deadline armed. The error says that the
+// slot could not be read and does not claim that the config on trial runs.
 func TestTrialDeliveryFailingWithAnUnreadableSlot(t *testing.T) {
 	s := trialServer(t)
 	s.trial.retryAfter = time.Hour
@@ -1412,9 +1423,9 @@ func TestTrialDeliveryFailingWithAnUnreadableSlot(t *testing.T) {
 	}
 }
 
-// TestRollbackConfigFinishesATrialsRollback finishes a rollback at the deadline that failed after
-// it wrote the slot: a rollback on request to the config from before the trial, which the slot
-// runs already, delivers it again, restarts demo.service and ends the trial.
+// TestRollbackConfigFinishesATrialsRollback checks a rollback on request after the rollback at the
+// deadline wrote the slot and then failed. The slot already runs the config from before the trial.
+// It is delivered again, demo.service restarts and the trial ends.
 func TestRollbackConfigFinishesATrialsRollback(t *testing.T) {
 	s := trialServer(t)
 	first := openTrialOf(t, s, nextConfig)
@@ -1436,9 +1447,9 @@ func TestRollbackConfigFinishesATrialsRollback(t *testing.T) {
 	checkRolledBack(t, s, first)
 }
 
-// TestRollbackConfigDuringATrialTakesItsPrevious refuses a rollback during a trial to any config
-// but the one from before it: once a rollback at the deadline wrote the slot, its previous config
-// is the one on trial, which would apply it for good.
+// TestRollbackConfigDuringATrialTakesItsPrevious checks that during a trial, the only allowed
+// rollback is to the config from before it. Once a rollback at the deadline has written the slot,
+// the slot's previous config is the one on trial. Rolling back to that would apply it permanently.
 func TestRollbackConfigDuringATrialTakesItsPrevious(t *testing.T) {
 	s, r := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1459,16 +1470,16 @@ func TestRollbackConfigDuringATrialTakesItsPrevious(t *testing.T) {
 	}
 }
 
-// TestTrialFailingBeforeItsSlotIsFinished delivers the running config again at once when a trial's
-// delivery fails before it writes the slot, so nothing of the config on trial stays applied, and
-// no trial is open.
+// TestTrialFailingBeforeItsSlotIsFinished checks a trial whose delivery fails before it writes the
+// slot. The running config is delivered again at once, so nothing of the config on trial stays
+// applied, and no trial is open.
 func TestTrialFailingBeforeItsSlotIsFinished(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
 	}
 	s := trialServer(t)
 	slots := filepath.Dir(slotOf(t, s))
-	// The directory of slots takes no new slot directory.
+	// No new slot directory can be created here.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -1495,8 +1506,8 @@ func TestTrialFailingBeforeItsSlotIsFinished(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryStaleDeadline leaves the trial and its deadline alone when a deadline fires that
-// was armed before the one armed last: it neither rolls the trial back nor replaces that deadline.
+// TestTrialExpiryStaleDeadline checks that a deadline does nothing if a later one was armed. It
+// neither rolls back the trial nor replaces the later deadline.
 func TestTrialExpiryStaleDeadline(t *testing.T) {
 	s := trialServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1521,8 +1532,8 @@ func TestTrialExpiryStaleDeadline(t *testing.T) {
 	}
 }
 
-// TestTrialExpiryTimesOut counts a rollback at the deadline that outlasts its time as a failed
-// attempt, and tries it again.
+// TestTrialExpiryTimesOut checks that a rollback at the deadline that exceeds its timeout counts as
+// a failed attempt and is repeated.
 func TestTrialExpiryTimesOut(t *testing.T) {
 	s := trialServer(t)
 	s.trial.timeout = time.Second
@@ -1546,9 +1557,10 @@ func TestTrialExpiryTimesOut(t *testing.T) {
 	}
 }
 
-// TestChangesWaitForAnEndedTrialsRollback refuses with ABORTED a delivery that finds a trial whose
-// slot runs the config from before it while an upgrade, an image rollback or the rollback at the
-// deadline runs: that rollback is finished before the record goes, and the lock it needs is held.
+// TestChangesWaitForAnEndedTrialsRollback checks a delivery that finds a trial whose slot runs the
+// config from before it, while an upgrade, an image rollback or a rollback at the deadline runs.
+// The trial has to be finished before its record is removed, and the lock for that is taken. The
+// delivery is refused with ABORTED.
 func TestChangesWaitForAnEndedTrialsRollback(t *testing.T) {
 	s, _ := configServer(t)
 	rec := recordTrial(t, s, nextConfig)
@@ -1566,7 +1578,8 @@ func TestChangesWaitForAnEndedTrialsRollback(t *testing.T) {
 	}
 }
 
-// withDemoNameRule gives the running image's Demo kind the rule on spec.name, with the message.
+// withDemoNameRule adds a rule on spec.name with the given message to the running image's Demo
+// kind.
 func withDemoNameRule(t *testing.T, s *Server, rule, message string) {
 	t.Helper()
 	name := filepath.Join(contract.SchemasDir, "demo.example.org_v1alpha1_Demo.json")
@@ -1578,10 +1591,11 @@ func withDemoNameRule(t *testing.T, s *Server, rule, message string) {
 	writeContract(t, s, name, with)
 }
 
-// TestTrialRollbackPassesOneWayRules rolls a trial back, at its deadline or on request, though
-// the image's rules refuse the change back: the config from before the trial passed them when it
-// was delivered, so the rules that compare with the config on trial do not run. A rule that does
-// not compare still refuses the rollback, and a rollback outside a trial meets every rule.
+// TestTrialRollbackPassesOneWayRules checks that a trial can be rolled back, at its deadline or on
+// request, even if the image's rules forbid the change back. The config from before the trial
+// passed the rules when it was delivered, so rules that compare it with the config on trial are
+// skipped. Rules that do not compare can still refuse the rollback. Outside a trial, every rule
+// applies to a rollback.
 func TestTrialRollbackPassesOneWayRules(t *testing.T) {
 	const oneWay, message = `oldSelf != 'second' || self == 'second'`, "the name stays second once set"
 	for name, end := range map[string]func(*Server, trialRecord) error{

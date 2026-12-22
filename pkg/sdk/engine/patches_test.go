@@ -9,7 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// A merge patch follows RFC 7386: null deletes, objects merge, anything else replaces.
+// TestMergePatch proves that a merge patch follows RFC 7386: null deletes, objects are merged, and
+// anything else replaces.
 func TestMergePatch(t *testing.T) {
 	for _, tc := range []struct{ dst, patch, want string }{
 		{`{"a": 1}`, `{"a": 2}`, `{"a":2}`},
@@ -90,8 +91,9 @@ spec: {data: {token: s3cr3t}}
 `
 )
 
-// A stage's intermediate config is the node's running documents with the patches merged in, but
-// the documents whose values the running ones hide come from the desired documents.
+// TestIntermediateDocuments proves that a stage's intermediate config is the node's running
+// documents with the patches merged in. Documents whose values are hidden come from the desired
+// documents.
 func TestIntermediateDocuments(t *testing.T) {
 	running := config.Redact(docs(t, runningDocs))
 	patches := []orchestration.StagePatch{{Kind: "Cluster", Name: "default", Patch: map[string]any{"spec": map[string]any{"images": map[string]any{"api": "v2"}}}}}
@@ -115,8 +117,8 @@ func TestIntermediateDocuments(t *testing.T) {
 	}
 }
 
-// A patch of a document the node does not run, or of one whose values the running one hides, is
-// refused.
+// TestIntermediateDocumentsRefuses proves that a patch is refused if the node does not run its
+// document, or if the running document hides its values.
 func TestIntermediateDocumentsRefuses(t *testing.T) {
 	running := config.Redact(docs(t, runningDocs))
 	for _, tc := range []struct {

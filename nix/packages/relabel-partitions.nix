@@ -1,8 +1,8 @@
 # Sets the GPT labels, and optionally the partition UUIDs, of a disk image's partitions:
 #
 #   chalkos-relabel-partitions IMAGE FIELD < LINES
-#     reads lines "<value>\t<label>[\t<uuid>]" and gives the partition whose sfdisk FIELD, uuid or
-#     type, equals value, compared without case, the label and, when the line has one, the UUID.
+#     reads lines "<value>\t<label>[\t<uuid>]". FIELD is the sfdisk field uuid or type. The partition
+#     whose FIELD equals value, ignoring case, gets the label and, if the line has one, the UUID.
 {
   lib,
   writeShellApplication,

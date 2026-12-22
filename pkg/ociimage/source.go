@@ -20,30 +20,31 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// retryBackoff is how often, and after how long, a source's fetch is retried after a temporary
-// error or a 429 or 5xx answer, before the source is passed over: go-containerregistry's default.
+// retryBackoff controls how often and after what delay a fetch is retried after a temporary error
+// or a 429 or 5xx answer, before the source is skipped. It is go-containerregistry's default.
 var retryBackoff = remote.Backoff{Duration: time.Second, Factor: 3, Jitter: 0.1, Steps: 3}
 
-// Source is where a Pull fetches an image from, and how.
+// Source is a place from which a Pull fetches an image, and how to access it.
 type Source struct {
-	// Endpoint is the URL of a mirror's endpoint, http:// or https://, with a path if the registry
-	// API is not at /v2: a path with a v2 segment is the API's root as written, as containerd's
-	// override_path takes it, and any other path is a prefix, with the API at <path>/v2.
-	// config.EndpointRoot reads it. Empty is the registry the reference names.
+	// Endpoint is the http:// or https:// URL of a mirror's endpoint. Empty means the registry in
+	// the reference. The URL has a path if the registry API is not at /v2. A path with a v2 segment
+	// is the root of the API as written, as with containerd's override_path. Any other path is a
+	// prefix, with the API at <path>/v2. config.EndpointRoot applies these rules.
 	Endpoint string
-	// Auth authenticates to the source; authn.Anonymous pulls without credentials.
+	// Auth authenticates to the source. Use authn.Anonymous to pull without credentials.
 	Auth authn.Authenticator
-	// Insecure allows plain HTTP: to the registry the reference names, which is otherwise reached
-	// over HTTPS alone, and to an http:// endpoint, which needs it.
+	// Insecure allows plain HTTP. Without it, the registry in the reference is only contacted over
+	// HTTPS, and an http:// endpoint is refused.
 	Insecure bool
-	// RootCAs verify the source's certificate; nil is the system's roots.
+	// RootCAs verify the source's certificate. If nil, the system's roots are used.
 	RootCAs *x509.CertPool
-	// Certificate is presented when the source asks for a client certificate; nil presents none.
+	// Certificate returns the certificate to present if the source asks for one. If nil, none is
+	// presented.
 	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
 }
 
-// source is a Source ready to fetch from: the reference on its host, its puller, and the options
-// the puller was made with, which a push takes too.
+// source is a Source prepared for fetching: the reference on its host, its puller, and the puller's
+// options, which a push uses too.
 type source struct {
 	name   string
 	ref    name.Reference
@@ -51,7 +52,7 @@ type source struct {
 	opts   []remote.Option
 }
 
-// newSource is s ready to fetch the image ref names: on an endpoint, the same repository and
+// newSource prepares s for fetching the image ref. For an endpoint, this is the same repository and
 // tag or digest on the endpoint's host, below its API root.
 func newSource(ref name.Reference, s Source) (source, error) {
 	host, root, override := ref.Context().RegistryStr(), "/v2", false
@@ -82,8 +83,8 @@ func newSource(ref name.Reference, s Source) (source, error) {
 	}
 	t := remote.DefaultTransport
 	if s.RootCAs != nil || s.Certificate != nil {
-		// A transport of its own, which keeps the default's HTTP/2 and timeouts; a source without
-		// either keeps the shared one and its connections.
+		// Use a separate transport with the HTTP/2 settings and timeouts of the default one. A
+		// source that needs neither setting shares the default transport and its connections.
 		tr := remote.DefaultTransport.(*http.Transport).Clone()
 		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: s.RootCAs, GetClientCertificate: s.Certificate}
 		t = tr
@@ -102,10 +103,10 @@ func newSource(ref name.Reference, s Source) (source, error) {
 	return source{name: label, ref: d, puller: pl, opts: ropts}, nil
 }
 
-// rooted moves each request to host's registry API from /v2 to root, as a mirror endpoint with a
-// path serves the API. The API version check, /v2 and /v2/, moves too when root ends in /v2, and
-// stays at the host's own /v2/ when root names a namespace of repositories (override), where a
-// registry has no version check. Other requests, such as to a token service, pass as they are.
+// rooted moves requests to host's registry API from /v2 to root, for a mirror endpoint with a path.
+// The API version check, /v2 and /v2/, is moved too if root ends in /v2. If override is set, root
+// is a namespace of repositories, where a registry has no version check. The check then stays at
+// the host's own /v2/. Other requests, such as to a token service, do not change.
 type rooted struct {
 	next       http.RoundTripper
 	host, root string
@@ -122,10 +123,11 @@ func (t rooted) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(r)
 }
 
-// passable reports whether err says a source cannot serve the image, so a fetch tries the next
-// source: it could not be reached, the connection failed before a response, or it answered 401,
-// 403, 404, 429 or a 5xx status, as containerd passes over a host; or it serves a runnable image
-// but not its chalkos referrer, as a pull-through cache that proxies no referrers does.
+// passable reports whether err means that a source cannot serve the image, so that the next source
+// is tried. As in containerd, this is the case if the source could not be reached, if the
+// connection failed before a response, or if it answered 401, 403, 404, 429 or 5xx. It is also the
+// case if a source has a runnable image but not its chalkos referrer, like a pull-through cache
+// that does not proxy referrers.
 func passable(err error) bool {
 	if errors.Is(err, ErrNoReferrer) {
 		return true
@@ -135,9 +137,9 @@ func passable(err error) bool {
 		return c == http.StatusUnauthorized || c == http.StatusForbidden || c == http.StatusNotFound ||
 			c == http.StatusTooManyRequests || c >= http.StatusInternalServerError
 	}
-	// The HTTP client wraps the errors of a request that got no response in a url.Error: a
-	// connection closed before or during the TLS handshake, a timeout, or a plain HTTP answer to
-	// HTTPS. A body cut short is no url.Error and fails the pull.
+	// If a request got no response, the HTTP client wraps the error in a url.Error. The cause can
+	// be a connection closed before or during the TLS handshake, a timeout, or a plain HTTP answer
+	// to HTTPS. A body that is cut short is not a url.Error and fails the pull.
 	if ue, ok := errors.AsType[*url.Error](err); ok && (ue.Timeout() || errors.Is(ue.Err, io.EOF) || errors.Is(ue.Err, io.ErrUnexpectedEOF)) {
 		return true
 	}
@@ -149,7 +151,7 @@ func passable(err error) bool {
 		errors.Is(err, http.ErrSchemeMismatch)
 }
 
-// after is err, the error of the source a fetch ended at, naming the sources passed over before
+// after returns err, the error of the last source tried, extended with the sources skipped before
 // it and why.
 func after(err error, passed []string) error {
 	if len(passed) == 0 {
@@ -158,8 +160,8 @@ func after(err error, passed []string) error {
 	return fmt.Errorf("%w, after %s", err, strings.Join(passed, "; "))
 }
 
-// passedOver is how after names a source passed over: its name and its error, cut to 512 bytes,
-// as a source may answer with any text.
+// passedOver describes a skipped source for after: its name and its error. The error is cut to 512
+// bytes, because a source may answer with any text.
 func passedOver(s source, err error) string {
 	msg := err.Error()
 	if len(msg) > 512 {
@@ -168,8 +170,9 @@ func passedOver(s source, err error) string {
 	return s.name + ": " + msg
 }
 
-// httpsOnly refuses every request but one over HTTPS, as go-containerregistry falls back to plain
-// HTTP for a loopback or private registry host, and follows redirects to any scheme.
+// httpsOnly refuses every request that is not over HTTPS. It is needed because go-containerregistry
+// falls back to plain HTTP for a loopback or private registry host, and follows redirects to any
+// scheme.
 type httpsOnly struct{ next http.RoundTripper }
 
 func (t httpsOnly) RoundTrip(r *http.Request) (*http.Response, error) {

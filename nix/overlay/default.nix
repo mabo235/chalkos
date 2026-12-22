@@ -1,7 +1,9 @@
-# Adds pkgs.chalkos: the Go toolchain go.mod names, buildGoProgram, trimPackage, containerDisk,
-# raspberryPi4Installer and a package per file of nix/packages. Updating Go is a change to go.mod's
-# go line. mkImage applies the overlay to the images' nixpkgs, so images of another nixpkgs build
-# chalkos's programs with this Go too.
+# Adds pkgs.chalkos with the Go toolchain, the build helpers below and a package for each file of
+# nix/packages.
+#
+# The Go version comes from go.mod, so update Go by changing the go line there. mkImage applies this
+# overlay to the images' nixpkgs, so images with another nixpkgs also build chalkos's programs with
+# this Go version.
 { go-overlay }:
 final: _: {
   chalkos = final.lib.makeScope final.newScope (
@@ -13,10 +15,11 @@ final: _: {
     // {
       go = (go-overlay.lib.mkGoBin final).fromGoModStrict ../../go.mod;
       buildGoProgram = self.callPackage ./build-go-program.nix { };
-      # The whole tree's source paths, which chalkctl, chalklab, the e2e tests and the go-unit and
-      # go-lint checks build from; a program's passthru.goPaths lists its own paths instead.
+      # The Go source paths of the whole tree, used by chalkctl, chalklab, the e2e tests and the
+      # go-unit and go-lint checks, among others. The other programs list only their own paths, in
+      # passthru.goPaths.
       treeGoPaths = import ./go-paths.nix { inherit (final) lib; };
-      # A copy of part of a package, as the shell-free images carry it; see trim-package.nix.
+      # Copies part of a package, for images without a shell; see trim-package.nix.
       trimPackage = import ./trim-package.nix {
         inherit (final)
           lib
@@ -25,7 +28,7 @@ final: _: {
           removeReferencesTo
           ;
       };
-      # A KubeVirt containerDisk of an image directory; see container-disk.nix.
+      # Builds a KubeVirt containerDisk from an image directory; see container-disk.nix.
       containerDisk = import ./container-disk.nix {
         inherit (final)
           gnutar
@@ -36,7 +39,7 @@ final: _: {
           stdenv
           ;
       };
-      # An arm64 installer with a Raspberry Pi 4's firmware; see raspberry-pi-4-installer.nix.
+      # Adds a Raspberry Pi 4's firmware to an arm64 installer; see raspberry-pi-4-installer.nix.
       raspberryPi4Installer = self.callPackage ./raspberry-pi-4-installer.nix { };
     }
   );

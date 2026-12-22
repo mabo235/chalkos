@@ -1,4 +1,4 @@
-# The image chalklab e2e tests boot: the base modules plus the probe, with small partitions.
+# The image for the chalklab e2e tests: the base modules and the probe, with small partitions.
 {
   config,
   lib,
@@ -8,7 +8,7 @@
 {
   imports = [ ./probe.nix ];
 
-  # The probe, chalktest-ask and the test images' own checks and diagnostics are shell scripts.
+  # The probe, chalktest-ask and the checks and diagnostics of the test images are shell scripts.
   chalkos.shell.allow = true;
 
   chalkos.disk = {
@@ -18,37 +18,37 @@
     stateSize = "64M";
   };
 
-  # chalklab attaches disks as virtio-blk-pci, which the initrd needs to find the store. The kvm
-  # platform loads them itself. The metal platform leaves them out, as real machines have no
-  # virtio disks, so its test images, which run under QEMU too, get them here.
+  # chalklab attaches disks as virtio-blk-pci, so the initrd needs the driver to find the store. The
+  # kvm platform already loads it. The metal platform does not, because real machines have no virtio
+  # disks, but its test images run under QEMU too.
   boot.initrd.availableKernelModules = lib.mkMerge [
     (lib.mkIf (config.chalkos.platform.name != "kvm") [
       "virtio_pci"
       "virtio_blk"
     ])
-    # systemd imports the credentials of SMBIOS, chalktest-ask's below, once, in the initrd,
-    # where it loads dmi_sysfs to read them.
+    # systemd imports the SMBIOS credentials, such as that of chalktest-ask below, once in the
+    # initrd. It needs dmi_sysfs to read them.
     [ "dmi_sysfs" ]
   ];
 
-  # An annotation, which the image-oci check finds on the test image's manifest.
+  # The image-oci check looks for this annotation on the test image's manifest.
   chalkos.imageDirectory.annotations."org.opencontainers.image.source" =
     "https://github.com/chalkos-dev/chalkos";
 
-  # The probe writes its facts to the first serial port itself, whichever console is last, and
-  # chalkos-serial-log@ copies chalkd's lines there.
+  # Keep the first serial port readable. The probe writes its facts there, whichever console is
+  # last, and chalkos-serial-log@ copies chalkd's lines there.
   boot.kernelParams = [ "quiet" ];
 
-  # The e2e tests read the screen with this font, which they find at CHALKLAB_CONSOLE_FONT. The
-  # initrd loads it, so the passphrase prompts show in it too.
+  # The e2e tests read the screen with this font, which they find through CHALKLAB_CONSOLE_FONT. The
+  # initrd loads it, so that the passphrase prompts use it too.
   console = {
     earlySetup = true;
     font = "${pkgs.kbd}/share/consolefonts/default8x16.psfu.gz";
   };
 
-  # A password request of the booted system, as a unit that needs a password after the boot
-  # makes. Only a boot given the credential chalktest.ask makes it; the console on tty1 answers
-  # it, and the unit logs the answer.
+  # Asks for a password in the booted system, like a unit that needs one after the boot. It only
+  # does so if the boot has the credential chalktest.ask. The console on tty1 answers, and the unit
+  # logs the answer.
   systemd.services.chalktest-ask = {
     description = "Ask for a word as a unit that needs a password does";
     wantedBy = [ "multi-user.target" ];
@@ -61,6 +61,7 @@
     serviceConfig.Type = "exec";
   };
 
-  # Certificates last a year; a test renews them by delivering config, due or not.
+  # Certificates last a year. This lets a test renew them by delivering config, even if they are not
+  # due.
   systemd.services.chalkd.environment.CHALKD_TEST_RENEW_ON_APPLY_CONFIG = "1";
 }

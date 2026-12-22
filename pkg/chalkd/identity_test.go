@@ -34,8 +34,8 @@ const (
 	secret    = "tlvujiln-vffneuhk-idrhucle-evlgjnvd-ljvggbvr-djbthrbc-cgfrvhcb-vucrunlc"
 )
 
-// section renders a storage section with VAR and, when extraFormat is set, a volume on the disk
-// with the serial chalk-extra.
+// section renders a storage section with VAR. If extraFormat is set, it also has a volume on the
+// disk with the serial chalk-extra.
 func section(varSize, extraFormat string) string {
 	size := `""`
 	if varSize != "" {
@@ -54,10 +54,10 @@ func identityWith(storageSection string) string {
 	return `{"hostname": "n1", "platform": "metal", "storage": ` + storageSection + `}`
 }
 
-// documentsOf is the config of node n1 whose storage section an identity renders: the SystemDisk
-// and Volume documents that translate into the section, with their defaults. The storage rules read
-// these documents; the identity is what the tests deliver; one that does not parse, which the node
-// refuses first, has none.
+// documentsOf returns the config of node n1 that translates into the storage section of an
+// identity: the SystemDisk and Volume documents with their defaults. The tests deliver the
+// identity, but the storage rules read documents. An identity that does not parse has none, because
+// the node refuses it first.
 func documentsOf(identity string) []config.Document {
 	var id struct {
 		Storage storage.Section `json:"storage"`
@@ -81,7 +81,7 @@ func documentsOf(identity string) []config.Document {
 		}
 		return s
 	}
-	// A volume's mode is the node's unless it overrides it.
+	// A volume uses the node's mode unless it has its own.
 	mode := func(m string) any {
 		if m == sec.Encryption {
 			return nil
@@ -116,8 +116,7 @@ func documentsOf(identity string) []config.Document {
 	return docs
 }
 
-// installedServer is a normal-mode server of node n1, as its node certificate names it, whose
-// STATE records the section and its pins.
+// installedServer returns a normal-mode server of node n1. STATE records the section and its pins.
 func installedServer(t *testing.T, recorded string, extraPinned bool, more ...storagetest.Disk) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := newTestServer(t, normal, append([]storagetest.Disk{vda, vdb}, more...)...)
@@ -132,7 +131,7 @@ func installedServer(t *testing.T, recorded string, extraPinned bool, more ...st
 	if err := slot.Write(slotOf(t, s), slot.Stored{Documents: documentsOf(identityWith(recorded)), Identity: []byte(identityWith(recorded))}); err != nil {
 		t.Fatal(err)
 	}
-	// As at boot: the identity is in place.
+	// As at boot, the identity is in place.
 	if err := s.Loader.Apply([]byte(identityWith(recorded))); err != nil {
 		t.Fatal(err)
 	}
@@ -163,9 +162,9 @@ func apply(s *Server, identity, fallback string) (*nodev1.ApplyConfigResponse, e
 	return resp, nil
 }
 
-// deliver runs what ApplyConfig runs once it has translated its config into identity, with the
-// rest of req; an empty identity keeps the node's. The storage tests state the identity exactly
-// this way, with the documents of its storage section, which the storage rules read.
+// deliver runs what ApplyConfig runs after it translated its config into identity, with the other
+// fields from req. An empty identity keeps the node's. The storage tests use it to set the identity
+// exactly. The documents for the storage rules are derived from its storage section.
 func deliver(ctx context.Context, s *Server, identity string, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	r := applyRequest{identity: identity, msg: req}
 	if identity != "" {
@@ -222,8 +221,8 @@ func TestApplyConfigAddsVolume(t *testing.T) {
 	}
 }
 
-// A volume that changes between noexec and exec stays where it is: its mount unit is reloaded,
-// which mounts it again with the options its unit now has.
+// A volume that changes between noexec and exec stays mounted. Reloading its mount unit remounts it
+// with the new options.
 func TestApplyConfigRemountsVolumeWithExec(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	next := identityWith(editSection(t, section("", "ext4"), func(s *storage.Section) {
@@ -253,8 +252,8 @@ func TestApplyConfigRemountsVolumeWithExec(t *testing.T) {
 	}
 }
 
-// A volume that moves to another mount point keeps its old one when its disk then refuses the
-// change: its units are stopped only once the disks took the section.
+// If a disk refuses a volume's move to another mount point, the volume stays at the old one. Its
+// units are stopped only after the disks accepted the section.
 func TestApplyConfigKeepsAMovedVolumeMountedOnARefusal(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	dir := filepath.Join(s.Paths.StateDir, "storage")
@@ -279,8 +278,8 @@ func TestApplyConfigKeepsAMovedVolumeMountedOnARefusal(t *testing.T) {
 	}
 }
 
-// sectionBlocker runs every command as Runner does; once the units of a volume are stopped, it
-// calls block, which makes recording the storage section fail.
+// sectionBlocker runs every command as Runner does. After a volume's units are stopped it calls
+// block, which makes recording the storage section fail.
 type sectionBlocker struct {
 	tool.Runner
 	block func() error
@@ -296,10 +295,11 @@ func (b sectionBlocker) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return out, err
 }
 
-// A moved volume whose section cannot be recorded is mounted where it was again.
+// If the section of a moved volume cannot be recorded, the volume is mounted at its old place
+// again.
 func TestApplyConfigRemountsAMovedVolumeWhenItCannotRecord(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
-	// A directory where the section is recorded cannot be replaced.
+	// The section's file cannot replace a directory.
 	path := filepath.Join(s.Paths.StateDir, "storage", "storage.json")
 	s.Run = sectionBlocker{s.Run, func() error {
 		if err := os.Remove(path); err != nil {
@@ -323,14 +323,15 @@ func TestApplyConfigRemountsAMovedVolumeWhenItCannotRecord(t *testing.T) {
 	}
 }
 
-// A moved volume whose section is recorded, but whose record's directory cannot then be synced,
-// is mounted where the recorded section puts it: chalkd reads that section from then on.
+// If the section of a moved volume is recorded but the directory cannot be synced, the volume is
+// mounted at its new place, because chalkd reads the recorded section from then on.
 func TestApplyConfigMountsAMovedVolumeWhenItsRecordCannotBeSynced(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens what it cannot read")
 	}
 	s, r := installedServer(t, section("", "ext4"), true)
-	// Without read permission the directory takes the section but cannot be opened to be synced.
+	// Without read permission, the section can be written to the directory, but the directory
+	// cannot be opened for the sync.
 	dir := filepath.Join(s.Paths.StateDir, "storage")
 	s.Run = sectionBlocker{s.Run, func() error { return os.Chmod(dir, 0o300) }}
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
@@ -349,8 +350,8 @@ func TestApplyConfigMountsAMovedVolumeWhenItsRecordCannotBeSynced(t *testing.T) 
 	}
 }
 
-// A disk the change does not touch may be missing: the node changes the volumes on its other
-// disks, as the image's rules let it.
+// A disk may be missing if the change does not affect it. The node can still change volumes on its
+// other disks, as the image's rules allow.
 func TestApplyConfigIgnoresAMissingDiskItDoesNotChange(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	unplug(t, s, "vdb")
@@ -372,8 +373,9 @@ func TestApplyConfigIgnoresAMissingDiskItDoesNotChange(t *testing.T) {
 	}
 }
 
-// A change that also changes the definitions of a missing disk, such as a repart passthrough key
-// of a volume on it, needs that disk: the node would record definitions the disk never took.
+// A change is refused if it also changes the definitions of a missing disk, such as a repart
+// passthrough key of one of its volumes. Otherwise the node would record definitions the disk never
+// got.
 func TestApplyConfigRefusesNewDefinitionsForAMissingDisk(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	unplug(t, s, "vdb")
@@ -420,16 +422,16 @@ func TestApplyConfigRefusesDestructiveChange(t *testing.T) {
 	}
 }
 
-// vdc is a disk besides the extra volume's, which a changed disk reference can find.
+// vdc is an additional disk that a changed disk reference can match.
 var vdc = storagetest.Disk{Name: "vdc", Devnum: "253:32", Props: map[string]string{"ID_PATH": "pci-0000:00:06.0", "ID_SERIAL": "chalk-other"}}
 
-// withExtraRef returns a rendered section whose extra disk is referenced by the serial given.
+// withExtraRef returns a rendered section whose extra disk is referenced by the given serial.
 func withExtraRef(t *testing.T, rendered, serial string) string {
 	return withExtraSelector(t, rendered, storage.Selector{Serial: serial, Type: "hdd"})
 }
 
-// withExtraSelector returns a rendered section whose extra disk is referenced by the selector
-// given.
+// withExtraSelector returns a rendered section whose extra disk is referenced by the given
+// selector.
 func withExtraSelector(t *testing.T, rendered string, sel storage.Selector) string {
 	return editSection(t, rendered, func(s *storage.Section) {
 		d := s.Disks["extra"]
@@ -438,8 +440,7 @@ func withExtraSelector(t *testing.T, rendered string, sel storage.Selector) stri
 	})
 }
 
-// asSSDs makes the named test disks report themselves as SSDs, so that one selector matches them
-// all.
+// asSSDs makes the named test disks report themselves as SSDs, so one selector matches all of them.
 func asSSDs(t *testing.T, s *Server, names ...string) {
 	t.Helper()
 	for _, n := range names {
@@ -447,13 +448,13 @@ func asSSDs(t *testing.T, s *Server, names ...string) {
 	}
 }
 
-// twin gives vdc the serial of vdb, so that two disks have the extra disk's pinned identity.
+// twin gives vdc the serial of vdb, so two disks have the extra disk's pinned identity.
 func twin(t *testing.T, s *Server) {
 	t.Helper()
 	write(t, filepath.Join(s.Host.UdevRoot, "b"+vdc.Devnum), "E:ID_PATH="+vdc.Props["ID_PATH"]+"\nE:ID_SERIAL="+vdb.Props["ID_SERIAL"]+"\n")
 }
 
-// unlistable breaks a test disk's sysfs entry, so that the node cannot list its disks.
+// unlistable breaks a test disk's sysfs entry, so the node cannot list its disks.
 func unlistable(t *testing.T, s *Server) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(s.Host.SysRoot, "block", "vdc", "size")); err != nil {
@@ -461,7 +462,7 @@ func unlistable(t *testing.T, s *Server) {
 	}
 }
 
-// unplug removes a test disk, as if it was not plugged in.
+// unplug removes a test disk, as if it were not plugged in.
 func unplug(t *testing.T, s *Server, name string) {
 	t.Helper()
 	if err := os.RemoveAll(filepath.Join(s.Host.SysRoot, "block", name)); err != nil {
@@ -469,10 +470,12 @@ func unplug(t *testing.T, s *Server, name string) {
 	}
 }
 
-// A destructive change names what carries it out: a reset for a volume it recreates in place, a
-// reinstall for a volume the config removes or moves to another disk, a plugged-in disk for a
-// volume whose disk is missing, and a fixed reference for a disk reference that cannot be
-// resolved. The image's storage rules name them.
+// The refusal of a destructive change says how to carry it out. The image's storage rules provide
+// the text:
+//   - a reset, for a volume that would be recreated in place
+//   - a reinstall, for a volume the config removes or moves to another disk
+//   - plugging in the disk, for a volume whose disk is missing
+//   - fixing the reference, for a disk reference that cannot be resolved
 func TestApplyConfigNamesTheRemedyOfADestructiveChange(t *testing.T) {
 	for _, tc := range []struct {
 		name, next string
@@ -500,8 +503,8 @@ func TestApplyConfigNamesTheRemedyOfADestructiveChange(t *testing.T) {
 			want:    []string{"Volume extra: the node cannot find its disk extra: 2 disks have the pinned identity", "refusing to choose", "reset it with chalkctl storage reset n1 extra"},
 			notWant: []string{"plug in"},
 		},
-		// A change the node would make on the disk, such as another mount point, waits for it,
-		// so the node stops no unit for it.
+		// A change on the missing disk, such as another mount point, must wait for the disk. The
+		// node therefore stops no unit for it.
 		{
 			name: "mounted elsewhere on a disk that is not plugged in",
 			next: editSection(t, section("", "ext4"), func(s *storage.Section) {
@@ -572,8 +575,9 @@ func TestApplyConfigNeedsFallbackForEncryptedVolume(t *testing.T) {
 	}
 }
 
-// chalkd's own check of a new encrypted volume refuses the config as the image's checks do: with
-// the reason NO_FALLBACK_SECRET and the configRefused metadata, so a client that retries stops.
+// chalkd's own check of a new encrypted volume refuses the config like the image's checks. The
+// error has the reason NO_FALLBACK_SECRET and the configRefused metadata, so a client that retries
+// stops.
 func TestCheckFallbackRefusesTheConfig(t *testing.T) {
 	var recorded, next storage.Section
 	if err := json.Unmarshal([]byte(section("", "")), &recorded); err != nil {
@@ -591,14 +595,14 @@ func TestCheckFallbackRefusesTheConfig(t *testing.T) {
 	}
 }
 
-// partitionLink adds the extra volume's partition, at the given kernel name of a disk, and its
+// partitionLink adds the extra volume's partition under the given kernel name on a disk, with its
 // by-partuuid link.
 func partitionLink(t *testing.T, s *Server, disk, name, devnum string, number string) {
 	t.Helper()
 	addPartition(t, s, disk, name, devnum, number, extraUUID, "disk/by-partuuid/"+extraUUID)
 }
 
-// addPartition adds a partition with the PARTUUID udev reports for it, and a link below /dev.
+// addPartition adds a partition with the PARTUUID that udev reports for it, and a link below /dev.
 func addPartition(t *testing.T, s *Server, disk, name, devnum, number, uuid, link string) {
 	t.Helper()
 	dir := filepath.Join(s.Host.SysRoot, "block", disk, name)
@@ -620,15 +624,15 @@ func reset(s *Server, volume, identity string) error {
 	return resetWith(context.Background(), s, volume, identity, secret)
 }
 
-// resetWith resets the volume to what identity defines, with the documents of its storage section
-// checked against the image's schemas, as ResetVolume translates them, and the fallback secret.
+// resetWith resets the volume to its definition in identity, with the given fallback secret. As in
+// ResetVolume, the documents of the storage section are checked against the image's schemas.
 func resetWith(ctx context.Context, s *Server, volume, identity, fallback string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.resetVolume(ctx, "n1", volume, slot.Stored{Documents: documentsOf(identity), Identity: []byte(identity)}, fallback)
 }
 
-// A reset recreates a volume on its disk, also when the config references the disk anew.
+// A reset recreates a volume on its disk, even if the config now references the disk differently.
 func TestResetVolume(t *testing.T) {
 	for _, tc := range []struct{ name, next string }{
 		{"reformatted", section("", "xfs")},
@@ -752,7 +756,7 @@ func editSection(t *testing.T, rendered string, f func(s *storage.Section)) stri
 	return string(data)
 }
 
-// withSystemVolume adds the volume data to the system disk, encrypted as given.
+// withSystemVolume adds the volume data to the system disk with the given encryption.
 func withSystemVolume(t *testing.T, rendered, encryption string) string {
 	return editSection(t, rendered, func(s *storage.Section) {
 		s.Disks[storage.SystemDisk].Repart["60-data.conf"] = "[Partition]\nLabel=data\n"
@@ -760,7 +764,7 @@ func withSystemVolume(t *testing.T, rendered, encryption string) string {
 	})
 }
 
-// invalidSections break the rules a node checks a delivered section by.
+// invalidSections returns sections that break the rules a node checks a delivered section against.
 func invalidSections(t *testing.T) map[string]string {
 	return map[string]string{
 		"disk name leaving the directory": editSection(t, section("", "ext4"), func(s *storage.Section) {
@@ -806,7 +810,7 @@ func TestResetVolumeRefusesInvalidSection(t *testing.T) {
 	}
 }
 
-// systemVolumeServer is an installed server whose system disk carries the volume data at vda9.
+// systemVolumeServer returns an installed server whose system disk has the volume data at vda9.
 func systemVolumeServer(t *testing.T, partUUID string) (*Server, *tooltest.Runner) {
 	t.Helper()
 	recorded := withSystemVolume(t, section("", ""), storage.EncryptionTPM2)
@@ -898,8 +902,8 @@ func TestResetVolumeNeedsFallbackForEveryEncryptedVolume(t *testing.T) {
 	}
 }
 
-// A reset whose request ends while it runs still wipes, partitions and enrolls the volume with a
-// live context, so no step is killed halfway.
+// If a reset's request ends while it runs, the volume is still wiped, partitioned and enrolled with
+// a live context. No step is killed halfway.
 func TestResetVolumeOutlivesItsRequest(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	partitionLink(t, s, "vdb", "vdb1", "253:17", "1")
@@ -920,8 +924,7 @@ func TestResetVolumeOutlivesItsRequest(t *testing.T) {
 	}
 }
 
-// A reset without the fallback secret its encrypted volume is enrolled with refuses before it
-// wipes anything.
+// A reset of an encrypted volume without its fallback secret is refused before anything is wiped.
 func TestResetVolumeNeedsItsFallbackSecretBeforeTheWipe(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	partitionLink(t, s, "vdb", "vdb1", "253:17", "1")
@@ -934,7 +937,7 @@ func TestResetVolumeNeedsItsFallbackSecretBeforeTheWipe(t *testing.T) {
 	}
 }
 
-// A reset refuses a config that also changes another volume, which only a delivery carries out.
+// A reset refuses a config that also changes another volume. Only a delivery can do that.
 func TestResetVolumeRefusesChangesToOtherVolumes(t *testing.T) {
 	s, r := installedServer(t, section("", "ext4"), true)
 	partitionLink(t, s, "vdb", "vdb1", "253:17", "1")
@@ -959,7 +962,7 @@ func TestResetVolumeRefusesRemoval(t *testing.T) {
 	}
 }
 
-// withoutChecks drops the commands that only read a device to check the fallback secret.
+// withoutChecks removes the commands that only read a device to check the fallback secret.
 func withoutChecks(calls []string) []string {
 	var out []string
 	for _, c := range calls {
@@ -978,7 +981,7 @@ func plainSystem(s *storage.Section) {
 	s.Volumes[storage.VarVolume] = v
 }
 
-// mismatch makes cryptsetup reject every passphrase, as it does a wrong one.
+// mismatch makes cryptsetup reject every passphrase as wrong.
 func mismatch(r *tooltest.Runner) {
 	r.Rules = append([]tooltest.Rule{{Prefix: "cryptsetup open --test-passphrase", Err: &tool.Error{Command: "cryptsetup open", Code: 2, Stderr: "No key available with this passphrase."}}}, r.Rules...)
 }
@@ -1027,8 +1030,8 @@ func TestResetVolumeRefusesMismatchingFallbackSecret(t *testing.T) {
 	}
 }
 
-// TestFallbackCheckDevice checks the secret against STATE, else VAR, else another encrypted
-// volume the node records, and skips the check when the node has none.
+// TestFallbackCheckDevice checks which device the secret is tested against: STATE, else VAR, else
+// another encrypted volume the node records. Without one the check is skipped.
 func TestFallbackCheckDevice(t *testing.T) {
 	addData := func(rendered string) string { return withSystemVolume(t, rendered, storage.EncryptionTPM2) }
 	for _, c := range []struct {
@@ -1048,7 +1051,7 @@ func TestFallbackCheckDevice(t *testing.T) {
 		{"no fallback recorded", editSection(t, section("", ""), func(s *storage.Section) {
 			s.Fallback = storage.FallbackNone
 		}), section("", "ext4"), false, false, ""},
-		// The reset volume still has its keyslot when the secret is checked, before it is wiped.
+		// The secret is checked before the wipe, so the reset volume still has its keyslot.
 		{"only the reset volume encrypted", editSection(t, section("", "ext4"), plainSystem), editSection(t, section("", "xfs"), plainSystem), true, true, "/dev/disk/by-partuuid/" + extraUUID},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -1084,8 +1087,8 @@ func TestFallbackCheckDevice(t *testing.T) {
 	}
 }
 
-// withNodeCertificate gives s a node certificate for n1 from a node issuer of the test cluster CA,
-// and returns that node issuer.
+// withNodeCertificate gives s a node certificate for n1 and returns the node issuer it came from.
+// The test cluster CA signed that issuer.
 func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	t.Helper()
 	nodeIssuer := testNodeIssuer(t)

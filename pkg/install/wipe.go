@@ -19,20 +19,21 @@ import (
 type Disk interface {
 	io.WriterAt
 	Sync() error
-	// RereadPartitions makes the kernel drop the partitions the disk had.
+	// RereadPartitions makes the kernel forget the disk's old partitions.
 	RereadPartitions() error
 	Close() error
 }
 
-// blockDevice is a whole disk opened exclusively: the kernel refuses while any of its
-// partitions is mounted or held by a device mapper or RAID device.
+// blockDevice is a whole disk, opened exclusively. The kernel refuses to open it while one of its
+// partitions is mounted or used by a device mapper or RAID device.
 type blockDevice struct{ *os.File }
 
-// lockRetry is how often openExclusive tries again to lock a disk another process holds.
+// lockRetry is the delay before openExclusive tries again to lock a disk that another process has
+// locked.
 const lockRetry = 100 * time.Millisecond
 
-// diskLockWait is how long openExclusive waits for a disk another process keeps locked, as sfdisk
-// does: the install holds chalkd's lock meanwhile.
+// diskLockWait is how long openExclusive waits for a disk that another process has locked, the same
+// as for sfdisk. The install has chalkd's lock during this time.
 var diskLockWait = gpt.DefaultLockWait
 
 func openExclusive(ctx context.Context, path string) (Disk, error) {
@@ -40,8 +41,9 @@ func openExclusive(ctx context.Context, path string) (Disk, error) {
 	if err != nil {
 		return nil, err
 	}
-	// udev probes a disk, and rereads its partition table, when it is closed after writing; the
-	// lock keeps udev waiting until the kernel dropped the old partitions, so the two never race.
+	// When a disk is closed after writing, udev probes it and rereads its partition table. The lock
+	// makes udev wait until the kernel has dropped the old partitions, so there is no race between
+	// the two.
 	err = poll.Until(ctx, "", diskLockWait, lockRetry, func(context.Context) error {
 		err := atomicfile.Flock(f, false)
 		if err != nil && !errors.Is(err, atomicfile.ErrLocked) {
@@ -62,7 +64,8 @@ func openExclusive(ctx context.Context, path string) (Disk, error) {
 	return nil, fmt.Errorf("another program kept the target disk %s locked for %v", path, diskLockWait)
 }
 
-// blkrrpart is the BLKRRPART ioctl. The kernel allows it to the disk's exclusive opener.
+// blkrrpart is the BLKRRPART ioctl. The kernel allows it for the process that has the disk open
+// exclusively.
 const blkrrpart = 0x125f
 
 func (d blockDevice) RereadPartitions() error {
@@ -72,11 +75,13 @@ func (d blockDevice) RereadPartitions() error {
 	return nil
 }
 
-// mib is how much of a disk's start and end is zeroed to drop its partition tables.
+// mib is the size of the areas at the start and end of a disk that are zeroed to remove its
+// partition tables.
 const mib = 1 << 20
 
-// wipe drops the target's partition tables and the signatures at its start: both GPT copies are
-// zeroed, as is the disk's first MiB, where most file systems and volume managers keep theirs.
+// wipe removes the target's partition tables and the signatures at its start. It zeroes both copies
+// of the GPT and the first MiB of the disk, where most file systems and volume managers have their
+// signatures.
 func (i *Installer) wipe(ctx context.Context, target storage.BlockDisk) (err error) {
 	if err := i.change("wipe the target disk"); err != nil {
 		return err
@@ -105,6 +110,6 @@ func (i *Installer) wipe(ctx context.Context, target storage.BlockDisk) (err err
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	// The kernel still knows the partitions the disk had.
+	// The kernel still knows the disk's old partitions.
 	return f.RereadPartitions()
 }

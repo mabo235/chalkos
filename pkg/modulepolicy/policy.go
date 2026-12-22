@@ -1,6 +1,6 @@
-// Package modulepolicy loads the image's IPE policy, which lets the kernel load modules from the
-// image's verity store and its initrd alone, and reports whether the kernel enforces it. It
-// imports the standard library alone, as the initrd's loader links it.
+// Package modulepolicy loads the image's IPE policy and reports whether the kernel enforces it.
+// With this policy, the kernel only loads modules from the image's verity store and its initrd. The
+// package only imports the standard library, because the initrd's loader links it.
 package modulepolicy
 
 import (
@@ -15,19 +15,20 @@ import (
 const (
 	// Name is the policy's policy_name.
 	Name = "chalkos"
-	// PolicyFile is the policy's file in the initrd, relative to its root: the UKI's first
-	// initrd, which the image build writes and chalkbuild sign signs in place.
+	// PolicyFile is the path of the policy in the UKI's first initrd, relative to its root. The
+	// image build writes it, and chalkbuild sign signs it in place.
 	PolicyFile = "etc/chalkos/module-policy"
-	// SlotSize is the size of PolicyFile: the policy, unsigned text or a DER PKCS #7 signature
-	// over it, followed by NUL bytes. modules/node/base/module-policy.nix writes the same size.
+	// SlotSize is the size of PolicyFile. It contains the policy, as unsigned text or as a DER PKCS
+	// #7 signature over it, followed by NUL bytes. modules/node/base/module-policy.nix writes the
+	// same size.
 	SlotSize = 16384
-	// RecordFile is where the initrd's loader records what it did, below /run, which the boot
-	// keeps after switch-root.
+	// RecordFile is the file below /run in which the initrd's loader records its result. /run is
+	// kept after switch-root.
 	RecordFile = "chalkos/module-policy.json"
 )
 
-// Trim returns the policy a slot holds without the NULs that fill it: the DER signature when
-// signed is true, the unsigned text otherwise.
+// Trim returns the policy in a slot without the NUL bytes that fill it. This is the DER signature
+// if signed is true, and the unsigned text otherwise.
 func Trim(slot []byte) (signed bool, blob []byte, err error) {
 	if len(slot) == 0 || slot[0] == 0 {
 		return false, nil, errors.New("the module policy's file is empty")
@@ -56,7 +57,7 @@ func Trim(slot []byte) (signed bool, blob []byte, err error) {
 // rootHashRE matches the rule that allows the image's store.
 var rootHashRE = regexp.MustCompile(`(?m)^op=KMODULE dmverity_roothash=sha256:([0-9a-f]{64}) action=ALLOW$`)
 
-// RootHash is the verity root hash of the store the policy text allows modules from.
+// RootHash returns the verity root hash of the store from which the policy text allows modules.
 func RootHash(text []byte) ([]byte, error) {
 	m := rootHashRE.FindAllSubmatch(text, -1)
 	if len(m) != 1 {

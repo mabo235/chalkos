@@ -79,7 +79,7 @@ func TestDefaultDoesNotShareDefaultValues(t *testing.T) {
 	}
 }
 
-// TestFill fills the defaults of a valid document and refuses one its schema does not accept.
+// Fill adds the defaults to a valid document and refuses an invalid one.
 func TestFill(t *testing.T) {
 	s, err := LoadSchemas(builtin)
 	if err != nil {

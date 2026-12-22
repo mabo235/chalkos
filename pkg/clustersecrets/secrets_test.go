@@ -26,8 +26,8 @@ import (
 
 func noIdentities() ([]age.Identity, error) { return nil, errors.New("asked for an identity") }
 
-// Generate makes one cluster's secrets: a cluster CA naming it, a node issuer under that CA
-// naming it, a recovery secret, empty signed lists at trust generation 1, and no materials.
+// Generate makes a cluster CA and a node issuer issued by it, which both name the cluster, a
+// recovery secret, and empty signed lists at trust generation 1. There are no materials.
 func TestGenerateMakesOneCluster(t *testing.T) {
 	s, err := Generate("prod", "kubernetes", now)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestGenerateMakesOneCluster(t *testing.T) {
 	}
 }
 
-// Each cluster's file has a CA of its own: two clusters share no key or recovery secret.
+// Two clusters never share a key or recovery secret.
 func TestClustersShareNothing(t *testing.T) {
 	a, _ := Generate("a", "", now)
 	b, _ := Generate("b", "", now)
@@ -87,8 +87,7 @@ func TestClustersShareNothing(t *testing.T) {
 	}
 }
 
-// A file whose cluster CA names another cluster, or whose node issuer the CA did not sign, is
-// refused.
+// A file is refused if its cluster CA names another cluster or did not sign the node issuer.
 func TestValidateRefusesAMismatchedCA(t *testing.T) {
 	a, _ := Generate("a", "", now)
 	otherA, _ := Generate("a", "", now)
@@ -147,7 +146,7 @@ func TestValidateMaterial(t *testing.T) {
 	}
 }
 
-// The public half names the cluster and holds the cluster CAs and node issuers, no key.
+// The public half has the cluster's name, the cluster CAs and the node issuers, but no key.
 func TestPublic(t *testing.T) {
 	s := generate(t)
 	p := s.Public()
@@ -165,7 +164,7 @@ func TestPublic(t *testing.T) {
 	}
 }
 
-// During a rotation of the cluster CA the public half lists the old CA after the new one.
+// During a rotation of the cluster CA, the public half lists the old CA after the new one.
 func TestPublicListsTheAcceptedCA(t *testing.T) {
 	s := generate(t)
 	old := s.CA.Current.Certificate
@@ -367,7 +366,8 @@ func TestReadRefusesOtherVersions(t *testing.T) {
 	}
 }
 
-// A version-4 file is refused for its version, with what to do, not for fields version 5 lacks.
+// A version-4 file is refused for its version, with advice on what to do, and not for fields that
+// version 5 lacks.
 func TestReadJSONRefusesVersion4(t *testing.T) {
 	_, err := ReadJSON([]byte(`{"version": 4, "osCA": {}, "clusters": {}}`))
 	var v *VersionError
@@ -436,7 +436,7 @@ func TestSecretsValidateRejectsNodeIssuer(t *testing.T) {
 	}
 }
 
-// TestEncodeAs checks that each format reads back as the secrets it was made from.
+// TestEncodeAs checks that secrets encoded in each format read back the same.
 func TestEncodeAs(t *testing.T) {
 	s := generate(t)
 	id, err := age.GenerateHybridIdentity()
@@ -461,8 +461,8 @@ func TestEncodeAs(t *testing.T) {
 	}
 }
 
-// TestReadPublic checks that the public half reads back, never carries the recipients the
-// secrets file records, and that recipients an older public file records are ignored.
+// TestReadPublic checks that the public half reads back and never has the recipients of the secrets
+// file. Recipients in an older public file are ignored.
 func TestReadPublic(t *testing.T) {
 	s := generate(t)
 	s.Recipients = []string{"age1example"}
@@ -483,8 +483,7 @@ func TestReadPublic(t *testing.T) {
 	}
 }
 
-// Clone shares nothing with the secrets it copies: changing the copy's rotation, accepted values
-// or keys leaves the original as it is.
+// Changing the rotation, accepted values or keys of a clone does not change the original.
 func TestCloneSharesNothing(t *testing.T) {
 	s := generate(t)
 	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: TargetCA}, nil, time.Now()))
@@ -503,8 +502,8 @@ func TestCloneSharesNothing(t *testing.T) {
 	}
 }
 
-// TestFixtureSecretsAreValid reads the tests' secrets file, which test/fixtures/secrets/generate.sh
-// writes: a valid version-5 file of the fixtures' cluster test.
+// TestFixtureSecretsAreValid checks that the secrets file written by
+// test/fixtures/secrets/generate.sh is a valid version-5 file of the fixtures' cluster test.
 func TestFixtureSecretsAreValid(t *testing.T) {
 	data, err := os.ReadFile("../../test/fixtures/secrets/test.json")
 	if err != nil {

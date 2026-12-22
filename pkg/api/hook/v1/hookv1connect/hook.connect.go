@@ -3,11 +3,15 @@
 // Source: chalkos/hook/v1/hook.proto
 
 // The hook protocol: how clients run a flavor's hooks on a node, and how chalkd runs a hook
-// program. A hook is a gate, an action, a facts or health check or a plan step of the flavor's
-// orchestration descriptor. chalkd runs built-in hooks, written in Go in its flavor plugin, in its
-// own process, and hook programs, which the image ships, one process per call in a transient
-// systemd unit, writing a ProgramRequest as JSON to the program's standard input and reading one
-// ProgramResponse from its standard output. Both kinds describe themselves with a Description.
+// program.
+//
+// A hook is a gate, an action, a facts or health check, or a plan step in the flavor's
+// orchestration descriptor. There are two kinds, and both describe themselves with a Description:
+//
+//   - Built-in hooks are written in Go in chalkd's flavor plugin and run in chalkd's own process.
+//   - Hook programs are shipped by the image. chalkd runs one process per call in a transient
+//     systemd unit. It writes a ProgramRequest as JSON to the program's standard input and reads one
+//     ProgramResponse from its standard output.
 package hookv1connect
 
 import (
@@ -46,14 +50,18 @@ var (
 
 // HookServiceClient is a client for the chalkos.hook.v1.HookService service.
 type HookServiceClient interface {
-	// Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
-	// hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older
-	// token; chalkd keeps their final result (RESULT_OK or RESULT_DENIED) per (run, step) for 7 days
-	// and answers a repeated call with it and replayed set, without running the hook. A write hook
-	// runs under the node's change lock, and chalkd answers RESULT_RETRY itself, recording nothing,
-	// while a delivery or another change of the node holds it. The role each
-	// hook declares is required: operator by default. Available in normal mode to readers. The
-	// console may call it.
+	// Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done.
+	//
+	// A write hook needs the chalkos-fence header, and an older token is refused with
+	// chalkos.dev/STALE_FENCE. chalkd keeps the final result of a write hook (RESULT_OK or
+	// RESULT_DENIED) per (run, step) for 7 days. It answers a repeated call with that result and
+	// replayed set, without running the hook.
+	//
+	// A write hook runs under the node's change lock. While a delivery or another change of the node
+	// holds the lock, chalkd itself answers RESULT_RETRY and records nothing.
+	//
+	// The caller needs the role the hook declares, operator by default. Available in normal mode to
+	// readers. The console may call it.
 	Run(context.Context, *v1.RunRequest) (*v1.RunResponse, error)
 }
 
@@ -65,14 +73,18 @@ func NewHookServiceClient(client *connect.Client) HookServiceClient {
 
 // HookServiceHandler is an implementation of the chalkos.hook.v1.HookService service.
 type HookServiceHandler interface {
-	// Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
-	// hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older
-	// token; chalkd keeps their final result (RESULT_OK or RESULT_DENIED) per (run, step) for 7 days
-	// and answers a repeated call with it and replayed set, without running the hook. A write hook
-	// runs under the node's change lock, and chalkd answers RESULT_RETRY itself, recording nothing,
-	// while a delivery or another change of the node holds it. The role each
-	// hook declares is required: operator by default. Available in normal mode to readers. The
-	// console may call it.
+	// Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done.
+	//
+	// A write hook needs the chalkos-fence header, and an older token is refused with
+	// chalkos.dev/STALE_FENCE. chalkd keeps the final result of a write hook (RESULT_OK or
+	// RESULT_DENIED) per (run, step) for 7 days. It answers a repeated call with that result and
+	// replayed set, without running the hook.
+	//
+	// A write hook runs under the node's change lock. While a delivery or another change of the node
+	// holds the lock, chalkd itself answers RESULT_RETRY and records nothing.
+	//
+	// The caller needs the role the hook declares, operator by default. Available in normal mode to
+	// readers. The console may call it.
 	Run(context.Context, *v1.RunRequest) (*v1.RunResponse, error)
 }
 

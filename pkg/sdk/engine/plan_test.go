@@ -16,7 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// upgradeRequest upgrades the names to the image with the root hash 2…, until.
+// upgradeRequest returns a request to upgrade the given nodes to the image with the root hash 2…,
+// up to until.
 func (l *lab) upgradeRequest(until Until, names ...string) Request {
 	images := map[string]Image{}
 	for _, name := range names {
@@ -27,8 +28,9 @@ func (l *lab) upgradeRequest(until Until, names ...string) Request {
 
 func equalWaves(a, b [][]string) bool { return slices.EqualFunc(a, b, slices.Equal) }
 
-// An upgrade's plan takes each coordinator alone, then the members in batches of MaxUnavailable,
-// records each node's role and the images by name, and changes nothing.
+// TestPlanUpgrade proves that an upgrade's plan takes the coordinators one at a time and then the
+// members in batches of MaxUnavailable. It records each node's role and the images by name, and
+// changes nothing.
 func TestPlanUpgrade(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1", "w2", "w3")
 	var out lines
@@ -65,8 +67,8 @@ func TestPlanUpgrade(t *testing.T) {
 	}
 }
 
-// A run that reboots members through a coordinator stops before it starts when the cluster has
-// none; one that only stages needs none.
+// TestPlanNeedsACoordinatorToHold proves that a run that reboots members through a coordinator does
+// not start if the cluster has none. A run that only stages does not need one.
 func TestPlanNeedsACoordinatorToHold(t *testing.T) {
 	l := newLab(t, "w1", "w2")
 	var out lines
@@ -79,8 +81,9 @@ func TestPlanNeedsACoordinatorToHold(t *testing.T) {
 	}
 }
 
-// The plan counts the coordinators among the nodes the front end read but leaves alone, as those
-// an image of another name runs, without reading them again.
+// TestPlanCountsObservedCoordinators proves that the plan counts coordinators among nodes that the
+// front end read but the run does not change, for example nodes that run an image with another
+// name. It does not read them again.
 func TestPlanCountsObservedCoordinators(t *testing.T) {
 	l := newLab(t, "x1", "w1")
 	var out lines
@@ -98,8 +101,9 @@ func TestPlanCountsObservedCoordinators(t *testing.T) {
 	}
 }
 
-// On a partial cluster, the plan probes the role of a node the front end observed without its role,
-// rather than count it as no coordinator.
+// TestPlanProbesTheRoleOfANodeObservedWithoutIt covers a partial cluster with a node that the front
+// end observed without its role. The plan probes the role and does not assume that the node is no
+// coordinator.
 func TestPlanProbesTheRoleOfANodeObservedWithoutIt(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.partial = true
@@ -115,7 +119,8 @@ func TestPlanProbesTheRoleOfANodeObservedWithoutIt(t *testing.T) {
 	}
 }
 
-// A node of a flavor without a policy has no role: it is no coordinator and goes in a batch.
+// TestPlanWithoutAPolicy proves that a node of a flavor without a policy has no role. It is not a
+// coordinator and goes into a batch.
 func TestPlanWithoutAPolicy(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -133,8 +138,9 @@ func TestPlanWithoutAPolicy(t *testing.T) {
 	}
 }
 
-// Start takes the run's token over every node of the cluster, names the run after the cluster,
-// the day and the token's generation, and saves the record; the context carries the token.
+// TestStart proves that Start takes the run's token over every node of the cluster and saves the
+// record. The run ID consists of the cluster, the day and the token's generation. The returned
+// context carries the token.
 func TestStart(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	var out lines
@@ -170,8 +176,8 @@ func TestStart(t *testing.T) {
 	}
 }
 
-// A hook's Via asks the coordinator the run pinned for it first, else the node it prefers, and
-// pins the one it asks in the record.
+// TestViaPinsItsChoice proves that a hook's Via first asks the coordinator that the run pinned for
+// it, and otherwise the preferred node. It pins the one it asks in the record.
 func TestViaPinsItsChoice(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1")
 	var out lines
@@ -231,7 +237,7 @@ func (b *brokenStore) Save(ctx context.Context, rec *Record, version string) (st
 	return b.MemoryStore.Save(ctx, rec, version)
 }
 
-// A Via whose choice cannot be pinned calls no coordinator, nor asks the next.
+// TestViaWithoutItsPin proves that Via calls no coordinator at all if it cannot save its choice.
 func TestViaWithoutItsPin(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1")
 	e := l.engineOf(&lines{})
@@ -259,9 +265,9 @@ func TestViaWithoutItsPin(t *testing.T) {
 	}
 }
 
-// Plan refuses a request the engine cannot run: an upgrade without a node's image, a reboot of
-// other than one node, a delivery without a front end; SetDelivery refuses a node the run does not
-// change.
+// TestPlanChecksTheRequest proves that Plan refuses a request that the engine cannot run: an
+// upgrade without an image for a node, a reboot of more or fewer than one node, or a delivery
+// without a front end. SetDelivery refuses a node that the run does not change.
 func TestPlanChecksTheRequest(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -293,8 +299,8 @@ func TestPlanChecksTheRequest(t *testing.T) {
 	}
 }
 
-// Each reads only the nodes of the policy's flavor, and gives a node it cannot reach with its
-// error.
+// TestEach proves that Each reads only the nodes of the policy's flavor. A node that cannot be
+// reached is returned with its error.
 func TestEach(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "x1")
 	l.nodes["x1"].flavor = "other"
@@ -319,8 +325,8 @@ func TestEach(t *testing.T) {
 	}
 }
 
-// A rollback boots the one image the nodes vote for; a node that keeps no previous image must run
-// it already, and nodes that vote for different images are refused.
+// TestPlanRollback proves that a rollback boots the one image that the nodes vote for. A node
+// without a previous image must already run it. Votes for different images are refused.
 func TestPlanRollback(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	for _, n := range l.nodes {
@@ -334,8 +340,8 @@ func TestPlanRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(e.RollbackTo().GetRootHash(), root(1)) || rec.Inputs.RollbackTo != strings.Repeat("01", 32) {
-		t.Errorf("rolls back to %x, records %q", e.RollbackTo().GetRootHash(), rec.Inputs.RollbackTo)
+	if !bytes.Equal(e.rollbackTo.of("w1").GetRootHash(), root(1)) || rec.Inputs.RollbackTo != strings.Repeat("01", 32) {
+		t.Errorf("rolls back to %s, records %q", e.RollbackTo(), rec.Inputs.RollbackTo)
 	}
 	if got := rec.Plan[0].Waves; !equalWaves(got, [][]string{{"cp1"}, {"w1"}, {"w2"}}) {
 		t.Errorf("waves %q", got)
@@ -354,7 +360,8 @@ func TestPlanRollback(t *testing.T) {
 	}
 }
 
-// A node with a config on trial is refused before anything is sent.
+// TestPlanRefusesAnOpenTrial proves that a node with a config on trial is refused before anything
+// is sent.
 func TestPlanRefusesAnOpenTrial(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].trial = &nodev1.ConfigTrial{Version: "v2", PreviousVersion: "v1"}
@@ -366,7 +373,8 @@ func TestPlanRefusesAnOpenTrial(t *testing.T) {
 	}
 }
 
-// changeConstraint reports a change for the coordinators' config and refuses config with refuse.
+// changeConstraint reports a change for the coordinators' config, and refuses config with the error
+// refuse.
 type changeConstraint struct {
 	refuse error
 	named  *[]string
@@ -388,8 +396,9 @@ func (c changeConstraint) CheckConfig(_ context.Context, _ Exec, named []string)
 }
 func (changeConstraint) Summary(context.Context, Exec) []string { return nil }
 
-// A delivery goes to the nodes in the order named, one at a time, unless a constraint reports a
-// change: then the coordinators go first, after the constraints checked the config.
+// TestPlanDeliver proves that a delivery goes to the nodes one at a time in the given order. If a
+// constraint reports a change, the constraints check the config first, and the coordinators then
+// get it before the others.
 func TestPlanDeliver(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1")
 	var out lines
@@ -426,8 +435,8 @@ func TestPlanDeliver(t *testing.T) {
 	}
 }
 
-// SendChunks sends a reader in chunks of ChunkSize, reports what it sent, and stops without an
-// error once the stream is closed.
+// TestSendChunks proves that SendChunks sends a reader in chunks of ChunkSize and reports what it
+// sent. It stops without an error once the stream is closed.
 func TestSendChunks(t *testing.T) {
 	data := bytes.Repeat([]byte{7}, 2*ChunkSize+5)
 	var sizes []int
@@ -449,13 +458,13 @@ func TestSendChunks(t *testing.T) {
 	}
 }
 
-// lapsedLease has lapsed.
+// lapsedLease is a lease that has lapsed.
 type lapsedLease struct{}
 
 func (lapsedLease) Check(time.Time) error { return errors.New("it lapsed at 10:52:02") }
 
-// dispatch records the side effect about to be sent and saves the record; a lapsed lease or an
-// ended run stops it before it records anything.
+// TestDispatch proves that dispatch records the next side effect and saves the record. If the lease
+// has lapsed or the run has ended, it fails and records nothing.
 func TestDispatch(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -495,7 +504,8 @@ func TestDispatch(t *testing.T) {
 	}
 }
 
-// A member its policy held says so after an error, in its flavor's words.
+// TestStillHeld proves that an error of a member that its policy held says so, in its flavor's
+// words.
 func TestStillHeld(t *testing.T) {
 	failed := errors.New("w1: not healthy")
 	n := &node{name: "w1", policy: testPolicy{}, role: flavor.Role{Member: true, Held: "drained"}}
@@ -512,8 +522,8 @@ func TestStillHeld(t *testing.T) {
 	}
 }
 
-// refreshingFrontEnd is testFrontEnd that has a node that runs the config get a delivery when
-// refresh is set.
+// refreshingFrontEnd is a testFrontEnd. If refresh is set, a node that already runs the config
+// still gets a delivery.
 type refreshingFrontEnd struct {
 	testFrontEnd
 	refresh bool
@@ -523,8 +533,9 @@ func (f refreshingFrontEnd) Refresh(context.Context, *client.Conn, string) (bool
 	return f.refresh, nil
 }
 
-// A delivery to one named node reads its status for the refresh, as one to several does: a node
-// that runs the config but lacks what the delivery carries gets it.
+// TestPlanDeliverRefreshesOneNode proves that a delivery to one given node reads its status for the
+// refresh, as a delivery to several nodes does. A node that runs the config but lacks something
+// that the delivery carries gets the delivery.
 func TestPlanDeliverRefreshesOneNode(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].config = "v2"
@@ -539,8 +550,9 @@ func TestPlanDeliverRefreshesOneNode(t *testing.T) {
 	}
 }
 
-// A delivery to one named node that runs the config and needs no refresh is checked by the
-// delivery as before: the node is planned without what it runs, so it gets the delivery.
+// TestPlanDeliverOneNodeWithoutARefresh covers a delivery to one given node that runs the config
+// and needs no refresh. The plan leaves out what the node runs, so it gets the delivery, which then
+// checks it.
 func TestPlanDeliverOneNodeWithoutARefresh(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].config = "v2"

@@ -19,13 +19,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// exitFenced is chalkctl's exit status when another run took over the cluster, EX_TEMPFAIL.
+// exitFenced is chalkctl's exit status (EX_TEMPFAIL) when another run took over the cluster.
 const exitFenced = 75
 
-// executorName names this chalkctl process on the nodes, as "chalkctl/alice@x1#3f9a": the user,
-// the host, and a random suffix that tells two commands of theirs apart, as a node admits a token
-// equal to its own only from the executor that sent it first. "chalkctl#3f9a" when the user or
-// the host is unknown.
+// executorName returns the name of this chalkctl process on the nodes, such as
+// "chalkctl/alice@x1#3f9a": the user, the host and a random suffix. It is "chalkctl#3f9a" when the
+// user or the host is unknown.
+//
+// The suffix distinguishes two commands of the same user on the same host. A node accepts a token
+// equal to its own only from the executor that sent it first.
 func executorName() string {
 	var b [2]byte
 	rand.Read(b[:])
@@ -38,12 +40,13 @@ func executorName() string {
 	return "chalkctl/" + u.Username + "@" + host + suffix
 }
 
-// chosenRunsDir is --runs-dir, else $CHALKOSRUNSDIR; empty without either.
+// chosenRunsDir returns --runs-dir or $CHALKOSRUNSDIR, or an empty string if neither is set.
 func (a *app) chosenRunsDir(f flavor.NodeFlags) string {
 	return cmp.Or(f.RunsDir, os.Getenv(flavor.RunsDirEnv))
 }
 
-// stateRunsDir is $XDG_STATE_HOME/chalkos/runs, ~/.local/state/chalkos/runs without it.
+// stateRunsDir returns $XDG_STATE_HOME/chalkos/runs, or ~/.local/state/chalkos/runs without that
+// variable.
 func (a *app) stateRunsDir() string {
 	state := a.stateHome
 	if state == "" {
@@ -52,18 +55,22 @@ func (a *app) stateRunsDir() string {
 	return filepath.Join(state, "chalkos", "runs")
 }
 
-// runsDirs are where the cluster's run files may be, in the order a command tries them:
-// --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read from a local path, the
-// one --secrets or else the Cluster names, and then, should chalkctl not be allowed to write there,
-// the state directory's; else the state directory's alone, as with a client file and no Cluster
-// that names a secrets file, a secrets file from standard input or a provider URI.
+// runsDirs returns the possible directories of the cluster's run files, in the order a command
+// tries them:
+//
+//  1. If --runs-dir or $CHALKOSRUNSDIR is set, only that directory.
+//  2. If the secrets file of --secrets or of the Cluster is a local path, runs/ beside it. The state
+//     directory follows, in case chalkctl may not write there.
+//  3. Otherwise only the state directory. This applies to secrets from standard input or a provider
+//     URI, and to a client file when the Cluster has no secrets file.
 func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	if dir := a.chosenRunsDir(f); dir != "" {
 		return []string{dir}
 	}
 	path := f.Secrets.Path
 	if path == "" {
-		// The command loaded its cluster files already, and refused them were they broken.
+		// Ignore the error: the command has already loaded its cluster files and would have
+		// reported it.
 		if c, err := a.chosenCluster(context.Background(), f.ClusterFlags); err == nil && c != nil {
 			path, _ = clusterSecretsPath(c)
 		}
@@ -74,9 +81,9 @@ func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	return []string{a.stateRunsDir()}
 }
 
-// readRecord reads the cluster's record with the newest fence of every run directory of f, and the
-// directory that holds it: a command writes to the first it may write to, so an older record may
-// be left in one before it; nil without one.
+// readRecord returns the cluster's record with the newest fence from all run directories of f, and
+// the directory it is in. Commands write to the first writable directory, so an earlier directory
+// may still have an older record. The record is nil if there is none.
 func (a *app) readRecord(f flavor.NodeFlags, cluster string) (*engine.Record, string, error) {
 	var (
 		newest *engine.Record
@@ -94,9 +101,9 @@ func (a *app) readRecord(f flavor.NodeFlags, cluster string) (*engine.Record, st
 	return newest, in, nil
 }
 
-// openRuns opens the cluster's run files and takes its run lock in the first run directory of f
-// chalkctl can write to, and refuses a cluster the chalkos controller runs unless f takes it
-// over. A *engine.LockedError names the lock file, wherever it is.
+// openRuns opens the cluster's run files in the first run directory of f that chalkctl can write
+// to, and takes the run lock. It refuses a cluster that the chalkos controller runs, unless f has
+// --take-over. An *engine.LockedError contains the path of the lock file.
 func (a *app) openRuns(f flavor.NodeFlags, cluster, holder string) (*engine.FileStore, error) {
 	store, err := a.openRunStore(f, cluster, holder)
 	if err != nil {
@@ -105,9 +112,9 @@ func (a *app) openRuns(f flavor.NodeFlags, cluster, holder string) (*engine.File
 	return a.handoverChecked(store, f, cluster)
 }
 
-// openRunStore opens the cluster's run files and takes its run lock in the first run directory
-// of f chalkctl can write to. A *engine.LockedError names the lock file, wherever it is. It does
-// not check the handover: chalkctl cluster import does.
+// openRunStore opens the cluster's run files in the first run directory of f that chalkctl can
+// write to, and takes the run lock. An *engine.LockedError contains the path of the lock file. It
+// does not check the handover; chalkctl cluster import does that itself.
 func (a *app) openRunStore(f flavor.NodeFlags, cluster, holder string) (*engine.FileStore, error) {
 	var failed []string
 	for _, dir := range a.runsDirs(f) {
@@ -120,15 +127,16 @@ func (a *app) openRunStore(f flavor.NodeFlags, cluster, holder string) (*engine.
 	return nil, fmt.Errorf("chalkctl may write to no run directory (%s); name one with --runs-dir or $%s", strings.Join(failed, "; "), flavor.RunsDirEnv)
 }
 
-// unwritable reports whether err is a directory or file chalkctl may not write to.
+// unwritable reports whether err means that chalkctl may not write to a directory or file.
 func unwritable(err error) bool {
 	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
 }
 
-// runsName names the run files of the cluster c: its name, "default" without cluster files.
+// runsName returns the name of the cluster's run files: the cluster's name, or "default" without
+// cluster files.
 func runsName(c *cluster) string { return cmp.Or(c.name, "default") }
 
-// fencing is a command's hold of its cluster's run lock and the token it took.
+// fencing is a command's run lock and the token it took.
 type fencing struct {
 	store *engine.FileStore
 	taken engine.Taken
@@ -141,10 +149,12 @@ func (f *fencing) Close() {
 	}
 }
 
-// fence takes the run lock of the cluster s reaches and a token newer than every fence the nodes
-// of read hold, raises the nodes of raise to it, and returns ctx carrying it. It names on
-// standard error the nodes whose fence another executor raised. what names the command in the
-// lock, as "config apply". The caller closes the fencing once the command ended.
+// fence takes the run lock of the cluster that s reaches, and a token newer than every fence on the
+// nodes in read. It raises the nodes in raise to that token and returns a context that carries it.
+// If another executor raised a node's fence, a note on standard error says so.
+//
+// what is the command shown in the lock, such as "config apply". The caller must close the fencing
+// when the command ends.
 func (a *app) fence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what string, read, raise []string) (context.Context, *fencing, error) {
 	store, err := a.openRuns(f, runsName(s.cluster), runsHolder(what))
 	if err != nil {
@@ -153,12 +163,12 @@ func (a *app) fence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what str
 	return a.fenceWith(ctx, store, s, read, raise)
 }
 
-// runsHolder is what a command that holds a run lock writes in it, as "chalkctl config apply
-// (pid 2)".
+// runsHolder returns what a command writes into the run lock it holds, such as "chalkctl config
+// apply (pid 2)".
 func runsHolder(what string) string { return fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()) }
 
-// openRunsWait is openRuns, but waits for a run lock another command holds, calling waiting with
-// what the lock file says of its holder once it has to wait.
+// openRunsWait is openRuns, but waits while another command holds the run lock. When it has to
+// wait, it calls waiting with the holder from the lock file.
 func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, holder string, waiting func(holder string)) (*engine.FileStore, error) {
 	store, err := a.openRunStoreWait(ctx, f, cluster, holder, waiting)
 	if err != nil {
@@ -167,8 +177,8 @@ func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, hol
 	return a.handoverChecked(store, f, cluster)
 }
 
-// openRunStoreWait is openRunStore, but waits for a run lock another command holds, as
-// openRunsWait does. It does not check the handover.
+// openRunStoreWait is openRunStore, but waits for the run lock like openRunsWait. It does not check
+// the handover.
 func (a *app) openRunStoreWait(ctx context.Context, f flavor.NodeFlags, cluster, holder string, waiting func(holder string)) (*engine.FileStore, error) {
 	var failed []string
 	for _, dir := range a.runsDirs(f) {
@@ -181,8 +191,7 @@ func (a *app) openRunStoreWait(ctx context.Context, f flavor.NodeFlags, cluster,
 	return nil, fmt.Errorf("chalkctl may write to no run directory (%s); name one with --runs-dir or $%s", strings.Join(failed, "; "), flavor.RunsDirEnv)
 }
 
-// fenceWith is fence with the run store of the cluster s reaches opened already: it closes it when
-// it fails.
+// fenceWith is fence for a run store that is already open. It closes the store on failure.
 func (a *app) fenceWith(ctx context.Context, store *engine.FileStore, s nodeSet, read, raise []string) (context.Context, *fencing, error) {
 	ctx, taken, err := a.setup(s, flavor.SecretsFlags{}).Fence(ctx, store, read, raise)
 	if err != nil {
@@ -192,7 +201,8 @@ func (a *app) fenceWith(ctx context.Context, store *engine.FileStore, s nodeSet,
 	return ctx, &fencing{store: store, taken: taken}, nil
 }
 
-// oneOff is fence for a command that changes the nodes named by its own calls alone.
+// oneOff is fence for a command that calls only the named nodes. It raises no nodes, because the
+// command's own calls carry the token.
 func (a *app) oneOff(ctx context.Context, s nodeSet, f flavor.NodeFlags, what string, names ...string) (context.Context, *fencing, error) {
 	return a.fence(ctx, s, f, what, names, nil)
 }
@@ -203,9 +213,10 @@ func (a *app) runFence(ctx context.Context, s nodeSet, f flavor.NodeFlags, what 
 	return a.fence(ctx, s, f, what, all, all)
 }
 
-// fencedOut is err as a command ends that a node refused for another executor's newer token:
-// with the line that says so, and exit status 75. An engine run's names the runs describe that
-// shows its own record, whatever cluster the newer token is of.
+// fencedOut handles the error of a command that a node refused because another executor has a newer
+// token. It adds a line that says so and sets exit status 75. For an engine run it also adds the
+// runs describe command that shows the run's own record, even if the newer token belongs to another
+// cluster.
 func fencedOut(err error) error {
 	accepted, ok := engine.Fenced(err)
 	if !ok {

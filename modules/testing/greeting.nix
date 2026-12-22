@@ -1,14 +1,19 @@
-# Test-only: a config kind, an output rendered from it and a unit that reads both, for the install
-# test. A Greeting holds a message and a token from a Secret; the output greeting, rendered from a
-# template, holds the message and the name of the token's credential, and chalktest-greeting,
-# granted the kind for the credential, logs the message and the start of the token's SHA-256.
-# chalkd restarts the unit when the output changes, the token's Secret among it. The Greeting's
-# rules, which the image's rules check compiles, refuse a message too long for one log line, and
-# a new message while the fact greetingLock, a file no test writes, holds one; the output's check
-# refuses a message of more than one line, fails outside an unprivileged sandbox and checks an
-# nftables table in a user and network namespace of its own, and the tests render the examples of
-# greeting-examples.
-# The validator greeting refuses a message in capitals, which the schema and chalkctl accept.
+# Test-only, for the install test: a config kind, an output rendered from it and a unit that reads
+# both.
+#
+# - A Greeting has a message and a token from a Secret.
+# - The output greeting is rendered from a template and has the message and the name of the token's
+#   credential. chalkd restarts the unit when it changes, or when the token's Secret changes.
+# - The unit chalktest-greeting logs the message and the start of the token's SHA-256. It is granted
+#   the kind to get the credential.
+# - The Greeting's rules refuse a message that is too long for one log line. They also refuse a new
+#   message while the fact greetingLock has one; no test writes its file. The image's rules check
+#   compiles these rules.
+# - The output's check refuses a message with several lines, fails outside an unprivileged sandbox,
+#   and checks an nftables table in its own user and network namespace.
+# - The validator greeting refuses a message in capitals, which the schema and chalkctl accept.
+#
+# The tests render the examples in greeting-examples.
 {
   chalkosLib,
   config,
@@ -44,13 +49,13 @@
     };
   };
   chalkos.facts.greetingLock.file = "/run/chalktest-greeting-lock.json";
-  # A node has at most one Greeting: the file holds its message and its token's credential, a
-  # line each, and nothing without one.
+  # A node has at most one Greeting. The file has its message and its token's credential, one per
+  # line, and is empty without a Greeting.
   chalkos.outputs.greeting = {
     inputs = [ "Greeting" ];
     render = chalkosLib.render.template ./greeting.tmpl;
-    # A program of the test's own, as an extension may write one, whose probes of the sandbox no
-    # check of chalkosLib.check makes.
+    # A custom program, as an extension may write one. The checks of chalkosLib.check do not probe
+    # the sandbox.
     check = pkgs.writeShellScript "chalktest-greeting-check" ''
       set -e
       PATH=${
@@ -61,16 +66,16 @@
       }
       lines=$(wc -l < "$OUT/greeting")
       [ "$lines" -eq 0 ] || [ "$lines" -eq 2 ]
-      # The sandbox: no root, no capabilities and no STATE.
+      # The sandbox must have no root, no capabilities and no STATE.
       [ "$(id -u)" -ne 0 ]
       grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status
       [ ! -e /state/chalkd ]
-      # A check may talk netlink in a user and network namespace of its own, as nft --check does.
+      # A check may use netlink in its own user and network namespace, as nft --check does.
       echo 'table inet greeting { }' | ${pkgs.util-linux}/bin/unshare --map-root-user --net ${pkgs.nftables}/bin/nft --check --file -
     '';
   };
-  # The validator greeting refuses a message in capitals, a shout, and fails outside an
-  # unprivileged sandbox without STATE; the tests run it on the examples.
+  # Refuses a message in capitals, and fails outside an unprivileged sandbox without STATE. The
+  # tests run it on the examples.
   chalkos.validators.greeting = {
     inputs = [ "Greeting" ];
     program = pkgs.writeShellScript "chalktest-greeting-validate" ''
@@ -87,11 +92,11 @@
   systemd.services.chalktest-greeting = {
     description = "Log the node's Greeting for chalklab tests";
     wantedBy = [ "multi-user.target" ];
-    # The token's credential.
+    # Gives the unit the token's credential.
     chalkos.kinds = [ "Greeting" ];
     serviceConfig = {
       Type = "oneshot";
-      # Active after it ran, so chalkd's try-restart runs it again.
+      # Keeps the unit active after it ran, so that chalkd's try-restart runs it again.
       RemainAfterExit = true;
       ExecStart = lib.getExe (
         pkgs.writeShellApplication {

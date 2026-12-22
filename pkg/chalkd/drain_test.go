@@ -25,8 +25,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// stalledRequests are the requests of a client that sends nothing until release is closed, and
-// then closes its side. receiving is closed once the call waits for the first request.
+// stalledRequests simulates a client that sends nothing until release is closed, and then closes
+// its side. receiving is closed when the call starts waiting for the first request.
 type stalledRequests[M any] struct {
 	once               sync.Once
 	receiving, release chan struct{}
@@ -43,7 +43,7 @@ func (r *stalledRequests[M]) Receive() (M, error) {
 	return none, io.EOF
 }
 
-// An upgrade whose client sends no header holds no lock, so a delivery goes ahead.
+// An upgrade whose client sends no header holds no lock, so a delivery can run.
 func TestUpgradeWithoutAHeaderHoldsNoLock(t *testing.T) {
 	s, _ := configServer(t)
 	in := newStalledRequests[*nodev1.UpgradeRequest]()
@@ -62,7 +62,7 @@ func TestUpgradeWithoutAHeaderHoldsNoLock(t *testing.T) {
 	}
 }
 
-// An install whose client sends no header holds no lock either.
+// An install whose client sends no header holds no lock.
 func TestInstallWithoutAHeaderHoldsNoLock(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	in := newStalledRequests[*nodev1.InstallRequest]()
@@ -83,8 +83,8 @@ func TestInstallWithoutAHeaderHoldsNoLock(t *testing.T) {
 	}
 }
 
-// The stream of an upgrade or an install whose client sends nothing ends after the idle bound,
-// over HTTP/2 as chalkctl calls.
+// If the client of an upgrade or install sends nothing, the stream ends after the idle limit. The
+// test uses HTTP/2, as chalkctl does.
 func TestIdleStreamsEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -134,9 +134,10 @@ func TestIdleStreamsEnd(t *testing.T) {
 	}
 }
 
-// Reboot and Shutdown wait for a change of the node and then refuse, naming it; forced, they act
-// at once. Once the change ended they act and keep the changes' locks once the node goes down,
-// so no change starts and Drain waits for none; a reboot that fails to start releases them.
+// Reboot and Shutdown wait for a running change of the node, then refuse and say which change it
+// is. With force they act at once. When no change runs, they act and keep the change locks, so no
+// new change starts and Drain has nothing to wait for. If the reboot fails to start, the locks are
+// released.
 func TestRebootWaitsForChanges(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	var rebooted, poweredOff int
@@ -220,8 +221,8 @@ func TestRebootWaitsForChanges(t *testing.T) {
 	}
 }
 
-// blockedDiagnosticStream is the stream of a client that stops reading: Send blocks until
-// unblock is closed. sending is closed once a send blocks.
+// blockedDiagnosticStream simulates a client that stops reading. Send blocks until unblock is
+// closed, and sending is closed when a send blocks.
 type blockedDiagnosticStream struct {
 	once             sync.Once
 	sending, unblock chan struct{}
@@ -233,21 +234,21 @@ func (b *blockedDiagnosticStream) Send(*nodev1.RunDiagnosticResponse) error {
 	return nil
 }
 
-// diagnoseFunc is a function as a diagnostics.Runner.
+// diagnoseFunc makes a function a diagnostics.Runner.
 type diagnoseFunc func(ctx context.Context, r diagnostics.Run, stdout, stderr io.Writer) (diagnostics.Exit, error)
 
 func (f diagnoseFunc) Run(ctx context.Context, r diagnostics.Run, stdout, stderr io.Writer) (diagnostics.Exit, error) {
 	return f(ctx, r, stdout, stderr)
 }
 
-// A diagnostic's slot is free once its unit ended, while a client that stops reading still
-// blocks the send of its output.
+// A diagnostic's slot is released when its unit ends, even if a client that stopped reading still
+// blocks the output.
 func TestDiagnosticSlotFreeOnceTheRunEnds(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	writeContract(t, s, contract.DiagnosticsFile, testDiagnostics)
 	stream := &blockedDiagnosticStream{sending: make(chan struct{}), unblock: make(chan struct{})}
-	// The unit prints and ends. The sandbox's run returns only once the copy of its output
-	// returned, as exec.Cmd waits for it even after it closed the pipes.
+	// The unit prints and ends. Like the sandbox, this run returns only after its output was
+	// copied, because exec.Cmd waits for the copy even after it closed the pipes.
 	s.Diagnose = diagnoseFunc(func(_ context.Context, _ diagnostics.Run, stdout, _ io.Writer) (diagnostics.Exit, error) {
 		stdout.Write([]byte("output"))
 		return diagnostics.Exit{}, nil
@@ -270,7 +271,7 @@ func TestDiagnosticSlotFreeOnceTheRunEnds(t *testing.T) {
 	}
 }
 
-// deadlineRecorder is a response whose read deadlines are recorded.
+// deadlineRecorder is a response writer that records the read deadlines set on it.
 type deadlineRecorder struct {
 	http.ResponseWriter
 	deadlines []time.Time
@@ -281,7 +282,7 @@ func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
 	return nil
 }
 
-// requestsOf are the requests msgs, then the error end, or io.EOF without one.
+// requestsOf returns the requests msgs and then the error end, or io.EOF if end is nil.
 type requestsOf[M any] struct {
 	msgs []M
 	end  error
@@ -297,8 +298,8 @@ func (r *requestsOf[M]) Receive() (M, error) {
 	return msg, nil
 }
 
-// The read deadline of an idle bound holds while a read waits and is cleared once it returned, so
-// the call may take its time between reads.
+// The idle limit sets a read deadline only while a read waits. It clears the deadline afterwards,
+// so the call may take any time between reads.
 func TestIdleBoundClearsTheDeadlineBetweenReads(t *testing.T) {
 	rec := &deadlineRecorder{}
 	ctx := context.WithValue(context.Background(), responseKey{}, http.NewResponseController(rec))
@@ -314,8 +315,8 @@ func TestIdleBoundClearsTheDeadlineBetweenReads(t *testing.T) {
 	}
 }
 
-// An install or an upgrade whose client stops sending its image fails with the idle bound's
-// DEADLINE_EXCEEDED, not as a refusal.
+// If a client stops sending its image, the install or upgrade fails with DEADLINE_EXCEEDED from the
+// idle limit. The error is not reported as a refusal.
 func TestIdleImageStreamsEndWithTheDeadline(t *testing.T) {
 	idle := rpc.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for 2m0s")
 	t.Run("install", func(t *testing.T) {

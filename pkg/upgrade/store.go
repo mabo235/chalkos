@@ -19,18 +19,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Store is an image's store as an upgrade reads it before the image boots: the slot's store
-// mounted read-only through dm-verity, so what is read is what the root hash covers.
+// Store is an image's store that an upgrade reads before the image boots. It is the slot's store,
+// mounted read-only through dm-verity, so everything read from it is covered by the root hash.
 type Store struct {
-	// root is where the store is mounted; its nix/store holds the image's store paths.
+	// root is where the store is mounted. The image's store paths are in its nix/store.
 	root string
-	// Toplevel is the image's NixOS system, as its UKI's init= names it, such as
-	// /nix/store/...-nixos-system-.../, whose etc holds the image's /etc.
+	// Toplevel is the image's NixOS system from the init= of its UKI, such as
+	// /nix/store/...-nixos-system-.... Its etc directory is the image's /etc.
 	Toplevel string
 }
 
-// StoreMapping is the device-mapper name of the store chalkd checks: an upgrade's, or the one an
-// install from the installer wrote to the target disk. chalkd checks one store at a time.
+// StoreMapping is the device-mapper name of the store that chalkd checks. This is an upgrade's
+// store, or the one that an install from the installer wrote to the target disk. chalkd checks one
+// store at a time.
 const StoreMapping = "chalkos-upgrade-store"
 
 // ReadFile reads the file at name, an absolute path in the image such as Toplevel+"/etc/...".
@@ -42,18 +43,19 @@ func (s Store) ReadFile(name string) ([]byte, error) {
 	return os.ReadFile(p)
 }
 
-// Resolve is where the file at name, an absolute path in the image, is on this node, its links
-// followed within the image; an error that wraps fs.ErrNotExist when there is none.
+// Resolve returns the path on this node of the file at name, an absolute path in the image. It
+// follows links within the image. If the file does not exist, the error wraps fs.ErrNotExist.
 func (s Store) Resolve(name string) (string, error) {
 	return command.Resolve(s.root, name)
 }
 
-// Dir is where the image's /nix/store is on this node, which a sandbox binds over its own
+// Dir returns the path of the image's /nix/store on this node. A sandbox binds it over its own
 // /nix/store to run the image's programs.
 func (s Store) Dir() string { return filepath.Join(s.root, "nix", "store") }
 
-// toplevel is the NixOS system a UKI's command line boots, the directory of its init=: the last
-// one before "--", as the kernel reads it, past which the arguments are init's own.
+// toplevel returns the NixOS system that a UKI's command line boots, which is the directory of its
+// init=. Like the kernel, it uses the last init= before "--". The arguments after "--" are for init
+// itself.
 func toplevel(cmdline string) (string, error) {
 	init := ""
 	for _, arg := range strings.Fields(cmdline) {
@@ -73,9 +75,9 @@ func toplevel(cmdline string) (string, error) {
 	return path.Dir(path.Clean(init)), nil
 }
 
-// checkStore mounts the slot's store read-only through dm-verity with the image's root hash and
-// passes it to n.CheckStore with the system the UKI at uki boots, then unmounts it. ran is set
-// once the store is mounted and n.CheckStore ran, so err is n.CheckStore's.
+// checkStore mounts the slot's store read-only through dm-verity with the image's root hash, passes
+// it to n.CheckStore with the system that the UKI at ukiPath boots, and unmounts it. ran is true if
+// the store was mounted and n.CheckStore ran. In that case err is the error of n.CheckStore.
 func (n *Node) checkStore(ctx context.Context, h Header, slot storeslot.Slot, ukiPath string) (ran bool, err error) {
 	err = n.mountStore(ctx, h.RootHash, slot, ukiPath, func(st Store) error {
 		ran = true
@@ -84,9 +86,10 @@ func (n *Node) checkStore(ctx context.Context, h Header, slot storeslot.Slot, uk
 	return ran, err
 }
 
-// ReadImage mounts the inactive slot's store of rootHash through dm-verity and passes it to read
-// with the system its UKI on the ESP names, staged or an entry's, then unmounts it. It fails for
-// the running image and one the slot does not hold. The caller holds TableLock, if set.
+// ReadImage mounts the inactive slot's store through dm-verity, passes it to read, and unmounts it.
+// The store must have the root hash rootHash. The system passed with it comes from the image's UKI
+// on the ESP, which may be staged or a boot entry. ReadImage fails for the running image and for an
+// image that is not in the slot. The caller must hold TableLock, if it is set.
 func (n *Node) ReadImage(ctx context.Context, rootHash []byte, read func(Store) error) error {
 	running, err := uki.RunningHash(n.Cmdline)
 	if err != nil {
@@ -122,8 +125,8 @@ func (n *Node) ReadImage(ctx context.Context, rootHash []byte, read func(Store) 
 	return n.mountStore(ctx, rootHash, inactive, filepath.Join(n.ESP, esp.LinuxDir, entries[i].File), read)
 }
 
-// mountStore mounts the slot's store read-only through dm-verity with the root hash and passes it
-// to read with the system the UKI at ukiPath boots, then unmounts it.
+// mountStore mounts the slot's store read-only through dm-verity with the root hash, passes it to
+// read with the system that the UKI at ukiPath boots, and unmounts it.
 func (n *Node) mountStore(ctx context.Context, rootHash []byte, slot storeslot.Slot, ukiPath string, read func(Store) error) error {
 	system, err := UKISystem(ukiPath)
 	if err != nil {
@@ -132,7 +135,8 @@ func (n *Node) mountStore(ctx context.Context, rootHash []byte, slot storeslot.S
 	return OpenStore(ctx, n.Ops, n.StoreMount, rootHash, slot, system, read)
 }
 
-// UKISystem is the NixOS system the UKI at path boots: the directory of its command line's init=.
+// UKISystem returns the NixOS system that the UKI at path boots, which is the directory of the
+// init= in its command line.
 func UKISystem(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -146,11 +150,13 @@ func UKISystem(path string) (string, error) {
 	return toplevel(img.Cmdline)
 }
 
-// OpenStore mounts the slot's store read-only through dm-verity with the root hash at dir, which
-// it creates, and passes it to read with system, the image's NixOS system in it; then it unmounts
-// the store and closes its dm-verity device. What read finds is what the root hash covers: a
-// block that does not match the hash tree fails to read. The store stays executable, as the
-// image's checker runs from it, but takes no set-user-ID effect and opens no device.
+// OpenStore mounts the slot's store read-only at dir, through dm-verity with the root hash, and
+// creates dir if needed. It passes the store to read with system, the image's NixOS system in it.
+// It then unmounts the store and closes its dm-verity device.
+//
+// The root hash covers everything that read finds: reading a block that does not match the hash
+// tree fails. Programs in the store can be executed, because the image's checker runs from it.
+// Set-user-ID bits have no effect and device files cannot be opened.
 func OpenStore(ctx context.Context, ops hostops.Ops, dir string, rootHash []byte, slot storeslot.Slot, system string, read func(Store) error) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -167,14 +173,14 @@ func OpenStore(ctx context.Context, ops hostops.Ops, dir string, rootHash []byte
 	return read(Store{root: dir, Toplevel: system})
 }
 
-// releaseStore unmounts and closes the checked store when a check that did not finish, as when
-// chalkd was stopped during it, left it mounted or open. Where there is none, nothing runs.
+// releaseStore unmounts and closes a store that was left mounted or open by a check that did not
+// finish, for example because chalkd was stopped. It does nothing if there is none.
 func (n *Node) releaseStore(ctx context.Context) error {
 	return hostops.Release(ctx, n.Ops, "the checked store", n.StoreMount, StoreMapping, n.Ops.CloseVerity)
 }
 
-// closeStore unmounts the checked store, when mounted, and closes its dm-verity device, and logs
-// what fails.
+// closeStore unmounts the checked store, if it is mounted, and closes its dm-verity device. It logs
+// any errors.
 func closeStore(ctx context.Context, ops hostops.Ops, dir string, mounted bool) {
 	if mounted {
 		if err := ops.Unmount(ctx, dir); err != nil {

@@ -14,15 +14,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// bootStatus reads the boot from the ESP: the entry booted and whether it was blessed, and the
-// other UKI an upgrade installed, staged, active or failed (tries used up while another image
-// runs). It names the image a rollback boots while STATE keeps its config slot, and the one the
-// last rollback rolled back to while the node runs or stages it, each by root hash and generation
-// with the provenance the record of installed images gives it.
+// bootStatus reads the state of the boot from the ESP. It reports:
+//   - the booted entry and whether it was blessed
+//   - the UKI an upgrade installed: staged, active, or failed when its tries are used up and
+//     another image runs
+//   - the image a rollback would boot, if STATE still has its config slot
+//   - the image of the last rollback, while the node runs or stages it
+//
+// Each image has its root hash, its generation and the provenance from the record of installed
+// images.
 func (s *Server) bootStatus() *nodev1.BootStatus {
 	st := &nodev1.BootStatus{}
-	// A client that rebooted the node waits for another boot by its ID; without one it waits for
-	// the image alone.
+	// A client that rebooted the node waits for the boot ID to change. Without an ID it can only
+	// wait for the image.
 	st.BootId = s.bootID()
 	running, err := uki.RunningHash(s.Paths.Cmdline)
 	if err != nil {
@@ -31,7 +35,8 @@ func (s *Server) bootStatus() *nodev1.BootStatus {
 	}
 	images := s.images()
 	st.Running = bootImage(images, running, 0)
-	// A container runs the one image it was started from: no ESP, no other slot, no counted boot.
+	// A container only ever runs the image it was started from. It has no ESP, other slot or boot
+	// counting.
 	if s.Container {
 		st.Blessed = true
 		return st
@@ -51,26 +56,26 @@ func (s *Server) bootStatus() *nodev1.BootStatus {
 	var failed esp.Entry
 	for _, e := range entries {
 		switch {
-		// UKIs of other images on the ESP, such as a rescue system's, are no upgrades of the node.
+		// Ignore the UKIs of other images on the ESP, such as a rescue system.
 		case e.ImageID != booted.ImageID, e.ID == booted.ID, bytes.Equal(e.RootHash, running):
 		case e.Bad():
 			failed = e
 		}
 	}
-	// The staged entry is the one that boots next, counted after an upgrade and not after a
-	// rollback from a boot that was not found healthy; a counted entry below the booted one, as an
-	// image the node rolled back from leaves it, does not boot next.
+	// The staged entry is the one that boots next. It has a boot counter after an upgrade. It has
+	// none after a rollback from a boot that was not found healthy. A rollback can also leave a
+	// counted entry below the booted one, and that entry does not boot next.
 	if e, ok := esp.StagedEntry(entries, booted.ImageID, booted); ok {
 		st.Staged, st.StagedState = bootImage(images, e.RootHash, e.Generation), nodev1.SlotState_SLOT_STATE_ACTIVE
-		// The same test a delivery takes to leave the image's config slot alone, so a client
-		// that advises a delivery tells the known-good image as chalkd does.
+		// A delivery uses the same test to decide whether to skip the image's config slot. The
+		// client can therefore predict what a delivery will do.
 		st.StagedKnownGood = secondSlot{entry: e, booted: booted, active: true}.knownGood()
 	} else if e, ok, err := esp.Staged(s.Paths.ESP, booted.ImageID); err != nil {
 		st.Error = err.Error()
 		return st
 	} else if ok {
-		// An image staged and not active yet waits under its staged name, whose generation is the
-		// one its activation names the entry at least.
+		// An image that is staged but not active yet has a staged file name. Its activation gives
+		// the entry at least the generation in that name.
 		st.Staged, st.StagedState = bootImage(images, e.RootHash, e.Generation), nodev1.SlotState_SLOT_STATE_STAGED
 	}
 	if failed.File != "" {
@@ -92,20 +97,20 @@ func (s *Server) bootStatus() *nodev1.BootStatus {
 	return st
 }
 
-// images is the node's record of the images it installed, which names their provenance.
+// images returns the node's record of the images it installed, with their provenance.
 func (s *Server) images() upgrade.Images {
 	return upgrade.ReadImages(filepath.Join(s.Paths.StateDir, upgrade.ImagesRecord))
 }
 
-// bootImage is the image of the root hash, with its entry's generation and its provenance.
+// bootImage describes the image with the given root hash and generation, including its provenance.
 func bootImage(images upgrade.Images, rootHash []byte, generation uint64) *nodev1.BootImage {
 	p := images.Of(rootHash)
 	return &nodev1.BootImage{RootHash: rootHash, Generation: generation, Revision: p.Revision, Tag: p.Tag}
 }
 
-// failedBoot returns what chalkd and the health check logged during the last boot of the UKI
-// that was not found healthy, as the check recorded it on VAR; nil without a record of a boot of
-// that store and generation.
+// failedBoot returns what chalkd and the health check logged during the entry's last boot that was
+// not found healthy. The check recorded it on VAR. It returns nil if there is no record for the
+// entry's store and generation.
 func (s *Server) failedBoot(e esp.Entry) []string {
 	data, err := os.ReadFile(s.Paths.FailedBoot)
 	if err != nil || len(e.RootHash) == 0 {
@@ -118,9 +123,9 @@ func (s *Server) failedBoot(e esp.Entry) []string {
 	return strings.Split(strings.TrimRight(lines, "\n"), "\n")
 }
 
-// recordHeader is the first line of the record of a failed boot: the root hash of the store it
-// booted and the generation of its entry, so a record is never shown for another image, nor for
-// another try of the image under a later generation.
+// recordHeader is the first line of a failed boot's record: the store's root hash and the entry's
+// generation. It prevents the record from being shown for another image, or for a later
+// installation of the same image.
 func recordHeader(rootHash []byte, generation uint64) string {
 	return "usrhash=" + hex.EncodeToString(rootHash) + " generation=" + strconv.FormatUint(generation, 10)
 }

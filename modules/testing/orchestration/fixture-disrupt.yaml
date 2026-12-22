@@ -1,4 +1,4 @@
-# The fixture's disruption of node-1 as a simulation: hold, hand over, back, release.
+# Simulates the fixture's disruption of node-1: hold, hand over, back, release.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: fixture-disrupt

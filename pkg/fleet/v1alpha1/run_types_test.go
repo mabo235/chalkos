@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// roundTrip marshals in to JSON and back into out.
+// roundTrip marshals in to JSON and unmarshals it into out.
 func roundTrip(t *testing.T, in, out any) {
 	t.Helper()
 	data, err := json.Marshal(in)
@@ -22,8 +22,8 @@ func roundTrip(t *testing.T, in, out any) {
 	}
 }
 
-// A Cluster's run and a Machine's update survive JSON, with the engine's record kept as it was
-// written, and a deep copy shares none of them with the original.
+// A Cluster's run and a Machine's update survive a round trip through JSON, and the engine's record
+// is kept as written. A deep copy shares none of them with the original.
 func TestRunStatusRoundTripsAndCopies(t *testing.T) {
 	now := metav1.Now().Rfc3339Copy()
 	c := &v1alpha1.Cluster{Status: v1alpha1.ClusterStatus{Run: &v1alpha1.ClusterRun{

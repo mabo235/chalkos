@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// mergePatch is dst with the RFC 7386 merge patch applied: a null deletes its field, an object
-// merges into the object at its field, and any other value replaces it. dst is left as it is.
+// mergePatch returns dst with the RFC 7386 merge patch applied. null deletes a field, an object is
+// merged into the existing one, and any other value replaces it. dst is not changed.
 func mergePatch(dst, patch map[string]any) map[string]any {
 	out := maps.Clone(dst)
 	if out == nil {
@@ -29,11 +29,13 @@ func mergePatch(dst, patch map[string]any) map[string]any {
 	return out
 }
 
-// IntermediateDocuments are the documents a stage whose config is merge patches gives a node: the
-// documents it runs, running, with each patch merged into the document of its kind and name. The
-// running documents are redacted, so a document whose values they hide is the desired one, and is
-// left out without one. A patch of a document the node does not run, or of one whose values it
-// hides, is refused.
+// IntermediateDocuments returns the documents for a stage whose config is given as merge patches.
+// Each patch is merged into the document of its kind and name in running, the documents the node
+// runs.
+//
+// The running documents are redacted. If one hides its values, the desired document is used
+// instead, or none if there is no desired one. A patch is refused if the node does not run its
+// document or if the document hides its values.
 func IntermediateDocuments(running config.Redacted, desired []config.Document, patches []orchestration.StagePatch) ([]config.Document, error) {
 	type key struct{ kind, name string }
 	want := map[key]config.Document{}

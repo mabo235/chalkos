@@ -25,7 +25,7 @@ type nodeRevokeFlags struct {
 	retire bool
 }
 
-// nodeRevokeCommand revokes a name's certificates issued until now, or retires the name, for the
+// nodeRevokeCommand revokes all certificates issued for a name so far, or retires the name, in the
 // cluster.
 func (a *app) nodeRevokeCommand() *cobra.Command {
 	var f nodeRevokeFlags
@@ -44,8 +44,8 @@ func (a *app) nodeRevokeCommand() *cobra.Command {
 	return cmd
 }
 
-// registerListChange registers the flags of a command that changes the lists: those of a command
-// that changes nodes.
+// registerListChange registers the flags of a command that changes the revocation lists. They are
+// those of any command that changes nodes.
 func registerListChange(f *flavor.NodeFlags, fs *pflag.FlagSet) {
 	f.Register(fs)
 	f.RegisterRuns(fs)
@@ -56,7 +56,7 @@ type nodeRemoveFlags struct {
 	keepName bool
 }
 
-// nodeRemoveCommand runs the remove phase of a node's flavor and retires its name.
+// nodeRemoveCommand runs the remove phase of a node's flavor and then retires the node's name.
 func (a *app) nodeRemoveCommand() *cobra.Command {
 	var f nodeRemoveFlags
 	cmd := a.command(&cobra.Command{
@@ -73,9 +73,9 @@ func (a *app) nodeRemoveCommand() *cobra.Command {
 	return cmd
 }
 
-// nodeRemove runs the remove phase of the descriptor of the cluster's images about the node, under
-// the cluster's run lock and fence, and then retires the name unless keepName. A remove phase
-// that fails retires nothing.
+// nodeRemove runs the remove phase from the descriptor of the cluster's images for the node, under
+// the cluster's run lock and fence. It then retires the name unless keepName is set. If the remove
+// phase fails, the name is not retired.
 func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) error {
 	r, err := a.openRevocation(ctx, f.node, "node remove", name)
 	if err != nil {
@@ -99,7 +99,7 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	return a.revokeIn(ctx, r, nodeRevokeFlags{node: f.node, reason: "removed", retire: true}, name)
 }
 
-// nodeUnrevokeCommand drops a name's cutoff.
+// nodeUnrevokeCommand removes the cutoff of a name.
 func (a *app) nodeUnrevokeCommand() *cobra.Command {
 	var f nodeFlags
 	cmd := a.command(&cobra.Command{
@@ -114,7 +114,7 @@ func (a *app) nodeUnrevokeCommand() *cobra.Command {
 	return cmd
 }
 
-// pruneRevocationsCommand drops the cutoffs every certificate of which has expired.
+// pruneRevocationsCommand removes the cutoffs whose certificates have all expired.
 func (a *app) pruneRevocationsCommand() *cobra.Command {
 	var f nodeFlags
 	cmd := a.command(&cobra.Command{
@@ -142,8 +142,7 @@ func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) er
 	return a.revokeIn(ctx, r, f, name)
 }
 
-// revokeIn revokes or retires the name in the change r, which holds the cluster's run lock and
-// fence.
+// revokeIn revokes or retires the name as part of r, which has the cluster's run lock and fence.
 func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, name string) error {
 	var e clustersecrets.Revocation
 	from, err := r.lists(ctx, func(s *clustersecrets.Secrets) error {
@@ -176,8 +175,8 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 		fmt.Fprintf(a.stdout, "revocations v%d: certificates of %s issued before %s are revoked\n", rev.Version, name, e.IssuedBefore.UTC().Format(time.RFC3339))
 	}
 	r.sayGeneration(from)
-	// The cluster that lists the name has its flavor refuse it too; one that fails is pending,
-	// which the cluster's next command runs again.
+	// If the cluster lists the name, its flavor must refuse it too. If that fails, the revocation
+	// stays pending, and the cluster's next command tries again.
 	if _, err := r.change.Entry(ctx, name, f.retire); err != nil {
 		return err
 	}
@@ -211,7 +210,7 @@ func (a *app) nodeUnrevoke(ctx context.Context, f nodeFlags, name string) error 
 		return err
 	}
 	defer r.close()
-	// A retired name is refused before any fence is raised.
+	// Refuse a retired name before raising any fence.
 	if r.cur.IsRetired(name) {
 		return r.cur.Unrevoke(name)
 	}
@@ -273,23 +272,23 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 	return r.push(ctx, from)
 }
 
-// listChange is a change of the lists: the secrets file, which it locks for each write alone, and
-// the cluster in the cluster files, whose run lock it holds for the command's life. The lists and
-// the trust generation are the core part of the file, which only a command that holds the run lock
-// of every cluster of the file writes: so the file holds the command's cluster alone.
+// listChange is a change of the revocation lists. It locks the secrets file for each write only,
+// but keeps the run lock of the cluster for the whole command. The lists and the trust generation
+// may be written only with the run locks of all clusters in the file, so the file must contain only
+// the command's cluster.
 type listChange struct {
 	a    *app
 	file *secretsFile
-	// cur is the secrets as the change leaves them, which the credentials hold too.
+	// cur is the secrets after the change. creds points to the same secrets.
 	cur   *clustersecrets.Secrets
 	creds *credentials
-	// cluster is the command's cluster and store its run store; nil without cluster files.
+	// cluster is the command's cluster and store its run store. Both are nil without cluster files.
 	cluster *cluster
 	store   *engine.FileStore
 	change  *revocation.Change
 }
 
-// declarations are the materials declarations of the image the cluster files give the node.
+// declarations returns the materials declarations of the node's image in the cluster files.
 func (r *listChange) declarations(name string) (*materials.Declarations, error) {
 	ct, err := r.cluster.ImageContract(name)
 	if err != nil {
@@ -298,11 +297,12 @@ func (r *listChange) declarations(name string) (*materials.Declarations, error) 
 	return ct.Declarations()
 }
 
-// openRevocation takes the run lock of the cluster in the cluster files, waiting for a command
-// that holds it and naming it, and reads the secrets file, for a change of the lists. The secrets
-// file from standard input is refused: the change could not be written back, and so is a secrets
-// file of another cluster. A name of a node
-// of another cluster is refused, naming its cluster.
+// openRevocation prepares a change of the revocation lists. It takes the run lock of the cluster in
+// the cluster files and reads the secrets file. If another command has the lock, it prints the
+// holder and waits.
+//
+// It refuses secrets from standard input, because the change could not be written back. It also
+// refuses a secrets file of another cluster, and a node name that belongs to another cluster.
 func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, names ...string) (_ *listChange, err error) {
 	path, err := a.secretsPath(ctx, f.Secrets)
 	if err != nil {
@@ -360,7 +360,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 	return r, nil
 }
 
-// close releases the run lock.
+// close releases the run lock and closes the secrets file.
 func (r *listChange) close() {
 	if r.store != nil {
 		r.store.Close()
@@ -370,8 +370,8 @@ func (r *listChange) close() {
 	}
 }
 
-// update writes change into the secrets file as it is then and returns what it wrote, or what it
-// read when change returned revocation.ErrUnchanged, which comes back.
+// update applies change to the current secrets file and returns the result. If change returns
+// revocation.ErrUnchanged, update returns the secrets it read, together with that error.
 func (r *listChange) update(ctx context.Context, change func(*clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
 	unchanged := false
 	s, err := r.a.updateSecretsFile(ctx, r.file, func(s *clustersecrets.Secrets) error {
@@ -388,8 +388,8 @@ func (r *listChange) update(ctx context.Context, change func(*clustersecrets.Sec
 	return s, err
 }
 
-// lists writes change into the secrets file through the change of the lists and returns the
-// trust generation before it; a change that leaves the lists as they are writes nothing.
+// lists applies change to the revocation lists in the secrets file and returns the trust generation
+// from before. If change leaves the lists as they are, nothing is written.
 func (r *listChange) lists(ctx context.Context, change func(*clustersecrets.Secrets) error) (uint64, error) {
 	from, err := r.change.Lists(ctx, change)
 	if errors.Is(err, revocation.ErrUnchanged) {
@@ -398,17 +398,17 @@ func (r *listChange) lists(ctx context.Context, change func(*clustersecrets.Secr
 	return from, err
 }
 
-// sayGeneration says how the trust generation moved.
+// sayGeneration prints how the trust generation changed.
 func (r *listChange) sayGeneration(from uint64) {
 	if to := r.cur.TrustGeneration; to != from {
 		fmt.Fprintf(r.a.stdout, "trust generation %d → %d\n", from, to)
 	}
 }
 
-// push gives every node of the cluster the new trust bundle, once the trust generation moved on
-// from from, and says what it reached. Without cluster files nothing is pushed: the nodes get the
-// lists with their next delivery. A push that fails, and a node that refuses the bundle, fail the
-// command once every node is asked.
+// push sends the new trust bundle to every node of the cluster if the trust generation is no longer
+// from, and prints the result. It asks every node, and then returns an error if a push failed or a
+// node refused the bundle. Without cluster files nothing is pushed, and the nodes get the lists
+// with their next delivery.
 func (r *listChange) push(ctx context.Context, from uint64) error {
 	if r.cur.TrustGeneration == from {
 		return nil

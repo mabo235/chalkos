@@ -110,8 +110,9 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	if err != nil {
 		return err
 	}
-	// A node in maintenance mode whose image carries a Bootstrap CA needs a client certificate of
-	// it: a bootstrap client, or the certificate of the secrets file or client file.
+	// If the image of a node in maintenance mode contains a Bootstrap CA, the node requires a
+	// client certificate from it. That can be a bootstrap client's certificate, or the one from the
+	// secrets file or client file.
 	m, err := a.addressClients(ctx, flavor.NodeFlags{ClusterFlags: f.cluster, Secrets: f.secrets, Client: f.client}, f.pin)
 	if err != nil {
 		return err
@@ -123,8 +124,8 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	defer conn.Close()
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 	if err != nil {
-		// No certificate offered came from the node's CA when the last, which goes to it then, is
-		// refused.
+		// If none of chalkctl's certificates came from the node's CA, the last one is sent. If the
+		// node refuses that one, none of them can work.
 		if len(m.certs) > 0 && client.RefusesCertificate(ctx, err, f.address, &m.certs[len(m.certs)-1]) {
 			return fmt.Errorf("reach %s: the node accepts installers of another Bootstrap CA than those that issued chalkctl's certificates"+bootstrapRemedy, f.address)
 		}
@@ -184,17 +185,19 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	if err != nil {
 		return err
 	}
-	// The node made a new maintenance certificate when it booted again; the connection that read
-	// it verified nothing, so its fingerprint is to be compared with the node's console.
+	// The node created a new maintenance certificate when it booted again. The connection that read
+	// it verified nothing, so the user has to compare the fingerprint with the node's console.
 	fmt.Fprintf(a.stderr, "chalkctl: the node's certificate fingerprint is now %s; compare it with the node's console and install with --fingerprint %s\n", after, after)
 	fmt.Fprintln(a.stdout, "Secure Boot is on; install the node with chalkctl install")
 	return nil
 }
 
-// enrolmentRequest signs the updates of db, KEK and PK of the keys at now: db and KEK appended to
-// what the firmware holds, db signed by KEK, KEK by PK, and PK, which ends Setup Mode, by itself.
-// With microsoft, Microsoft's CAs join db and KEK; db also gets hashes, the SHA-256 digests of
-// images.
+// enrolmentRequest signs the updates of db, KEK and PK with the time now. The certificates for db
+// and KEK are appended to what the firmware already has. KEK signs db, and PK signs KEK and itself.
+// Writing PK ends Setup Mode.
+//
+// With microsoft set, Microsoft's CAs are added to db and KEK. hashes are SHA-256 digests of images
+// and are added to db.
 func enrolmentRequest(k secureboot.Keys, microsoft bool, hashes [][]byte, skipChecks bool, now time.Time) (*nodev1.EnrollSecureBootRequest, error) {
 	db := append(secureboot.X509SignatureLists(k.Owner, k.DB.Cert), secureboot.SHA256SignatureList(k.Owner, hashes...)...)
 	kek := secureboot.X509SignatureLists(k.Owner, k.KEK.Cert)
@@ -223,11 +226,13 @@ func enrolmentRequest(k secureboot.Keys, microsoft bool, hashes [][]byte, skipCh
 	return req, nil
 }
 
-// waitSecureBoot waits for the node at addr to boot again with Secure Boot on and returns its new
-// certificate's fingerprint. In maintenance mode the node serves a new certificate after a reboot
-// that chalkctl cannot know, so it accepts any; another certificate than before means a new boot.
-// Some firmware reports Secure Boot on once PK is written, so only a new boot counts; one without
-// Secure Boot stops the wait.
+// waitSecureBoot waits until the node at addr has booted again with Secure Boot on. It returns the
+// fingerprint of the node's new certificate.
+//
+// In maintenance mode the node creates a new certificate on every boot. chalkctl cannot know it in
+// advance, so it accepts any certificate, and one that differs from before means the node has
+// rebooted. Only a new boot counts, because some firmware reports Secure Boot as on as soon as PK
+// is written. If the node boots again without Secure Boot, the wait ends with an error.
 func (a *app) waitSecureBoot(ctx context.Context, addr string, m maintenanceClients, before string, timeout time.Duration) (string, error) {
 	var fingerprint string
 	err := poll.Until(ctx, "the node to boot again with Secure Boot on", timeout, a.poll(), func(ctx context.Context) error {
@@ -254,7 +259,7 @@ func (a *app) waitSecureBoot(ctx context.Context, addr string, m maintenanceClie
 	return fingerprint, err
 }
 
-// addHash appends the digest to the digests unless they hold it already.
+// addHash appends h to hashes unless it is already there.
 func addHash(hashes [][]byte, h []byte) [][]byte {
 	if slices.ContainsFunc(hashes, func(o []byte) bool { return bytes.Equal(o, h) }) {
 		return hashes

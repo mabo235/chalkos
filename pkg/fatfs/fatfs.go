@@ -1,5 +1,5 @@
-// Package fatfs formats, reads and writes a FAT file system that starts at an offset in a file,
-// such as the ESP of a raw disk image, without mounting it or running a tool.
+// Package fatfs formats, reads and writes a FAT file system at an offset in a file, such as the ESP
+// of a raw disk image. It does not mount it or run any tool.
 package fatfs
 
 import (
@@ -16,7 +16,7 @@ import (
 
 const sectorSize = 512
 
-// region is the block device of the sectors of a file from offset on.
+// region is a block device made of a file's sectors from offset on.
 type region struct {
 	f      *os.File
 	offset int64
@@ -30,16 +30,16 @@ func (r region) WriteBlocks(data []byte, block int64) (int, error) {
 	return r.f.WriteAt(data, r.offset+block*sectorSize)
 }
 
-// EraseBlocks zeroes the blocks: the file system clears a new directory's cluster with it, and a
-// cluster left as it was would hold the bytes of whatever the region held before.
+// EraseBlocks zeroes the blocks. The file system uses it to clear a new directory's cluster, which
+// could otherwise contain old bytes of the file.
 func (r region) EraseBlocks(block, count int64) error {
 	_, err := r.f.WriteAt(make([]byte, count*sectorSize), r.offset+block*sectorSize)
 	return err
 }
 
-// Format formats the size bytes of the file name from offset on as FAT32 with the label and the
-// volume ID, or as FAT16 or FAT12 when FAT32 cannot describe so few sectors, as for a test's small
-// ESP. The same arguments always write the same bytes.
+// Format formats size bytes of the file name, starting at offset, as FAT32 with the label and the
+// volume ID. If there are too few sectors for FAT32, as in a test's small ESP, it uses FAT16 or
+// FAT12. The same arguments always write the same bytes.
 func Format(name string, offset, size int64, label string, volumeID uint32) error {
 	f, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil {
@@ -60,9 +60,9 @@ func Format(name string, offset, size int64, label string, volumeID uint32) erro
 	return f.Close()
 }
 
-// setVolume writes the label and the volume ID into the boot sector, and on FAT32 into its backup
-// too, which the formatter leaves at "NO NAME" and an ID of its own, and the label as the first
-// entry of the empty root directory, where fsck.vfat expects it as well.
+// setVolume writes the label and the volume ID into the boot sector, and on FAT32 also into its
+// backup. The formatter leaves "NO NAME" and an ID of its own there. setVolume also writes the
+// label as the first entry of the empty root directory, because fsck.vfat expects it there.
 func setVolume(r region, label string, volumeID uint32) error {
 	boot := make([]byte, sectorSize)
 	if _, err := r.ReadBlocks(boot, 0); err != nil {
@@ -70,9 +70,9 @@ func setVolume(r region, label string, volumeID uint32) error {
 	}
 	name := fmt.Sprintf("%-11.11s", strings.ToUpper(label))
 	reserved, fats := int64(binary.LittleEndian.Uint16(boot[0x0e:])), int64(boot[0x10])
-	// The extended boot record follows the FAT32 BPB at 0x40, the FAT12 and FAT16 BPB at 0x24. A
-	// FAT32 boot sector gives no 16-bit FAT size, and its root directory is the data area's first
-	// cluster, where the FAT12 and FAT16 root directory comes before the data area.
+	// The extended boot record comes after the BPB, at 0x40 on FAT32 and at 0x24 on FAT12 and
+	// FAT16. A FAT32 boot sector has no 16-bit FAT size, and its root directory is the first
+	// cluster of the data area. On FAT12 and FAT16 the root directory is before the data area.
 	ebr, sectors := 0x24, []int64{0}
 	root := reserved + fats*int64(binary.LittleEndian.Uint16(boot[0x16:]))
 	if binary.LittleEndian.Uint16(boot[0x16:]) == 0 {
@@ -93,15 +93,15 @@ func setVolume(r region, label string, volumeID uint32) error {
 	return err
 }
 
-// FS is a FAT file system Open opened. Its paths are absolute and their names case-insensitive,
-// as FAT's are: /EFI/Linux/chalkos_1.efi.
+// FS is an open FAT file system. Paths are absolute, such as /EFI/Linux/chalkos_1.efi, and names
+// are case-insensitive as usual on FAT.
 type FS struct {
 	f   *os.File
 	fat fat.FS
 }
 
-// Open opens the FAT file system at offset in the file name, for writing when writable is set.
-// The caller closes it.
+// Open opens the FAT file system at offset in the file name. It can be written if writable is set.
+// The caller must close it.
 func Open(name string, offset int64, writable bool) (*FS, error) {
 	flag, mode := os.O_RDONLY, fat.ModeRead
 	if writable {
@@ -124,7 +124,7 @@ func (fsys *FS) Close() error {
 	return errors.Join(fsys.fat.Unmount(), fsys.f.Close())
 }
 
-// MkdirAll makes the directory dir and the directories above it that do not exist.
+// MkdirAll creates the directory dir and any missing parent directories.
 func (fsys *FS) MkdirAll(dir string) error {
 	if dir == "/" {
 		return nil
@@ -158,7 +158,7 @@ func (fsys *FS) ReadFile(name string) ([]byte, error) {
 	return data, nil
 }
 
-// WriteFile writes data to the file name, replacing its content if it exists. Its directory must
+// WriteFile writes data to the file name and replaces any existing content. The directory must
 // exist.
 func (fsys *FS) WriteFile(name string, data []byte) error {
 	var f fat.File
@@ -172,9 +172,9 @@ func (fsys *FS) WriteFile(name string, data []byte) error {
 	return nil
 }
 
-// List returns the paths of the files below the directory dir, in its subdirectories too: those
-// of a directory's files before those of its subdirectories, each in the order the directory
-// lists them.
+// List returns the paths of all files below the directory dir, including its subdirectories. The
+// files of a directory come before those of its subdirectories, in the order of the directory's
+// entries.
 func (fsys *FS) List(dir string) ([]string, error) {
 	var d fat.Dir
 	if err := fsys.fat.OpenDir(&d, dir); err != nil {

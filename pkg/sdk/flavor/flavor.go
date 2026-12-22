@@ -1,8 +1,10 @@
-// Package flavor is what a flavor declares once for every program: the SDK, chalkctl, chalkd and
-// the console find its optional parts by type assertion on a Flavor, and each program's adapter
-// package adds only what needs that program's runtime: chalkd's Node, chalkctl's commands and
-// terminal, the console's TUI. It imports low-level packages alone, so pkg/sdk, pkg/sdk/rotation
-// and every flavor's own packages import it.
+// Package flavor has the parts of a flavor that every program shares: the SDK, chalkctl, chalkd and
+// the console. They find a flavor's optional parts by type assertion on a Flavor. Each program's
+// adapter package adds only what needs that program's runtime, such as chalkd's Node, chalkctl's
+// commands and terminal, and the console's TUI.
+//
+// This package may import only low-level packages, because pkg/sdk, pkg/sdk/rotation and every
+// flavor's own packages import it.
 package flavor
 
 import (
@@ -17,16 +19,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Flavor is a flavor's part shared by every program.
+// Flavor is the part of a flavor that every program shares.
 type Flavor interface {
-	// Name is the flavor, as /etc/chalkos/flavor and a node's Info name it.
+	// Name returns the flavor's name, as in /etc/chalkos/flavor and in a node's Info.
 	Name() string
 }
 
-// Set is the flavors a program knows; the zero Set serves plain images.
+// Set is the flavors that a program knows. The zero Set works with plain images.
 type Set []Flavor
 
-// Check refuses two flavors of one name.
+// Check returns an error if two flavors have the same name.
 func (s Set) Check() error {
 	seen := map[string]bool{}
 	for _, f := range s {
@@ -38,7 +40,7 @@ func (s Set) Check() error {
 	return nil
 }
 
-// Hooks are the flavors of s that implement the part T, in the set's order.
+// Hooks returns the flavors of s that implement the part T, in the set's order.
 func Hooks[T any](s Set) []T {
 	var list []T
 	for _, f := range s {
@@ -49,7 +51,7 @@ func Hooks[T any](s Set) []T {
 	return list
 }
 
-// NodeDocuments are the documents a node gets of docs, after every flavor's Documents filter.
+// NodeDocuments returns those of docs that a node gets, after every flavor's Documents filter.
 func (s Set) NodeDocuments(docs []config.Document) []config.Document {
 	for _, d := range Hooks[Documents](s) {
 		docs = d.NodeDocuments(docs)
@@ -57,92 +59,92 @@ func (s Set) NodeDocuments(docs []config.Document) []config.Document {
 	return docs
 }
 
-// Validators is a flavor that links the Go code of its images' validator programs, which run
-// in-process wherever config is checked against a node's image, so config is refused before it
-// reaches the node. The image runs its own programs again, which decide.
+// Validators is a flavor that links the Go code of its images' validator programs. They run
+// in-process wherever config is checked against a node's image, so that bad config is refused
+// before it reaches the node. The image then runs its own programs, and their result decides.
 type Validators interface {
-	// Validators are the flavor's validators that an image of the schemas runs, by the names the
-	// image gives them; none for an image without the flavor's kinds.
+	// Validators returns the flavor's validators that an image with these schemas runs, under the
+	// names that the image uses. It returns none for an image without the flavor's kinds.
 	Validators(s *schema.Schemas) []outputs.LinkedValidator
 }
 
-// Documents is a flavor that filters the documents a node gets.
+// Documents is a flavor that filters the documents that a node gets.
 type Documents interface {
-	// NodeDocuments are the documents of a node's files that the node gets: docs or a new slice,
-	// with no document changed.
+	// NodeDocuments returns the documents of a node's files that the node gets, as docs itself or a
+	// new slice. It must not change any document.
 	NodeDocuments(docs []config.Document) []config.Document
 }
 
-// Roles is a flavor whose nodes take parts in its cluster that change how a rollout treats
-// them.
+// Roles is a flavor whose nodes have different roles in its cluster, which change how a rollout
+// treats them.
 type Roles interface {
-	// DeclaredRole reads the node's part from the cluster's documents: its Names and whether it is
-	// a Coordinator. It does not know whether the node serves the cluster yet, so Member and Held
-	// stay unset.
+	// DeclaredRole reads the node's role from the cluster's documents, with its Names and whether
+	// it is a Coordinator. It does not know whether the node already serves the cluster, so Member
+	// and Held are not set.
 	DeclaredRole(c Cluster, node string) (Role, error)
-	// ObservedRole asks the node conn reaches for its part.
+	// ObservedRole asks the node on conn for its role.
 	ObservedRole(ctx context.Context, conn *client.Conn) (Role, error)
 }
 
-// Role is a node's part in its flavor's cluster.
+// Role is a node's role in its flavor's cluster.
 type Role struct {
-	// Names are the flavor's names of the part, such as "controlplane".
+	// Names are the flavor's names for the role, such as "controlplane".
 	Names []string
-	// Coordinator is set for a node that acts for the others; coordinators go first, one at a
-	// time.
+	// Coordinator is set for a node that acts for the others. Coordinators go first, one at a time.
 	Coordinator bool
-	// Member is set for a node that serves the cluster, which a rollout releases only once it does
-	// again, and which stays held after it fell back.
+	// Member is set for a node that serves the cluster. A rollout releases it only once it serves
+	// the cluster again, and keeps it held if it fell back.
 	Member bool
-	// Held completes "it stays" for a held member, such as "cordoned".
+	// Held completes the phrase "it stays" for a held member, for example "cordoned".
 	Held string
 }
 
-// NodeIssuerHolders is a flavor some of whose nodes hold the node issuer and renew node
-// certificates with it, as Kubernetes's control planes do.
+// NodeIssuerHolders is a flavor in which some nodes hold the node issuer and renew node
+// certificates with it, such as Kubernetes's control planes.
 type NodeIssuerHolders interface {
-	// NodeIssuerHolders are the cluster's nodes that hold the node issuer.
+	// NodeIssuerHolders returns the cluster's nodes that hold the node issuer.
 	NodeIssuerHolders(c Cluster) []string
 }
 
 // ClusterChecks is a flavor that checks a cluster's nodes together.
 type ClusterChecks interface {
-	// CheckCluster refuses the cluster's nodes when their documents do not go together, such as
-	// nodes of one cluster that describe it differently.
+	// CheckCluster returns an error if the documents of the cluster's nodes do not fit together,
+	// for example if nodes of one cluster describe it differently.
 	CheckCluster(c Cluster) error
-	// ClusterWarnings are what the documents of the cluster's nodes together warrant a warning
-	// for, such as a setting whose default leaves the cluster open.
+	// ClusterWarnings returns warnings about the documents of the cluster's nodes taken together,
+	// for example about a setting whose default leaves the cluster open.
 	ClusterWarnings(c Cluster) []string
 }
 
-// Cluster is what a program knows of a cluster: chalkctl's cluster files, a rotation's nodes,
-// later a fleet's documents.
+// Cluster is what a program knows about a cluster. It may come from chalkctl's cluster files or a
+// rotation's nodes, and later from a fleet's documents.
 type Cluster interface {
-	// Name is the cluster's name in messages.
+	// Name returns the cluster's name for messages.
 	Name() string
 	// Partial reports whether the cluster is known without its nodes' documents.
 	Partial() bool
-	// NodeNames are the cluster's nodes in name order; none on a partial cluster.
+	// NodeNames returns the cluster's nodes in name order, or none for a partial cluster.
 	NodeNames() []string
-	// Documents are the node's documents after Set.NodeDocuments; none on a partial cluster.
-	// Callers read them and never change them.
+	// Documents returns the node's documents after Set.NodeDocuments, or none for a partial
+	// cluster. Callers must not change them.
 	Documents(node string) ([]config.Document, error)
 }
 
 // Nodes reaches a cluster's nodes with one set of credentials.
 type Nodes interface {
-	// Cluster is the cluster the nodes are of.
+	// Cluster returns the cluster of these nodes.
 	Cluster() Cluster
-	// Call runs fn on a connection to the installed node; fn's error names the node.
+	// Call runs fn on a connection to the installed node and adds the node's name to fn's error.
 	Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error
-	// ViaFirst calls fn on the first of names that answers, moving on past those whose error next
-	// accepts, and returns the node that answered. The error names the node that gave it.
+	// ViaFirst calls fn on each of names in turn until one answers, and returns that node. It moves
+	// on to the next node if next accepts the error. The returned error has the name of the node it
+	// came from.
 	ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error)
 }
 
-// ViaFirst calls fn through call on the first of names that answers, moving on past those whose
-// error next accepts, and returns the node that answered; the error names the node that gave it.
-// It implements Nodes.ViaFirst on top of Nodes.Call.
+// ViaFirst implements Nodes.ViaFirst with Nodes.Call, given as call. It calls fn on each of names
+// in turn until one answers, and returns that node. It moves on to the next node if next accepts
+// the error. The returned error has the name of the node it came from.
 func ViaFirst(ctx context.Context, call func(context.Context, string, func(*client.Conn) error) error, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
 	if len(names) == 0 {
 		return "", errors.New("no node to ask")
@@ -161,8 +163,7 @@ func ViaFirst(ctx context.Context, call func(context.Context, string, func(*clie
 	return "", fmt.Errorf("none of %s answered: %w", strings.Join(names, ", "), last)
 }
 
-// Fetch returns a callback for Call and ViaFirst that runs rpc and keeps its response's message
-// in *msg.
+// Fetch returns a callback for Call and ViaFirst that runs rpc and stores its response in *msg.
 func Fetch[T any](msg **T, rpc func(conn *client.Conn) (*T, error)) func(conn *client.Conn) error {
 	return func(conn *client.Conn) error {
 		res, err := rpc(conn)

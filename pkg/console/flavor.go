@@ -14,22 +14,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// flavorEvery is the time between two reads of the flavor's tab while it is on screen; each read
-// runs the flavor's status hooks, each in a unit of its own.
+// flavorEvery is the time between two reads of the flavor's tab while it is open. Each read runs
+// all status hooks of the flavor, each in its own unit.
 const flavorEvery = 5 * time.Second
 
-// flavor is the tab of the image's flavor: the blocks its status hooks answer, status.admin's
-// after status.hook's, as chalkctl status prints them, with each problem in the warning colour.
-// The console runs as root, so it calls status.admin too.
+// flavor is the tab of the image's flavor. Like chalkctl status, it shows the blocks from
+// status.hook, then those from status.admin, with problems in the warning colour. The console can
+// call status.admin because it runs as root.
 type flavor struct {
 	c    Client
 	info *nodev1.InfoResponse
-	// hooks are the status hooks of the image whose root hash is of, read from its contract once
-	// per image.
+	// hooks are the status hooks of the image with the root hash in of. They are read from its
+	// contract once per image.
 	hooks  display.Hooks
 	of     []byte
 	blocks Source[[]display.Block]
-	// reading is set while a read runs; read is when the last one ended.
+	// reading is set while a read is running. read is when the last one ended.
 	reading bool
 	read    time.Time
 	pane    Pane
@@ -39,15 +39,15 @@ func newFlavor() *flavor { return &flavor{} }
 
 func (f *flavor) Title() string { return f.info.GetFlavor() }
 
-// Applies tells that the tab shows for an installed node of an image with a flavor.
+// Applies reports whether the node is installed and its image has a flavor.
 func (f *flavor) Applies(info *nodev1.InfoResponse) bool {
 	return info.GetFlavor() != "" && (NodeMsg{Info: Source[*nodev1.InfoResponse]{Value: info}}).Normal()
 }
 
 func (f *flavor) Init(c Client) tea.Cmd { f.c = c; return nil }
 
-// flavorMsg is what one read of the flavor's tab gave: the status hooks of the image of, when the
-// read took them from its contract, and their blocks.
+// flavorMsg is the result of one read of the flavor's tab: the blocks of the status hooks. If the
+// read also took the hooks from the contract of the image of, they are included.
 type flavorMsg struct {
 	of     []byte
 	hooks  display.Hooks
@@ -79,8 +79,8 @@ func (f *flavor) Update(msg tea.Msg) (Tab, tea.Cmd) {
 	return f, nil
 }
 
-// readAll reads the status hooks from the image's contract, unless it read them of the image the
-// node runs already, and runs them.
+// readAll runs the status hooks. It first reads them from the image's contract, unless they are
+// already known for the running image.
 func (f *flavor) readAll(now time.Time) tea.Cmd {
 	c, root := f.c, f.info.GetRootHash()
 	hooks, known := f.hooks, len(f.of) > 0 && bytes.Equal(f.of, root)

@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestStageAndName stages UKIs under names systemd-boot ignores, lists the staged ones but the
-// one kept, and names one, which Entries then lists.
+// TestStageAndName checks that UKIs can be staged under names that systemd-boot ignores and that
+// Unnamed lists all but the one to keep. After a UKI is named, Entries lists it.
 func TestStageAndName(t *testing.T) {
 	dir := t.TempDir()
 	a, b := bytes.Repeat([]byte{0xa}, 32), bytes.Repeat([]byte{0xb}, 32)
@@ -67,18 +67,18 @@ func TestStageAndName(t *testing.T) {
 	}
 }
 
-// TestSyncWithoutUKIs syncs an ESP that holds no UKIs yet, as an install's does before it writes
-// one.
+// TestSyncWithoutUKIs checks that an ESP without UKIs can be synced. An install does this before it
+// writes the first one.
 func TestSyncWithoutUKIs(t *testing.T) {
 	if err := Sync(t.TempDir()); err != nil {
 		t.Error(err)
 	}
 }
 
-// TestStaged reads the UKI of an image staged in the inactive slot under its staged name, with the
-// generation the name gives, which Entries does not list, as systemd-boot does not boot it, and
-// Unnamed does; a file of the prefix that is no UKI of the image, or whose name gives no
-// generation, is none, and StagedFiles lists them all.
+// TestStaged checks that Staged reads the UKI of a staged image with the generation from its name.
+// Entries does not list it, because systemd-boot does not boot it, but Unnamed does. A file with
+// the prefix that is not a UKI of the image, or has no generation in its name, is not a staged
+// image. StagedFiles lists all of them.
 func TestStaged(t *testing.T) {
 	dir := t.TempDir()
 	if _, ok, err := Staged(dir, "chalkos"); ok || err != nil {
@@ -119,7 +119,8 @@ func TestStaged(t *testing.T) {
 	if files, err := StagedFiles(dir); err != nil || !reflect.DeepEqual(files, []string{".staged-chalkos_05.efi", ".staged-chalkos_3.efi", ".staged-chalkos_4.efi", ".staged-x.efi"}) {
 		t.Errorf("staged files = %q, %v", files, err)
 	}
-	// Every staged name counts for the next generation, whatever the file holds, as an entry's.
+	// Every staged name counts for the next generation, whatever the file contains, like the name
+	// of an entry.
 	if g, err := NextStagedGeneration(dir, []Entry{{File: "chalkos_2.efi", ID: "chalkos_2.efi"}}, "chalkos"); err != nil || g != 6 {
 		t.Errorf("the next staged generation = %d, %v, want 6 above .staged-chalkos_05.efi", g, err)
 	}

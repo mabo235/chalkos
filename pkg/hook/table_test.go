@@ -60,7 +60,7 @@ func TestParseTable(t *testing.T) {
 	}
 }
 
-// edit is tableJSON with fn applied to its decoded form.
+// edit returns tableJSON after applying fn to its decoded form.
 func edit(t *testing.T, fn func(m map[string]any)) []byte {
 	t.Helper()
 	var m map[string]any
@@ -123,8 +123,8 @@ func TestParseTableRefuses(t *testing.T) {
 	}
 }
 
-// TestHooksTakeTheNodeRole checks that a program and a built-in hook may both be called by nodes:
-// chalkd tells either which node calls.
+// TestHooksTakeTheNodeRole checks that nodes may call both a program and a built-in hook. chalkd
+// tells both which node calls.
 func TestHooksTakeTheNodeRole(t *testing.T) {
 	table, err := ParseTable(edit(t, func(m map[string]any) {
 		hookOf(m, "caught-up")["role"] = RoleNode
@@ -146,8 +146,8 @@ func TestParseTableRefusesTrailingData(t *testing.T) {
 	}
 }
 
-// withDeliveryCheck is tableJSON with a delivery check called check-delivery, edited by fn, as
-// the image's delivery check.
+// withDeliveryCheck returns tableJSON with the hook check-delivery as the image's delivery check.
+// fn can edit its schema.
 func withDeliveryCheck(t *testing.T, fn func(schema *hookv1.HookSchema)) []byte {
 	t.Helper()
 	s := DeliveryCheck("check-delivery", nil).Schema()

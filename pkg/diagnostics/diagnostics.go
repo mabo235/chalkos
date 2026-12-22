@@ -1,6 +1,6 @@
-// Package diagnostics reads the diagnostics an image declares in diagnostics.json: read-only
-// commands of its store that chalkd runs for a client of the node API, each in a sandboxed
-// transient systemd unit.
+// Package diagnostics reads the diagnostics that an image declares in diagnostics.json. These are
+// read-only commands from the image's store. chalkd runs them for clients of the node API, each in
+// a sandboxed transient systemd unit.
 package diagnostics
 
 import (
@@ -15,10 +15,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// MaxOutput is the most chalkd sends of what a run prints, on standard output and error together.
+// MaxOutput is the most bytes of a run's output that chalkd sends, for standard output and error
+// together.
 const MaxOutput = 1 << 20
 
-// MaxTimeout bounds a diagnostic's timeout.
+// MaxTimeout is the longest timeout that a diagnostic can declare.
 const MaxTimeout = 10 * time.Minute
 
 // The types of a parameter.
@@ -34,24 +35,24 @@ const (
 
 var parameterTypes = []string{TypeAddress, TypePrefix, TypeHostname, TypeInterface, TypeInt, TypeEnum, TypePattern}
 
-// roles are the client roles a diagnostic may need, by the names pki gives them.
+// roles are the client roles that a diagnostic can require, with pki's names.
 var roles = []string{"reader", "operator", "admin"}
 
-// nameForm is the form of a diagnostic's name and a parameter's.
+// nameForm is the pattern for the name of a diagnostic or a parameter.
 const nameForm = "[a-z][a-z0-9-]*"
 
-// MaxName bounds the length of a diagnostic's name, which its runs' unit names hold.
+// MaxName is the longest name of a diagnostic. The name is part of the unit names of its runs.
 const MaxName = 64
 
-// groupForm is the form of a group a diagnostic's process belongs to.
+// groupForm is the pattern for a group of a diagnostic's process.
 const groupForm = "[a-z_][a-z0-9_-]*"
 
-// NamespaceDir holds the named network namespaces a diagnostic may run in.
+// NamespaceDir is the directory of the named network namespaces in which a diagnostic may run.
 const NamespaceDir = "/run/netns"
 
-// namespaceForm is the form of a diagnostic's network namespace: letters, digits, _, . and -, and
-// placeholders, starting with neither . nor -. A call's values fill it to a name of
-// filledNamespace, which Namespace checks again.
+// namespaceForm is the pattern for a diagnostic's network namespace. It allows letters, digits, _,
+// ., - and placeholders, but no . or - at the start. After the placeholders are replaced, the name
+// is checked again with filledNamespace.
 const namespaceForm = `([A-Za-z0-9_]|\{` + nameForm + `\})([A-Za-z0-9_.-]|\{` + nameForm + `\})*`
 
 // capabilities are the names of the Linux capabilities.
@@ -66,9 +67,10 @@ var capabilities = []string{
 	"CAP_BLOCK_SUSPEND", "CAP_AUDIT_READ", "CAP_PERFMON", "CAP_BPF", "CAP_CHECKPOINT_RESTORE",
 }
 
-// adminCapabilities are the capabilities that reach past the sandbox: files whatever their modes,
-// such as the units' credentials, other processes, raw devices, kernel modules and BPF, mounts,
-// another user's identity, and device nodes. Only a diagnostic of the admin role takes them.
+// adminCapabilities are the capabilities that reach beyond the sandbox. They give access to files
+// regardless of their modes, such as the units' credentials, to other processes, raw devices,
+// kernel modules, BPF, mounts, other users' identities and device nodes. Only a diagnostic for the
+// admin role may have them.
 var adminCapabilities = []string{
 	"CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH", "CAP_SYS_ADMIN", "CAP_SYS_PTRACE", "CAP_SYS_RAWIO",
 	"CAP_SYS_MODULE", "CAP_SETUID", "CAP_SETGID", "CAP_SETPCAP", "CAP_BPF", "CAP_MKNOD",
@@ -76,20 +78,20 @@ var adminCapabilities = []string{
 
 var (
 	namePattern = regexp.MustCompile("^" + nameForm + "$")
-	// placeholder is a parameter's place in an argument of a command.
+	// placeholder matches a parameter in an argument of a command.
 	placeholder  = regexp.MustCompile(`\{(` + nameForm + `)\}`)
 	groupPattern = regexp.MustCompile("^" + groupForm + "$")
-	// timeoutPattern is the form of a timeout: seconds or minutes, as the image's option takes it.
+	// timeoutPattern matches a timeout in seconds or minutes, the format of the image's option.
 	timeoutPattern   = regexp.MustCompile(`^[1-9][0-9]*[sm]$`)
 	namespacePattern = regexp.MustCompile("^" + namespaceForm + "$")
-	// filledNamespace is a file's name below NamespaceDir, as `ip netns` names one: no . or .., no
-	// slash, and no character a program could read as an option.
+	// filledNamespace matches the name of a file below NamespaceDir, as `ip netns` uses it. It
+	// excludes . and .., slashes, and names that a program could read as an option.
 	filledNamespace = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$`)
 )
 
-// Definition is a diagnostic as diagnostics.json records it: the command chalkd runs, the
-// parameters a call fills its placeholders with, the least client role that runs it, how long
-// it may run, the capabilities and groups its process gets, and the network namespace it runs in.
+// Definition is a diagnostic in diagnostics.json: the command to run, the parameters for its
+// placeholders, the lowest client role that may run it, its timeout, the capabilities and groups of
+// its process, and its network namespace.
 type Definition struct {
 	Description  string               `json:"description"`
 	Command      []string             `json:"command"`
@@ -98,14 +100,16 @@ type Definition struct {
 	Timeout      string               `json:"timeout"`
 	Capabilities []string             `json:"capabilities"`
 	Groups       []string             `json:"groups"`
-	// NetworkNamespace is the network namespace a run joins, by its name below NamespaceDir, with
-	// placeholders as the command has them; empty runs in the host's network.
+	// NetworkNamespace is the name below NamespaceDir of the network namespace to run in. It can
+	// have placeholders like the command. If it is empty, the diagnostic runs in the host's
+	// network.
 	NetworkNamespace string `json:"networkNamespace"`
 }
 
-// Parameter is a value a call passes a diagnostic: of Type, from Min to Max for an int, one of
-// Values for an enum, matching Regex whole for a pattern. A call may leave out a parameter that
-// is Optional, which drops the arguments that name it, or that has a Default, which fills them.
+// Parameter is a value that a call passes to a diagnostic. An int is limited by Min and Max, an
+// enum must be one of Values, and a pattern must match all of Regex. A call may leave out a
+// parameter that is Optional or has a Default. In the first case the arguments that contain it are
+// dropped, in the second the default is used.
 type Parameter struct {
 	Type        string   `json:"type"`
 	Description string   `json:"description"`
@@ -117,8 +121,8 @@ type Parameter struct {
 	Regex       string   `json:"regex"`
 }
 
-// Read reads the image's diagnostics.json, refusing a diagnostic chalkd could not run; an image
-// without one declares none.
+// Read reads the image's diagnostics.json and refuses a diagnostic that chalkd could not run. If
+// the file is missing, the image has no diagnostics.
 func Read(path string) (map[string]Definition, error) {
 	return jsonfile.ReadDefs(path, "diagnostic", func(name string, d Definition) error {
 		switch {
@@ -131,11 +135,15 @@ func Read(path string) (map[string]Definition, error) {
 	})
 }
 
-// Check refuses a diagnostic chalkd could not run as declared: a command outside the image's
-// store, a role, timeout, capability or group chalkd does not know, a capability of
-// adminCapabilities below the admin role, a namespace no call could fill
-// to a name below NamespaceDir, a placeholder and parameter that do not match, an optional
-// parameter the namespace names, or a declaration that does not fit its type.
+// Check returns an error if chalkd could not run the diagnostic as declared:
+//
+//   - the command is outside the image's store;
+//   - chalkd does not know the role, timeout, capability or group;
+//   - a role below admin has one of adminCapabilities;
+//   - no call could turn the namespace into a name below NamespaceDir;
+//   - placeholders and parameters do not match;
+//   - the namespace uses an optional parameter;
+//   - a parameter's declaration does not fit its type.
 func (d Definition) Check() error {
 	if len(d.Command) == 0 {
 		return errors.New("its command is empty")
@@ -188,14 +196,14 @@ func (d Definition) Check() error {
 	return nil
 }
 
-// RunTime is how long a run may take: Timeout, which Check accepted.
+// RunTime returns Timeout as a duration. Check must have accepted it.
 func (d Definition) RunTime() time.Duration {
 	t, _ := time.ParseDuration(d.Timeout)
 	return t
 }
 
-// named are the parameters the command's arguments and the network namespace name, in the order
-// they first name them.
+// named returns the parameters used in the command's arguments and the network namespace, in the
+// order of their first use.
 func (d Definition) named() []string {
 	var names []string
 	for _, arg := range append(slices.Clone(d.Command[1:]), d.NetworkNamespace) {
@@ -208,7 +216,7 @@ func (d Definition) named() []string {
 	return names
 }
 
-// placeholders are the parameters s names.
+// placeholders returns the names of the parameters used in s.
 func placeholders(s string) []string {
 	var names []string
 	for _, m := range placeholder.FindAllStringSubmatch(s, -1) {

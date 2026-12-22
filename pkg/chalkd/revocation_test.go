@@ -21,7 +21,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// signedList signs the list's JSON with clusterCA's key, as the secrets file keeps it.
+// signedList signs the list's JSON with clusterCA's key, in the form the secrets file has it.
 func signedList(t *testing.T, clusterCA pki.CertKey, version uint64, list any) *nodev1.SignedList {
 	t.Helper()
 	data, err := json.Marshal(list)
@@ -35,29 +35,29 @@ func signedList(t *testing.T, clusterCA pki.CertKey, version uint64, list any) *
 	return &nodev1.SignedList{Version: version, List: data, Signature: sig}
 }
 
-// revocationsOf is a revocation list of the version, signed by clusterCA.
+// revocationsOf returns a revocation list with this version, signed by clusterCA.
 func revocationsOf(t *testing.T, clusterCA pki.CertKey, version uint64, entries ...clustersecrets.Revocation) *nodev1.SignedList {
 	t.Helper()
 	return signedList(t, clusterCA, version, clustersecrets.Revocations{Version: version, Entries: entries})
 }
 
-// retiredOf is a list of retired names of the version, signed by clusterCA.
+// retiredOf returns a list of retired names with this version, signed by clusterCA.
 func retiredOf(t *testing.T, clusterCA pki.CertKey, version uint64, names ...string) *nodev1.SignedList {
 	t.Helper()
 	return signedList(t, clusterCA, version, clustersecrets.Retired{Version: version, Names: names})
 }
 
-// withLists is the bundle with the trust generation and lists given.
+// withLists returns the bundle with the given trust generation and lists.
 func withLists(b *nodev1.TrustBundle, generation uint64, revocations, retired *nodev1.SignedList) *nodev1.TrustBundle {
 	b = proto.Clone(b).(*nodev1.TrustBundle)
 	b.Generation, b.Revocations, b.Retired = generation, revocations, retired
 	return b
 }
 
-// TestTrustKeepsTheHighestLists checks that a node keeps the higher version of each list it held
-// and was given, and the highest generation, while it takes the bundle's other fields; an equal
-// version takes the bytes that came, as a cluster CA's switch signs the lists anew; and trust.json
-// keeps all of it across a restart.
+// TestTrustKeepsTheHighestLists checks that a node keeps the higher version of each list and the
+// highest generation, and takes the bundle's other fields. For equal versions it takes the new
+// bytes, because the switch of a cluster CA signs the lists again. trust.json keeps all of this
+// across a restart.
 func TestTrustKeepsTheHighestLists(t *testing.T) {
 	c := newCreds(t)
 	dir := nodeCertificateDir(t, c)
@@ -81,7 +81,7 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 		t.Errorf("after an older bundle: generation %d, revocations v%d, retired v%d, %d node issuers; want 5, v13, v4 and the bundle's 2",
 			got.Generation, got.Revocations.GetVersion(), got.Retired.GetVersion(), len(n.NodeIssuers()))
 	}
-	// ECDSA signs anew with other bytes.
+	// Signing again with ECDSA gives different bytes.
 	again := revocationsOf(t, c.ca, 13, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff})
 	if err := n.ReplaceTrust(withLists(older, 6, again, retiredOf(t, c.ca, 4, "w7"))); err != nil {
 		t.Fatal(err)
@@ -98,9 +98,9 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesADivergedList checks that a bundle whose list has the version of the node's but
-// other contents, as from a diverged copy of the secrets file, is refused, by ReplaceTrust and
-// CheckTrust alike, and changes nothing: taking it would roll back the node's revocation.
+// TestTrustRefusesADivergedList checks a bundle whose list has the same version as the node's but
+// other contents, as from a diverged secrets file. ReplaceTrust and CheckTrust both refuse it and
+// change nothing. Accepting it would roll back the node's revocation.
 func TestTrustRefusesADivergedList(t *testing.T) {
 	c := newCreds(t)
 	n, err := LoadNodeCertificate(nodeCertificateDir(t, c))
@@ -133,9 +133,10 @@ func TestTrustRefusesADivergedList(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesClusterCAsThatDropTheKeptListsSigner checks that a bundle whose lists are older
-// than the node's is refused when its cluster CAs do not verify the lists the node keeps, as the
-// node could not load trust.json after a restart; the bundle with the lists signed anew is taken.
+// TestTrustRefusesClusterCAsThatDropTheKeptListsSigner checks a bundle with older lists than the
+// node's. If its cluster CAs do not verify the lists the node keeps, it is refused, because the
+// node could not load trust.json after a restart. The same bundle with newly signed lists is
+// accepted.
 func TestTrustRefusesClusterCAsThatDropTheKeptListsSigner(t *testing.T) {
 	c := newCreds(t)
 	dir := nodeCertificateDir(t, c)
@@ -183,8 +184,8 @@ func TestTrustRefusesClusterCAsThatDropTheKeptListsSigner(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesAnUnsignedList checks that a list no cluster CA of the bundle signed refuses the
-// whole bundle, and that a trust.json holding one does not load.
+// TestTrustRefusesAnUnsignedList checks that the whole bundle is refused if no cluster CA in it
+// signed one of its lists. A trust.json with such a list does not load.
 func TestTrustRefusesAnUnsignedList(t *testing.T) {
 	c := newCreds(t)
 	dir := nodeCertificateDir(t, c)
@@ -215,8 +216,8 @@ func TestTrustRefusesAnUnsignedList(t *testing.T) {
 	}
 }
 
-// revokedNode serves a node of cluster lab whose lists revoke cp2 at cutoff and retire w7, and
-// returns its address and the log.
+// revokedNode serves a node of cluster lab whose lists revoke cp2 at cutoff and retire w7. It
+// returns the server, its address and the log.
 func revokedNode(t *testing.T, c creds, cutoff time.Time) (*Server, string, *bytes.Buffer) {
 	t.Helper()
 	s, _ := newTestServer(t, normal, vda)
@@ -237,7 +238,7 @@ func revokedNode(t *testing.T, c creds, cutoff time.Time) (*Server, string, *byt
 	return s, serveTLS(t, s.Handler(), TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs)), &logged
 }
 
-// nodePair issues a node certificate of the node issuer at issued.
+// nodePair returns a node certificate that nodeIssuer issued at issued.
 func nodePair(t *testing.T, nodeIssuer pki.CertKey, name string, issued time.Time) *tls.Certificate {
 	t.Helper()
 	ck, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name}, issued)
@@ -248,10 +249,11 @@ func nodePair(t *testing.T, nodeIssuer pki.CertKey, name string, issued time.Tim
 	return &pair
 }
 
-// TestRevokedPeerRefused checks that a node peer whose certificate was issued before its name's
-// cutoff is refused, and one issued after it is a node peer again.
+// TestRevokedPeerRefused checks that a node peer is refused if its certificate was issued before
+// the cutoff for its name, and accepted if it was issued later.
 func TestRevokedPeerRefused(t *testing.T) {
-	// Under a CA younger than its signing time a certificate is issued when the CA was.
+	// The CAs must be older than the certificates' signing times. A certificate signed before its
+	// CA existed gets the CA's time.
 	c := newCredsAt(t, time.Now().Add(-2*time.Hour))
 	issued := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	cutoff := issued.Add(30 * time.Minute)
@@ -267,7 +269,7 @@ func TestRevokedPeerRefused(t *testing.T) {
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("the log %q lacks %q", logged.String(), want)
 	}
-	// A node peer gets what the node role gets.
+	// The node peer has only the permissions of the node role.
 	conn = dial(t, addr, nodePair(t, c.nodeIssuer, "cp2", cutoff.Add(time.Minute)))
 	defer conn.Close()
 	if got := call(conn, "Info"); got != connect.CodePermissionDenied {
@@ -275,8 +277,8 @@ func TestRevokedPeerRefused(t *testing.T) {
 	}
 }
 
-// TestRetiredPeerRefused checks that a node peer of a retired name is refused whenever it was
-// issued.
+// TestRetiredPeerRefused checks that a node peer with a retired name is refused, whenever its
+// certificate was issued.
 func TestRetiredPeerRefused(t *testing.T) {
 	c := newCreds(t)
 	_, addr, logged := revokedNode(t, c, time.Now().Add(-time.Hour))
@@ -290,10 +292,11 @@ func TestRetiredPeerRefused(t *testing.T) {
 	}
 }
 
-// TestRevokedClientRefused checks that the revocation list refuses a cluster CA client certificate
-// by its subject name too.
+// TestRevokedClientRefused checks that the revocation list also applies to the subject name of a
+// cluster CA client certificate.
 func TestRevokedClientRefused(t *testing.T) {
-	// Under a CA younger than its signing time a certificate is issued when the CA was.
+	// The CAs must be older than the certificates' signing times. A certificate signed before its
+	// CA existed gets the CA's time.
 	c := newCredsAt(t, time.Now().Add(-2*time.Hour))
 	issued := time.Now().Add(-time.Hour)
 	_, addr, logged := revokedNode(t, c, issued.Add(30*time.Minute))
@@ -319,8 +322,8 @@ func TestRevokedClientRefused(t *testing.T) {
 	}
 }
 
-// TestIssuable checks what an issuer asks before it signs a name: retired names never, and a
-// name whose cutoff lies ahead only after it.
+// TestIssuable checks what an issuer verifies before it signs a name. Retired names are never
+// signed, and a name with a future cutoff only after that cutoff.
 func TestIssuable(t *testing.T) {
 	c := newCreds(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -341,8 +344,8 @@ func TestIssuable(t *testing.T) {
 	}
 }
 
-// TestStatusReportsTrustState checks that Status reports the node's cluster, trust generation,
-// list versions and current node issuer, and nothing of the kind on a node without a certificate.
+// TestStatusReportsTrustState checks that Status reports the node's cluster, trust generation, list
+// versions and current node issuer. A node without a certificate reports none of these.
 func TestStatusReportsTrustState(t *testing.T) {
 	c := newCreds(t)
 	s, _, _ := revokedNode(t, c, time.Now())

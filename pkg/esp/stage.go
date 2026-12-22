@@ -13,12 +13,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// tempPrefix starts the name a UKI is written under before it gets its own. systemd-boot
-// ignores files whose names start with a dot.
+// tempPrefix starts the temporary name under which a UKI is written. systemd-boot ignores files
+// whose names start with a dot.
 const tempPrefix = ".chalkos-"
 
-// Temporary returns the path in the ESP mounted at dir that a UKI booting the store with the root
-// hash is written to before it gets its name, and creates its directory.
+// Temporary returns the path to which a UKI is written before it gets its final name, in the ESP
+// mounted at dir. rootHash is that of the store it boots. Temporary also creates the directory.
 func Temporary(dir string, rootHash []byte) (string, error) {
 	linux := filepath.Join(dir, LinuxDir)
 	if err := os.MkdirAll(linux, 0o755); err != nil {
@@ -27,24 +27,26 @@ func Temporary(dir string, rootHash []byte) (string, error) {
 	return filepath.Join(linux, tempPrefix+hex.EncodeToString(rootHash)+".efi"), nil
 }
 
-// stagedPrefix starts the name of the UKI of an image staged in the inactive slot, which waits
-// for its activation. systemd-boot ignores it as it does a temporary UKI; a staged image stays
-// staged across a restart of chalkd and a reboot.
+// stagedPrefix starts the name of the UKI of an image that is staged in the inactive slot until it
+// is activated. systemd-boot ignores it like a temporary UKI. The image stays staged when chalkd or
+// the node restarts.
 const stagedPrefix = ".staged-"
 
-// StagedName is .staged-<id>_<generation>.efi, the name in /EFI/Linux of the UKI of the image
-// staged in the inactive slot. The generation, chosen at staging before the retirement removes
-// higher ones, is the least its activation names the entry, so a new entry never takes the ID of
-// one the node booted.
+// StagedName returns .staged-<id>_<generation>.efi, the name in /EFI/Linux of the UKI of an image
+// staged in the inactive slot. The generation is chosen at staging, before the retirement removes
+// entries with higher ones. The activated entry gets at least this generation, so it never reuses
+// the ID of an entry that the node has booted.
 func StagedName(imageID string, generation uint64) string {
 	return stagedPrefix + EntryName(imageID, generation)
 }
 
-// Staged reads the UKI of the image staged in the ESP mounted at dir, as StagedName names it, into
-// an entry without an ID or a tries counter, with the generation its name gives. false without
-// one; a file of that prefix whose name gives no generation of the image, or that is no UKI of the
-// image, is none, which the next upgrade's retirement removes. Of two, the higher generation
-// counts, as a retirement leaves none.
+// Staged reads the UKI of the staged image from the ESP mounted at dir. The entry has the
+// generation from the StagedName, but no ID and no tries counter. The result is false if there is
+// no such UKI.
+//
+// A file with the staged prefix is ignored if its name has no generation of the image or if it is
+// not a UKI of the image. The next upgrade's retirement removes it. There is normally only one
+// staged UKI, because a retirement removes them. If there are two, the higher generation counts.
 func Staged(dir, imageID string) (Entry, bool, error) {
 	names, err := StagedFiles(dir)
 	if err != nil {
@@ -69,8 +71,8 @@ func Staged(dir, imageID string) (Entry, bool, error) {
 	return staged, staged.File != "", nil
 }
 
-// StagedFiles lists the files in the ESP mounted at dir whose names a staged UKI has, of any image
-// and whether they are UKIs or not.
+// StagedFiles lists the files with the name of a staged UKI in the ESP mounted at dir. They can be
+// of any image and need not be UKIs.
 func StagedFiles(dir string) ([]string, error) {
 	files, err := os.ReadDir(filepath.Join(dir, LinuxDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -88,10 +90,10 @@ func StagedFiles(dir string) ([]string, error) {
 	return staged, nil
 }
 
-// NextStagedGeneration is NextGeneration of the entries, raised above the generation any staged
-// name on the ESP at dir gives the image, whatever the file holds. A retirement removes a staged
-// UKI along with the entries it was chosen above, such as a failed one's; without this the next
-// staged image would reuse such an entry's generation.
+// NextStagedGeneration is like NextGeneration, but also counts the image's staged names on the ESP
+// at dir, whatever the files contain. A retirement removes a staged UKI together with higher
+// entries, such as that of a failed upgrade. Without this, the next staged image would reuse the
+// generation of such an entry.
 func NextStagedGeneration(dir string, entries []Entry, imageID string) (uint64, error) {
 	names, err := StagedFiles(dir)
 	if err != nil {
@@ -104,9 +106,9 @@ func NextStagedGeneration(dir string, entries []Entry, imageID string) (uint64, 
 	return NextGeneration(all, imageID)
 }
 
-// Unnamed lists the files in the ESP mounted at dir under a Temporary or a StagedName, of any
-// image, except the one at the path keep: UKIs an install or upgrade wrote and never named, and
-// the UKI of an image staged in the inactive slot.
+// Unnamed lists the files with a Temporary name or a StagedName, of any image, in the ESP mounted
+// at dir. The file at the path keep is left out. The files are UKIs that an install or upgrade
+// wrote but never renamed, and the UKI of an image staged in the inactive slot.
 func Unnamed(dir, keep string) ([]string, error) {
 	files, err := os.ReadDir(filepath.Join(dir, LinuxDir))
 	if err != nil {
@@ -121,8 +123,8 @@ func Unnamed(dir, keep string) ([]string, error) {
 	return left, nil
 }
 
-// Remove removes the named UKIs from the ESP mounted at dir, calling change before each when it
-// is set, and syncs the ESP once it removed any.
+// Remove removes the given UKIs from the ESP mounted at dir and then syncs the ESP. If change is
+// set, it is called before each removal.
 func Remove(dir string, files []string, change func(what string) error) error {
 	for _, name := range files {
 		if err := call(change, "remove "+name); err != nil {
@@ -138,8 +140,8 @@ func Remove(dir string, files []string, change func(what string) error) error {
 	return Sync(dir)
 }
 
-// Name gives the UKI at the path from, under a Temporary or a StagedName, its name in the ESP
-// mounted at dir, calling change first when it is set, and syncs the ESP.
+// Name renames the UKI at the path from, which has a Temporary name or a StagedName, to name in the
+// ESP mounted at dir and syncs the ESP. If change is set, it is called first.
 func Name(dir, from, name string, change func(what string) error) error {
 	if err := call(change, "name the UKI "+name); err != nil {
 		return err
@@ -150,8 +152,8 @@ func Name(dir, from, name string, change func(what string) error) error {
 	return Sync(dir)
 }
 
-// Sync flushes the ESP mounted at dir, the directory of its UKIs first: the boot loader reads
-// the ESP without the kernel's caches.
+// Sync flushes the ESP mounted at dir, starting with the directory of its UKIs. The boot loader
+// reads the ESP without the kernel's caches.
 func Sync(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -183,10 +185,10 @@ func call(change func(string) error, what string) error {
 	return change(what)
 }
 
-// Space is a filesystem's free space: its free bytes and its block size.
+// Space is the free space of a file system in bytes, with its block size.
 type Space struct{ Free, Block int64 }
 
-// SpaceOf reads the free space of the filesystem dir is on.
+// SpaceOf returns the free space of the file system that contains dir.
 func SpaceOf(dir string) (Space, error) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(dir, &st); err != nil {
@@ -195,8 +197,8 @@ func SpaceOf(dir string) (Space, error) {
 	return Space{Free: int64(st.Bavail) * st.Bsize, Block: st.Bsize}, nil
 }
 
-// Fits refuses a UKI of size bytes that the ESP mounted at dir, with space free, has no room for
-// once the UKIs named remove are gone. Files take whole blocks.
+// Fits returns an error if a UKI of size bytes does not fit on the ESP mounted at dir after the
+// UKIs in remove are removed. space is its free space now. Files take up whole blocks.
 func Fits(dir string, space Space, size int64, remove []string) error {
 	blocks := func(n int64) int64 {
 		if space.Block <= 0 {

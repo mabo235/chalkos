@@ -12,24 +12,24 @@ import (
 )
 
 var (
-	// glossaryHeading is a glossary entry's heading, ## Term { #anchor }, with the term as its
-	// first group.
+	// glossaryHeading matches a glossary entry's heading, ## Term { #anchor }. The first group is
+	// the term.
 	glossaryHeading = regexp.MustCompile(`^## (.+?)(?:\s*\{\s*#[^}]*\})?\s*$`)
-	// abbrComment lists the forms of a term besides its heading, directly under the heading:
-	// <!-- abbr: slots, Slots -->. The word none instead gives the term no form at all, and the
-	// word nolower among the forms drops the heading's lower-case form.
+	// abbrComment matches the comment under a heading that lists more forms of the term: <!-- abbr:
+	// slots, Slots -->. The word none instead gives the term no form at all. The word nolower among
+	// the forms drops the heading's lower-case form.
 	abbrComment = regexp.MustCompile(`^<!--\s*abbr:(.*?)-->$`)
-	// link is a Markdown link, with its text as the first group.
+	// link matches a Markdown link. The first group is its text.
 	link = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
-	// capitalized is a word that is a capital followed by lower-case letters, such as Slot, but
-	// not UKI or A/B.
+	// capitalized matches a word with only its first letter upper-case, such as Slot, but not UKI
+	// or A/B.
 	capitalized = regexp.MustCompile(`^\p{Lu}\p{Ll}+$`)
-	// abbreviated is a Latin abbreviation whose full stop ends no sentence.
+	// abbreviated matches a Latin abbreviation whose full stop does not end the sentence.
 	abbreviated = regexp.MustCompile(`\b(?:e\.g|i\.e)\.$`)
 )
 
-// writeAbbr writes the abbreviations of the glossary at glossary to out, for pymdownx.snippets to
-// append to every page.
+// writeAbbr writes the abbreviations of the glossary at path glossary to out. pymdownx.snippets
+// appends that file to every page.
 func writeAbbr(glossary, out string) error {
 	src, err := os.ReadFile(glossary)
 	if err != nil {
@@ -43,12 +43,13 @@ func writeAbbr(glossary, out string) error {
 	return os.WriteFile(out, append([]byte(head), abbrs...), 0o644)
 }
 
-// abbreviations are Python-Markdown's abbreviations of the entries of a glossary page, a line
-// *[Term]: Definition per form of a term, whose definition is the first sentence of its entry
-// without links and code spans. A term's forms are its heading, the heading with a lower-case
-// first letter when its first word is capitalized and no later word is, and those its abbr
-// comment lists. The forms are sorted longest first, so a longer form such as "client files"
-// wins over "client file", and a form that two entries share keeps the first entry's definition.
+// abbreviations returns the entries of a glossary page as Python-Markdown abbreviations: a line
+// *[Term]: Definition for each form of a term. The definition is the first sentence of the entry,
+// without links and code spans.
+//
+// The forms of a term are its heading, the heading's lower-case form (see lowerForm) and those its
+// abbr comment lists. They are sorted longest first, so that "client files" wins over "client
+// file". If two entries share a form, it keeps the first entry's definition.
 func abbreviations(src []byte) ([]byte, error) {
 	lines := strings.Split(string(src), "\n")
 	definitions := map[string]string{}
@@ -120,9 +121,9 @@ func abbreviations(src []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// lowerForm is a heading with a lower-case first letter, such as "boot counting" for "Boot
-// counting" and "node CA" for "Node CA"; empty when its first word is not capitalized or a later
-// word is, since "secure Boot" is no form anyone writes.
+// lowerForm returns a heading with a lower-case first letter, such as "boot counting" for "Boot
+// counting" and "node CA" for "Node CA". It is empty when the first word is not capitalized, or
+// when a later word is, because nobody writes "secure Boot".
 func lowerForm(term string) string {
 	words := strings.Fields(term)
 	if len(words) == 0 || !capitalized.MatchString(words[0]) {
@@ -137,9 +138,9 @@ func lowerForm(term string) string {
 	return string(unicode.ToLower(r)) + term[size:]
 }
 
-// firstSentence is the first sentence of a paragraph, up to the first full stop followed by a
-// space that ends no "e.g." or "i.e.", or to the paragraph's end, with links reduced to their
-// text, backticks removed and runs of whitespace collapsed.
+// firstSentence returns the first sentence of a paragraph: up to the first full stop followed by a
+// space, ignoring "e.g." and "i.e.", or the whole paragraph. Links are reduced to their text,
+// backticks are removed and whitespace is collapsed.
 func firstSentence(paragraph string) string {
 	text := link.ReplaceAllString(paragraph, "$1")
 	text = strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")

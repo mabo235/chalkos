@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// competing is the lab with alice's upgrade and bob's delivery, which starts once db-1 rebooted,
-// each of the store given.
+// competing returns the lab with alice's upgrade and bob's delivery, which starts once db-1
+// rebooted. Both runs use the given kind of store.
 func competing(t *testing.T, store string) Scenario {
 	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil
@@ -28,8 +28,9 @@ func competing(t *testing.T, store string) Scenario {
 	return sc
 }
 
-// With stores of their own, only the nodes' fences arbitrate: bob's delivery takes a newer fence,
-// alice's run is fenced out, and no node accepts a side effect of an older fence after a newer.
+// If each executor has its own store, only the nodes' fences decide between them. bob's delivery
+// takes a newer fence and alice's run is fenced out. No node accepts a side effect with an older
+// fence after a newer one.
 func TestCompetingExecutorsOwnStores(t *testing.T) {
 	r := Simulate(t, competing(t, ""))
 	r.Expect(t, RunEnds("alice-run", engine.FencedOut), RunEnds("bob-run", engine.Succeeded))
@@ -44,8 +45,8 @@ func TestCompetingExecutorsOwnStores(t *testing.T) {
 	}
 }
 
-// With the cluster's shared store, bob's run waits for alice's run lock and then runs: both
-// succeed, bob's after alice's.
+// With the cluster's shared store, bob's run waits for alice's run lock. Both runs succeed, one
+// after the other.
 func TestCompetingExecutorsSharedStore(t *testing.T) {
 	r := Simulate(t, competing(t, StoreShared))
 	r.Expect(t,
@@ -55,7 +56,8 @@ func TestCompetingExecutorsSharedStore(t *testing.T) {
 	)
 }
 
-// A side effect of an older fence after a newer one breaks fences.
+// The invariant fences breaks if a node accepts a side effect with an older fence after a newer
+// one.
 func TestFencesInvariant(t *testing.T) {
 	rt := &runtime{fences: map[[2]string]uint64{}}
 	rt.fenced("lab", simnode.Event{Kind: simnode.KindStage, Node: "db-1", Executor: "bob", Fence: 3})

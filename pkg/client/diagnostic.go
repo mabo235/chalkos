@@ -10,9 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 )
 
-// RunDiagnostic runs one of the node's diagnostics, writes what it prints to stdout and stderr,
-// and returns its exit, nil when the node ended the stream without one. Returning early closes the
-// stream, and the node stops the run.
+// RunDiagnostic runs one of the node's diagnostics and writes its output to stdout and stderr. It
+// returns the diagnostic's exit, or nil if the node ended the stream without one. If RunDiagnostic
+// returns early, the stream closes and the node stops the run.
 func RunDiagnostic(ctx context.Context, node nodev1connect.NodeServiceClient, name string, args map[string]string, stdout, stderr io.Writer) (*nodev1.DiagnosticExit, error) {
 	stream, err := node.RunDiagnostic(ctx, &nodev1.RunDiagnosticRequest{Name: name, Arguments: args})
 	if err != nil {

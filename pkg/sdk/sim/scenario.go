@@ -1,8 +1,10 @@
-// Package sim simulates orchestration runs of a flavor's bundle, its orchestration descriptor and
-// hook table, against simulated clusters in virtual time. A Scenario, written as a YAML or JSON
-// file or built in Go, gives the clusters, the images, the runs and the hooks' scripted answers;
-// Simulate runs it with the real engine against simnode clusters inside a testing/synctest
-// bubble and gives each run's trail, record and the history of events.
+// Package sim simulates orchestration runs of a flavor's bundle, which is its orchestration
+// descriptor and hook table, against simulated clusters in virtual time.
+//
+// A Scenario describes the clusters, the images, the runs and the scripted answers of the hooks. It
+// is a YAML or JSON file, or built in Go. Simulate runs it with the real engine against simnode
+// clusters, inside a testing/synctest bubble. The Result has each run's trail and record, and the
+// history of events.
 //
 //	sc, err := sim.Load("scenarios/upgrade.yaml")
 //	...
@@ -10,30 +12,35 @@
 //	got := r.Trail("upgrade")
 //
 // Triggers start runs, open and close the windows of scripted answers and health, and inject
-// faults, at a virtual time or at an event: a node's, as simnode records it, or one the simulation
-// records of a run ("run upgrade paused", "run upgrade wave 2") or a fault ("down db-2"). Each is
-// checked against the scenario's nodes, hooks, runs and executors before the simulation, and one
-// that never fired is reported after it.
+// faults. A trigger fires at a virtual time or at an event. An event comes from a node, as simnode
+// records it, from a run ("run upgrade paused", "run upgrade wave 2") or from a fault ("down
+// db-2"). The nodes, hooks, runs and executors in triggers are checked before the simulation. A
+// trigger that never fired is reported after it.
 //
-// A flavor's Model answers its hooks from CEL rules over state it keeps per cluster and node,
-// reacts to the nodes' events and checks invariants after every event; a scenario's scripted
-// answers override it for the calls they match.
+// A flavor's Model answers its hooks from CEL rules, based on state that it keeps for each cluster
+// and node. It reacts to the nodes' events, and checks invariants after every event. A scenario's
+// scripted answers take precedence for the calls they match.
 //
-// A run can be stopped, its executor crashed or its lease lapsed at a trigger; a later run
-// resumes it from the record its executor's store kept, as chalkctl --resume does.
+// A trigger can stop a run, crash its executor or let its lease lapse. A later run can resume it
+// from the record in its executor's store, as chalkctl --resume does.
 //
-// An exploration (Explore) runs a scenario over many seeds, each injecting faults at rates the
-// scenario's explore gives, every decision keyed by the seed and a stable name of its point.
+// An exploration (Explore) runs a scenario with many seeds. Each seed injects faults at the rates
+// in the scenario's explore. Every decision depends only on the seed and a stable name for its
+// point.
 //
-// Built-in invariants hold in every simulation unless a scenario disables them: runs make
-// progress and end, the simulation does not deadlock, a run takes the nodes of one wave at a
-// time, a crashed executor reaches no node, and no node is left held without a run's record
-// naming it. A break is a problem of the simulation.
+// Built-in invariants are checked in every simulation, unless a scenario disables them. Breaking
+// one is a problem of the simulation:
+//   - Runs make progress and end.
+//   - The simulation does not deadlock.
+//   - A run takes nodes of only one wave at a time.
+//   - A crashed executor reaches no node.
+//   - The fences that a node accepts never go back.
+//   - No node stays held without being listed in a run's record.
 //
-// A scenario's expectations state facts the simulation must show, such as a hook called before
-// an event, the order of events, the waves, the nodes rebooted or how a run ended; Result.Expect
-// checks the same expectations from Go. A golden file keeps the trails, which go test -update
-// rewrites.
+// A scenario's expectations are facts that the simulation must show, such as a hook called before
+// an event, the order of events, the waves, the rebooted nodes or how a run ended. Result.Expect
+// checks the same expectations from Go. A golden file has the expected trails, and go test -update
+// rewrites it.
 package sim
 
 import (
@@ -60,105 +67,109 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// APIVersion and Kind are a scenario file's apiVersion and kind.
+// APIVersion and Kind are the apiVersion and kind of a scenario file.
 const (
 	APIVersion = "sim.chalkos.dev/v1alpha1"
 	Kind       = "Scenario"
 )
 
-// Scenario is a simulation: clusters of nodes, the images they run and are given, the runs on
-// them, and what the hooks answer. Paths in it are relative to the scenario file's directory, as
-// Load resolves them, or to the working directory of a Scenario built in Go.
+// Scenario describes a simulation: clusters of nodes, their images, the runs on them, and the
+// answers of the hooks. Relative paths start at the scenario file's directory, as Load resolves
+// them. For a Scenario built in Go they start at the working directory.
 type Scenario struct {
-	// APIVersion and Kind are a file's APIVersion and Kind; a Scenario built in Go leaves them
-	// empty.
+	// APIVersion and Kind must be set in a file. A Scenario built in Go leaves them empty.
 	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
 	Kind       string `yaml:"kind,omitempty" json:"kind,omitempty"`
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
-	// Bundle is the directory of the bundle under test, its orchestration.json and hooks.json,
-	// which every image carries unless it names its own.
+	// Bundle is the directory of the bundle under test, with its orchestration.json and hooks.json.
+	// Every image has this bundle, unless it sets its own.
 	Bundle string `yaml:"bundle,omitempty" json:"bundle,omitempty"`
-	// ModelFile is the file of the flavor's Model, which Load reads into Model; a Scenario built
-	// in Go sets Model.
+	// ModelFile is the file with the flavor's Model. Load reads it into Model. A Scenario built in
+	// Go sets Model directly.
 	ModelFile string    `yaml:"model,omitempty" json:"model,omitempty"`
 	Model     *Model    `yaml:"-" json:"-"`
 	Clusters  []Cluster `yaml:"clusters" json:"clusters"`
 	Images    []Image   `yaml:"images,omitempty" json:"images,omitempty"`
 	Runs      []Run     `yaml:"runs" json:"runs"`
-	// Hooks script hooks' answers, Health the cluster health hooks', Faults what goes wrong.
+	// Hooks script the answers of hooks, and Health those of the cluster health hooks. Faults are
+	// what goes wrong.
 	Hooks  []Answer `yaml:"hooks,omitempty" json:"hooks,omitempty"`
 	Health []Health `yaml:"health,omitempty" json:"health,omitempty"`
 	Faults []Fault  `yaml:"faults,omitempty" json:"faults,omitempty"`
-	// Expect are the facts the simulation must show; Golden is the file of the trails it gives,
-	// which go test -update rewrites.
+	// Expect are the facts that the simulation must show. Golden is the file with the expected
+	// trails, which go test -update rewrites.
 	Expect []Expectation `yaml:"expect,omitempty" json:"expect,omitempty"`
 	Golden string        `yaml:"golden,omitempty" json:"golden,omitempty"`
-	// Disable turns built-in invariants off by name, each with the reason why.
+	// Disable turns off built-in invariants. It maps their names to the reasons.
 	Disable map[string]string `yaml:"disable,omitempty" json:"disable,omitempty"`
-	// Stall is how long a run may change nothing, DefaultStall when zero; Horizon how long it may
-	// take to end, DefaultHorizon when zero.
+	// Stall is how long a run may go without a change. Horizon is how long it may take to end. If
+	// they are zero, DefaultStall and DefaultHorizon apply.
 	Stall   time.Duration `yaml:"stall,omitempty" json:"stall,omitempty"`
 	Horizon time.Duration `yaml:"horizon,omitempty" json:"horizon,omitempty"`
-	// Boot is the range of a reboot's boot time, as [30s, 90s], drawn per reboot from the seed;
-	// Latency a request's. Both are none by default, and [30s, 90s] and [1ms, 40ms] in an
-	// exploration.
+	// Boot is the range of boot times, such as [30s, 90s], drawn for each reboot from the seed.
+	// Latency is the range for each request. By default there is no delay. In an exploration, the
+	// defaults are [30s, 90s] and [1ms, 40ms].
 	Boot    []time.Duration `yaml:"boot,omitempty" json:"boot,omitempty"`
 	Latency []time.Duration `yaml:"latency,omitempty" json:"latency,omitempty"`
-	// Explore makes the scenario an exploration, which Explore runs.
+	// Explore turns the scenario into an exploration, which the function Explore runs.
 	Explore *ExploreSpec `yaml:"explore,omitempty" json:"explore,omitempty"`
 }
 
-// Cluster is a simulated cluster: its nodes, the image they run and the documents they are
-// given.
+// Cluster is a simulated cluster: its nodes, the image they run, and the documents they get.
 type Cluster struct {
 	Name string `yaml:"name" json:"name"`
-	// Image is the image every node runs unless it names its own; empty, an image of the bundle
-	// under test without facts.
+	// Image is the image of every node that does not set its own. If it is empty, the nodes run an
+	// image with the bundle under test and without facts.
 	Image string `yaml:"image,omitempty" json:"image,omitempty"`
-	// Config is the file of the documents every node runs and is given, unless it names its own.
+	// Config is the file with the documents that every node runs and gets, unless the node sets its
+	// own.
 	Config string `yaml:"config,omitempty" json:"config,omitempty"`
-	// State sets the model's state of the cluster, beside its defaults.
+	// State overrides the defaults of the model's cluster state.
 	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
 	Nodes []Node         `yaml:"nodes" json:"nodes"`
-	// From is the file of a run record, as chalkctl keeps it, that the cluster starts as: its
-	// nodes hold the record's fence and the images its upgrade staged, activated or booted, and
-	// the store of the record's executor keeps it, for a run that resumes the cluster's name.
+	// From is the file of a run record, in chalkctl's format. The cluster starts in the state of
+	// that record: the nodes have its fence, and the images that its upgrade staged, activated or
+	// booted. The record is also in the store of its executor, so a run can resume it by the
+	// cluster's name.
 	From string `yaml:"from,omitempty" json:"from,omitempty"`
 }
 
-// Node is a node of a cluster, or with Group a group of nodes that share the rest of its fields.
+// Node is a node of a cluster. With Group, it is a group of nodes that share the other fields.
 type Node struct {
 	Name  string `yaml:"name,omitempty" json:"name,omitempty"`
 	Group *Group `yaml:"group,omitempty" json:"group,omitempty"`
-	// Image replaces the cluster's Image for the node.
+	// Image overrides the cluster's Image for the node.
 	Image string `yaml:"image,omitempty" json:"image,omitempty"`
-	// Config replaces the cluster's Config: the file of the documents the node is given. Running
-	// is the file of those it runs, when they differ.
+	// Config overrides the cluster's Config. It is the file with the documents that the node gets.
+	// Running is the file with those it runs, if they differ.
 	Config  string `yaml:"config,omitempty" json:"config,omitempty"`
 	Running string `yaml:"running,omitempty" json:"running,omitempty"`
-	// Facts are what the node's facts hook answers, node.status of its flavor; HookFacts replace
-	// them for the hooks they name, as a cluster health hook's or a plan hook's.
+	// Facts are the answer of the node's facts hook, which is node.status of its flavor. HookFacts
+	// replace them for individual hooks, such as a cluster health hook or a plan hook.
 	Facts     map[string]any            `yaml:"facts,omitempty" json:"facts,omitempty"`
 	HookFacts map[string]map[string]any `yaml:"hookFacts,omitempty" json:"hookFacts,omitempty"`
-	// State sets the model's state of the node, beside its defaults.
+	// State overrides the defaults of the model's node state.
 	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
-	// Materials are the materials the node holds at the start, as its status reports them and
-	// node.materials reads them; a delivery of materials replaces them. None when unset.
+	// Materials are the materials on the node at the start. Its status reports them, and
+	// node.materials reads them. A delivery of materials replaces them.
 	Materials *Materials `yaml:"materials,omitempty" json:"materials,omitempty"`
 }
 
-// Materials are the materials a node holds: their cluster, the scenario's cluster's when empty,
-// the store version they were cut from, and each material by name.
+// Materials describes the materials on a node: their cluster, the store version they come from, and
+// each material by name. An empty cluster means the scenario's cluster.
 type Materials struct {
 	Cluster      string              `yaml:"cluster,omitempty" json:"cluster,omitempty"`
 	StoreVersion uint64              `yaml:"storeVersion,omitempty" json:"storeVersion,omitempty"`
 	Materials    map[string]Material `yaml:"materials" json:"materials"`
 }
 
-// Material is a material a node holds, as its status describes it: its type; whether the node
-// holds the key of an x509-ca, a signing-key or a leaf; the validity of an x509-ca's certificate
-// or a leaf's; a named-symmetric-key's name; how many values it accepts besides the current one;
-// and its digest, the SHA-256 of its name and type when empty.
+// Material describes a material on a node, as in the node's status:
+//   - its type
+//   - whether the node has the key, for an x509-ca, a signing-key or a leaf
+//   - the validity of the certificate, for an x509-ca or a leaf
+//   - the name of a named-symmetric-key
+//   - how many values it accepts besides the current one
+//   - its digest, by default the SHA-256 of its name and type
 type Material struct {
 	Type      string     `yaml:"type" json:"type"`
 	Key       *bool      `yaml:"key,omitempty" json:"key,omitempty"`
@@ -169,7 +180,7 @@ type Material struct {
 	Digest    string     `yaml:"digest,omitempty" json:"digest,omitempty"`
 }
 
-// status is what the node's status reports of m, in cluster when m names none.
+// status returns what the node's status reports for m. cluster applies if m does not set one.
 func (m *Materials) status(cluster string) *nodev1.MaterialsStatus {
 	if m == nil {
 		return nil
@@ -189,62 +200,63 @@ func (m *Materials) status(cluster string) *nodev1.MaterialsStatus {
 	return index.Status()
 }
 
-// Group generates nodes: Count of them, named by the format Name with their number from 1, as
-// "w%03d".
+// Group stands for Count nodes. Name is the format of their names, such as "w%03d", and gets their
+// number, starting at 1.
 type Group struct {
 	Name  string `yaml:"name" json:"name"`
 	Count int    `yaml:"count" json:"count"`
 }
 
-// Image is an image the nodes run or an upgrade gives them.
+// Image is an image that nodes run or that an upgrade gives them.
 type Image struct {
 	Name string `yaml:"name" json:"name"`
-	// Bundle is the directory of the image's bundle, when it is not the bundle under test.
+	// Bundle is the directory of the image's bundle, if it differs from the bundle under test.
 	Bundle string `yaml:"bundle,omitempty" json:"bundle,omitempty"`
-	// Facts are the image's flavor facts, node.image.
+	// Facts are the image's flavor facts, which expressions read as node.image.
 	Facts map[string]any `yaml:"facts,omitempty" json:"facts,omitempty"`
-	// Root is the image's root hash in hex, as a trail names an image without a name by its first
-	// twelve digits; empty, the SHA-256 of the image's name.
+	// Root is the image's root hash in hex. By default it is the SHA-256 of the image's name. A
+	// trail shows the first twelve digits for an image without a name.
 	Root string `yaml:"root,omitempty" json:"root,omitempty"`
 }
 
-// Run is an engine run on a cluster, of one executor.
+// Run is a run on a cluster by one executor.
 type Run struct {
 	Name    string `yaml:"name" json:"name"`
 	Cluster string `yaml:"cluster" json:"cluster"`
-	// Executor is the executor that runs it, the run's name when empty.
+	// Executor is the name of the run's executor. By default it is the run's name.
 	Executor string      `yaml:"executor,omitempty" json:"executor,omitempty"`
 	Kind     engine.Kind `yaml:"kind" json:"kind"`
-	// Image is the image an upgrade gives the nodes.
+	// Image is the image that an upgrade gives the nodes.
 	Image string `yaml:"image,omitempty" json:"image,omitempty"`
-	// Nodes are the nodes the run changes, every node of the cluster when empty; a reboot's one.
+	// Nodes are the nodes that the run changes, by default all nodes of the cluster. A reboot needs
+	// exactly one.
 	Nodes []string `yaml:"nodes,omitempty" json:"nodes,omitempty"`
 	// At is when the run starts.
 	At    Trigger `yaml:"at,omitempty" json:"at,omitzero"`
 	Flags Flags   `yaml:"flags,omitempty" json:"flags,omitzero"`
-	// Stop asks the run to stop at its next safe point, as Ctrl-C does. Crash kills its executor
-	// at that instant: its view of the nodes refuses every call, the record it saves after is
-	// lost, and its context ends. LeaseLapses makes its lease fail from then on.
+	// Stop asks the run to stop at its next safe point, like Ctrl-C. Crash kills its executor: from
+	// that instant its view refuses every call, later saves of the record are lost, and its context
+	// ends. From LeaseLapses on, the run's lease fails.
 	Stop        Trigger `yaml:"stop,omitempty" json:"stop,omitzero"`
 	Crash       Trigger `yaml:"crash,omitempty" json:"crash,omitzero"`
 	LeaseLapses Trigger `yaml:"leaseLapses,omitempty" json:"leaseLapses,omitzero"`
-	// Store is the run's store: StoreOwn, the default, an executor's own, as on a machine of its
-	// own, where only the nodes' fences arbitrate between executors; or StoreShared, the
-	// cluster's, as several processes on one machine, whose runs take the cluster's run lock in
-	// turn.
+	// Store selects the run's store. With StoreOwn, the default, each executor has its own store,
+	// as on separate machines, and only the nodes' fences decide between executors. With
+	// StoreShared, the runs share the cluster's store, like several processes on one machine, and
+	// take its run lock one after the other.
 	Store string `yaml:"store,omitempty" json:"store,omitempty"`
-	// Target is the material or group a rotation rotates.
+	// Target is the material or group that a rotation rotates.
 	Target string `yaml:"target,omitempty" json:"target,omitempty"`
-	// Resume names the run this one resumes, as chalkctl --resume: it loads the record its
-	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes, flags
-	// and hand-over are the resumed run's unless it sets them.
+	// Resume is the name of the run to resume, as with chalkctl --resume. This run loads the record
+	// from the executor's store and continues it. It takes its cluster, executor, kind, image,
+	// nodes, flags and hand-over from the resumed run, unless it sets them.
 	Resume string `yaml:"resume,omitempty" json:"resume,omitempty"`
-	// HandOver is what the infrastructure does with the node a disruption hands it over; a
-	// disrupt run needs it, and no other kind takes it.
+	// HandOver says what the infrastructure does with the node of a disruption. A disrupt run needs
+	// it, and no other kind accepts it.
 	HandOver *HandOver `yaml:"handOver,omitempty" json:"handOver,omitempty"`
 }
 
-// HandOver is a disruption's interruption in a simulation.
+// HandOver describes the simulated interruption of a disruption.
 type HandOver struct {
 	// Do is HandOverReboot, HandOverKeep or HandOverWithdraw.
 	Do string `yaml:"do" json:"do"`
@@ -252,23 +264,23 @@ type HandOver struct {
 	For time.Duration `yaml:"for,omitempty" json:"for,omitempty"`
 }
 
-// What a disruption's infrastructure does with the node it was handed over.
+// What the infrastructure can do with a node that it was handed.
 const (
-	// HandOverReboot reboots the node in place, as firmware servicing does.
+	// HandOverReboot reboots the node in place, like firmware servicing.
 	HandOverReboot = "reboot"
-	// HandOverKeep leaves the node its boot, as a live migration does.
+	// HandOverKeep does not reboot the node, like a live migration.
 	HandOverKeep = "keep"
-	// HandOverWithdraw withdraws the request before approval: HandOver hands the node to nobody.
+	// HandOverWithdraw withdraws the request before approval, so the node is never handed over.
 	HandOverWithdraw = "withdraw"
 )
 
-// The stores of a run.
+// The kinds of store that a run can use.
 const (
 	StoreOwn    = "own"
 	StoreShared = "shared"
 )
 
-// runs are the scenario's runs, a resume completed from the run it resumes.
+// runs returns the scenario's runs. A resume is completed with the settings of the run it resumes.
 func (sc Scenario) runs() []Run {
 	byName := map[string]Run{}
 	for _, r := range sc.Runs {
@@ -277,7 +289,7 @@ func (sc Scenario) runs() []Run {
 	out := slices.Clone(sc.Runs)
 	for i := range out {
 		r := &out[i]
-		// A resume of a resume takes from the first run, at most as deep as the runs go.
+		// A resume can itself be resumed, so follow the chain. seen stops a loop.
 		seen := map[string]bool{}
 		for from, ok := byName[r.Resume]; ok && !seen[from.Name]; from, ok = byName[from.Resume] {
 			seen[from.Name] = true
@@ -305,35 +317,37 @@ func (sc Scenario) runs() []Run {
 	return out
 }
 
-// Flags are a run's command-line flags.
+// Flags are the command-line flags of a run.
 type Flags struct {
 	MaxUnavailable  int    `yaml:"maxUnavailable,omitempty" json:"maxUnavailable,omitempty"`
 	AllowDisruption bool   `yaml:"allowDisruption,omitempty" json:"allowDisruption,omitempty"`
 	AllowDegraded   string `yaml:"allowDegraded,omitempty" json:"allowDegraded,omitempty"`
-	// MaxPause and Timeout are the engine's defaults when zero; Until is how far the run takes its
+	// MaxPause and Timeout default to those of the engine. Until says how far the run takes its
 	// nodes.
 	MaxPause time.Duration `yaml:"maxPause,omitempty" json:"maxPause,omitempty"`
 	Timeout  time.Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
 	Until    engine.Until  `yaml:"until,omitempty" json:"until,omitempty"`
-	// Set are --set values by flavor and flag.
+	// Set has the --set values, by flavor and flag.
 	Set map[string]map[string]any `yaml:"set,omitempty" json:"set,omitempty"`
 }
 
-// Window is when a scripted answer holds: from From, for Lasting or until Until. The zero Window
-// is the whole run.
+// Window is the time in which a scripted answer applies. It starts at From and lasts for Lasting or
+// until Until. The zero Window covers the whole simulation.
 type Window struct {
 	From    Trigger       `yaml:"from,omitempty" json:"from,omitzero"`
 	Lasting time.Duration `yaml:"lasting,omitempty" json:"lasting,omitempty"`
 	Until   Trigger       `yaml:"until,omitempty" json:"until,omitzero"`
 }
 
-// IsZero reports whether the window is the whole run.
+// IsZero reports whether the window covers the whole simulation.
 func (w Window) IsZero() bool { return w.From.IsZero() && w.Lasting == 0 && w.Until.IsZero() }
 
-// Answer scripts a hook's answers: on a node, or any when On is empty, for calls for Target, or
-// any; by call, the last one repeating. Answers are "OK [message]", "RETRY [delay [message]]",
-// "DENIED REASON [message]", "FAILED [message]" or "HANG". The latest Answer that matches a call
-// gives its answers.
+// Answer scripts the answers of a hook. It applies to calls on the node On and for Target, and an
+// empty field matches any node. Each call takes the next answer, and the last one repeats. If
+// several entries match a call, the latest one answers.
+//
+// An answer is "OK [message]", "RETRY [delay [message]]", "DENIED REASON [message]", "FAILED
+// [message]" or "HANG".
 type Answer struct {
 	Hook    string   `yaml:"hook" json:"hook"`
 	On      string   `yaml:"on,omitempty" json:"on,omitempty"`
@@ -342,31 +356,33 @@ type Answer struct {
 	Window  `yaml:",inline" json:",inline"`
 }
 
-// Health scripts the answer of every cluster health hook of the descriptor, on whichever node the
-// engine asks: Answer, or Answers by call on each node, the last one repeating.
+// Health scripts the answers of all cluster health hooks of the descriptor, on whichever node the
+// engine asks. It has either one Answer, or Answers that each node gives in order, with the last
+// one repeating.
 type Health struct {
 	Answer  string   `yaml:"answer,omitempty" json:"answer,omitempty"`
 	Answers []string `yaml:"answers,omitempty" json:"answers,omitempty"`
 	Window  `yaml:",inline" json:",inline"`
 }
 
-// FaultKind is what a Fault does to its node.
+// FaultKind says what goes wrong with a node.
 type FaultKind string
 
-// The faults of a node.
+// The kinds of faults.
 const (
-	// Down makes the node unreachable while it keeps running; from one executor only with From.
+	// Down makes the node unreachable, although it keeps running. With From, only one executor
+	// cannot reach it.
 	Down FaultKind = "down"
-	// BootFails, FallsBack and BootHangs make its boots unhealthy, come up on the image it ran, or
-	// never come up.
+	// BootFails makes the node unhealthy after a boot. FallsBack makes it come up on the image it
+	// ran before. BootHangs makes it never come up.
 	BootFails FaultKind = "bootFails"
 	FallsBack FaultKind = "fallsBack"
 	BootHangs FaultKind = "bootHangs"
-	// LoseAnswers loses the answers of its next Count calls after it took them; Unreached makes
-	// its next Count calls not reach it.
+	// LoseAnswers affects the next Count calls: the node takes them, but their answers are lost.
+	// Unreached makes the next Count calls not reach the node.
 	LoseAnswers FaultKind = "loseAnswers"
 	Unreached   FaultKind = "unreached"
-	// SlowPull makes an upgrade's pull take Lasting.
+	// SlowPull makes the pull of an upgrade take Lasting.
 	SlowPull FaultKind = "slowPull"
 	// DeactivateFails makes DeactivateImage fail.
 	DeactivateFails FaultKind = "deactivateFails"
@@ -374,21 +390,22 @@ const (
 
 var faultKinds = []FaultKind{Down, BootFails, FallsBack, BootHangs, LoseAnswers, Unreached, SlowPull, DeactivateFails}
 
-// Fault is something that goes wrong with a node, At an instant and for Lasting, or for good.
+// Fault is something that goes wrong with a node. It starts at At and ends after Lasting, or never
+// if Lasting is zero.
 type Fault struct {
 	Node    string        `yaml:"node" json:"node"`
 	Do      FaultKind     `yaml:"do" json:"do"`
 	At      Trigger       `yaml:"at,omitempty" json:"at,omitzero"`
 	Lasting time.Duration `yaml:"lasting,omitempty" json:"lasting,omitempty"`
 	Count   int           `yaml:"count,omitempty" json:"count,omitempty"`
-	// From is the executor a Down node is unreachable from, every executor when empty.
+	// From is the executor that cannot reach a Down node. If it is empty, no executor can.
 	From string `yaml:"from,omitempty" json:"from,omitempty"`
 }
 
-// Load reads the scenario file at path, YAML or JSON, strictly: an unknown field, a second
-// document or a field of the wrong type is an error that names its line. Its relative paths are
-// made relative to path's directory. Load does not check the scenario against its bundle;
-// Validate and Simulate do.
+// Load reads the scenario file at path, as YAML or JSON. Decoding is strict: an unknown field, a
+// second document or a wrong type is an error with its line. Relative paths in the file become
+// relative to its directory. Load does not check the scenario against its bundle. Validate and
+// Simulate do that.
 func Load(path string) (Scenario, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -407,7 +424,7 @@ func Load(path string) (Scenario, error) {
 	return sc, nil
 }
 
-// Decode reads a scenario, YAML or JSON, as Load does, without resolving its paths.
+// Decode reads a scenario as Load does, but does not resolve its paths.
 func Decode(data []byte) (Scenario, error) {
 	var sc Scenario
 	if err := yaml.Load(data, &sc, yaml.WithKnownFields(), yaml.WithUniqueKeys(), yaml.WithSingleDocument()); err != nil {
@@ -425,7 +442,7 @@ func Decode(data []byte) (Scenario, error) {
 	return sc, nil
 }
 
-// Resolve makes the scenario's relative paths relative to dir, as Load does with the file's
+// Resolve makes the scenario's relative paths relative to dir. Load calls it with the file's
 // directory.
 func (sc *Scenario) Resolve(dir string) {
 	join := func(p *string) {
@@ -450,17 +467,17 @@ func (sc *Scenario) Resolve(dir string) {
 	}
 }
 
-// bundle is a bundle's files and what the scenario's checks read of them.
+// bundle has the files of a bundle, and what the scenario's checks need from them.
 type bundle struct {
 	orch, hooks []byte
-	// secrets is the image's secrets.json, a rotation's declarations; nil without one.
+	// secrets is the image's secrets.json with the declarations for a rotation, or nil without one.
 	secrets []byte
 	table   *hook.Table
 	// health are the descriptor's cluster health hooks.
 	health []string
 }
 
-// loadBundle reads the bundle in dir.
+// loadBundle reads the bundle from dir.
 func loadBundle(dir string) (*bundle, error) {
 	b := &bundle{}
 	var err error
@@ -490,16 +507,16 @@ func loadBundle(dir string) (*bundle, error) {
 	return b, nil
 }
 
-// world is what a scenario refers to, as Validate builds it: the bundles, the nodes of each
-// cluster and the cluster of each node, the hooks of every bundle, the runs and the executors.
+// world has everything that a scenario can refer to: the bundles and their hooks, the nodes of each
+// cluster, the cluster of each node, the runs and the executors. Validate builds it.
 type world struct {
 	under  *bundle
 	images map[string]*bundle
-	// model is the scenario's model, compiled; nil without one. records are the run records
-	// clusters start from.
+	// model is the scenario's compiled model, or nil. records are the run records that clusters
+	// start from.
 	model   *compiled
 	records map[string]*engine.Record
-	// health are the cluster health hooks of every bundle.
+	// health are the cluster health hooks of all bundles.
 	health    map[string]bool
 	nodes     map[string][]string
 	clusterOf map[string]string
@@ -508,16 +525,16 @@ type world struct {
 	executors map[string]bool
 }
 
-// errs collects a scenario's errors, each with its field's path.
+// errs collects the errors of a scenario. Each has the path of its field.
 type errs []error
 
 func (e *errs) add(path, format string, args ...any) {
 	*e = append(*e, fmt.Errorf("%s: %s", path, fmt.Sprintf(format, args...)))
 }
 
-// Validate checks the scenario against itself and its bundles: every name it uses exists, every
-// trigger selects events that can happen, and the runs, answers and faults are complete. The
-// error lists each problem with its field's path, as "runs[0].image: no image acmedb-3".
+// Validate checks the scenario itself and against its bundles. Every name must exist, every trigger
+// must select events that can happen, and the runs, answers and faults must be complete. The error
+// lists all problems with the paths of their fields, such as "runs[0].image: no image acmedb-3".
 func (sc Scenario) Validate() error {
 	_, _, err := sc.expanded()
 	return err
@@ -528,7 +545,7 @@ func startsFromRecord(sc Scenario, name string) bool {
 	return slices.ContainsFunc(sc.Clusters, func(c Cluster) bool { return c.Name == name && c.From != "" })
 }
 
-// expanded is the scenario expanded from its records, and its world.
+// expanded returns the scenario completed from its records, and its world.
 func (sc Scenario) expanded() (Scenario, *world, error) {
 	sc, records, err := sc.expand()
 	if err != nil {
@@ -541,7 +558,7 @@ func (sc Scenario) expanded() (Scenario, *world, error) {
 	return sc, w, err
 }
 
-// world validates the scenario and gives what it refers to.
+// world validates the scenario and returns what it can refer to.
 func (sc Scenario) world() (*world, error) {
 	if sc.Bundle == "" {
 		return nil, errors.New("bundle: no bundle under test")
@@ -695,7 +712,7 @@ func (sc Scenario) world() (*world, error) {
 	if len(sc.Runs) == 0 {
 		e.add("runs", "the scenario has no run")
 	}
-	// Triggers are checked once every run and executor is known.
+	// Check the triggers last, once every run and executor is known.
 	for i, r := range sc.Runs {
 		w.trigger(&e, fmt.Sprintf("runs[%d].at", i), r.At)
 		w.trigger(&e, fmt.Sprintf("runs[%d].stop", i), r.Stop)
@@ -798,7 +815,7 @@ func (sc Scenario) world() (*world, error) {
 	return w, nil
 }
 
-// state checks that a scenario's state sets only what the model declares.
+// state checks that a scenario only sets state that the model declares.
 func (w *world) state(e *errs, path string, state map[string]any, declared func(*Model) map[string]any, m *Model) {
 	if len(state) == 0 {
 		return
@@ -814,8 +831,8 @@ func (w *world) state(e *errs, path string, state map[string]any, declared func(
 	}
 }
 
-// names are the names of the cluster's nodes, groups expanded, and the errors of its node
-// entries.
+// names returns the names of the cluster's nodes, with the groups expanded, and the errors in its
+// node entries.
 func (c Cluster) names() ([]string, []error) {
 	var names []string
 	var errs []error
@@ -846,7 +863,7 @@ func (c Cluster) names() ([]string, []error) {
 	return names, errs
 }
 
-// executor is the run's executor.
+// executor returns the name of the run's executor.
 func (r Run) executor() string {
 	if r.Executor != "" {
 		return r.Executor
@@ -854,7 +871,7 @@ func (r Run) executor() string {
 	return r.Name
 }
 
-// node checks a field that names a node, empty for any.
+// node checks a field with the name of a node. An empty name stands for any node.
 func (w *world) node(e *errs, path, name string) {
 	if _, ok := w.clusterOf[name]; name != "" && !ok {
 		e.add(path, "no node %s", name)
@@ -873,7 +890,7 @@ func (w *world) answers(e *errs, path string, answers []string) {
 	}
 }
 
-// window checks a window: Lasting or Until, each only after a From.
+// window checks a window: its triggers must be valid, and only one of Lasting and Until may be set.
 func (w *world) window(e *errs, path string, win Window) {
 	if win.Lasting != 0 && !win.Until.IsZero() {
 		e.add(path, "takes lasting or until, not both")
@@ -882,7 +899,7 @@ func (w *world) window(e *errs, path string, win Window) {
 	w.trigger(e, path+".until", win.Until)
 }
 
-// trigger checks that a trigger's selector names what the scenario has.
+// trigger checks that a trigger's selector only uses names that the scenario has.
 func (w *world) trigger(e *errs, path string, t Trigger) {
 	s := t.Event
 	if s == nil {

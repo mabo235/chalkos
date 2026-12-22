@@ -11,12 +11,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// registryReader is who chalkctl reads images in registries as for cmd: the default keychain, and
-// the cluster CAs and certificate of the credentials the command dials nodes with, the secrets
-// file's or a client file's. A command that dials no node, such as validate, takes the client file
-// of the contexts, as contextCredentials picks it, when there is one, and never reads a secrets
-// file for a read. Without credentials, or when they do not load, it reads with the keychain
-// alone, and the error says why.
+// registryReader returns the reader for images in registries. It uses the default keychain, plus
+// the cluster CAs and the certificate of the credentials with which cmd connects to nodes.
+//
+// A command that connects to no node, such as validate, uses the contexts' client file if there is
+// one, see contextCredentials. It never reads a secrets file for this. If there are no credentials
+// or they cannot be loaded, the reader uses only the keychain, and the returned error says why
+// loading failed.
 func (a *app) registryReader(ctx context.Context, cmd *cobra.Command) (ociimage.Reader, error) {
 	r := ociimage.Reader{Keychain: authn.DefaultKeychain}
 	s, client, ok, err := a.credentialFlags(ctx, cmd)
@@ -37,9 +38,9 @@ func (a *app) registryReader(ctx context.Context, cmd *cobra.Command) (ociimage.
 	return r, nil
 }
 
-// credentialFlags are what loadCredentials takes for cmd: its --secrets, --identity, --file,
-// --cluster and --client flags; for a command without --secrets and --client, the client file of
-// the contexts for the cluster it runs on. ok is false for such a command without one.
+// credentialFlags returns the arguments of loadCredentials for cmd, taken from its --secrets,
+// --identity, --file, --cluster and --client flags. For a command without --secrets and --client,
+// client is the contexts' client file for its cluster. ok is false if there is none.
 func (a *app) credentialFlags(ctx context.Context, cmd *cobra.Command) (s flavor.SecretsFlags, client string, ok bool, err error) {
 	flags := cmd.Flags()
 	f := clusterFlagsOf(cmd)

@@ -29,8 +29,9 @@ func script(t *testing.T, commands string) string {
 	return path
 }
 
-// testImage checks config with testSchemas, an output demo of the Demo documents that render
-// writes, the effect demo on that output and the effect names on the Demo kind.
+// testImage returns an image with testSchemas. Its output demo is rendered from the Demo documents
+// by the script render. The effect demo follows that output, and the effect names follows the Demo
+// kind.
 func testImage(t *testing.T, render string) Image {
 	t.Helper()
 	s := testSchemas(t)
@@ -55,8 +56,8 @@ func testImage(t *testing.T, render string) Image {
 	}
 }
 
-// running is what a node that runs base gives a check: its documents, hashed, and the state it
-// compares with, as Run of base on img leaves it.
+// running returns the input for a node that runs base: its documents, with hashed Secrets, and the
+// state to compare with, taken from a Run of base on img.
 func running(t *testing.T, img Image, f rules.Facts) Input {
 	t.Helper()
 	res, err := Run(context.Background(), img, Input{Node: "n1", Delivered: config.Redact(parse(t, base)), Facts: fixed(f)})
@@ -73,8 +74,8 @@ func running(t *testing.T, img Image, f rules.Facts) Input {
 	}}}
 }
 
-// Run plans the effects a config fires against the config the node runs, with what fired each,
-// and the outputs it changes; the config the node runs fires none.
+// Run plans the outputs that a config changes and the effects that it fires, with the cause of
+// each. The config that the node already runs changes nothing.
 func TestRunPlansTheEffects(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	in := running(t, img, &facts{})
@@ -100,8 +101,8 @@ func TestRunPlansTheEffects(t *testing.T) {
 	}
 }
 
-// An effect whose rule cannot be evaluated is planned all the same, and Run warns of the rule as
-// a delivery does.
+// If an effect's rule cannot be evaluated, the effect is planned anyway and Run returns a warning,
+// like a delivery.
 func TestRunWarnsOfARuleItCannotEvaluate(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	when, err := rules.CompileEffect("broken", `config["demo.example.org/v1alpha1"].Demo.missing.spec.name == "x"`)
@@ -126,8 +127,9 @@ func TestRunWarnsOfARuleItCannotEvaluate(t *testing.T) {
 	}
 }
 
-// A rotated Secret changes the state of the output whose documents reference it, though its files
-// stay the same, as the node compares the values: the hashes Run reads stand for them.
+// A rotated Secret changes the state of the output whose documents reference it, though the
+// output's files stay the same. Run only sees hashes of the values, and they must give the same
+// state that the node computes from the values.
 func TestRunPlansARotatedSecret(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	in := running(t, img, &facts{})
@@ -147,8 +149,8 @@ func TestRunPlansARotatedSecret(t *testing.T) {
 	}
 }
 
-// The renderers read the documents of their kinds without a Secret's value, and the documents
-// Run returns hold the value's hash.
+// The renderers never see a Secret's value, and the documents that Run returns have its hash
+// instead.
 func TestRunReadsNoSecretValue(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	res, err := Run(context.Background(), img, Input{Node: "n1", Delivered: config.Redact(parse(t, base)), Facts: fixed(&facts{})})
@@ -171,8 +173,8 @@ func TestRunReadsNoSecretValue(t *testing.T) {
 	}
 }
 
-// Run refuses a config at the stage that refuses it, with the message a delivery's refusal gives;
-// a fact a rule reads that cannot be loaded refuses it at the rules, as a delivery refuses it.
+// Run refuses a config at the right stage, with the same message as a delivery. If a rule reads a
+// fact that cannot be loaded, the rules stage refuses the config.
 func TestRunRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		render, next   string
@@ -211,9 +213,9 @@ func TestRunRefuses(t *testing.T) {
 	}
 }
 
-// The validators run after the rules and before the renderers: a validator that refuses or fails
-// refuses the config at their stage, with its refusals and failures as a delivery reports them,
-// before a renderer that fails; one that passes leaves the config to the renderers.
+// The validators run after the rules and before the renderers. The renderer here always fails, so a
+// refusal by the validators stage shows that a refusing or failing validator stopped the check
+// first. If the validator passes, the renderer's failure is reported.
 func TestRunValidators(t *testing.T) {
 	refuse := `echo '{"refusals": [{"kind": "Demo", "name": "one", "path": "spec.name", "message": "is taken"}]}'`
 	for name, tc := range map[string]struct {
@@ -238,8 +240,8 @@ func TestRunValidators(t *testing.T) {
 	}
 }
 
-// The facts source loads a fact when a rule reads it: the rule of a Demo's name, which runs where
-// the running config has the Demo, reads frozen, which a config without a Demo never asks for.
+// A fact is loaded only when a rule reads it. The rule on a Demo's name reads the fact frozen and
+// only runs if the config still has the Demo.
 func TestRunAsksForTheFactsRulesRead(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	f := &facts{}
@@ -261,8 +263,8 @@ func TestRunAsksForTheFactsRulesRead(t *testing.T) {
 	}
 }
 
-// A config refused by its rules or its outputs still gives its translation, whose storage a
-// caller names in the refusal; one refused by its translation gives none.
+// A config refused by its rules or outputs still returns its translation, because callers mention
+// its storage in the refusal. A config refused by the translation returns none.
 func TestRunGivesTheTranslationWithARefusal(t *testing.T) {
 	img := testImage(t, `exit 3`)
 	in := running(t, testImage(t, `cat > "$OUT/demo.json"`), &facts{})
@@ -277,13 +279,13 @@ func TestRunGivesTheTranslationWithARefusal(t *testing.T) {
 	}
 }
 
-// fixed gives f whatever config the check is of.
+// fixed returns the same facts for every config.
 func fixed(f rules.Facts) func(next, old config.Redacted) rules.Facts {
 	return func(config.Redacted, config.Redacted) rules.Facts { return f }
 }
 
-// A storage kind's rule refuses the system disk's var volume against the one STATE records, as the
-// recorded fact gives it.
+// The rule of a storage kind compares the system disk's var volume with the one recorded in STATE,
+// which it reads from the fact recorded.
 func TestRunChecksStorageRules(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	in := running(t, img, &facts{})
@@ -296,10 +298,10 @@ func TestRunChecksStorageRules(t *testing.T) {
 	}
 }
 
-// Run compares a config with the old one as delivered, with the image's defaults filled in: a
-// Demo's mode, which keeps its value, may not leave the default the old Demo had by leaving it
-// out. The facts get the old config with the defaults too. A document of a kind the image does
-// not accept is left out of the old config, as chalkctl's check leaves it out.
+// Run fills in the image's defaults in the old config before it compares. The old Demo leaves out
+// its mode, so its mode is the default, and a rule that forbids changes refuses another one. The
+// facts also get the old config with the defaults. Documents of a kind that the image does not
+// accept are dropped from the old config, as in chalkctl's check.
 func TestRunFillsInTheImagesDefaultsOfTheOldConfig(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	img.Schemas = schemasWith(t, `"mode": { "enum": ["fast", "safe"], "default": "safe" }`, `"mode": { "enum": ["fast", "safe"], "default": "safe", "x-chalkos-rules": [{"rule": "self == oldSelf", "message": "the mode stays"}] }`)
@@ -331,16 +333,16 @@ func TestRunFillsInTheImagesDefaultsOfTheOldConfig(t *testing.T) {
 	res.Staged.Discard()
 }
 
-// Run takes no input without facts, which its rules would need.
+// Run refuses an input without facts, because its rules may need them.
 func TestRunRequiresFacts(t *testing.T) {
 	if _, err := Run(context.Background(), testImage(t, `true`), Input{Node: "n1", Delivered: config.Redact(parse(t, base))}); err == nil {
 		t.Error("Run without facts passed")
 	}
 }
 
-// RunTranslated runs the stages after the translation on documents Image.CheckRedacted checked as
-// a set without a node's identity, here a set without a SystemDisk, and gives no identity.
-// CheckRedacted refuses a set as the translation does.
+// RunTranslated runs the later stages on documents that Image.CheckRedacted has checked, and
+// returns no identity. The set here has no SystemDisk, so it could not be translated for a node.
+// CheckRedacted refuses a bad set at the same stage as the translation.
 func TestRunTranslated(t *testing.T) {
 	img := testImage(t, `cat > "$OUT/demo.json"`)
 	docs, err := img.CheckRedacted(config.Redact(parse(t, demo)))
@@ -363,7 +365,7 @@ func TestRunTranslated(t *testing.T) {
 	}
 }
 
-// isStage tells whether err is a refusal of the stage.
+// isStage reports whether err is a refusal by the stage.
 func isStage(err error, stage Stage) bool {
 	r, ok := errors.AsType[*Refusal](err)
 	return ok && r.Stage == stage

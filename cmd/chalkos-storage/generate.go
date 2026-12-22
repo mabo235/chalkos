@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/node"
 )
 
-// runGenerate is the systemd generator: it writes units into the generator's normal directory.
+// runGenerate is the systemd generator. It writes units into the generator's normal directory.
 func runGenerate(args []string) error {
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	stateDir := flags.String("state", storage.StateDir, "where STATE is mounted")

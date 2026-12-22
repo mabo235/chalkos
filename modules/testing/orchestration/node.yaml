@@ -1,4 +1,4 @@
-# A node's documents in the fixture's orchestration test, which reads none of them.
+# The documents of a node in the fixture's orchestration tests, which do not read them.
 apiVersion: greeting.example.org/v1alpha1
 kind: Greeting
 metadata: {name: hello}

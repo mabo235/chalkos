@@ -25,23 +25,24 @@ func DefaultHost() Host {
 	return Host{SysRoot: "/sys", UdevRoot: "/run/udev/data", DevRoot: "/dev"}
 }
 
-// Identity is what a physical disk is recognised by, independent of its device name.
+// Identity identifies a physical disk independently of its device name.
 type Identity struct {
 	WWN    string `json:"wwn,omitempty"`
 	Serial string `json:"serial,omitempty"`
 	Model  string `json:"model,omitempty"`
-	// Path is udev's ID_PATH, the only identity of disks without WWN and serial.
+	// Path is udev's ID_PATH. A disk without WWN and serial has no other identifier.
 	Path string `json:"path,omitempty"`
 	Size uint64 `json:"size"`
 	Type string `json:"type"`
 }
 
-// Same reports whether two identities describe the same physical disk, by the strongest
-// identifier both of them have. A disk whose udev entry gained a WWN after it was pinned is still
-// the pinned disk. The path only decides when one side has no WWN or serial at all: two disks
-// that each have a WWN or serial the other lacks share nothing that tells them apart. A port alone
-// does not identify a replacement disk in the same bay, so the path also needs an equal size, and
-// an equal model when both report one.
+// Same reports whether two identities describe the same physical disk. It compares the strongest
+// identifier that both have, so a pinned disk still matches after its udev entry gains a WWN.
+//
+// The path decides only if one side has neither WWN nor serial. If each disk has a WWN or serial
+// that the other lacks, nothing shows that they are the same, so they do not match. The path alone
+// would also match a replacement disk in the same bay. It therefore needs an equal size, and an
+// equal model if both report one.
 func (i Identity) Same(other Identity) bool {
 	switch {
 	case i.WWN != "" && other.WWN != "":
@@ -56,18 +57,18 @@ func (i Identity) Same(other Identity) bool {
 	}
 }
 
-// unique reports whether the identity has an identifier that belongs to one disk only.
+// unique reports whether the identity has an identifier that belongs to only one disk.
 func (i Identity) unique() bool { return i.WWN != "" || i.Serial != "" }
 
-// Update returns the pinned identity with what the disk found by it reports now, when the disk
-// reports an identifier the pin lacks, so later boots match it by its strongest identifier.
-// Otherwise the pin stays as it is; changed tells which.
+// Update adds identifiers to a pinned identity, so that later boots match the disk by its strongest
+// one. If found, the identity the disk reports now, has an identifier that the pin lacks, Update
+// returns found and changed is true. Otherwise it returns the pin unchanged.
 func (i Identity) Update(found Identity) (updated Identity, changed bool) {
 	if (i.WWN != "" || found.WWN == "") && (i.Serial != "" || found.Serial == "") && (i.Path != "" || found.Path == "") {
 		return i, false
 	}
 	updated = found
-	// Identifiers the disk no longer reports still identify it.
+	// Keep identifiers that the disk no longer reports, because they still identify it.
 	if updated.WWN == "" {
 		updated.WWN = i.WWN
 	}
@@ -80,8 +81,8 @@ func (i Identity) Update(found Identity) (updated Identity, changed bool) {
 	return updated, true
 }
 
-// Recognisable reports whether the disk can be found again by this identity. Model, size and
-// type are shared by identical disks, so they never identify one alone.
+// Recognisable reports whether the disk can be found again by this identity. Identical disks share
+// model, size and type, so these are not enough.
 func (i Identity) Recognisable() bool {
 	return i.WWN != "" || i.Serial != "" || i.Path != ""
 }
@@ -104,21 +105,21 @@ func (i Identity) String() string {
 type BlockDisk struct {
 	// Name is the kernel name, such as nvme0n1.
 	Name string
-	// Device is the device node on the node, such as /dev/nvme0n1.
+	// Device is the path of the device node, such as /dev/nvme0n1.
 	Device   string
 	Identity Identity
 }
 
 func (d BlockDisk) String() string { return d.Device + " (" + d.Identity.String() + ")" }
 
-// Kernel names of block devices that are never disks a volume can live on.
+// Prefixes of the kernel names of block devices on which a volume can never be.
 var virtualPrefixes = []string{"loop", "ram", "zram", "dm-", "md", "sr", "nbd", "fd"}
 
-// Virtual reports whether the kernel name is that of a block device that is never a disk, such as
-// a loop device or a CD-ROM.
+// Virtual reports whether the kernel name belongs to a block device that chalkos never uses as a
+// disk, such as a loop device or a CD-ROM.
 func Virtual(name string) bool { return hasAnyPrefix(name, virtualPrefixes) }
 
-// Disks lists the node's whole disks by kernel name.
+// Disks returns the node's whole disks, sorted by kernel name.
 func (h Host) Disks() ([]BlockDisk, error) {
 	entries, err := os.ReadDir(filepath.Join(h.SysRoot, "block"))
 	if err != nil {
@@ -173,8 +174,8 @@ func (h Host) disk(name string) (BlockDisk, error) {
 	return BlockDisk{Name: name, Device: "/dev/" + name, Identity: id}, nil
 }
 
-// ErrNoDisk matches a Resolve error when no disk fits the reference, not when several do or the
-// disks cannot be listed.
+// ErrNoDisk matches an error of Resolve if no disk fits the reference. It does not match if several
+// disks fit or if the disks cannot be listed.
 var ErrNoDisk = errors.New("no disk matches the reference")
 
 // noDisk is a Resolve error that matches ErrNoDisk and keeps its own message.
@@ -183,8 +184,8 @@ type noDisk struct{ error }
 func (e noDisk) Is(target error) bool { return target == ErrNoDisk }
 func (e noDisk) Unwrap() error        { return e.error }
 
-// ErrListDisks is what a Resolve or Find error matches when the node's disks cannot be listed,
-// which is no fault of the reference or the identity.
+// ErrListDisks matches an error of Resolve or Find if the node's disks cannot be listed. The
+// reference or identity is then not the cause.
 var ErrListDisks = errors.New("list the disks")
 
 // list returns the disks for Resolve and Find, with an error that matches ErrListDisks.
@@ -196,7 +197,7 @@ func (h Host) list() ([]BlockDisk, error) {
 	return disks, nil
 }
 
-// Resolve finds the one disk a reference names.
+// Resolve returns the disk that matches the reference. It is an error if none or several match.
 func (h Host) Resolve(ref Ref) (BlockDisk, error) {
 	if ref.Path != "" {
 		return h.ResolvePath(ref.Path)
@@ -225,7 +226,7 @@ func (h Host) Resolve(ref Ref) (BlockDisk, error) {
 	}
 }
 
-// ResolvePath finds the disk a /dev path names, following symlinks such as /dev/disk/by-id/....
+// ResolvePath returns the disk at a /dev path. It follows symlinks such as /dev/disk/by-id/....
 func (h Host) ResolvePath(p string) (BlockDisk, error) {
 	rel, ok := strings.CutPrefix(p, "/dev/")
 	if !ok {
@@ -257,8 +258,8 @@ func (h Host) ResolvePath(p string) (BlockDisk, error) {
 	return BlockDisk{}, fmt.Errorf("%s is %s, which is not a whole disk", p, "/dev/"+filepath.Base(target))
 }
 
-// Find returns the disk with a pinned identity; ok is false when no disk has it. Several disks
-// with the identity are an error: picking one could open another disk's partitions.
+// Find returns the disk with a pinned identity. ok is false if there is none. It is an error if
+// several disks match, because the wrong one could have another disk's partitions.
 func (h Host) Find(id Identity) (disk BlockDisk, ok bool, err error) {
 	disks, err := h.list()
 	if err != nil {
@@ -280,7 +281,7 @@ func (h Host) Find(id Identity) (disk BlockDisk, ok bool, err error) {
 	}
 }
 
-// Matches reports whether a disk has every property the selector names.
+// Matches reports whether a disk has every property in the selector.
 func (s Selector) Matches(id Identity) (bool, error) {
 	if s.Model != "" {
 		ok, err := path.Match(s.Model, id.Model)
@@ -328,7 +329,8 @@ func formatSize(bytes uint64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + units[i]
 }
 
-// readUdevProperties reads the E: lines of a udev database entry; a missing entry has none.
+// readUdevProperties reads the E: lines of a udev database entry. If the entry is missing, there
+// are no properties.
 func readUdevProperties(path string) (map[string]string, error) {
 	props := map[string]string{}
 	f, err := os.Open(path)
@@ -364,7 +366,8 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 	return false
 }
 
-// normalizeWWN drops the 0x prefix and the case, so a WWN copied from another tool matches udev's.
+// normalizeWWN removes the 0x prefix and lowers the case, so that a WWN copied from another tool
+// matches the one from udev.
 func normalizeWWN(wwn string) string {
 	wwn = strings.ToLower(wwn)
 	return strings.TrimPrefix(wwn, "0x")

@@ -1,6 +1,6 @@
-// Package hooktest checks that a hook program keeps the hook protocol: what it describes, the
-// purity of its standard output, its exit statuses, its handling of deadlines, and its answers. A
-// flavor runs Conform in its own tests against its built program.
+// Package hooktest checks that a hook program follows the hook protocol: its description, a clean
+// standard output, its exit statuses, its handling of deadlines and its answers. A flavor calls
+// Conform in its own tests with its built program.
 package hooktest
 
 import (
@@ -27,16 +27,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// Program is a hook program to check: its path, extra environment, and calls to make, with the
-// result each must give.
+// Program is a hook program to check, with its path, extra environment variables and the calls to
+// make.
 type Program struct {
 	Path  string
 	Env   []string
 	Calls []Call
 }
 
-// Call is a call Check makes: the hook, its arguments, the attempt (1 when 0) and the result it
-// must give, as "RESULT_OK".
+// Call is a call that Check makes, with the hook, its arguments, the attempt (1 if it is 0) and the
+// expected result, such as "RESULT_OK".
 type Call struct {
 	Hook    string
 	Args    map[string]any
@@ -52,7 +52,7 @@ func Conform(t testing.TB, p Program) {
 	}
 }
 
-// runTimeout bounds one run of the program; lateTimeout one whose deadline passed.
+// runTimeout limits one run of the program. lateTimeout limits a run whose deadline has passed.
 const (
 	runTimeout  = 30 * time.Second
 	lateTimeout = 5 * time.Second
@@ -60,15 +60,15 @@ const (
 
 var hookName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// described is a hook of the program's description, with its compiled facts schema.
+// described is a hook from the program's description with its compiled facts schema.
 type described struct {
 	schema *hookv1.HookSchema
 	facts  *jsonschema.Schema
 }
 
-// Check runs the program as chalkd would and returns its problems, one line each: its
-// description, a call of a hook it lacks, input that is no JSON, a call past its deadline, and
-// each of p.Calls.
+// Check runs the program like chalkd does and returns its problems, one line each. It asks for the
+// description, calls a hook that does not exist, sends input that is not JSON, makes a call after
+// its deadline, and makes each of p.Calls.
 func Check(ctx context.Context, p Program) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -144,7 +144,7 @@ func describe(ctx context.Context, p Program, add func(string, ...any)) map[stri
 	return hooks
 }
 
-// call makes the call c of the hook h and checks its answer.
+// call makes the call c to the hook h and checks the answer.
 func call(ctx context.Context, p Program, c Call, h described, add func(string, ...any)) {
 	if h.schema == nil {
 		add("%s: the description lacks it", c.Hook)
@@ -198,7 +198,7 @@ func call(ctx context.Context, p Program, c Call, h described, add func(string, 
 	}
 }
 
-// refused checks that the program refused a call: the exit status want and nothing on standard
+// refused checks that the program refused a call, with the exit status want and an empty standard
 // output.
 func refused(o outcome, want int, what string, add func(string, ...any)) {
 	switch {
@@ -212,8 +212,8 @@ func refused(o outcome, want int, what string, add func(string, ...any)) {
 	}
 }
 
-// lateCall is a call for the deadline check: of the first of p.Calls, or of the first described
-// hook by name.
+// lateCall returns a call for the deadline check: the first of p.Calls, or else one of the first
+// described hook by name.
 func lateCall(p Program, hooks map[string]described) *hookv1.RunRequest {
 	if len(p.Calls) > 0 {
 		args, err := structpb.NewStruct(p.Calls[0].Args)
@@ -227,7 +227,7 @@ func lateCall(p Program, hooks map[string]described) *hookv1.RunRequest {
 	return nil
 }
 
-// runRequest is the ProgramRequest of r with the deadline, as JSON.
+// runRequest returns the ProgramRequest for r with the deadline, as JSON.
 func runRequest(r *hookv1.RunRequest, deadline time.Time) []byte {
 	b, err := protojson.Marshal(&hookv1.ProgramRequest{ApiVersion: hook.APIVersion, Method: hookv1.ProgramRequest_METHOD_RUN,
 		CallId: "hooktest", Deadline: timestamppb.New(deadline), Run: r, Self: "hooktest",
@@ -238,7 +238,7 @@ func runRequest(r *hookv1.RunRequest, deadline time.Time) []byte {
 	return b
 }
 
-// outcome is how a run of the program ended; err is set when it could not run or did not exit.
+// outcome says how a run of the program ended. err is set if it could not run or did not exit.
 type outcome struct {
 	status         int
 	stdout, stderr []byte
@@ -251,7 +251,8 @@ func (p Program) run(ctx context.Context, in []byte, timeout time.Duration) outc
 	defer cancel()
 	cmd := exec.CommandContext(ctx, p.Path)
 	cmd.Env = append(os.Environ(), p.Env...)
-	// A child that keeps standard output open must not hold up the run past its context.
+	// A child process that keeps standard output open must not delay the run after its context has
+	// ended.
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(in)
 	var stdout, stderr bytes.Buffer
@@ -270,7 +271,8 @@ func (p Program) run(ctx context.Context, in []byte, timeout time.Duration) outc
 	return o
 }
 
-// response is the ProgramResponse of a run that must succeed, which what names in problems.
+// response returns the ProgramResponse of a run that must succeed. what describes the run in
+// problems.
 func (o outcome) response(what string, add func(string, ...any)) (*hookv1.ProgramResponse, bool) {
 	switch {
 	case o.err != nil:
@@ -298,7 +300,7 @@ func (o outcome) response(what string, add func(string, ...any)) (*hookv1.Progra
 	return &resp, true
 }
 
-// compile compiles a JSON Schema; no schema is the empty one.
+// compile compiles a JSON Schema. A missing schema counts as an empty one.
 func compile(s *structpb.Struct) (*jsonschema.Schema, error) {
 	doc, err := jsonValue(s)
 	if err != nil {
@@ -320,7 +322,7 @@ func validate(schema *jsonschema.Schema, s *structpb.Struct) error {
 	return schema.Validate(v)
 }
 
-// jsonValue is s as jsonschema decodes JSON, with exact numbers.
+// jsonValue converts s to the values that jsonschema decodes from JSON, with exact numbers.
 func jsonValue(s *structpb.Struct) (any, error) {
 	data, err := s.MarshalJSON()
 	if err != nil {
@@ -329,7 +331,7 @@ func jsonValue(s *structpb.Struct) (any, error) {
 	return jsonschema.UnmarshalJSON(bytes.NewReader(data))
 }
 
-// lastLine is the last non-empty line of out.
+// lastLine returns the last non-empty line of out.
 func lastLine(out []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	return lines[len(lines)-1]

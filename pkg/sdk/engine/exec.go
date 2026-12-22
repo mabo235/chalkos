@@ -13,19 +13,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// exec is the Exec of a node's hook or of a constraint: step names the hook in the record's pinned
-// choices and in its calls' result keys, as "upgrade/cp3/beforeReboot/etcd-quorum".
+// exec is the Exec of a node's hook or of a constraint. step identifies the hook in the record's
+// pinned choices and in the result keys of its calls, for example
+// "upgrade/cp3/beforeReboot/etcd-quorum".
 type exec struct {
 	e      *Engine
 	flavor string
 	step   string
 }
 
-// execFor is the Exec of the node's hook h in phase p. Its step names the hold the node is in
-// from its second on, as "upgrade/cp3/h2/beforeReboot/etcd-quorum", for the hold's phases and its
-// release alike: chalkd keeps a write hook's result by run and step, so a node held again in the
-// same run, as after a resume of a run that released it, runs its hooks again rather than getting
-// the results of the hold before, while a resume of an open hold or of its release gets them.
+// execFor returns the Exec for the node's hook h in phase p.
+//
+// chalkd stores a write hook's result by run and step. If a node is held a second time in the same
+// run, for example by a resume after its release, the hooks must run again. From the second hold
+// on, the step therefore contains the number of the hold, as in
+// "upgrade/cp3/h2/beforeReboot/etcd-quorum". This covers the phases of the hold and its release. A
+// resume of a hold that is still open keeps the number and so gets the stored results.
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 	step := string(e.req.Kind) + "/" + n.name + "/"
 	e.mu.Lock()
@@ -41,7 +44,8 @@ func (x exec) Poll() time.Duration            { return x.e.poll() }
 func (x exec) Cluster() flavor.Cluster        { return x.e.Nodes.Cluster() }
 func (x exec) Option(name string) string      { return x.e.req.Options[x.flavor][name] }
 
-// Call calls fn on node once the run may still send something: a hook's call may change the node.
+// Call calls fn on node if the run may still send something. This is checked because a hook's call
+// may change the node.
 func (x exec) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
 	if err := x.e.allowed(ctx); err != nil {
 		return err
@@ -60,12 +64,16 @@ func (x exec) Via(ctx context.Context, prefer string, next func(error) bool, fn 
 	return x.e.viaNodes(ctx, x.step, false, names, next, func(_ string, conn *client.Conn) error { return fn(conn) })
 }
 
-// viaNodes calls fn on the first of names that answers: the run's pinned choice for step first,
-// then the others in order, moving on past those whose error next accepts. It pins the node it
-// tries in the record before it calls it; for a write, as sent, which a call that never left
-// takes back, so a crash during the call leaves a record that says it may have reached the node.
-// It asks no other node once the run may send nothing more, cannot save its choice, or was
-// refused for a newer fence.
+// viaNodes calls fn on the first of names that answers. It tries the node that the run pinned for
+// step first, then the others in order. It moves on to the next node only after an error that next
+// accepts.
+//
+// Before each call it pins the node in the record. For a write, the pin says that the call was
+// sent, so after a crash the record shows that the call may have reached the node. If the call was
+// never sent, this is taken back.
+//
+// It stops asking nodes once the run may not send anything more, once a choice cannot be saved, and
+// after a refusal because of a newer fence.
 func (e *Engine) viaNodes(ctx context.Context, step string, write bool, names []string, next func(error) bool, fn func(name string, conn *client.Conn) error) (string, error) {
 	names = slices.Clone(names)
 	if pinned := e.pinned(step); pinned != "" {
@@ -89,10 +97,10 @@ func (e *Engine) viaNodes(ctx context.Context, step string, write bool, names []
 		}
 		tried = name
 		err := e.call(ctx, name, fn)
-		// A write's call that never left takes back the sent its pin said, unless an earlier call
-		// may have reached the node.
+		// If a write was never sent, take back the mark that it was, unless an earlier call may
+		// have reached the node.
 		if write && client.NotSent(err) && !(before.Node == name && before.Sent) {
-			// A pin that cannot be taken back stops the step here: another node must not run it.
+			// If the pin cannot be taken back, stop here, because no other node may run the step.
 			if serr := e.pin(ctx, step, name, false); serr != nil && ctx.Err() == nil {
 				refused = serr
 				return errors.Join(err, serr)
@@ -118,8 +126,8 @@ func (x exec) Each(ctx context.Context, names []string, fn func(ctx context.Cont
 				return err
 			}
 			if info.GetFlavor() == x.flavor {
-				// A run's callback may change the node: it gets the node only while the run's
-				// lease holds. A plan reads the nodes before the run has one.
+				// The callback may change the node, so a started run calls it only while its lease
+				// holds. A plan reads the nodes before the run has a lease.
 				if x.e.started() {
 					if err := x.e.allowed(ctx); err != nil {
 						r = &NodeResult{Node: name, Err: err}
@@ -127,7 +135,7 @@ func (x exec) Each(ctx context.Context, names []string, fn func(ctx context.Cont
 					}
 				}
 				v, err := fn(ctx, conn)
-				// A callback refused for a newer fence ends the run as a call does.
+				// A refusal because of a newer fence ends the run here too.
 				x.e.noteFenced(err)
 				r = &NodeResult{Node: name, Value: v, Err: err}
 			}
@@ -143,10 +151,10 @@ func (x exec) Each(ctx context.Context, names []string, fn func(ctx context.Cont
 	return all
 }
 
-// pinned is the node the run pinned for the hook step; "" without one.
+// pinned returns the node that the run pinned for the hook step, or "".
 func (e *Engine) pinned(step string) string { return e.choice(step).Node }
 
-// choice is the run's choice for the hook step; the zero Choice without one.
+// choice returns the run's choice for the hook step, or the zero Choice if there is none.
 func (e *Engine) choice(step string) Choice {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -161,8 +169,8 @@ func (e *Engine) choice(step string) Choice {
 	return Choice{}
 }
 
-// pin records that the hook step tries node, before the call, with whether a call may have
-// reached it, and saves the record; another node than before was sent nothing yet.
+// pin records, before the call, which node the hook step uses, and saves the record. sent says
+// whether a call may have reached that node.
 func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 	e.mu.Lock()
 	if e.rec == nil {
@@ -186,7 +194,7 @@ func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 		e.rec.Choices[i] = c
 	}
 	e.mu.Unlock()
-	// A choice the record could not keep is not taken: the next try saves it again.
+	// If the record cannot be saved, undo the choice, so that the next try saves it again.
 	if err := e.save(ctx); err != nil {
 		e.mu.Lock()
 		i := slices.IndexFunc(e.rec.Choices, func(c Choice) bool { return c.Step == step })
@@ -202,7 +210,7 @@ func (e *Engine) pin(ctx context.Context, step, node string, sent bool) error {
 	return nil
 }
 
-// constraintExec is the Exec of a policy's constraints.
+// constraintExec returns the Exec for a policy's constraints.
 func (e *Engine) constraintExec(p Policy) exec {
 	return exec{e: e, flavor: p.Flavor(), step: string(e.req.Kind) + "/constraints/" + p.Flavor()}
 }

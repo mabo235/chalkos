@@ -14,12 +14,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// networkEvery is the time between two reads of the Network tab's diagnostics while it is on
-// screen.
+// networkEvery is the time between two reads of the Network tab's diagnostics while it is open.
 const networkEvery = 5 * time.Second
 
-// network is the Network tab: each link's state, MAC address, MTU and addresses, the default
-// routes, and the DNS servers.
+// network is the Network tab. It shows each link's state, MAC address, MTU and addresses, the
+// default routes and the DNS servers.
 type network struct {
 	o       Options
 	c       Client
@@ -38,7 +37,7 @@ func (n *network) Title() string                     { return "Network" }
 func (n *network) Applies(*nodev1.InfoResponse) bool { return true }
 func (n *network) Init(c Client) tea.Cmd             { n.c = c; return nil }
 
-// networkMsg is what one read of the Network tab gave.
+// networkMsg is the result of one read of the Network tab.
 type networkMsg struct {
 	links            []ipLink
 	linksErr         error
@@ -69,8 +68,8 @@ func (n *network) Update(msg tea.Msg) (Tab, tea.Cmd) {
 	return n, nil
 }
 
-// readAll runs the diagnostics one after the other, as chalkd runs few at a time and the header
-// may run one too, and reads the DNS servers.
+// readAll runs the diagnostics one after the other and reads the DNS servers. chalkd only runs a
+// few diagnostics at a time, and the header may need one too.
 func (n *network) readAll(now time.Time) tea.Cmd {
 	c, dnsServers := n.c, n.o.DNSServers
 	return func() tea.Msg {
@@ -148,11 +147,11 @@ func (n *network) View(width, height int) string {
 	return n.pane.View(b.String(), width, height)
 }
 
-// addressWithPrefix is an address with the length of its prefix, such as 192.168.1.50/24.
+// addressWithPrefix formats an address with its prefix length, such as 192.168.1.50/24.
 func addressWithPrefix(a ipAddr) string { return OneLine(fmt.Sprintf("%s/%d", a.Local, a.PrefixLen)) }
 
-// defaultRoutes are the lines of a default route: its gateway, link and protocol, one line for
-// each path of a multipath route.
+// defaultRoutes formats a default route as its gateway, link and protocol. A multipath route has
+// one line per path.
 func defaultRoutes(r ipRoute) []string {
 	proto := ""
 	if r.Protocol != "" {
@@ -168,7 +167,7 @@ func defaultRoutes(r ipRoute) []string {
 	return lines
 }
 
-// via names a route's next hop: its gateway, if any, and its link.
+// via formats a route's next hop: its gateway, if it has one, and its link.
 func via(gateway, dev string) string {
 	if gateway == "" {
 		return "dev " + dev

@@ -1,5 +1,5 @@
-# The repository's labels, which the labels workflow creates or updates on a push to main. The
-# check ci-tiers wants the label e2e and each label of e2eLabels in nix/checks/tiers.nix.
+# The repository's labels, which the labels workflow creates or updates on a push to main. The check
+# ci-tiers requires the label e2e and every label in e2eLabels of nix/checks/tiers.nix.
 - name: e2e
   color: "5319e7"
   description: Run every end-to-end test on this pull request
@@ -51,8 +51,8 @@
 - name: release
   color: "0e8a16"
   description: Prepares a release
-# release-please finds its open release pull request by autorelease: pending and e2e, and marks
-# it autorelease: tagged once it has tagged the release.
+# release-please finds its open pull request by the labels "autorelease: pending" and e2e. After the
+# release it changes the first to "autorelease: tagged".
 - name: "autorelease: pending"
   color: "ededed"
   description: The release pull request, which release-please tags once it is merged

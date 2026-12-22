@@ -8,7 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// labDefinitions are an image's definitions of the system region, as small as repart formats them.
+// labDefinitions are the definitions of an image's system region, with the smallest sizes that
+// repart can format.
 var labDefinitions = map[string]string{
 	"00-esp.conf":            "[Partition]\nType=esp\nFormat=vfat\nSizeMinBytes=260M\nSizeMaxBytes=260M\n",
 	"10-store-verity-a.conf": "[Partition]\nType=usr-x86-64-verity\nSizeMinBytes=256K\nSizeMaxBytes=256K\n",
@@ -34,8 +35,8 @@ func TestParseSize(t *testing.T) {
 	}
 }
 
-// TestParseLayoutRounds rounds sizes as repart does: SizeMinBytes up to a multiple of 4096 and
-// SizeMaxBytes down, so a partition is fixed when both round to the same size.
+// Sizes are rounded as in repart: SizeMinBytes up to a multiple of 4096, and SizeMaxBytes down. The
+// size is fixed if both round to the same value.
 func TestParseLayoutRounds(t *testing.T) {
 	defs := func(store string) map[string]string {
 		d := maps.Clone(labDefinitions)
@@ -69,8 +70,8 @@ func TestParseLayoutRounds(t *testing.T) {
 	}
 }
 
-// TestSlotASizes gives the sizes slot A's definitions fix, not slot B's, and 0 for one left to
-// the partition's content.
+// SlotASizes returns the sizes of slot A, not of slot B, and 0 for a size that depends on the
+// partition's content.
 func TestSlotASizes(t *testing.T) {
 	defs := map[string][]byte{}
 	for name, text := range labDefinitions {
@@ -87,10 +88,9 @@ func TestSlotASizes(t *testing.T) {
 	}
 }
 
-// TestParseLayoutRefuses refuses definitions that lay out more or other partitions than an ESP,
-// two store slots of the image's architecture and STATE, or that set any key the system region's
-// own definitions do not, such as one that copies files or blocks from the installer onto the
-// target disk.
+// ParseLayout accepts only an ESP, two store slots of the image's architecture and STATE. It also
+// refuses keys that chalkos's own definitions do not use. Some of them could copy files or blocks
+// from the installer to the target disk.
 func TestParseLayoutRefuses(t *testing.T) {
 	state := labDefinitions["50-state.conf"]
 	for name, tc := range map[string]struct {

@@ -1,9 +1,10 @@
-# The container platform: an image that runs as an OCI container on its host's kernel, for tests
-# and labs, with systemd as PID 1 behind chalkd container-init. A container has no kernel,
-# initrd, boot loader, udev or disk of its own: the image builds none, leaves the host's
-# kernel-wide state alone, and builds a runnable OCI image (container-image.nix) in place of a
-# disk image. chalkd finds the platform by /etc/chalkos/cmdline and refuses what a container
-# cannot do.
+# The container platform, for tests and labs: an image that runs as an OCI container on its host's
+# kernel, with systemd as PID 1 started by chalkd container-init.
+#
+# A container has no kernel, initrd, boot loader, udev or disk of its own. The image therefore does
+# not build them, does not touch the host's kernel-wide state, and builds a runnable OCI image
+# instead of a disk image; see container-image.nix. chalkd detects the platform by
+# /etc/chalkos/cmdline and refuses what a container cannot do.
 {
   config,
   lib,
@@ -11,10 +12,10 @@
   ...
 }:
 let
-  # The kernel-wide sysctls that chalkos's and NixOS's own modules set: in a container they are
-  # its host's kernel's, and a privileged container would change them. NixOS's defaults yield to
-  # any other value, which the assertion below then names; chalkos's own and NixOS's poweroff
-  # command are set without a priority, so the platform forces them.
+  # Kernel-wide sysctls that chalkos's and NixOS's own modules set. In a container they belong to
+  # the host's kernel, and a privileged container would change them. NixOS's defaults are removed
+  # with a low priority, so that a value set elsewhere wins and the assertion below reports it.
+  # chalkos's own and NixOS's poweroff command have no priority, so they must be forced.
   nixosDefaultSysctls = [
     # NixOS's config/sysctl.nix and system/boot/systemd.nix
     "kernel.kptr_restrict"
@@ -40,16 +41,17 @@ in
   imports = [ ./container-image.nix ];
 
   boot.isContainer = true;
-  # nixos-init and the /etc overlay run in an initrd alone; the OCI image carries /etc built.
+  # nixos-init and the /etc overlay only work in an initrd. The OCI image already contains the
+  # finished /etc.
   system.nixos-init.enable = lib.mkForce false;
   system.etc.overlay.enable = lib.mkForce false;
   # The runtime mounts /, /run, /dev, /dev/shm and the volumes.
   fileSystems = lib.mkForce { };
-  # Nodes resolve with systemd-resolved, not with the host's resolv.conf.
+  # Nodes resolve names with systemd-resolved and not with the host's resolv.conf.
   networking.useHostResolvConf = lib.mkForce false;
 
-  # No console, getty or virtual terminal: /dev/console is the container's tty, and a privileged
-  # container sees the host's terminals.
+  # Turn off consoles, gettys and virtual terminals. /dev/console is the container's tty, and a
+  # privileged container sees the host's terminals.
   chalkos.consoles = lib.mkForce [ "console" ];
   chalkos.console.enable = lib.mkForce false;
   console.enable = false;
@@ -58,44 +60,44 @@ in
     NAutoVTs = 0;
     ReserveVT = 0;
   };
-  # The host's debugfs, tracefs, configfs and fusectl, and the machine ID's commit.
+  # The mounts of the host's debugfs, tracefs, configfs and fusectl.
   systemd.suppressedSystemUnits = [
     "sys-kernel-debug.mount"
     "sys-kernel-tracing.mount"
     "sys-kernel-config.mount"
     "sys-fs-fuse-connections.mount"
-    # container-init mounts the node's machine ID from STATE over /etc/machine-id: there is none
-    # to commit.
+    # container-init mounts the node's machine ID from STATE over /etc/machine-id, so there is
+    # nothing to commit.
     "systemd-machine-id-commit.service"
   ];
-  # The runtime owns eth0, which networkd leaves unmanaged, and containerlab adds the other links
-  # after the start: no link would ever come online.
+  # Waiting would never succeed: the runtime owns eth0, which networkd does not manage, and
+  # containerlab adds the other links after the start.
   systemd.network.wait-online.enable = false;
-  # NixOS's 00-nixos.conf makes /var/empty immutable, which on a privileged container's /var
-  # volume keeps the runtime from removing the volume. tmpfiles applies every h line of a path in
-  # the order of the files' names, so this later file's clears the flag again.
+  # NixOS's 00-nixos.conf makes /var/empty immutable. In the /var volume of a privileged container,
+  # this keeps the runtime from removing the volume. tmpfiles applies the h lines of a path in the
+  # order of the file names, so this later file clears the flag again.
   systemd.tmpfiles.settings.container."/var/empty".h.argument = "-i";
   # The runtime unmounts the container's file systems once systemd exits.
   systemd.shutdownRamfs.enable = false;
-  # The kernel's log and its watchdogs are the host's.
+  # The kernel log and the watchdogs belong to the host.
   services.journald.settings.Journal.ReadKMsg = false;
   systemd.settings.Manager = {
     RuntimeWatchdogSec = "off";
     RebootWatchdogSec = "off";
     KExecWatchdogSec = "off";
   };
-  # chrony serves time and never sets the host's clock or its RTC.
+  # chrony must not set the host's clock or RTC. It still runs as a time server.
   services.chrony.extraFlags = [ "-x" ];
   services.chrony.enableRTCTrimming = false;
 
-  # Only the network namespace's sysctls are the container's: container-init leaves /proc/sys/net
-  # alone writable, so systemd-sysctl runs on that condition rather than its own.
+  # The container only owns the sysctls of its network namespace. container-init leaves only
+  # /proc/sys/net writable, so systemd-sysctl's condition is changed to that path below.
   boot.kernel.sysctl =
     lib.genAttrs nixosDefaultSysctls (_: lib.mkOverride 900 null)
     // lib.genAttrs forcedSysctls (_: lib.mkForce null);
-  # The sysctl.d files of systemd and NixOS besides boot.kernel.sysctl's: the core pattern and ASLR
-  # entropy are the host's alone, and of systemd's defaults the network namespace's keys stay.
-  # container-image.nix fails the build on a non-net.* key in any sysctl.d file.
+  # systemd and NixOS add more sysctl.d files. The core pattern and ASLR entropy belong to the host.
+  # Of systemd's defaults, only the keys of the network namespace stay. container-image.nix fails
+  # the build if any sysctl.d file has a key outside net.*.
   environment.etc."sysctl.d/50-coredump.conf".enable = false;
   environment.etc."sysctl.d/55-nixos-aslr-entropy.conf".enable = false;
   environment.etc."sysctl.d/50-default.conf".source = lib.mkForce (
@@ -114,7 +116,7 @@ in
     }
   ];
 
-  # NixOS's bash stage-2 init: container-init runs systemd itself.
+  # Remove NixOS's stage-2 init, a bash script, because container-init starts systemd itself.
   system.systemBuilderCommands = lib.mkAfter ''
     rm $out/init
   '';

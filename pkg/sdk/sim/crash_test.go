@@ -11,16 +11,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// An executor that crashes right after db-3 took its activation leaves its record Running; a
-// resume ten minutes later continues it: db-3 is not drained again, and every node is upgraded.
-// Nothing reaches a node from the crashed view, and the crashed run's trail ends at the crash.
+// An executor crashes right after db-3 took its activation, and its record stays Running. A resume
+// ten minutes later continues the run: db-3 is not drained again, and every node is upgraded. The
+// crashed view reaches no node, and the trail of the crashed run ends at the crash.
 func TestCrashAndResume(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "crash.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := Simulate(t, sc)
-	// The crash came as db-3 took its activation, before the run said so.
+	// The crash happened when db-3 took its activation, before the run reported it.
 	if trail := r.Trail("first"); strings.Contains(trail, "run Running") || strings.Contains(trail, "db-3: activated") || !strings.Contains(trail, "db-3: beforeReboot action drain") {
 		t.Errorf("the crashed run's trail:\n%s", trail)
 	}
@@ -33,8 +33,8 @@ func TestCrashAndResume(t *testing.T) {
 	}
 }
 
-// A stop asks the run to stop at its next safe point, and it ends Stopped; a lease that lapsed
-// stops the run from sending anything more.
+// After a stop request the run ends as Stopped at its next safe point. A run whose lease lapsed
+// sends nothing more.
 func TestStopAndLeaseLapse(t *testing.T) {
 	sc := lab(t)
 	sc.Runs[0].Stop = mustTrigger(t, "boot db-1")
@@ -50,7 +50,8 @@ func TestStopAndLeaseLapse(t *testing.T) {
 	r.Expect(t, NotRebooted("db-3", "db-2"))
 }
 
-// A crash of a run that is not running, and a resume of nothing, say so.
+// Crashing a run that is not running is reported, and so is resuming when there is nothing to
+// resume.
 func TestCrashProblems(t *testing.T) {
 	sc := lab(t)
 	sc.Runs = append(sc.Runs, Run{Name: "later", Cluster: "lab", Kind: engine.KindReboot, Nodes: []string{"db-1"}, At: mustTrigger(t, "run upgrade succeeded"), Crash: mustTrigger(t, "reboot db-1")})

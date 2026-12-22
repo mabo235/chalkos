@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// rebootEnv is what a case of the reboot step's table changes before the run: the lab, its node
-// w1, the run's stop, its store and nodes, and its request.
+// rebootEnv is what a case of the reboot step's table can change before the run: the lab, its node
+// w1, the run's stop, store, nodes and request.
 type rebootEnv struct {
 	l      *lab
 	w1     *fakeNode
@@ -24,20 +24,23 @@ type rebootEnv struct {
 	req    *Request
 }
 
-// The reboot step's transitions as an upgrade of w1 until reboot meets them: at each point the
-// step can fail or stop, whether the node is released (its uncordon runs), whether the run undoes
-// the image's activation, and where the record leaves the node. A node stays held when the run
-// cannot tell that no reboot it does not hold boots the image, or when the node's boot is the one
-// an operator must look at; a stop releases it when nothing it sent can boot the image.
+// TestRebootStepTransitions covers each point at which the reboot step can fail or stop, in an
+// upgrade of w1 until reboot. It checks whether the node is released, which runs its uncordon,
+// whether the image's activation is undone, and what the record says.
+//
+// The node stays held if a reboot outside the run could boot the image, or if an operator must look
+// at its boot. A stop releases it if nothing that the run sent can boot the image.
 func TestRebootStepTransitions(t *testing.T) {
 	drain, hold2, uncordon := "drain w1 via cp1", "hold2 w1", "uncordon w1 via cp1"
 	for _, c := range []struct {
 		name  string
 		setup func(env *rebootEnv)
-		// hooks are the policy's hooks that ran; deactivated how often the activation was undone.
+		// hooks are the policy's hooks that ran. deactivated is how often the activation was
+		// undone.
 		hooks       []string
 		deactivated int
-		// state, step and held are the node's record at the end, and err what the error says.
+		// state, step and held are the values in the node's record at the end. err is a part of the
+		// error.
 		state NodeState
 		step  string
 		held  bool

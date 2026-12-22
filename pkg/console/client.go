@@ -15,36 +15,36 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 )
 
-// Client is what the console asks chalkd for. Tests pass a fake.
+// Client is the console's interface to chalkd. Tests pass a fake.
 type Client interface {
 	Info(ctx context.Context) (*nodev1.InfoResponse, error)
 	Status(ctx context.Context) (*nodev1.StatusResponse, error)
 	Disks(ctx context.Context) (*nodev1.DisksResponse, error)
-	// Diagnostic runs one of the image's diagnostics and returns what it printed on standard
-	// output. A run that does not exit 0 fails with its standard error.
+	// Diagnostic runs one of the image's diagnostics and returns its standard output. If it does
+	// not exit with 0, the error has its standard error.
 	Diagnostic(ctx context.Context, name string, args map[string]string) ([]byte, error)
-	// Logs streams the journal of the current boot, or of unit, from its last replayLines entries,
-	// and calls line for each entry, until ctx ends or the stream fails.
+	// Logs streams the journal of the current boot, or only that of unit, starting with the last
+	// replayLines entries. It calls line for each entry until ctx ends or the stream fails.
 	Logs(ctx context.Context, unit string, line func(string)) error
-	// Reboot and Shutdown act at once, even while a change of the node runs: the operator confirmed
-	// that the node goes down at once.
+	// Reboot and Shutdown act immediately, even while the node is being changed. The operator has
+	// confirmed this.
 	Reboot(ctx context.Context) error
 	Shutdown(ctx context.Context) error
 	// RollbackImage rolls the node back to the image of rootHash and reboots it.
 	RollbackImage(ctx context.Context, rootHash []byte) (*nodev1.RollbackImageResponse, error)
 	RollbackConfig(ctx context.Context, version string) (*nodev1.RollbackConfigResponse, error)
-	// ClearFence removes the node's fencing token, also one the node cannot read, so calls
-	// without a token are admitted again.
+	// ClearFence removes the node's fencing token, even one that the node cannot read. Calls
+	// without a token are then accepted again.
 	ClearFence(ctx context.Context) error
-	// Contract reads the contract of the image the node runs, whose descriptor names its
-	// flavor's status hooks.
+	// Contract reads the contract of the running image. Its descriptor lists the flavor's status
+	// hooks.
 	Contract(ctx context.Context) (*nodev1.ContractResponse, error)
-	// Hook runs a read hook of the image's flavor without arguments and returns its facts. An
+	// Hook runs a read hook of the image's flavor without arguments and returns its facts. Any
 	// answer other than OK is an error with the hook's message.
 	Hook(ctx context.Context, name string) (map[string]any, error)
 }
 
-// NewClient is the Client of the node conn reaches.
+// NewClient returns a Client for the node at the other end of conn.
 func NewClient(conn *client.Conn) Client {
 	return nodeClient{node: conn.NodeServiceClient, hooks: hookv1connect.NewHookServiceClient(conn.RPC())}
 }

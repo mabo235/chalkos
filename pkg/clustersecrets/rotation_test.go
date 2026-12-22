@@ -18,7 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// roundTrip encodes the secrets and reads them back, as chalkctl does between two phases.
+// roundTrip encodes the secrets and reads them back, like chalkctl between two phases.
 func roundTrip(t *testing.T, s Secrets) Secrets {
 	t.Helper()
 	data, err := s.Encode()
@@ -32,8 +32,8 @@ func roundTrip(t *testing.T, s Secrets) Secrets {
 	return read
 }
 
-// trusted is what each kind's bundle holds, as fingerprints of certificates and public keys and
-// names of named keys, the issuing value first, as the cluster lab's nodes receive them.
+// trusted returns the values of each kind that the nodes of the cluster lab trust, with the issuing
+// value first. Certificates and public keys are given as fingerprints, named keys by name.
 func trusted(t *testing.T, s Secrets, kind string) []string {
 	t.Helper()
 	effective := func(name string) Material {
@@ -93,19 +93,19 @@ func trusted(t *testing.T, s Secrets, kind string) []string {
 	return out
 }
 
-// targets are the targets the phase tests rotate, with the cluster a phase method takes.
+// targets are the targets that the phase tests rotate, with their clusters.
 var targets = []struct{ name, cluster string }{
 	{TargetCA, "lab"}, {TargetNodeIssuer, "lab"}, {"cas", "lab"}, {"tokenKey", "lab"}, {"encryptionKey", "lab"},
 }
 
-// begin begins rotating the target in s, with the chalktest declarations for lab.
+// begin starts a rotation of the target in s, with the chalktest declarations for lab.
 func begin(s *Secrets, name, cluster string, at time.Time) error {
 	return s.BeginRotation(Target{Cluster: cluster, Name: name}, testDeclarations(), at)
 }
 
-// TestRotationPhases runs each target's phases on the secrets file: accept adds the new value
-// after the issuing one, switch makes it the issuing one and accepts the old one, finish drops
-// the old one, and nothing else in the file changes.
+// TestRotationPhases runs each target through its phases. Accept adds the new value after the
+// issuing one. Switch makes the new value issue and accepts the old one. Finish removes the old
+// one. Everything else in the file stays the same.
 func TestRotationPhases(t *testing.T) {
 	for _, tc := range targets {
 		kind, cluster := tc.name, tc.cluster
@@ -161,7 +161,7 @@ func TestRotationPhases(t *testing.T) {
 			if err := s.FinishRotation(); err == nil {
 				t.Fatal("finished before the refresh")
 			}
-			// The switch counts from when every node applied it.
+			// Switched must be the time at which every node had applied the switch.
 			later := now.Add(time.Minute)
 			if err := s.RecordApplied(later); err != nil {
 				t.Fatal(err)
@@ -181,8 +181,8 @@ func TestRotationPhases(t *testing.T) {
 			if !s.Rotation.Switched.Equal(later) {
 				t.Errorf("the refresh applied moved the switch to %v", s.Rotation.Switched)
 			}
-			// A node that is sent the switch only in the refresh moves it: the finish waits until
-			// the refresh is recorded applied again.
+			// Sending the switch to a node in the refresh phase moves Switched. The finish then
+			// waits until the refresh is recorded as applied again.
 			if err := s.MarkLateSwitch(); err != nil {
 				t.Fatal(err)
 			}
@@ -201,8 +201,8 @@ func TestRotationPhases(t *testing.T) {
 			}
 			s = roundTrip(t, s)
 			finished := trusted(t, s, kind)
-			// A node issuer's finish still accepts the old one, so a node that missed the refresh
-			// is reached; the end drops it.
+			// After the finish the old node issuer is still accepted, so that a node that missed
+			// the refresh can be reached. EndRotation removes it.
 			if kind == TargetNodeIssuer {
 				finished = finished[:1]
 			}
@@ -223,7 +223,7 @@ func TestRotationPhases(t *testing.T) {
 				t.Errorf("after the rotation: %v, trusted %v", r, trusted(t, s, kind))
 			}
 			for k, want := range others {
-				// The cluster CA's rotation signs the node issuer anew, with its key.
+				// A rotation of the cluster CA re-signs the node issuer with the same key.
 				if kind == TargetCA && k == TargetNodeIssuer {
 					continue
 				}
@@ -235,8 +235,8 @@ func TestRotationPhases(t *testing.T) {
 	}
 }
 
-// TestBeginRotationOfAGroup records the rotation of a group, with the next value of each of its
-// materials, and changes nothing else.
+// TestBeginRotationOfAGroup checks that a group's rotation records a next value for each of its
+// materials and changes nothing else.
 func TestBeginRotationOfAGroup(t *testing.T) {
 	s := generate(t)
 	tokenKey, _ := json.Marshal(s.Materials["tokenKey"])
@@ -261,8 +261,8 @@ func TestBeginRotationOfAGroup(t *testing.T) {
 	}
 }
 
-// TestBeginRotationAdoptsTheDeclaration generates the next value from the declaration as it is
-// now, and moves the material's declaration digest to it.
+// TestBeginRotationAdoptsTheDeclaration checks that the next value is generated from the current
+// declaration and that the material gets its digest.
 func TestBeginRotationAdoptsTheDeclaration(t *testing.T) {
 	s := generate(t)
 	d := testDeclarations()
@@ -308,7 +308,7 @@ func TestBeginRotationRefusesAChangedType(t *testing.T) {
 	}
 }
 
-// TestBeginRotationGeneratesEachType generates a next value of each type from its declaration.
+// TestBeginRotationGeneratesEachType checks that a next value can be generated for each type.
 func TestBeginRotationGeneratesEachType(t *testing.T) {
 	s := generate(t)
 	d := &materials.Declarations{Materials: map[string]materials.Material{
@@ -351,7 +351,8 @@ func TestBeginRotationGeneratesEachType(t *testing.T) {
 	}
 }
 
-// TestOneRotationPerCluster refuses a second rotation of a cluster, naming the one that runs.
+// TestOneRotationPerCluster checks that a second rotation is refused with an error that names the
+// one in progress.
 func TestOneRotationPerCluster(t *testing.T) {
 	s := generate(t)
 	if err := begin(&s, "cas", "lab", now); err != nil {
@@ -379,8 +380,9 @@ func TestBeginRotationRefusals(t *testing.T) {
 	}
 }
 
-// TestRotateNodeIssuer runs the node issuer's phases: the new node issuer is held next and accepted
-// besides the old one until the switch makes it the one that issues; the cluster CA stays.
+// TestRotateNodeIssuer runs the node issuer through its phases. The new one is stored as next and
+// accepted besides the old one until the switch, when it starts to issue. The cluster CA stays the
+// same.
 func TestRotateNodeIssuer(t *testing.T) {
 	s := generate(t)
 	before, err := s.Clone()
@@ -421,8 +423,8 @@ func TestRotateNodeIssuer(t *testing.T) {
 	}
 }
 
-// firstOfEach returns the issuing values: for the group cas the first of each of the four
-// bundles, which hold the same number of values; for the others the first.
+// firstOfEach returns the issuing values. For the group cas these are the first values of each of
+// its four bundles, which all have the same length. For the others it is the first value.
 func firstOfEach(values []string, kind string) []string {
 	if kind != "cas" {
 		return values[:1]
@@ -438,9 +440,9 @@ func sameSet(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// The cluster CA rotates as a material of the file: the accept phase holds a new CA in next and
-// the node issuer re-signed by it, keeping its key; the switch makes the new CA issue and sign the
-// lists and accepts the old; the finish stops accepting it.
+// A rotation of the cluster CA starts with a new CA and a node issuer re-signed by it with the same
+// key. At the switch, the new CA starts to issue and signs the lists, and the old one is still
+// accepted. The finish removes the old one.
 func TestRotateTheClusterCA(t *testing.T) {
 	s := generate(t)
 	oldCA, oldIssuerKey := s.CA.Current.Certificate, s.NodeIssuer.Current.Key
@@ -469,8 +471,8 @@ func TestRotateTheClusterCA(t *testing.T) {
 	if got := len(must(pki.ParseBundle(s.CABundle()))); got != 2 {
 		t.Errorf("accept: nodes trust %d cluster CAs, want 2", got)
 	}
-	// Nodes trust the re-signed node issuer through the new cluster CA, not as a node issuer
-	// accepted.
+	// Nodes trust the re-signed node issuer through the new cluster CA, so it is not in the bundle
+	// of accepted node issuers.
 	if bundle, _ := s.NodeIssuerBundle(); bundle != pki.Bundle(s.NodeIssuer.Current.Certificate) {
 		t.Error("the node issuer bundle changed in the CA's accept phase")
 	}
@@ -501,7 +503,7 @@ func TestRotateTheClusterCA(t *testing.T) {
 	if _, err := pki.VerifyNode(node.Certificate, node.Key, s.CABundle(), now); err != nil {
 		t.Error(err)
 	}
-	// A certificate the node issuer issued before verifies through the re-signed node issuer.
+	// A certificate issued earlier by the node issuer also verifies through the re-signed one.
 	chain := strings.SplitAfter(issued.Certificate, "-----END CERTIFICATE-----\n")[0] + labNodeIssuer(t, s).Certificate
 	if _, err := pki.VerifyNode(chain, issued.Key, newCA, now); err != nil {
 		t.Errorf("an earlier node certificate under the new root: %v", err)
@@ -526,15 +528,16 @@ func TestRotateTheClusterCA(t *testing.T) {
 	}
 }
 
-// TestEncryptionKeyNames checks that a new named key gets a name of its own, which the switch
-// makes the current key's.
+// TestEncryptionKeyNames checks that a new named key gets a unique name, and that the switch makes
+// this key the current one.
 func TestEncryptionKeyNames(t *testing.T) {
 	s := generate(t)
 	first := labMaterial(s, "encryptionKey").Current.Name
 	if first != "chalkos-20261006t120000z" {
 		t.Errorf("a new secrets file's key is %s", first)
 	}
-	// Rotated at the time the first key was made, the new key needs a name of its own all the same.
+	// Rotate at the same time at which the first key was made, so that the template gives the same
+	// name again.
 	if err := begin(&s, "encryptionKey", "lab", now); err != nil {
 		t.Fatal(err)
 	}
@@ -557,8 +560,8 @@ func TestEncryptionKeyNames(t *testing.T) {
 	}
 }
 
-// TestValidateRefusesInconsistentRotations checks what a secrets file that chalkctl did not
-// write that way is refused for.
+// TestValidateRefusesInconsistentRotations checks that rotation records that chalkctl would never
+// write are refused.
 func TestValidateRefusesInconsistentRotations(t *testing.T) {
 	other := generate(t)
 	otherCA := labMaterial(other, "ca").Current.CertKey()
@@ -736,8 +739,8 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 	}
 }
 
-// TestSecretsRedacted checks that printing the secrets, with or without a rotation, shows no key or
-// secret, not even what a rotation adds.
+// TestSecretsRedacted checks that printing the secrets shows no key or secret, with or without a
+// rotation.
 func TestSecretsRedacted(t *testing.T) {
 	for _, tc := range append([]struct{ name, cluster string }{{"", ""}}, targets...) {
 		s := generate(t)
@@ -781,9 +784,9 @@ func TestSecretsRedacted(t *testing.T) {
 	}
 }
 
-// TestClientsIssueFromTheNewCAOnceAccepted checks that client files and an operation's leaves come
-// from the new CA once every node accepts it, so the finish keeps them working, and from the
-// issuing one otherwise.
+// TestClientsIssueFromTheNewCAOnceAccepted checks that client files and an operation's leaves are
+// issued from the new CA once every node accepts it, so that they still work after the finish.
+// Before that they are issued from the current CA.
 func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	s := generate(t)
 	issuer := func(s Secrets) pki.CertKey {
@@ -828,8 +831,8 @@ func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 	}
 }
 
-// A CA the file holds that is no root, as one given by hand, is refused before the rotation
-// begins: the switch would accept it as an old root.
+// A CA that is not a root, such as one put into the file by hand, is refused before the rotation
+// begins. The switch would have to accept it as an old root.
 func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
 	s := generate(t)
 	intermediate, err := pki.NewNodeIssuer(s.CA.Current.CertKey(), "lab", now)
@@ -845,8 +848,9 @@ func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
 	}
 }
 
-// A rotation of the cluster CA records the new CA's cross certificate signed by the old one until
-// its finish; Validate refuses one missing, of another CA, or recorded outside it.
+// A rotation of the cluster CA records the new CA cross-signed by the old one until its finish.
+// Validate refuses a cross certificate that is missing, belongs to another CA, or is recorded
+// outside this time.
 func TestValidateChecksTheCrossCertificate(t *testing.T) {
 	stranger := generateCluster(t, "lab").CA.Current
 	for name, edit := range map[string]func(s *Secrets){
@@ -895,7 +899,7 @@ func TestValidateChecksTheCrossCertificate(t *testing.T) {
 	}
 }
 
-// crossSigningDeclarations are testDeclarations whose material ca asks to be cross-signed.
+// crossSigningDeclarations are testDeclarations with crossSign set for the material ca.
 func crossSigningDeclarations() *materials.Declarations {
 	d := testDeclarations()
 	ca := d.Materials["ca"]
@@ -904,8 +908,8 @@ func crossSigningDeclarations() *materials.Declarations {
 	return d
 }
 
-// crossSigning is the secrets of the cluster lab with crossSigningDeclarations, whose CA ca was
-// made with crossSign set, so it can sign a cross certificate.
+// crossSigning returns the secrets of the cluster lab generated from crossSigningDeclarations. Its
+// CA ca can therefore sign a cross certificate.
 func crossSigning(t *testing.T) (Secrets, *materials.Declarations) {
 	t.Helper()
 	d := crossSigningDeclarations()
@@ -915,9 +919,9 @@ func crossSigning(t *testing.T) (Secrets, *materials.Declarations) {
 	return s, d
 }
 
-// A rotation of a group whose x509-ca asks to be cross-signed records, from its begin to its
-// finish, the new CA signed by the old one under the material's name; a material that does not
-// ask has none, and the cluster CA's cross certificate stays empty.
+// A rotation of a group records a cross certificate, from its start to its finish, for each x509-ca
+// that asks for one. It is stored under the material's name. Other materials have none, and neither
+// has the cluster CA.
 func TestRotationCrossSignsMaterials(t *testing.T) {
 	s, d := crossSigning(t)
 	oldCA := s.Materials["ca"].Current.Certificate
@@ -949,8 +953,8 @@ func TestRotationCrossSignsMaterials(t *testing.T) {
 	}
 }
 
-// A CA made before crossSign was set cannot sign a cross certificate: its rotation goes without
-// one, and its new CA, made with crossSign, can be cross-signed at the next rotation.
+// A CA made before crossSign was set cannot sign a cross certificate, so its rotation has none. The
+// new CA is made with crossSign and can be cross-signed at the next rotation.
 func TestRotationWithoutCrossSigningAnOldCA(t *testing.T) {
 	d := crossSigningDeclarations()
 	s := generate(t)
@@ -968,8 +972,9 @@ func TestRotationWithoutCrossSigningAnOldCA(t *testing.T) {
 	}
 }
 
-// Validate refuses a material's cross certificate that is not the new CA signed by the old one,
-// one of a material the rotation does not cover or of no x509-ca, and one after the finish.
+// Validate refuses a material's cross certificate in these cases: it is not the new CA signed by
+// the old one, the rotation does not cover the material, the material is not an x509-ca, or the
+// rotation has reached its finish.
 func TestValidateChecksAMaterialsCrossCertificate(t *testing.T) {
 	stranger := generateCluster(t, "lab").Materials["proxyCA"].Current
 	for name, edit := range map[string]func(s *Secrets){
@@ -1016,8 +1021,8 @@ func TestValidateChecksAMaterialsCrossCertificate(t *testing.T) {
 	}
 }
 
-// The refresh recorded applied keeps its time, from which a finish guard's expectWithin counts;
-// recorded applied again, as after a late switch, it moves.
+// The time of the applied refresh is recorded, because a finish guard's expectWithin counts from
+// it. It moves when the refresh is applied again, for example after a late switch.
 func TestRefreshedIsRecorded(t *testing.T) {
 	s := generate(t)
 	if err := begin(&s, "cas", "lab", now); err != nil {

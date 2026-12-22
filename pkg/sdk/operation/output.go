@@ -17,25 +17,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// Sink is where an operation's outputs go.
+// Sink receives an operation's outputs.
 type Sink interface {
-	// Write writes the output o, whose value is text as o's type renders it, and returns where it
-	// went for the trail, such as a path; empty leaves no trail line. failed is set for the text of
-	// a step that failed, which a sink writes only where a person reads it at once.
+	// Write writes the output o. text is its value, rendered for o's type. where tells the trail
+	// where the output went, such as a path. If it is empty, no trail line is added. failed is set
+	// for the text of a step that failed. A sink should write that only where a person reads it
+	// straight away.
 	Write(o orchestration.Output, text string, failed bool) (where string, err error)
 }
 
-// Files writes outputs as chalkctl run does: to the path Paths names, "-" for Out, else the
-// output's file's default path, else Out. A file is not replaced without Overwrite.
+// Files is the Sink of chalkctl run. An output goes to its path in Paths, where "-" means Out.
+// Without one it goes to the default path of the output's file, or else to Out. An existing file is
+// replaced only with Overwrite.
 type Files struct {
 	Paths     map[string]string
 	Overwrite bool
 	Out       io.Writer
-	// Written, when set, receives the absolute path of each output written to a file, by name.
+	// Written, when set, receives the absolute path of each output written to a file, by output
+	// name.
 	Written map[string]string
 }
 
-// Write writes the output's text to its file, or to Out; a failed step's text goes to Out alone.
+// Write writes the output's text to its file or to Out. The text of a failed step only goes to Out.
 func (f Files) Write(o orchestration.Output, text string, failed bool) (string, error) {
 	path := f.path(o)
 	if path == "-" {
@@ -50,8 +53,7 @@ func (f Files) Write(o orchestration.Output, text string, failed bool) (string, 
 		return "", err
 	}
 	mode := fs.FileMode(m)
-	// Without Overwrite the file is created anew, which fails for one that exists, also one
-	// another run created meanwhile.
+	// WriteNew fails if the file exists, even if another run created it a moment ago.
 	write := atomicfile.WriteNew
 	if f.Overwrite {
 		write = atomicfile.WriteFile
@@ -73,8 +75,8 @@ func (f Files) Write(o orchestration.Output, text string, failed bool) (string, 
 	return fmt.Sprintf("%s (mode %04o)", path, mode), nil
 }
 
-// path is where the output o goes: the path Paths names, else its file's default path, else "-",
-// Out.
+// path returns where the output o goes: its path in Paths, or else its file's default path, or else
+// "-" for Out.
 func (f Files) path(o orchestration.Output) string {
 	if p := f.Paths[o.Name]; p != "" {
 		return p
@@ -85,15 +87,15 @@ func (f Files) path(o orchestration.Output) string {
 	return "-"
 }
 
-// printed reports whether o is a text output that Files writes to Out, where the answers'
-// messages show already.
+// printed reports whether o is a text output that Files writes to Out. The messages of the hooks
+// are then visible there and need not be in the trail.
 func (x *run) printed(o orchestration.Output) bool {
 	f, ok := x.Sink.(Files)
 	return ok && o.Type == orchestration.OutputText && f.path(o) == "-"
 }
 
-// output renders the step's value as the output o and hands it to the sink. A credential's value
-// never reaches the trail.
+// output renders the step's value for the output o and passes it to the sink. The trail only
+// records where it went, so a credential never reaches it.
 func (x *run) output(o orchestration.Output, v stepValue) error {
 	var text string
 	switch o.Type {
@@ -126,7 +128,7 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 	return nil
 }
 
-// textOf is the step's value as a text output: its text, ending in a newline.
+// textOf returns the step's text for a text output, ending in a newline unless it is empty.
 func textOf(v stepValue) string {
 	text := v.text()
 	if text != "" && !strings.HasSuffix(text, "\n") {
@@ -135,10 +137,9 @@ func textOf(v stepValue) string {
 	return text
 }
 
-// table is the rows of v as aligned columns under their names in upper case: v is a list of
-// objects, or an object of one such list, as a hook's facts give one. The columns are the rows'
-// keys in the order of order, which a hook's facts' schema gives, and the keys it lacks after
-// them, sorted.
+// table formats v as aligned columns with upper-case headings. v is a list of objects, or an object
+// whose only value is such a list, as in a hook's facts. The columns are the keys of the rows.
+// Those in order come first, in that order. The others follow, sorted.
 func table(v any, order []string) (string, error) {
 	if m, ok := v.(map[string]any); ok && len(m) == 1 {
 		for _, inner := range m {
@@ -187,7 +188,7 @@ func table(v any, order []string) (string, error) {
 	return b.String(), nil
 }
 
-// cell is a value in a table: a string as it is, nothing for null, any other value as JSON.
+// cell formats a value for a table: a string as it is, null as empty, anything else as JSON.
 func cell(v any) string {
 	switch v := v.(type) {
 	case nil:

@@ -25,18 +25,21 @@ import (
 
 var stringsType = reflect.TypeOf([]string{})
 
-// Node is what shares and leaves read of a node: its name, its static addresses and its role in its
-// cluster.
+// Node is the part of a node that the expressions of shares and leaves can read: its name, its
+// static addresses and its role in its cluster.
 type Node struct {
 	Name      string
 	Addresses []string
 	Role      sdkflavor.Role
 }
 
-// Cut is what a node receives of its cluster's materials: for each share whose to selects it, the
-// materials of key with their keys and accepted values, those of trust as certificates or public
-// keys alone, and a leaf issued at now for each of leaves. A material shared both ways is
-// delivered with its key. Materials come out in name order. Nil declarations cut nothing.
+// Cut returns the materials that a node receives from its cluster, sorted by name. Each share whose
+// to expression selects the node adds:
+//   - key: materials with their keys and accepted values
+//   - trust: materials as certificates or public keys only
+//   - leaves: a new leaf for each, issued at now
+//
+// A material shared both ways is delivered with its key. Nil declarations return nil.
 func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.Time) (*nodev1.Materials, error) {
 	if d == nil {
 		return nil, nil
@@ -77,8 +80,8 @@ func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.T
 	for name := range keyed {
 		delete(trusted, name)
 	}
-	// A material is cut as its holders receive it: during a rotation's accept phase, its next
-	// value is accepted besides the current one.
+	// Effective gives the material as nodes receive it: during a rotation's accept phase, the next
+	// value is accepted alongside the current one.
 	for _, set := range []struct {
 		names map[string]bool
 		key   bool
@@ -109,8 +112,8 @@ func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.T
 	return out, nil
 }
 
-// deliver is a material as a node receives it: with its key, or as trust its certificate or
-// public key alone.
+// deliver converts a material to the form a node receives. With key set it includes the private
+// key, otherwise only the certificate or public key.
 func deliver(name string, m clustersecrets.Material, key bool) (*nodev1.Material, error) {
 	out := &nodev1.Material{Name: name, Type: string(m.Type)}
 	fail := func(err error) (*nodev1.Material, error) {
@@ -166,7 +169,7 @@ func deliver(name string, m clustersecrets.Material, key bool) (*nodev1.Material
 	return out, nil
 }
 
-// publicKey is the PEM public key of a PEM PKCS#8 private key.
+// publicKey returns the PEM public key of a PEM PKCS#8 private key.
 func publicKey(private string) (string, error) {
 	block, _ := pem.Decode([]byte(private))
 	if block == nil {
@@ -187,7 +190,7 @@ func publicKey(private string) (string, error) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), nil
 }
 
-// issue issues the leaf for the node at now from the x509-ca its spec names.
+// issue issues the node's leaf at now, from the x509-ca that its spec refers to.
 func issue(e *cel.Env, name string, spec materials.LeafSpec, sec clustersecrets.Secrets, n Node, now time.Time) (*nodev1.Material, error) {
 	at := "leaves." + name
 	lifetime, err := materials.ParseLifetime(spec.Lifetime)

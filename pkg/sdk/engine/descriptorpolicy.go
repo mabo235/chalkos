@@ -13,29 +13,38 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// descriptorPolicy is the Policy of a flavor whose images carry an orchestration descriptor: its
+// descriptorPolicy is the Policy of a flavor whose images carry an orchestration descriptor. Its
 // roles, waves and phases come from the descriptor, and its steps call HookService.Run.
 type descriptorPolicy struct {
 	e      *Engine
 	flavor string
 	c      *orchestration.Compiled
 	d      *orchestration.Descriptor
-	// flags are the descriptor's flags with the run's --set values, typed.
+	// digests are the digests of the bundles that are this policy, one for each architecture. It
+	// is empty if the run only follows c.
+	digests []string
+	// flags are the values of the descriptor's flags with their types. The run's --set values
+	// override the defaults.
 	flags map[string]any
 
 	mu sync.Mutex
-	// nodes are the nodes' variables, made from what the run read of them, until it reads them
-	// again, roles their roles and cluster the cluster's variables, made of both; gen counts the
-	// reads that dropped them, so variables made from an older read are not kept. They are shared:
-	// no caller changes them.
+	// nodes caches the nodes' variables, roles their roles, and cluster the cluster's variables,
+	// which are made of both. They are kept until the run reads the nodes again. gen counts these
+	// reads, so that variables from an older read are not stored. The maps are shared, so callers
+	// must not change them.
 	nodes   map[string]map[string]any
 	roles   map[string]map[string]any
 	cluster map[string]any
 	gen     uint64
-	// attempts count each step's calls in this run; said is the answer each step and node said
-	// last, so a retried gate says each answer once.
+	// attempts counts each step's calls in this run. said holds the last answer that was reported
+	// for each step and node, so a retried gate reports an answer only once.
 	attempts map[string]uint32
 	said     map[string]string
+}
+
+// follows reports whether b is a bundle that the run follows with this policy.
+func (p *descriptorPolicy) follows(b *orchestration.Bundle) bool {
+	return b.Digest == p.c.Bundle.Digest || slices.Contains(p.digests, b.Digest)
 }
 
 var _ Policy = (*descriptorPolicy)(nil)
@@ -55,7 +64,7 @@ func newDescriptorPolicy(e *Engine, fl string, c *orchestration.Compiled) *descr
 	return p
 }
 
-// parseFlag reads a --set value as a flag of the type.
+// parseFlag parses a --set value as a flag of the given type.
 func parseFlag(typ, value string) (any, error) {
 	switch typ {
 	case "bool":
@@ -68,11 +77,11 @@ func parseFlag(typ, value string) (any, error) {
 
 func (p *descriptorPolicy) Flavor() string { return p.flavor }
 
-// Constraints are none: a descriptor's constraints are checked in preflight.
+// Constraints returns none. A descriptor's constraints are checked in preflight.
 func (p *descriptorPolicy) Constraints() []Constraint { return nil }
 
-// NoCoordinator is the descriptor's message for a held member without a coordinator, nil
-// without one: a descriptor's steps say where they run, so a member needs no coordinator.
+// NoCoordinator returns the descriptor's message for a held member without a coordinator, or nil if
+// it has none. The descriptor's steps say where they run, so a member does not need a coordinator.
 func (p *descriptorPolicy) NoCoordinator(node string) error {
 	if p.d.Messages.NoCoordinator == "" {
 		return nil
@@ -80,7 +89,7 @@ func (p *descriptorPolicy) NoCoordinator(node string) error {
 	return fmt.Errorf(p.d.Messages.NoCoordinator, node)
 }
 
-// forget drops the nodes' variables, after the run read the nodes again.
+// forget drops the cached variables after the run has read the nodes again.
 func (p *descriptorPolicy) forget() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -88,8 +97,8 @@ func (p *descriptorPolicy) forget() {
 	p.gen++
 }
 
-// coordinatorRole and memberRole are the names of the roles the engine treats as coordinator and
-// member.
+// coordinatorRole returns the name of the role that the engine treats as coordinator. memberRole
+// does the same for member.
 func (p *descriptorPolicy) coordinatorRole() string {
 	if p.d.Coordinator != "" {
 		return p.d.Coordinator
@@ -104,8 +113,8 @@ func (p *descriptorPolicy) memberRole() string {
 	return "member"
 }
 
-// roleMap is the node's roles as a descriptor's role variable: every role's name, true for those
-// it has.
+// roleMap returns the node's roles as a descriptor's role variable. It contains every role's name,
+// with true for those the node has.
 func (p *descriptorPolicy) roleMap(name string) (map[string]any, error) {
 	p.mu.Lock()
 	r, ok := p.roles[name]
@@ -120,7 +129,7 @@ func (p *descriptorPolicy) roleMap(name string) (map[string]any, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	// A read of the nodes since the one r was made from replaced it.
+	// Do not store r if the nodes were read again while it was computed.
 	if p.gen == gen {
 		if p.roles == nil {
 			p.roles = map[string]map[string]any{}
@@ -142,8 +151,8 @@ func (p *descriptorPolicy) rolesOver(vars map[string]any, name string) (map[stri
 	return out, nil
 }
 
-// role is the node's role in the flavor's cluster, as the descriptor's roles name it over what
-// the run read of the node.
+// role returns the node's role in the flavor's cluster, from the descriptor's roles and what the
+// run read of the node.
 func (p *descriptorPolicy) role(name string) (flavor.Role, error) {
 	m, err := p.roleMap(name)
 	if err != nil {
@@ -164,9 +173,9 @@ func (p *descriptorPolicy) asRole(m map[string]any) flavor.Role {
 	return r
 }
 
-// declaredCoordinator reports whether the cluster's documents make the node a coordinator: its
-// roles over its desired documents, without facts, where an expression that cannot be evaluated
-// counts as false.
+// declaredCoordinator reports whether the cluster's documents make the node a coordinator. It
+// evaluates the role with the node's desired documents and without facts. An expression that cannot
+// be evaluated counts as false.
 func (p *descriptorPolicy) declaredCoordinator(name string) bool {
 	expr, ok := p.d.Roles[p.coordinatorRole()]
 	if !ok {
@@ -183,7 +192,7 @@ func (p *descriptorPolicy) declaredCoordinator(name string) bool {
 	return err == nil && v
 }
 
-// Phase is the descriptor's phase: each step a Hook whose Run calls the step's hook.
+// Phase returns the descriptor's phase. Each step becomes a Hook whose Run calls the step's hook.
 func (p *descriptorPolicy) Phase(ph Phase) PhaseSpec {
 	spec, ok := p.d.Phases[string(ph)]
 	if !ok {
@@ -206,7 +215,7 @@ func (p *descriptorPolicy) Phase(ph Phase) PhaseSpec {
 	return out
 }
 
-// hook is the step s of the phase as a Hook: a gate, or an action.
+// hook returns the step s of the phase as a Hook. gate tells whether it is a gate or an action.
 func (p *descriptorPolicy) hook(ph Phase, s orchestration.Step, gate bool) Hook {
 	h := Hook{Name: s.Hook, Completion: s.Completion, Run: func(ctx context.Context, x Exec, target string) error {
 		return p.runStep(ctx, x, ph, gate, s, target)
@@ -227,15 +236,16 @@ func (p *descriptorPolicy) hook(ph Phase, s orchestration.Step, gate bool) Hook 
 	return h
 }
 
-// waves are the waves of the run's nodes of the flavor, names, from the descriptor's order: each
-// entry takes the nodes no earlier one took whose select holds, unless its when holds for none of
-// them, in batches of its maxParallel, or of the run's MaxUnavailable when 0; the nodes no entry
-// takes form the last waves. first are the nodes an entry of maxParallel 1 took.
+// waves splits names, the run's nodes of the flavor, into waves by the descriptor's order. Each
+// entry takes the nodes that match its select and were not taken by an earlier entry. An entry with
+// a when is skipped if when holds for none of them. The nodes are split into batches of the entry's
+// maxParallel, or of the run's MaxUnavailable if that is 0. The nodes that no entry took form the
+// last waves. first marks the nodes taken by an entry with maxParallel 1.
 func (p *descriptorPolicy) waves(names []string) (waves [][]string, first map[string]bool, err error) {
 	return p.wavesOf(p.d.Order, names)
 }
 
-// wavesOf are the waves of names from order, as waves makes them from the descriptor's.
+// wavesOf does what waves does, for the given order.
 func (p *descriptorPolicy) wavesOf(order []orchestration.Wave, names []string) (waves [][]string, first map[string]bool, err error) {
 	first = map[string]bool{}
 	taken := map[string]bool{}

@@ -14,7 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// registries are the Registry and Mirror documents of text, with the passwords of its Secrets.
+// registries returns the Registry and Mirror documents in text, with the passwords from its
+// Secrets.
 func registries(t *testing.T, text string) config.Registries {
 	t.Helper()
 	docs, err := config.Parse(strings.NewReader(text))
@@ -28,8 +29,8 @@ func registries(t *testing.T, text string) config.Registries {
 	return regs
 }
 
-// sourcesEqual compares sources field by field: Certificate by whether it is set, as funcs never
-// compare equal, and RootCAs by their certificates.
+// sourcesEqual compares sources field by field. It only compares whether Certificate is set,
+// because funcs are never equal, and compares RootCAs by their certificates.
 func sourcesEqual(a, b []ociimage.Source) bool {
 	return len(a) == len(b) && func() bool {
 		for i := range a {
@@ -47,11 +48,10 @@ func sourcesEqual(a, b []ociimage.Source) bool {
 	}()
 }
 
-// TestRegistrySources sends a read or a pull through each endpoint of the Mirror of the
-// reference's registry, in order, then to the registry, each with the credentials and insecure
-// flag of the Registry of its own host, found by any name of it; a registry without a Mirror is
-// read alone, anonymously and over HTTPS without a Registry. A reference by tag has the same
-// sources.
+// TestRegistrySources checks the order of sources: each endpoint of the Mirror for the reference's
+// registry, then the registry. Each has the credentials and insecure flag from the Registry of its
+// own host, under any name of that host. Without a Mirror, only the registry is used. Without a
+// Registry, it is read anonymously and over HTTPS. A reference by tag gives the same sources.
 func TestRegistrySources(t *testing.T) {
 	regs := registries(t, `apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
@@ -95,9 +95,9 @@ spec: {host: "10.0.0.5:5000", insecure: true}
 	}
 }
 
-// TestRegistrySourcesTLS verifies a host with ca: cluster by the reader's cluster CAs, and one with
-// a PEM ca by those certificates, and presents the reader's certificate to a host with
-// clientCertificate: cluster alone.
+// TestRegistrySourcesTLS checks that a host with ca: cluster is verified with the reader's cluster
+// CAs, and one with a PEM ca with those certificates. The reader's certificate is only presented to
+// a host with clientCertificate: cluster.
 func TestRegistrySourcesTLS(t *testing.T) {
 	cluster, other := ocitest.CA(t), ocitest.CA(t)
 	clusterPool, err := pki.BundlePool(cluster.Certificate)
@@ -135,7 +135,7 @@ spec:
 	if err != nil || !sourcesEqual(got, want) {
 		t.Errorf("sources = %+v, %v; want %+v", got, err, want)
 	}
-	// A reader without cluster CAs verifies a host with ca: cluster by none.
+	// If the reader has no cluster CAs, a host with ca: cluster cannot be verified.
 	got, err = ociimage.RegistrySources("ghcr.io/example/node-metal:v3", regs, ociimage.Reader{})
 	if err != nil || got[0].RootCAs == nil || got[0].Certificate != nil {
 		t.Errorf("without a reader's CAs: %+v, %v", got, err)
@@ -149,8 +149,9 @@ func (keychain) Resolve(r authn.Resource) (authn.Authenticator, error) {
 	return &authn.Basic{Username: r.RegistryStr()}, nil
 }
 
-// TestRegistrySourcesKeychain authenticates with the reader's keychain to a host without a
-// Registry and to one whose password the reader does not hold, and anonymously without a keychain.
+// TestRegistrySourcesKeychain checks that the reader's keychain is used for a host without a
+// Registry and for one whose password the reader does not have. Without a keychain, both are read
+// anonymously.
 func TestRegistrySourcesKeychain(t *testing.T) {
 	docs, err := config.Parse(strings.NewReader(`apiVersion: oci.chalkos.dev/v1alpha1
 kind: Mirror

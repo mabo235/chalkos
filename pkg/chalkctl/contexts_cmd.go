@@ -21,15 +21,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// contextGroup is chalkctl context, whose commands list, switch and edit the contexts.
+// contextGroup returns chalkctl context, whose commands list, switch and edit the contexts.
 func (a *app) contextGroup() *cobra.Command {
 	g := cli.Group(&cobra.Command{Use: "context", Short: "Select the cluster files, cluster and credentials commands use", Long: contextLong, Example: contextExample})
 	g.AddCommand(a.contextListCommand(), a.contextUseCommand(), a.contextCurrentCommand(), a.contextShowCommand(), a.contextSetCommand(), a.contextDeleteCommand())
 	return g
 }
 
-// contextCommand makes cmd, a command of the context group, run run with the environment and
-// streams of the command that runs, and the contexts loaded.
+// contextCommand sets up cmd, a command of the context group, to call run with the command's own
+// environment and the loaded contexts.
 func (a *app) contextCommand(cmd *cobra.Command, run func(a *app, cfg *contexts.Config, named string, args []string) error) *cobra.Command {
 	cmd.Annotations = flavor.Meta{Credentials: flavor.NoCredentials}.Annotations()
 	cmd.Annotations[ownContextAnnotation] = "true"
@@ -54,29 +54,31 @@ func (a *app) contextNames(*cobra.Command, []string, string) ([]cobra.Completion
 	return cfg.Names(), cobra.ShellCompDirectiveNoFileComp
 }
 
-// contextView is a context as context list and show print it; its JSON is their -o json.
+// contextView is a context as context list and show print it. Its JSON form is their -o json
+// output.
 type contextView struct {
 	Name string `json:"name"`
 	// InEffect marks the context in effect.
 	InEffect bool `json:"inEffect"`
 	contexts.Context
-	// Cluster is the context's cluster, else its client file's.
+	// Cluster is the context's cluster, or else its client file's.
 	Cluster string `json:"cluster,omitempty"`
 	// ClientPath is the client file's absolute path.
 	ClientPath string `json:"clientPath,omitempty"`
-	// User, Role and Expires describe the client file's certificate; ClientCA names its
-	// cluster CAs.
+	// User, Role and Expires describe the client file's certificate. ClientCA describes its cluster
+	// CAs.
 	User     string    `json:"user,omitempty"`
 	Role     pki.Role  `json:"role,omitempty"`
 	Expires  time.Time `json:"expires,omitzero"`
 	ClientCA []string  `json:"clientCA,omitempty"`
-	// Problem says why the client file can't be used: missing, expired, or why it does not read.
+	// Problem says why the client file cannot be used: it is missing, expired or unreadable.
 	Problem string `json:"problem,omitempty"`
-	// SecretsFrom names the Cluster whose secrets file the context uses, when it names none.
+	// SecretsFrom is the Cluster whose secrets file is used, when the context has no secrets of its
+	// own.
 	SecretsFrom string `json:"secretsFrom,omitempty"`
 }
 
-// view describes the context of the name; the client file is read, never printed.
+// view describes the context with the name. It reads the client file but never prints its content.
 func view(cfg *contexts.Config, name string, s selection, now time.Time) contextView {
 	x := cfg.Contexts[name]
 	v := contextView{Name: name, InEffect: name == s.name, Context: *x, Cluster: x.Cluster}
@@ -111,7 +113,7 @@ func view(cfg *contexts.Config, name string, s selection, now time.Time) context
 	return v
 }
 
-// credentialsText is the CLIENT column of context list.
+// credentialsText returns the CLIENT column of context list.
 func (v contextView) credentialsText() string {
 	switch {
 	case v.Problem == "expired":
@@ -126,7 +128,8 @@ func (v contextView) credentialsText() string {
 	return ""
 }
 
-// describe says what the context selects, as "cluster lab of /home/alice/homelab/chalkos.yaml".
+// describe says what the context selects, such as "cluster lab of
+// /home/alice/homelab/chalkos.yaml".
 func describe(cluster, file string) string {
 	switch {
 	case cluster != "" && file != "":
@@ -139,8 +142,8 @@ func describe(cluster, file string) string {
 	return "no cluster files"
 }
 
-// noteSelection says on standard error what chose the context in effect when it is not the
-// current one, or that ./chalkos.yaml overrides the current one.
+// noteSelection prints a note on standard error when $CHALKOSCONTEXT selects the context, or when
+// ./chalkos.yaml overrides the current one.
 func (a *app) noteSelection(s selection) {
 	switch {
 	case s.by == byEnv:
@@ -326,7 +329,7 @@ func (a *app) contextShowCommand() *cobra.Command {
 	return cmd
 }
 
-// printClientCA prints the cluster CAs of the client file of the context of the name.
+// printClientCA prints the cluster CAs in the client file of the context with the name.
 func (a *app) printClientCA(cfg *contexts.Config, name string) error {
 	x := cfg.Contexts[name]
 	if x.Client == "" {
@@ -343,8 +346,8 @@ func (a *app) printClientCA(cfg *contexts.Config, name string) error {
 	return nil
 }
 
-// clusterSecretsOf is the secrets file the Cluster of the context names, and the Cluster; empty
-// when its cluster files do not read or name none.
+// clusterSecretsOf returns the secrets file in the context's Cluster document, and the Cluster's
+// name. Both are empty when the cluster files cannot be read or the Cluster has no secrets file.
 func (a *app) clusterSecretsOf(v contextView) (string, string) {
 	if v.File == "" {
 		return "", ""
@@ -364,7 +367,7 @@ func (a *app) clusterSecretsOf(v contextView) (string, string) {
 	return path, c.Name()
 }
 
-// showContext prints a context for people.
+// showContext prints a context as text.
 func (a *app) showContext(v contextView) {
 	name := v.Name
 	if v.InEffect {
@@ -430,9 +433,9 @@ func (a *app) contextSetCommand() *cobra.Command {
 	return cmd
 }
 
-// contextSet creates the context of the name or changes the fields of the flags given, after
-// checking what it can: the client file reads and is of the context's cluster, and the cluster
-// files, when they read, declare the cluster.
+// contextSet creates the context with the name, or changes only the fields whose flags were given.
+// It first checks that the client file is readable and belongs to the context's cluster. If the
+// cluster files can be read, it also checks that they declare the cluster.
 func (a *app) contextSet(cfg *contexts.Config, name string, f contextSetFlags, given func(string) bool) error {
 	if err := contexts.ValidName(name); err != nil {
 		return cli.Usagef("%v", err)

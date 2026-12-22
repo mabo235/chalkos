@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -16,13 +17,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// descriptorCache keeps the descriptors chalkctl read, by digest, so help and completion know a
-// fleet's flavor commands without reading its images again: offline, or with a registry down.
-// Each descriptor's directory holds its orchestration.json and hooks.json; images/ maps an image
-// to the digest of its descriptor. A cache without a directory keeps nothing.
+// descriptorCache keeps the descriptors chalkctl has read, by digest. Help and completion can then
+// list a fleet's flavor commands without reading its images again, even offline or when a registry
+// is down.
+//
+// Each descriptor has a directory with its orchestration.json and hooks.json. images/ maps an image
+// to the digest of its descriptor. If dir is empty, nothing is cached.
 type descriptorCache struct{ dir string }
 
-// descriptorCache is the cache under $XDG_CACHE_HOME, else ~/.cache: chalkos/descriptors.
+// descriptorCache returns the cache in chalkos/descriptors under $XDG_CACHE_HOME or ~/.cache.
 func (a *app) descriptorCache() descriptorCache {
 	if a.cacheHome == "" {
 		return descriptorCache{}
@@ -30,12 +33,12 @@ func (a *app) descriptorCache() descriptorCache {
 	return descriptorCache{dir: filepath.Join(a.cacheHome, "chalkos", "descriptors")}
 }
 
-// digestDir is the directory of a descriptor's digest, as sha256-<hex>.
+// digestDir returns the directory for a descriptor's digest, named sha256-<hex>.
 func (c descriptorCache) digestDir(digest string) string {
 	return filepath.Join(c.dir, strings.ReplaceAll(digest, ":", "-"))
 }
 
-// put keeps a descriptor's files under its digest, once.
+// put stores a descriptor's files under its digest, unless they are already there.
 func (c descriptorCache) put(digest string, orch, hooks []byte) error {
 	if c.dir == "" || digest == "" {
 		return nil
@@ -55,8 +58,8 @@ func (c descriptorCache) put(digest string, orch, hooks []byte) error {
 	return nil
 }
 
-// get is the descriptor of the digest, false when the cache lacks it or its files do not hash to
-// the digest.
+// get returns the descriptor with the digest. It returns false if the descriptor is not cached or
+// its files do not match the digest.
 func (c descriptorCache) get(digest string) (*orchestration.Bundle, bool) {
 	if c.dir == "" || digest == "" {
 		return nil, false
@@ -74,7 +77,7 @@ func (c descriptorCache) get(digest string) (*orchestration.Bundle, bool) {
 	return b, err == nil && b != nil
 }
 
-// putImage records the digest of the descriptor of the image key names.
+// putImage records the digest of an image's descriptor. key comes from imageKey.
 func (c descriptorCache) putImage(key, digest string) error {
 	if c.dir == "" || digest == "" {
 		return nil
@@ -88,7 +91,7 @@ func (c descriptorCache) putImage(key, digest string) error {
 	return atomicfile.WriteFile(filepath.Join(c.dir, "images", key), []byte(digest+"\n"), 0o644)
 }
 
-// image is the digest of the descriptor of the image key names, as putImage recorded it.
+// image returns the descriptor digest that putImage recorded for key.
 func (c descriptorCache) image(key string) (string, bool) {
 	if c.dir == "" {
 		return "", false
@@ -101,37 +104,46 @@ func (c descriptorCache) image(key string) (string, bool) {
 	return digest, digest != ""
 }
 
-// remember keeps the descriptor of the contract of the image src names, or that it has none.
-func (c descriptorCache) remember(src fleet.ImageSource, ct sdk.Contract) {
+// remember caches the descriptor in the contract of the image src, or records that the image has
+// none.
+func (c descriptorCache) remember(src fleet.ImageSource, architecture string, ct sdk.Contract) {
 	if ct.DescriptorDigest == "" {
-		_ = c.putImage(imageKey(src), noDescriptor)
+		_ = c.putImage(imageKey(src, architecture), noDescriptor)
 		return
 	}
-	// The cache only saves reading images again; a cache that cannot be written is no error.
+	// Errors are ignored, because the cache only saves reading images again.
 	if c.put(ct.DescriptorDigest, ct.Orchestration, ct.Hooks) == nil {
-		_ = c.putImage(imageKey(src), ct.DescriptorDigest)
+		_ = c.putImage(imageKey(src, architecture), ct.DescriptorDigest)
 	}
 }
 
-// imageKey is the name of the image src names in the cache's images/: sha256-<hex> of the digest
-// an OCI reference pins, else ref- or dir- and the SHA-256 of the reference or the directory.
-func imageKey(src fleet.ImageSource) string {
+// imageKey returns the file name for the image src in the cache's images/. An OCI reference with a
+// pinned digest gives sha256-<hex>. Other references and directories give ref- or dir- followed by
+// their SHA-256.
+//
+// The images of an index have different descriptors, so the key of an OCI reference ends with the
+// architecture unless it is the default.
+func imageKey(src fleet.ImageSource, architecture string) string {
 	if src.OCI != "" {
+		key := "ref-" + hexSum(src.OCI)
 		if _, digest, ok := strings.Cut(src.OCI, "@sha256:"); ok {
-			return "sha256-" + digest
+			key = "sha256-" + digest
 		}
-		return "ref-" + hexSum(src.OCI)
+		if architecture != arch.Default {
+			key += "-" + architecture
+		}
+		return key
 	}
 	return "dir-" + hexSum(src.Directory)
 }
 
-// hexSum is the SHA-256 of s in hex.
+// hexSum returns the SHA-256 of s in hex.
 func hexSum(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
 
-// readOptional reads a file, nil when it does not exist.
+// readOptional reads a file and returns nil if it does not exist.
 func readOptional(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

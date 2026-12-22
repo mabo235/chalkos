@@ -16,21 +16,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// The facts chalkos-storage reports to the storage rules about the machine's disks and keyslots;
-// the documents and the recorded section say what the config changes.
+// The facts about the machine's disks and keyslots that chalkos-storage reports to the storage
+// rules. The rules see what the config changes from the documents and the recorded section.
 const (
 	FactDisks    = "disks"
 	FactFallback = "fallback"
 )
 
 // factsInput is what a command fact reads on standard input: the config by apiVersion, kind and
-// name, and the inputs the fact declares.
+// name, and the inputs that the fact declares.
 type factsInput struct {
 	Config         map[string]map[string]map[string]json.RawMessage `json:"config"`
 	FallbackSecret string                                           `json:"fallbackSecret"`
 }
 
-// Facts reports the fact which, disks or fallback, as JSON, for the input of a command fact.
+// Facts returns a fact as JSON for the input of a command fact. which is disks or fallback.
 func (s *Storage) Facts(ctx context.Context, which string, input []byte) ([]byte, error) {
 	var in factsInput
 	if err := json.Unmarshal(input, &in); err != nil {
@@ -55,8 +55,8 @@ func (s *Storage) Facts(ctx context.Context, which string, input []byte) ([]byte
 	return json.Marshal(v)
 }
 
-// volumeDisks returns the disk reference of each Volume document with a disk of its own, by the
-// volume's name, which names its disk too.
+// volumeDisks returns the disk reference of each Volume document that has its own disk. The keys
+// are the volume names, which are also the names of the disks.
 func volumeDisks(config map[string]map[string]map[string]json.RawMessage) (map[string]storage.Ref, error) {
 	refs := map[string]storage.Ref{}
 	for name, raw := range config[constants.APIVersion("storage")]["Volume"] {
@@ -80,30 +80,31 @@ func volumeDisks(config map[string]map[string]map[string]json.RawMessage) (map[s
 	return refs, nil
 }
 
-// DiskFact is what the node finds of the disk a volume has to itself.
+// DiskFact is what the node finds out about the disk of a volume that has its own disk.
 type DiskFact struct {
-	// Ref is the delivered reference, as messages name it.
+	// Ref is the delivered reference in the form used in messages.
 	Ref string `json:"ref"`
-	// Pinned tells whether the node pinned a disk of the name; Identity is that disk's.
+	// Pinned is true if the node has pinned a disk with this name. Identity is the identity of that
+	// disk.
 	Pinned   bool   `json:"pinned"`
 	Identity string `json:"identity"`
-	// Changed tells whether the reference differs from the one the disk was pinned by. Only a
-	// changed reference is resolved: Found is the identity of the disk it finds and Same whether
-	// that is the pinned disk; Error says why it finds none, and ErrorKind is noDisk when no disk
-	// matches, listDisks when the node cannot list its disks, and other otherwise.
+	// Changed is true if the reference differs from the one by which the disk was pinned. Only a
+	// changed reference is resolved. Found is then the identity of the disk it finds, and Same is
+	// true if that is the pinned disk. If it finds none, Error says why. ErrorKind is noDisk if no
+	// disk matches, listDisks if the node cannot list its disks, and other for any other error.
 	Changed   bool   `json:"changed"`
 	Found     string `json:"found"`
 	Same      bool   `json:"same"`
 	Error     string `json:"error"`
 	ErrorKind string `json:"errorKind"`
-	// Present tells whether the pinned disk is plugged in; PresentError says why that cannot be
-	// told, as when two disks have its identity.
+	// Present is true if the pinned disk is plugged in. PresentError says why this is unknown, for
+	// example because two disks have its identity.
 	Present      bool   `json:"present"`
 	PresentError string `json:"presentError"`
 }
 
-// DiskFacts resolves the volumes' disk references against the host and the disks the node
-// pinned, by the volumes' names.
+// DiskFacts resolves the disk references of the volumes and compares them with the disks the node
+// has pinned. The keys are volume names.
 func (s *Storage) DiskFacts(refs map[string]storage.Ref) (map[string]DiskFact, error) {
 	pins, err := storage.ReadPins(s.PinsFile())
 	if err != nil {
@@ -139,18 +140,20 @@ func (s *Storage) DiskFacts(refs map[string]storage.Ref) (map[string]DiskFact, e
 	return out, nil
 }
 
-// FallbackFact says whether the fallback secret delivered with the config opens the node's
-// fallback keyslot.
+// FallbackFact says whether the fallback secret delivered with the config opens the node's fallback
+// keyslot.
 type FallbackFact struct {
 	Sent bool `json:"sent"`
-	// Matches is null when nothing was sent or the node has no fallback keyslot to check against.
+	// Matches is null if no secret was sent or the node has no fallback keyslot to check it
+	// against.
 	Matches *bool `json:"matches"`
 }
 
-// FallbackFacts checks the fallback secret against the password keyslot of STATE, else VAR, else
-// another encrypted volume storage.json records, so a mistyped password cannot leave a volume
-// whose fallback differs from the others'. A node without such a keyslot, or with no fallback,
-// has nothing to check against. It only reads the devices.
+// FallbackFacts checks the fallback secret against an existing password keyslot. This prevents a
+// mistyped password from giving a new volume a different fallback than the others. It uses the
+// first volume with such a keyslot: STATE, then VAR, then the other encrypted volumes in
+// storage.json. If there is none, or the node has no fallback, nothing is checked. It only reads
+// the devices.
 func (s *Storage) FallbackFacts(ctx context.Context, secret string) (FallbackFact, error) {
 	if secret == "" {
 		return FallbackFact{}, nil
@@ -170,8 +173,8 @@ func (s *Storage) FallbackFacts(ctx context.Context, secret string) (FallbackFac
 	if err != nil {
 		return FallbackFact{}, err
 	}
-	// A volume pins has no partition for is left out: the check needs one keyslot alone, which
-	// STATE or VAR almost always has.
+	// Volumes without a partition in pins are left out. The check needs only one keyslot, and STATE
+	// or VAR almost always has one.
 	volumes, err := EncryptedVolumes(kept, pins, slices.Collect(maps.Keys(kept.Volumes)), s.bootPartition, true)
 	if err != nil {
 		return FallbackFact{}, err
@@ -195,8 +198,8 @@ func (s *Storage) FallbackFacts(ctx context.Context, secret string) (FallbackFac
 		matches := false
 		f.Matches = &matches
 		for _, slot := range slots {
-			// The secret goes on standard input: arguments are visible to every process, and
-			// cryptsetup takes a key file from stdin as it is, without trimming a newline.
+			// The secret is passed on standard input, because every process can see arguments.
+			// cryptsetup reads a key file from stdin unchanged and does not trim a newline.
 			_, err := s.Run.Exec(ctx, tool.Cmd{Name: "cryptsetup", Args: []string{"open", "--test-passphrase", "--key-slot=" + slot, "--key-file=-", dev}, Stdin: []byte(secret)})
 			var te *tool.Error
 			switch {
@@ -204,7 +207,7 @@ func (s *Storage) FallbackFacts(ctx context.Context, secret string) (FallbackFac
 				matches = true
 				return f, nil
 			case errors.As(err, &te) && te.Code == 2:
-				// cryptsetup's status for a passphrase no keyslot accepts.
+				// cryptsetup exits with 2 if no keyslot accepts the passphrase.
 				continue
 			default:
 				return FallbackFact{}, fmt.Errorf("check the fallback secret against %s: %w", dev, err)
@@ -215,9 +218,9 @@ func (s *Storage) FallbackFacts(ctx context.Context, secret string) (FallbackFac
 	return f, nil
 }
 
-// passwordSlots returns the keyslots of a LUKS2 header that no token refers to, in numeric
-// order. systemd-cryptenroll counts them as password slots: the fallback keyslot is one, the
-// TPM2 keyslot has its token.
+// passwordSlots returns the keyslots of a LUKS2 header that no token refers to, in numeric order.
+// systemd-cryptenroll treats them as password slots. The fallback keyslot is one of them. The TPM2
+// keyslot is not, because it has a token.
 func passwordSlots(dump []byte) ([]string, error) {
 	var header struct {
 		Keyslots map[string]json.RawMessage `json:"keyslots"`

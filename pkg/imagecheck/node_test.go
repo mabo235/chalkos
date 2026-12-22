@@ -19,9 +19,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/facts"
 )
 
-// nodeFacts serve the facts of the image as chalkd serves them: its facts.json, its commands run in
-// the facts sandbox with the image's store. While the checker waits for the fact probe, they note
-// in outsider whether another user of the node reaches the check's socket, input or result.
+// nodeFacts serves the image's facts like chalkd: from its facts.json, with commands in the facts
+// sandbox and the image's store. When the checker requests the fact probe, nodeFacts records in
+// outsider whether another user of the node can access the check's socket, input or result.
 type nodeFacts struct {
 	l        *facts.Loader
 	s        Sandbox
@@ -35,8 +35,8 @@ func (f nodeFacts) Fact(name string, input map[string]any) (any, error) {
 	return f.l.For(input).Fact(name)
 }
 
-// outsider runs TestOutsider as nobody, while the unit runs, against the files of the check that
-// root sees in place, the result root's alone.
+// outsider runs TestOutsider as nobody while the unit runs. Before that, it checks as root that the
+// files of the check exist and that only root can access the result.
 func outsider(s Sandbox) error {
 	for _, name := range []string{"facts.sock", "input", "result"} {
 		if _, err := os.Stat(filepath.Join(s.Dir, name)); err != nil {
@@ -60,8 +60,8 @@ func outsider(s Sandbox) error {
 	return nil
 }
 
-// TestOutsider, run by outsider as another user, connects to the facts socket and reads the input
-// and the result of a running check, and passes when nothing succeeds.
+// TestOutsider is run by outsider as another user. It tries to connect to the facts socket and to
+// read the input and the result of a running check, and passes if all of this fails.
 func TestOutsider(t *testing.T) {
 	dir, public, ok := strings.Cut(os.Getenv("CHALKOS_IMAGECHECK_OUTSIDER"), ":")
 	if !ok {
@@ -80,9 +80,9 @@ func TestOutsider(t *testing.T) {
 	}
 }
 
-// probeConfig is a config of the image of CHALKOS_IMAGECHECK_SYSTEM: a Demo, whose rule reads the
-// fact probe, which the image's own program gives, and whose output's check refuses the message
-// "refuse".
+// probeConfig returns a config for the image of CHALKOS_IMAGECHECK_SYSTEM with a Demo. The rule of
+// the Demo reads the fact probe, which comes from a program of the image. The check of its output
+// refuses the message "refuse".
 func probeConfig(t *testing.T, message string) []string {
 	t.Helper()
 	docs, err := config.Parse(strings.NewReader(`
@@ -111,10 +111,10 @@ spec: {data: {token: s3cret}}
 	return out
 }
 
-// TestSandboxOnANode runs the checker of an image whose store is CHALKOS_IMAGECHECK_STORE, not the
-// node's, through the sandbox on a node with systemd, as the image-checker check does: its
-// chalkd, its validator, its renderer and its fact's program exist in that store alone. The tag
-// vmtest keeps it out of go test elsewhere.
+// TestSandboxOnANode runs the checker of the image with the store CHALKOS_IMAGECHECK_STORE in the
+// sandbox, on a node with systemd. The image's chalkd, validator, renderer and fact program only
+// exist in that store and not in the node's. The image-checker check runs this test. The build tag
+// vmtest excludes it from other runs of go test.
 func TestSandboxOnANode(t *testing.T) {
 	store, system := os.Getenv("CHALKOS_IMAGECHECK_STORE"), os.Getenv("CHALKOS_IMAGECHECK_SYSTEM")
 	if store == "" || system == "" {
@@ -124,7 +124,7 @@ func TestSandboxOnANode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The system's sw/bin/chalkd links to chalkd's package, which the store holds too.
+	// The system's sw/bin/chalkd links to chalkd's package, which is in the store too.
 	checker := filepath.Join(store, strings.TrimPrefix(system, "/nix/store/"), CheckerPath)
 	if target, err := os.Readlink(checker); err == nil {
 		checker = filepath.Join(store, strings.TrimPrefix(target, "/nix/store/"))

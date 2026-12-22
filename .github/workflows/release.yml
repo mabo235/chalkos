@@ -1,35 +1,36 @@
-# Releases chalkos. On every push to main, release-please opens or updates the release pull
-# request, as a draft, from the Conventional Commits since the last release. Once a maintainer has
-# marked that pull request ready for review and merged it, release-please tags the release and
-# creates its GitHub release. The same run then publishes the
-# release from the tagged commit: it pushes each image of the flake output releaseImages to its
-# repository, signs it with cosign and attests its provenance and its SBOM, does the same for a KVM
-# image's KubeVirt containerDisk but for the SBOM, uploads the installer, chalkctl and chalkbuild
-# and the SBOMs of the images and the programs with their checksums, signatures and attestations,
-# and adds the images' digests to the release notes.
+# Releases chalkos.
 #
-# release-please acts with a GitHub App's token, from the secrets RELEASE_APP_ID and
-# RELEASE_APP_PRIVATE_KEY, because a pull request, a label, a tag or a return to draft that the
-# workflow's own token makes starts no workflow, and the release pull request must run ci. The
-# publishing jobs run in this workflow for the same reason rather than on the tag.
+# On every push to main, release-please opens or updates a draft release pull request from the
+# Conventional Commits since the last release. When a maintainer marks it ready and merges it,
+# release-please creates the tag and the GitHub release. The same run then publishes from the tagged
+# commit:
 #
-# Started by hand with dry-run, the default, the workflow builds the images and the assets of the
-# ref it runs on and lists them with their digests, but pushes, signs and uploads nothing; the
-# assets are the run's artifact. Started by hand on main without dry-run, it does what a push does.
+# - each image of the flake output releaseImages, pushed to its repository and signed with cosign,
+#   with provenance and SBOM attestations,
+# - the KubeVirt containerDisk of each KVM image, likewise but without an SBOM,
+# - the installer, chalkctl, chalkbuild and the SBOMs as release assets, with checksums, signatures
+#   and attestations,
+# - the images' digests in the release notes.
 #
-# Once release-please has tagged a release, no later run reports it as created, so a release whose
-# run was cancelled or failed before plan publishes nothing on its own. Started by hand with tag,
-# such as v0.7.0, the workflow skips release-please and builds that tag's commit instead; plan
-# fails unless version.nix at the tag names the same version. With dry-run, the default, it only
-# lists the release. Without dry-run, started on main and for a tag with a GitHub release, it
-# publishes the images and assets of that release as the merge's run would have.
+# release-please uses a GitHub App's token (RELEASE_APP_ID, RELEASE_APP_PRIVATE_KEY). Events made
+# with the workflow's own token start no workflows, so CI would not run on the release pull request.
+# For the same reason, publishing happens in this run and not in one started by the tag.
 #
-# Once release-please has created a release, dispatch sends the repository dispatch
-# upstream-release to chalkos-router, chalkos-k8s and chalkos-controller, whose workflow
-# bump-upstream.yml opens the pull request that moves each to the release. They build chalkos
-# from source through its Go module and its flake, which need the tag alone, so dispatch runs
-# beside the image builds rather than after them. A run started by hand with tag dispatches
-# nothing; start bump-upstream.yml in a dependent by hand instead.
+# Starting it by hand:
+#
+# - With dry-run (the default) it builds the images and assets of its ref, lists them with their
+#   digests and keeps the assets as an artifact, but publishes nothing.
+# - On main without dry-run it does the same as a push.
+# - With tag, such as v0.7.0, it skips release-please and builds that tag's commit. version.nix at
+#   the tag must name the same version. Without dry-run, started on main and for a tag with a GitHub
+#   release, it publishes that release. Use this when a run failed or was cancelled after the tag was
+#   created, since later runs do not pick that release up.
+#
+# After a release, the job dispatch sends the repository dispatch upstream-release to
+# chalkos-router, chalkos-k8s and chalkos-controller. Their workflow bump-upstream.yml then opens a
+# pull request that moves them to the release. They build chalkos from source and only need the tag,
+# so dispatch does not wait for the images. A run started with tag dispatches nothing; start
+# bump-upstream.yml in those repositories by hand instead.
 name: release
 
 on:
@@ -49,10 +50,10 @@ on:
 permissions: {}
 
 jobs:
-  # Only the newest push to main matters for the release pull request, so a newer run cancels
-  # an older one. A merged release pull request whose run is cancelled is released by the next
-  # push to main or by starting this workflow by hand without dry-run. Once release-please has
-  # tagged the release, only a run started by hand with its tag publishes it.
+  # A newer push cancels this job, because only the newest one matters for the release pull request.
+  # If that hits the run of a merged release pull request before the tag exists, the next push to
+  # main makes the release, or a run started by hand without dry-run. After that, start the workflow
+  # by hand with the tag.
   release-please:
     if: github.repository == 'chalkos-dev/chalkos' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run && inputs.tag == ''))
     runs-on: ubuntu-latest
@@ -88,17 +89,16 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
-      # release-please-config.json and .release-please-manifest.json configure it.
+      # Configured in release-please-config.json and .release-please-manifest.json.
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
         with:
           token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # release-please opens the release pull request as a draft, but keeps a ready one ready when
-      # it rebuilds it. Returning it to draft makes its CI run only the light checks until a
-      # maintainer marks it ready for review, which runs every check on the rebuilt pull request.
-      # gh does nothing to a pull request that is already a draft.
+      # release-please does not turn a ready pull request back into a draft when it rebuilds it. Do
+      # that here, so that CI runs only the light checks until a maintainer marks it ready again,
+      # which runs every check on the new content. gh does nothing if it is already a draft.
       - name: Return the release pull request to draft
         if: steps.release.outputs.prs_created == 'true'
         env:
@@ -110,9 +110,9 @@ jobs:
             gh pr ready --undo "$number"
           done
 
-  # Tells chalkos-router, chalkos-k8s and chalkos-controller of the new release. The App's token
-  # is scoped to them; a repository dispatch needs the App's contents permission on the
-  # repository it goes to.
+  # Tells chalkos-router, chalkos-k8s and chalkos-controller about the new release. The App's token
+  # is limited to these repositories. A repository dispatch needs the contents permission on its
+  # target.
   dispatch:
     needs: release-please
     if: ${{ needs.release-please.outputs.created == 'true' }}
@@ -132,7 +132,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
-        # A dispatch that fails leaves the others to go out; the job fails after them.
+        # If one dispatch fails, still send the others and fail the job at the end.
         run: |
           failed=0
           for repository in chalkos-router chalkos-k8s chalkos-controller; do
@@ -146,13 +146,13 @@ jobs:
           done
           exit "$failed"
 
-  # The commit to build, whether the run publishes, and the release images to build, from
-  # releaseImages, one job each, with the repository of a KVM image's containerDisk as disk, empty
-  # for a metal image. The tag is v<version> of version.nix, which every image records; a release
-  # without images publishes its assets alone. A run started by hand with tag builds that tag's
-  # commit and publishes it unless it is a dry run.
-  # Publishes start one at a time and are never cancelled; dry runs queue by ref. The lock is on
-  # this job rather than the workflow, so a long publish or dry run never holds up release-please.
+  # Decides which commit to build, its tag, whether to publish, and which images of releaseImages to
+  # build. Each image gets its own job. Its field disk is the repository of the KVM image's
+  # containerDisk, and is empty for a metal image. The tag is v<version> from version.nix, which
+  # every image records. A release may have no images and publish only its assets.
+  #
+  # Publishing runs one at a time and is never cancelled; dry runs queue by ref. The lock is on this
+  # job so that a long build does not hold up release-please.
   plan:
     needs: release-please
     if: ${{ !cancelled() && (needs.release-please.outputs.created == 'true' || (needs.release-please.result == 'skipped' && github.event_name != 'push')) }}
@@ -173,7 +173,7 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.sha || (inputs.tag != '' && format('refs/tags/{0}', inputs.tag)) || github.sha }}
           persist-credentials: false
-          # main's history, to check that a published commit is on main.
+          # Full history, to check that a published commit is on main.
           fetch-depth: 0
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: List the release images
@@ -204,7 +204,7 @@ jobs:
               publish=false
             else
               publish=true
-              # The signatures name the workflow on main, as the merge's run would.
+              # The signatures contain the workflow's ref, which verifiers expect to be main.
               if [ "$REF" != refs/heads/main ]; then
                 echo "::error title=Not main::a release is published from main, not from $REF; start the run on main"
                 exit 1
@@ -223,9 +223,9 @@ jobs:
           else
             publish=false
           fi
-          # GitHub serves a commit of any fork by its SHA. A published commit must be on main, but
-          # need not be main's head: release-please tags the merge of the release pull request,
-          # which a later push may have passed.
+          # GitHub also serves commits of forks by their SHA, so check that this one is on main. It
+          # may be older than main's tip, because another push can follow the merge of the release
+          # pull request.
           if [ "$publish" = true ] && ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "::error title=Not on main::$(git rev-parse HEAD) is not a commit of main; only a commit of main is published"
             exit 1
@@ -237,9 +237,10 @@ jobs:
             echo "images=$(jq -c . <<<"$images")"
           } >>"$GITHUB_OUTPUT"
 
-  # Builds a release image's OCI layout and its SBOM and, when the run publishes, pushes it, signs
-  # its digest and the digest of each manifest that refers to it, such as a container image's
-  # contract, and attests its provenance and its SBOM in the registry. A KVM image's job does the same for its containerDisk, without an SBOM.
+  # Builds a release image's OCI layout and its SBOM. When publishing, it also pushes and signs the
+  # image and attests its provenance and SBOM in the registry. It signs every manifest that refers
+  # to the image too, such as a container image's contract. For a KVM image it does the same with
+  # the containerDisk, but without an SBOM.
   image:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.images != '[]' }}
@@ -262,7 +263,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
-      # The release builds substitute from the caches but write nothing to them.
+      # Reads the binary caches but does not write to them.
       - uses: ./.github/actions/nix
         with:
           cachix-name: ${{ vars.CACHIX_NAME }}
@@ -282,7 +283,7 @@ jobs:
             nix build --print-build-logs -o oci "$installable"
           fi
           nix build -o chalkbuild .#chalkbuild
-          # The layout through its format: the image's digest and those of the manifests that refer
+          # Read the digests from the layout: the image's own and those of the manifests that refer
           # to it, such as a container image's contract, which chalkbuild push attaches.
           layout=$(chalkbuild/bin/chalkbuild inspect --json oci)
           digest=$(jq -r .manifest <<<"$layout")
@@ -293,7 +294,7 @@ jobs:
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
           echo "referrers=$referrers" >>"$GITHUB_OUTPUT"
           echo "- \`$REPOSITORY:$TAG@$digest\` ($PLATFORM)" >>"$GITHUB_STEP_SUMMARY"
-      # The image's SBOM, which lists the packages of its system's closure and its kernel.
+      # Lists the kernel and the packages of the system's closure.
       - name: Build the SBOM
         env:
           NAME: ${{ matrix.name }}
@@ -334,7 +335,8 @@ jobs:
           REFERRERS: ${{ steps.build.outputs.referrers }}
         run: |
           set -euo pipefail
-          # A missing or malformed list fails the step; an empty one signs nothing.
+          # Fail if the list is missing or malformed. An empty list is fine: there is nothing to
+          # sign.
           referrers=$(jq -r 'if type == "array" then .[] else error("no referrers list") end' <<<"${REFERRERS:?the build named no referrers}")
           for referrer in $referrers; do
             cosign sign --yes "$REPOSITORY@$referrer"
@@ -345,10 +347,10 @@ jobs:
           subject-name: ${{ matrix.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
-          # Storage records are for organisations' repositories.
+          # Storage records only work for repositories of an organisation.
           create-storage-record: false
-      # The SBOM as two attestations in the registry: cosign's, which cosign verify-attestation
-      # --type spdxjson finds, and GitHub's, which gh attestation verify finds.
+      # Attest twice: cosign verify-attestation --type spdxjson finds the first, gh attestation
+      # verify the second.
       - name: Attest the SBOM with cosign
         if: needs.plan.outputs.publish == 'true'
         env:
@@ -364,9 +366,8 @@ jobs:
           push-to-registry: true
           create-storage-record: false
       # A KVM image's raw disk as a KubeVirt containerDisk, pushed to <name>-disk with the image's
-      # tag. chalkbuild pushes chalkos images alone, so crane from the flake's nixpkgs pushes it.
-      # It holds the image the job pushed above, whose SBOM describes it, so it has no SBOM of its
-      # own.
+      # tag. It is pushed with crane from the flake's nixpkgs, because chalkbuild only pushes
+      # chalkos images. The SBOM of the image pushed above covers it, so it has none of its own.
       - name: Build the containerDisk
         if: matrix.disk != ''
         id: disk
@@ -411,23 +412,23 @@ jobs:
           name: image-${{ matrix.name }}
           path: image/
           retention-days: 7
-      # The assets job publishes the SBOM as a release asset too.
+      # The assets job also publishes the SBOM as a release asset.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ matrix.name }}
           path: sbom/
           retention-days: 7
 
-  # Builds the installer, chalkctl and chalkbuild as the release's assets, with the SBOMs of the
-  # programs and of the images and with their checksums, and, when the run publishes, signs them,
-  # attests their provenance and the programs' SBOMs and uploads them to the release.
+  # Builds the installer, chalkctl and chalkbuild as release assets, with checksums and the SBOMs of
+  # the programs and images. When publishing, it signs them, attests the provenance and the
+  # programs' SBOMs, and uploads everything to the release.
   assets:
     needs: [plan, image]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
-      # gh release upload.
+      # For gh release upload.
       contents: write
       actions: read
       id-token: write
@@ -441,19 +442,20 @@ jobs:
         with:
           cachix-name: ${{ vars.CACHIX_NAME }}
           read-only: true
-      # The images' SBOMs, <image>.spdx.json.
+      # The images' SBOMs, named <image>.spdx.json.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.plan.outputs.images != '[]'
         with:
           pattern: sbom-*
           path: assets
           merge-multiple: true
-      # The generic installer, which has no Bootstrap CA, its raw image compressed, and the programs of
-      # chalkctl and chalkbuild, which are static binaries, with their SBOMs,
-      # <program>-linux-amd64.cdx.json.
+      # The assets are the generic installer, which has no Bootstrap CA, with its raw image
+      # compressed, and the static binaries of chalkctl and chalkbuild. The programs' SBOMs are
+      # named <program>-linux-amd64.cdx.json.
       - name: Build the assets
         run: |
-          # The images' SBOMs made the directory, unless the release has no images.
+          # The directory already exists if the release has images, because their SBOMs were
+          # downloaded to it.
           mkdir -p assets
           if ! nix build --print-build-logs -o installer .#installer; then
             echo "::warning title=Retried the installer::the build of the installer failed; building it once more"
@@ -464,7 +466,8 @@ jobs:
           nix build --print-build-logs -o chalkctl.cdx.json .#chalkctl.sbom
           nix build --print-build-logs -o chalkbuild.cdx.json .#chalkbuild.sbom
           cp installer/chalkos-installer.iso assets/
-          # The installer's files are links into the store, which zstd skips when it names them.
+          # The installer's files are symlinks into the store. zstd skips symlinks given as
+          # arguments, so read the file from standard input.
           zstd -T0 -19 <installer/chalkos-installer.raw >assets/chalkos-installer.raw.zst
           cp chalkctl/bin/chalkctl assets/chalkctl-linux-amd64
           cp chalkbuild/bin/chalkbuild assets/chalkbuild-linux-amd64
@@ -489,7 +492,7 @@ jobs:
             echo
             echo '| SBOM | Components | With a licence |'
             echo '| --- | --- | --- |'
-            # A release without images has no SPDX SBOMs.
+            # Without images there are no SPDX SBOMs.
             shopt -s nullglob
             for sbom in assets/*.spdx.json; do
               jq -r --arg file "${sbom#assets/}" \
@@ -541,8 +544,8 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # Lists the images by digest with how to verify them, in the run's summary and, when the run
-  # publishes, at the end of the release's notes.
+  # Lists the images with their digests and how to verify them. The list goes to the run's summary
+  # and, when publishing, to the end of the release notes.
   notes:
     needs: [plan, image, assets]
     if: ${{ !cancelled() && (needs.image.result == 'success' || needs.image.result == 'skipped') && needs.assets.result == 'success' }}
@@ -564,7 +567,7 @@ jobs:
           SERVER: ${{ github.server_url }}
         run: |
           identity="$SERVER/$REPOSITORY/.github/workflows/release.yml@refs/heads/main"
-          # A release without images lists its assets alone.
+          # Without images, list only the assets.
           first=
           if compgen -G 'images/*.json' >/dev/null; then
             first=$(jq -rs 'sort_by(.name) | .[0] | "\(.repository)@\(.digest)"' images/*.json)
@@ -630,7 +633,7 @@ jobs:
             echo "[Releases](https://chalkos.dev/get-started/releases/) describes each step."
           } >section.md
           cat section.md >>"$GITHUB_STEP_SUMMARY"
-      # A run that publishes again replaces the section it added before.
+      # Publishing again replaces the section added before.
       - name: Add the section to the release notes
         if: needs.plan.outputs.publish == 'true'
         env:

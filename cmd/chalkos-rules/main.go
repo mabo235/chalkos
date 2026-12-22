@@ -1,5 +1,5 @@
-// Command chalkos-rules checks an image when it is built, its rules compiling within the cost
-// limit, and runs its tests; see usage.
+// Command chalkos-rules checks an image at build time and runs its tests. The check includes that
+// the rules compile within the cost limit. See usage.
 package main
 
 import (
@@ -59,8 +59,8 @@ func main() {
 	}
 }
 
-// checkImage checks the image of the directory image, as check of the usage says, and writes what
-// it checked to out.
+// checkImage checks the image in the directory image, as described under check in the usage, and
+// writes a summary to out.
 func checkImage(image string, out io.Writer) error {
 	c, err := contract.Load(image)
 	if err != nil {
@@ -117,8 +117,8 @@ func checkImage(image string, out io.Writer) error {
 	return nil
 }
 
-// checkUnit refuses a unit the image does not define, which a delivery could not restart or
-// reload.
+// checkUnit refuses a unit that the image does not define, because a delivery could not restart or
+// reload it.
 func checkUnit(image, unit string) error {
 	if _, err := os.Stat(filepath.Join(image, "units", unit)); err != nil {
 		hint := ""
@@ -138,12 +138,12 @@ func declared[V any](m map[string]V) string {
 	return strings.Join(names, ", ")
 }
 
-// checkPrograms refuses a definition of the role whose programs, by part, are not of the image's
-// store; contract.Load refused the rest already.
+// checkPrograms refuses programs that are not in the image's store. programs maps each part of the
+// definition to its command line. contract.Load has already checked everything else.
 func checkPrograms(role outputs.Role, name string, programs map[string][]string) []error {
 	var errs []error
 	for _, part := range slices.Sorted(maps.Keys(programs)) {
-		// InStore judges the program alone: an argument such as /var/lib/ need not be a clean path.
+		// Only check the program: an argument such as /var/lib/ need not be a clean path.
 		if argv := programs[part]; len(argv) > 0 && !command.InStore(argv[0]) {
 			errs = append(errs, fmt.Errorf("%s %s: the %s %q is no program of the image's store", role, name, part, strings.Join(argv, " ")))
 		}

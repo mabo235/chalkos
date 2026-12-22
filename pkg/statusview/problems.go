@@ -15,23 +15,23 @@ const (
 	Unknown = "unknown"
 )
 
-// Comparison is how a node compares with the cluster files, as chalkctl status -o json prints it:
-// each field is same, differs or unknown.
+// Comparison is how a node compares with the cluster files, in the form that chalkctl status -o
+// json prints. Each field is same, differs or unknown.
 type Comparison struct {
-	// Config compares the config of the running image's slot with the cluster files'.
+	// Config compares the config in the running image's slot with that of the cluster files.
 	Config string `json:"config"`
-	// StagedConfig compares the config of the staged image's slot; empty without a staged image.
+	// StagedConfig compares the config in the staged image's slot. It is empty without a staged
+	// image.
 	StagedConfig string `json:"stagedConfig,omitempty"`
-	// Image compares the store the node runs with the image the cluster files name for it.
+	// Image compares the store the node runs with the node's image in the cluster files.
 	Image string `json:"image"`
-	// Platform compares the platform the node runs on with its image's.
+	// Platform compares the node's platform with that of its image.
 	Platform string `json:"platform"`
 }
 
-// Problems are what the status s of a node shows wrong, each in a few words: the sections the node
-// could not read, and then, in the order Write prints them, the config's trial and activation, the
-// boot, the cluster files' comparisons, the module policy, volumes, disks, outputs, the flavor's
-// section, certificates, pending units, the clock and failed units. None is a healthy node.
+// Problems returns what is wrong with a node according to its status s, each in a few words. The
+// sections that the node could not read come first. The rest follows the order in which Write
+// prints the sections, with failed units last. A healthy node has no problems.
 func Problems(s *nodev1.StatusResponse, o Options) []string {
 	var p []string
 	for _, e := range s.Errors {
@@ -115,7 +115,7 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 			p = append(p, "certificate "+cert.Name+" "+why)
 		}
 	}
-	// A failed unit is named below, among the failed units.
+	// A failed unit is listed below with the other failed units.
 	for _, u := range s.Materials.GetPendingUnits() {
 		if !slices.Contains(s.FailedUnits, u) {
 			p = append(p, "unit "+u+" not on its current materials")
@@ -134,7 +134,7 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 	return p
 }
 
-// SummaryLine is the first line of a node's status: healthy, or the problems.
+// SummaryLine returns the first line of a node's status, which says healthy or lists the problems.
 func SummaryLine(node string, problems []string) string {
 	switch len(problems) {
 	case 0:

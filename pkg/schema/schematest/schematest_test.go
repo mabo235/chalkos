@@ -8,8 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// The fixtures come with the package, so a test of another module, which has no copy of them,
-// gets them too.
+// A test in another module has no copy of the fixtures. It gets them from the package.
 func TestFixturesOutsideTheModule(t *testing.T) {
 	t.Chdir(t.TempDir())
 	files := schematest.Files(t, schematest.Builtin, schematest.Networkd, schematest.Image)

@@ -38,7 +38,7 @@ func listen(t *testing.T, hs *http.Server) string {
 	return ln.Addr().String()
 }
 
-// pairOf is the certificate and key as TLS presents them.
+// pairOf returns ck in the form TLS presents it.
 func pairOf(t *testing.T, ck pki.CertKey) *tls.Certificate {
 	t.Helper()
 	pair, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
@@ -48,8 +48,8 @@ func pairOf(t *testing.T, ck pki.CertKey) *tls.Certificate {
 	return &pair
 }
 
-// TestConnsCloseRefusedPeers checks that closeRefused ends the streams of the peers the check
-// refuses, each on its own connection, and leaves the others open.
+// TestConnsCloseRefusedPeers checks that closeRefused ends the streams of refused peers and leaves
+// the others open. Each stream has its own connection.
 func TestConnsCloseRefusedPeers(t *testing.T) {
 	now := time.Now()
 	clusterCA, err := pki.NewClusterCA("lab", now)
@@ -68,7 +68,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each request streams until its client goes away.
+	// Each request streams until its client disconnects.
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -84,7 +84,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A transport of its own makes a connection of its own.
+		// A separate transport makes a separate connection.
 		tr := &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true, Certificates: []tls.Certificate{*pairOf(t, node)}}}
 		t.Cleanup(tr.CloseIdleConnections)
 		resp, err := (&http.Client{Transport: tr}).Get("https://" + addr + "/")
@@ -111,7 +111,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 			t.Error("a stream of cp2 ended without an error")
 		}
 	}
-	// cp1's connection was still open: it is closed now, and only now.
+	// cp1's connection was still open until this call.
 	if got := open.closeRefused(refuse("cp1")); !slices.Equal(got, []string{"cp1 (1 connection)"}) {
 		t.Errorf("closed %v, want cp1's connection", got)
 	}
@@ -120,8 +120,8 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	}
 }
 
-// TestUpdateTrustClosesRevokedConnections checks that the Logs streams a client opened end once an
-// UpdateTrust revoking it commits, and that chalkd says so.
+// TestUpdateTrustClosesRevokedConnections checks that a client's open Logs streams end when an
+// UpdateTrust revokes the client, and that chalkd reports it.
 func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	now := time.Now()
 	clusterCA, err := pki.NewClusterCA("lab", now)
@@ -150,7 +150,7 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The journal gives a line, then follows until the call ends.
+	// The journal returns one line, then follows until the call ends.
 	journal := func(ctx context.Context, _ *nodev1.LogsRequest) (io.ReadCloser, error) {
 		r, w := io.Pipe()
 		go func() {

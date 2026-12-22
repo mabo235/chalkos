@@ -10,9 +10,9 @@ import (
 // ChunkSize is how much of an image one install or upgrade message carries.
 const ChunkSize = 1 << 20
 
-// SendChunks sends what r holds in chunks and reports to progress, unless nil, how much it sent. A
-// send that finds the stream closed ends it: the node refused the image already, and closing the
-// stream returns why.
+// SendChunks sends the content of r in chunks. It reports to progress, if not nil, how much it has
+// sent. If the stream turns out to be closed, SendChunks stops: the node has already refused the
+// image, and closing the stream returns the reason.
 func SendChunks(r io.Reader, send func(*nodev1.ImageChunk) error, progress func(sent uint64)) error {
 	buf := make([]byte, ChunkSize)
 	var sent uint64

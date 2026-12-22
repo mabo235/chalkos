@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The console's styles use the 16 colours of the Linux console alone. The flavors' tabs use the
-// exported ones.
+// The console's styles only use the 16 colours of the Linux console. Flavors' tabs use the exported
+// ones.
 var (
 	// TitleStyle marks the hostname and headings.
 	TitleStyle = lipgloss.NewStyle().Bold(true)
@@ -20,7 +20,7 @@ var (
 	OKStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	// WarnStyle marks warnings.
 	WarnStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	// GreyStyle marks what does not apply.
+	// GreyStyle marks what is not available.
 	GreyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 
 	activeTabStyle = lipgloss.NewStyle().Reverse(true)
@@ -30,8 +30,8 @@ var (
 // fit cuts a line to width columns.
 func fit(s string, width int) string { return ansi.Truncate(s, width, "") }
 
-// block is s as exactly height lines, each cut to width: the lines past height are dropped and
-// empty ones fill the rest.
+// block formats s as exactly height lines, each cut to width. Extra lines are dropped and missing
+// ones are empty.
 func block(s string, width, height int) string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > height {
@@ -46,8 +46,8 @@ func block(s string, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-// wrapWords is label and the words of text on rows of width, broken at spaces; the rows after the
-// first are indented below the text.
+// wrapWords formats label and text on rows of the given width, broken at spaces. Later rows are
+// indented to the start of the text.
 func wrapWords(label, text string, width int) []string {
 	indent := strings.Repeat(" ", len(label)+1)
 	row := label
@@ -63,9 +63,9 @@ func wrapWords(label, text string, width int) []string {
 	return append(rows, row)
 }
 
-// Clean makes text safe to print on the screen: a tab expands to the next multiple of 8 columns
-// of its line, and every other control character, the escape that starts a terminal's sequences
-// among them, shows as \xNN. Newlines stay.
+// Clean makes text safe to print on the screen. A tab becomes spaces up to the next multiple of 8
+// columns. Every other control character is shown as \xNN, including the escape that starts a
+// terminal's control sequences. Newlines stay.
 func Clean(s string) string {
 	if !strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && isControl(r) }) {
 		return s
@@ -92,17 +92,17 @@ func Clean(s string) string {
 	return b.String()
 }
 
-// isControl reports whether r is a control character of C0 or C1, or DEL.
+// isControl reports whether r is a C0 or C1 control character or DEL.
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }
 
-// lineBreaks are what OneLine replaces with a space.
+// lineBreaks replaces line breaks with spaces, for OneLine.
 var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
 
-// OneLine is s for a single line of the screen: its line breaks become spaces, and it is clean.
+// OneLine cleans s for a single line of the screen and replaces its line breaks with spaces.
 func OneLine(s string) string { return Clean(lineBreaks.Replace(s)) }
 
-// wrapChars is label and text on rows of width, text broken anywhere; the rows after the first
-// are indented below the text.
+// wrapChars formats label and text on rows of the given width. The text may be broken anywhere.
+// Later rows are indented to the start of the text.
 func wrapChars(label, text string, width int) []string {
 	indent := strings.Repeat(" ", len(label)+1)
 	room := max(1, width-len(indent))
@@ -115,9 +115,9 @@ func wrapChars(label, text string, width int) []string {
 	return append(rows, row+text)
 }
 
-// Wrap breaks each line of text wider than width at its spaces; the rows after a line's first
-// are indented by two spaces more than the line. A word wider than width stays whole. The text
-// is plain: styles go on the rows afterwards, a row at a time, so no style spans a break.
+// Wrap breaks lines of text that are wider than width at spaces. The continuation rows are indented
+// by two more spaces than the line. A word wider than width is not broken. text must not contain
+// styles, because a style could span a break. Apply styles to each row afterwards.
 func Wrap(text string, width int) string {
 	var rows []string
 	for _, line := range strings.Split(text, "\n") {
@@ -144,7 +144,7 @@ func Wrap(text string, width int) string {
 	return strings.Join(rows, "\n")
 }
 
-// Section is the text write writes, or its error, cleaned for the screen.
+// Section returns the text that write produces, or its error, cleaned for the screen.
 func Section(write func(io.Writer) error) string {
 	var b strings.Builder
 	if err := write(&b); err != nil {

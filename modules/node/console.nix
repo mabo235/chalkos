@@ -1,6 +1,6 @@
-# The console on the machine's screen, for a node that chalkctl cannot reach:
-# chalkos-console.service runs it on tty1 in place of the getty, and chalkd serves it the node API
-# on a local socket and lets it act on the node, as these options say.
+# The console on the machine's screen, for a node that chalkctl cannot reach.
+# chalkos-console.service runs it on tty1 in place of the getty. chalkd serves the node API to it on
+# a local socket and lets it act on the node as these options allow.
 {
   chalkosLib,
   config,
@@ -40,13 +40,13 @@ in
       CHALKD_CONSOLE = "1";
       CHALKD_CONSOLE_ACTIONS = if cfg.actions.enable then "1" else "0";
     };
-    # The kernel prints only emergencies on its consoles, so its messages do not run over the
-    # console on tty1; a panic or an oops raises the level and still prints over it. The serial
-    # console ttyS0 then gets only emergencies too; the journal keeps every message.
+    # The kernel only prints emergencies on its consoles, so that its messages do not overwrite the
+    # console on tty1. A panic or an oops raises the level and still appears. The serial console
+    # ttyS0 also gets only emergencies. The journal has every message.
     boot.kernel.sysctl."kernel.printk" = "1 4 1 7";
-    # The console takes tty1 once chalkd serves and the volumes' passphrase prompts, which ask
-    # on the console before cryptsetup.target, are answered. No account logs in on a chalkos
-    # image, so the getty it replaces gave nothing.
+    # The console starts on tty1 once chalkd serves and the volumes' passphrase prompts, which
+    # appear before cryptsetup.target, are answered. It replaces a getty that was useless, because
+    # no account can log in on a chalkos image.
     systemd.services.chalkos-console = {
       description = "Console on the machine's screen";
       wantedBy = [ "multi-user.target" ];
@@ -57,18 +57,19 @@ in
         "getty-pre.target"
       ];
       before = [ "getty.target" ];
-      # The screen is the console's alone, so it never stops restarting; a console that keeps
-      # failing restarts ever more slowly, up to every 30 seconds.
+      # Always restart, because nothing else uses the screen. If the console keeps failing, the
+      # delay between restarts grows to 30 seconds.
       startLimitIntervalSec = 0;
       environment = {
         TERM = "linux";
         CHALKOS_CONSOLE_ACTIONS = if cfg.actions.enable then "1" else "0";
       };
-      # Talks to chalkd's and systemd's sockets, runs journalctl and systemctl, reads /proc
-      # and answers systemd's password requests (inotify on /run/systemd/ask-password, a
-      # datagram to the socket each request names). As root it owns the journal's files,
-      # tty1 and those sockets, which systemd creates with mode 0600 for root; the asking
-      # process takes answers of root and of its own user. It writes no file.
+      # The console talks to the sockets of chalkd and systemd, runs journalctl and systemctl, and
+      # reads /proc. It also answers systemd's password requests, with inotify on
+      # /run/systemd/ask-password and a datagram to the socket of each request. It runs as root to
+      # access the journal's files, tty1 and those sockets, which systemd creates with mode 0600 for
+      # root. The asking process only accepts answers from root and its own user. The console writes
+      # no files.
       serviceConfig = chalkosLib.sandbox.rootNoCaps // {
         ExecStart = lib.getExe pkgs.chalkos.chalkos-console;
         Restart = "always";
@@ -78,7 +79,7 @@ in
         TTYPath = "/dev/tty1";
         TTYReset = true;
         TTYVHangup = true;
-        # A console that stopped leaves no stale screen on tty1.
+        # Clear tty1 when the console stops.
         TTYVTDisallocate = true;
         StandardInput = "tty";
         StandardOutput = "tty";

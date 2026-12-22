@@ -1,7 +1,12 @@
-// Package materials holds what an image declares of its flavor's managed secrets, its
-// /etc/chalkos/secrets.json: the materials chalkctl generates per cluster and keeps in the secrets
-// file, the leaves it issues from them for each node, what each role of the cluster receives, and
-// the units that read them as credentials. chalkd, chalkctl and the SDK read it.
+// Package materials reads an image's declarations of its flavor's managed secrets,
+// /etc/chalkos/secrets.json. They declare:
+//
+//   - the materials that chalkctl generates per cluster and keeps in the secrets file;
+//   - the leaves that it issues from them for each node;
+//   - what each role of the cluster receives;
+//   - the units that read them as credentials.
+//
+// chalkd, chalkctl and the SDK use this package.
 package materials
 
 import (
@@ -25,11 +30,11 @@ import (
 // APIVersion is the version of secrets.json this package reads.
 const APIVersion = "secrets.chalkos.dev/v1alpha1"
 
-// File is the declarations' file in an image's /etc/chalkos, in its image directory and in the
-// contract its OCI artifact carries.
+// File is the name of the declarations' file in an image's /etc/chalkos, in its image directory and
+// in the contract of its OCI artifact.
 const File = "secrets.json"
 
-// Type is a material's type. The set is closed; a new type needs a chalkos release.
+// Type is a material's type. A new type needs a chalkos release.
 type Type string
 
 const (
@@ -37,11 +42,12 @@ const (
 	SigningKey        Type = "signing-key"
 	NamedSymmetricKey Type = "named-symmetric-key"
 	Random            Type = "random"
-	// Leaf is a certificate issued per node from an x509-ca material, never stored.
+	// Leaf is a certificate that is issued per node from an x509-ca material. It is never stored in
+	// the secrets file.
 	Leaf Type = "leaf"
 )
 
-// article is the type with its indefinite article, for messages.
+// article returns the type with its indefinite article, for messages.
 func (t Type) article() string {
 	if t == X509CA {
 		return "an " + string(t)
@@ -49,17 +55,17 @@ func (t Type) article() string {
 	return "a " + string(t)
 }
 
-// Types are the types a material may have, in the order messages name them.
+// Types has the types that a material may have, in the order in which messages list them.
 var Types = []Type{X509CA, SigningKey, NamedSymmetricKey, Random}
 
-// NodeIssuer is the one core material a flavor may share, and only with its key.
+// NodeIssuer is the only core material that a flavor may share, and only with its key.
 const NodeIssuer = "nodeIssuer"
 
-// Node is the pseudo-material of the node's own certificate and key, which a unit may be granted
-// to talk to other nodes of its cluster as the node does; no material takes its name.
+// Node is the pseudo-material for the node's own certificate and key. A unit that is granted it can
+// talk to other nodes of the cluster as the node. No material may have this name.
 const Node = "node"
 
-// Declarations are an image's secrets.json.
+// Declarations is the content of an image's secrets.json.
 type Declarations struct {
 	APIVersion string              `json:"apiVersion"`
 	Flavor     string              `json:"flavor"`
@@ -69,22 +75,24 @@ type Declarations struct {
 	GrantTo    map[string][]string `json:"grantTo,omitempty"`
 }
 
-// Material is a managed material and what it is generated from.
+// Material is a managed material with the parameters from which it is generated.
 type Material struct {
 	Type Type `json:"type"`
-	// Subject, Algorithm and Lifetime generate an x509-ca; Algorithm a signing-key.
+	// An x509-ca is generated from Subject, Algorithm and Lifetime, and a signing-key from
+	// Algorithm.
 	Subject   *Subject `json:"subject,omitempty"`
 	Algorithm string   `json:"algorithm,omitempty"`
 	Lifetime  string   `json:"lifetime,omitempty"`
-	// CrossSign has a rotation of an x509-ca record, from its begin to its finish, the new CA
-	// signed by the old one, which its holders serve after their chain, so a client that trusts
-	// the old CA alone verifies a certificate of the new one. Its CAs are made with a path length
-	// of one, for the cross certificate below them.
+	// CrossSign makes a rotation of an x509-ca record the new CA signed by the old one, from the
+	// rotation's begin to its finish. Nodes with the CA serve this cross certificate after their
+	// chain. A client that only trusts the old CA can then verify a certificate from the new one.
+	// The CAs are made with a path length of one, to allow the cross certificate below them.
 	CrossSign bool `json:"crossSign,omitempty"`
-	// Bytes generates a named-symmetric-key, with NameTemplate, or a random value.
+	// A random value is generated from Bytes, and a named-symmetric-key from Bytes and
+	// NameTemplate.
 	Bytes        int    `json:"bytes,omitempty"`
 	NameTemplate string `json:"nameTemplate,omitempty"`
-	// Group names materials rotated together, such as a flavor's CAs.
+	// Group is the name of a group of materials that are rotated together, such as a flavor's CAs.
 	Group string `json:"group,omitempty"`
 }
 
@@ -94,8 +102,8 @@ type Subject struct {
 	Organizations []string `json:"organizations,omitempty"`
 }
 
-// LeafSpec is a certificate issued for each node that receives it, from an x509-ca material.
-// Subject.CommonName, DNSNames and IPAddresses are CEL expressions over node and role.
+// LeafSpec describes a certificate that is issued from an x509-ca material for each node that
+// receives it. Subject.CommonName, DNSNames and IPAddresses are CEL expressions over node and role.
 type LeafSpec struct {
 	From        string   `json:"from"`
 	Subject     Subject  `json:"subject"`
@@ -106,9 +114,9 @@ type LeafSpec struct {
 	RenewBefore string   `json:"renewBefore,omitempty"`
 }
 
-// RenewAt is when a leaf of the spec valid from notBefore to notAfter is due to be issued anew:
-// RenewBefore before notAfter, or, without RenewBefore, once two thirds of its lifetime passed, as
-// pki.RenewAt has it.
+// RenewAt returns when a leaf that is valid from notBefore to notAfter must be issued again. This
+// is RenewBefore before notAfter. Without RenewBefore, it is after two thirds of the lifetime, like
+// in pki.RenewAt.
 func (l LeafSpec) RenewAt(notBefore, notAfter time.Time) time.Time {
 	if before, err := ParseLifetime(l.RenewBefore); err == nil {
 		return notAfter.Add(-before)
@@ -116,8 +124,9 @@ func (l LeafSpec) RenewAt(notBefore, notAfter time.Time) time.Time {
 	return pki.RenewAt(&x509.Certificate{NotBefore: notBefore, NotAfter: notAfter})
 }
 
-// Share is what the nodes To selects receive: Key, materials with their keys and what is
-// accepted; Trust, certificates or public keys alone; Leaves, leaves issued for each node.
+// Share says what the nodes selected by To receive. Key lists materials that are shared with their
+// keys and accepted values. Trust lists materials of which only the certificates or public keys are
+// shared. Leaves lists the leaves that are issued for each node.
 type Share struct {
 	To     string   `json:"to"`
 	Key    []string `json:"key,omitempty"`
@@ -125,7 +134,7 @@ type Share struct {
 	Leaves []string `json:"leaves,omitempty"`
 }
 
-// SharesKey reports whether a share gives some nodes the material name with its key.
+// SharesKey reports whether any share gives nodes the material name with its key.
 func (d *Declarations) SharesKey(name string) bool {
 	for _, s := range d.Shares {
 		if slices.Contains(s.Key, name) {
@@ -135,8 +144,8 @@ func (d *Declarations) SharesKey(name string) bool {
 	return false
 }
 
-// UnitsGranted are the units of grantTo granted one of names or a leaf issued from one, in name
-// order.
+// UnitsGranted returns the units in grantTo that are granted one of names or a leaf issued from
+// one, in name order.
 func (d *Declarations) UnitsGranted(names []string) []string {
 	var units []string
 	for _, unit := range slices.Sorted(maps.Keys(d.GrantTo)) {
@@ -150,8 +159,8 @@ func (d *Declarations) UnitsGranted(names []string) []string {
 	return units
 }
 
-// Decode reads secrets.json: its version first, then the file with no unknown field, then
-// Validate.
+// Decode reads secrets.json and validates it. It checks the version first, so that a file of
+// another version gives a clear error, and refuses unknown fields.
 func Decode(data []byte) (*Declarations, error) {
 	var version struct {
 		APIVersion string `json:"apiVersion"`
@@ -172,8 +181,8 @@ func Decode(data []byte) (*Declarations, error) {
 	return &d, nil
 }
 
-// Digest identifies what a material is generated from; a change of it is a change of generation
-// parameters, which a rotation adopts. Group is left out: it changes no value.
+// Digest identifies the parameters from which a material is generated. If it changes, a rotation
+// adopts the new parameters. Group is not included, because it does not affect the value.
 func (m Material) Digest() string {
 	m.Group = ""
 	data, _ := json.Marshal(m)
@@ -181,8 +190,8 @@ func (m Material) Digest() string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// Describe says in a few words what the material is, such as "random, 32 bytes" or
-// "x509-ca, CN acmedb replication".
+// Describe returns a short description of the material, such as "random, 32 bytes" or "x509-ca, CN
+// acmedb replication".
 func (m Material) Describe() string {
 	switch m.Type {
 	case X509CA:
@@ -203,7 +212,7 @@ var (
 	templatePattern = regexp.MustCompile(`^[a-z0-9-]*$`)
 )
 
-// ParseLifetime reads a lifetime: a positive number and y (365 days), d, h or m.
+// ParseLifetime parses a lifetime: a positive number followed by y (365 days), d, h or m.
 func ParseLifetime(s string) (time.Duration, error) {
 	m := lifetimePattern.FindStringSubmatch(s)
 	if m == nil || strings.Trim(m[1], "0") == "" {
@@ -217,8 +226,9 @@ func ParseLifetime(s string) (time.Duration, error) {
 	return time.Duration(n) * unit, nil
 }
 
-// Validate checks the declarations: names, types and generation parameters of the materials,
-// leaves issued from x509-ca materials, shares and grants of what is declared.
+// Validate checks the names, types and generation parameters of the materials. It also checks that
+// leaves are issued from x509-ca materials, and that shares and grants only refer to what is
+// declared.
 func (d Declarations) Validate() error {
 	for _, name := range slices.Sorted(maps.Keys(d.Materials)) {
 		if err := validName("material", name); err != nil {
@@ -227,7 +237,7 @@ func (d Declarations) Validate() error {
 		if err := d.Materials[name].validate(); err != nil {
 			return fmt.Errorf("material %s: %w", name, err)
 		}
-		// A group is rotated by its name, which names no material or leaf.
+		// A group is rotated by its name, so no material or leaf may have the same name.
 		if g := d.Materials[name].Group; g != "" {
 			if err := validName("group", g); err != nil {
 				return fmt.Errorf("material %s: %w", name, err)
@@ -282,7 +292,7 @@ func (d Declarations) declared(name string) bool {
 	return material || leaf
 }
 
-// validate checks a material's type and that it sets the fields of its type alone.
+// validate checks a material's type and that only the fields of that type are set.
 func (m Material) validate() error {
 	if !slices.Contains(Types, m.Type) {
 		return fmt.Errorf("type %q is none of %s", m.Type, strings.Join([]string{string(X509CA), string(SigningKey), string(NamedSymmetricKey), string(Random)}, ", "))

@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestX509SignatureLists writes one list per certificate, each of one entry owned by the owner,
-// which ParseDatabase reads back.
+// TestX509SignatureLists writes one list per certificate, each with one entry of the owner, and
+// reads them back with ParseDatabase.
 func TestX509SignatureLists(t *testing.T) {
 	k, _ := testKeys(t)
 	b := X509SignatureLists(k.Owner, k.DB.Cert, k.KEK.Cert)
@@ -29,8 +29,8 @@ func TestX509SignatureLists(t *testing.T) {
 	}
 }
 
-// TestSHA256SignatureList writes the digests as one list of entries of the owner and 32 bytes,
-// which ParseDatabase reads back, and nothing for no digests.
+// TestSHA256SignatureList writes the digests as one list whose entries have the owner and 32 bytes,
+// and reads it back with ParseDatabase. Without digests nothing is written.
 func TestSHA256SignatureList(t *testing.T) {
 	owner := [16]byte{1, 2, 3}
 	a, b := sha256.Sum256([]byte("a")), sha256.Sum256([]byte("b"))

@@ -1,5 +1,5 @@
-# The source paths of the Go programs built from the whole tree, chalkctl, chalklab, the e2e tests
-# and the container test, and of the go-unit and go-lint checks, besides go.mod and go.sum.
+# The source paths, in addition to go.mod and go.sum, for everything built from the whole tree:
+# chalkctl, chalklab, the e2e tests, the container test, and the go-unit and go-lint checks.
 { lib }:
 [
   ../../cmd
@@ -8,6 +8,6 @@
   ../../test/container
   ../../test/e2e
   ../../test/fixtures
-  # The proto files, whose RPC comments chalkd's tests hold to the permissions tables.
+  # chalkd's tests compare the RPC comments in the proto files with the permissions tables.
   (lib.fileset.fileFilter (f: f.hasExt "proto") ../../api/chalkos)
 ]

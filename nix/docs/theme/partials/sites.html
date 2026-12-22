@@ -1,7 +1,7 @@
 {#-
-  The switcher between the chalkos sites of partials/site-list.html, the site being read marked.
-  Wide headers show the sites as a row of pills; narrow ones show the current site's name, which
-  opens a menu of them.
+  The switcher between the chalkos sites of partials/site-list.html, with the current site marked. A
+  wide header shows the sites as a row of pills. A narrow one shows the current site's name, which
+  opens a menu.
 -#}
 {% from "partials/site-list.html" import sites %}
 {% set current = sites | selectattr("site_name", "equalto", config.site_name) | first %}

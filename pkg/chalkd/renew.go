@@ -16,9 +16,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// NewNodeRenewal renews the node certificate once two thirds of its lifetime have passed, with a
-// certificate issue obtains for a new key. Without issue nothing on the node renews it, and the
-// renewal only logs once it is due.
+// NewNodeRenewal renews the node certificate after two thirds of its lifetime. issue obtains the
+// certificate for a new key. If issue is nil, nothing on the node can renew it, and the renewal
+// only logs when it is due.
 func NewNodeRenewal(cert *NodeCertificate, issue func(context.Context, []byte) (string, error)) *renewal.Renewal {
 	due := func(now time.Time) (bool, time.Time, error) {
 		leaf := cert.Current().Leaf
@@ -32,8 +32,8 @@ func NewNodeRenewal(cert *NodeCertificate, issue func(context.Context, []byte) (
 	})
 }
 
-// cannotRenew is the problem of a node certificate that is due on a node whose image has no
-// issuer: chalkctl node renew renews it.
+// cannotRenew returns the problem shown for a due node certificate if the node's image has no
+// issuer. chalkctl node renew is needed then.
 func cannotRenew(leaf *x509.Certificate, now time.Time, node string) string {
 	verb := "expires"
 	if !now.Before(leaf.NotAfter) {
@@ -42,8 +42,8 @@ func cannotRenew(leaf *x509.Certificate, now time.Time, node string) string {
 	return fmt.Sprintf("the node certificate %s on %s; this image cannot renew it on its own; run chalkctl node renew %s", verb, leaf.NotAfter.UTC().Format(time.DateOnly), node)
 }
 
-// renewNodeCertificate obtains a node certificate for a new key, checks it is for exactly the
-// current certificate's names and lasts longer, and switches to it.
+// renewNodeCertificate obtains a node certificate for a new key and switches to it. The new
+// certificate must have exactly the current one's names and last longer.
 func renewNodeCertificate(ctx context.Context, cert *NodeCertificate, issue func(context.Context, []byte) (string, error), now time.Time) error {
 	current := cert.Current().Leaf
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -72,7 +72,8 @@ func renewNodeCertificate(ctx context.Context, cert *NodeCertificate, issue func
 	if err != nil {
 		return err
 	}
-	// ReplaceFrom checks that the key is the new one and that the chain leads to the cluster CA.
+	// ReplaceFrom checks that the certificate is for the new key and that the chain leads to the
+	// cluster CA.
 	replaced, err := cert.ReplaceFrom(current, chain, keyPEM, now)
 	if err != nil {
 		return err

@@ -20,13 +20,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// noLabError is what labDir fails with when there is no lab to find.
+// noLabError is labDir's error when there is no lab.
 type noLabError string
 
 func (e noLabError) Error() string { return string(e) + "; chalklab create starts one" }
 
-// labDir finds the lab of that name, or with none the only lab there is. A directory of the state
-// root without lab.json is no lab, and labDir leaves it to the operator.
+// labDir finds the lab called name, or the only lab if name is empty. It refuses a directory in the
+// state root without lab.json, which is not a lab.
 func labDir(name string) (string, *lab.Lab, error) {
 	if name == "" {
 		root, err := lab.StateRoot()
@@ -119,7 +119,7 @@ func (a *app) status(name string) error {
 		}
 		fmt.Fprintf(a.stdout, "%s %s not run; chalklab start starts the lab again\n", strs.And(stopped), verb)
 	}
-	// A lab of several clusters keeps a client file per cluster, chalkctl-<cluster>.json.
+	// A lab of several clusters has a client file chalkctl-<cluster>.json per cluster.
 	clients, err := filepath.Glob(filepath.Join(dir, "chalkctl*.json"))
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (a *app) status(name string) error {
 	return nil
 }
 
-// console prints a node's console log and what the node writes to it, until interrupted.
+// consoleCommand prints a node's console log and follows it until interrupted.
 func (a *app) consoleCommand() *cobra.Command {
 	var name string
 	var follow bool
@@ -183,8 +183,8 @@ func (a *app) console(ctx context.Context, name string, follow bool, pos []strin
 	}
 }
 
-// sign signs an image with the lab's db key, in place or in a copy of its directory, so the lab's
-// firmware boots it, as an upgrade's image.
+// signCommand signs an image with the lab's db key, so that the lab's firmware boots it, for
+// example for an upgrade. It signs in place or in a copy of the image's directory.
 func (a *app) signCommand() *cobra.Command {
 	var name, out string
 	cmd := a.command(&cobra.Command{
@@ -206,7 +206,7 @@ func (a *app) sign(ctx context.Context, name, out string, pos []string) error {
 	}
 	keys := filepath.Join(dir, "keys")
 	if out != "" {
-		// SignDirectory refuses a missing parent, which --out may name.
+		// SignDirectory fails if the parent directory of --out is missing.
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 			return err
 		}
@@ -235,7 +235,8 @@ func (a *app) sign(ctx context.Context, name, out string, pos []string) error {
 	return nil
 }
 
-// destroy stops the lab and removes its state: disks, firmware variables, TPM state, keys, logs.
+// destroyCommand stops the lab and removes its state: disks, firmware variables, TPM state, keys
+// and logs.
 func (a *app) destroyCommand() *cobra.Command {
 	var name string
 	cmd := a.command(&cobra.Command{
@@ -280,8 +281,8 @@ func (a *app) destroy(ctx context.Context, name string) error {
 	return nil
 }
 
-// startCommand starts a stopped lab from its state, as after a host's reboot or a killed
-// supervisor, or through its supervisor the VMs that exited.
+// startCommand starts a stopped lab from its state, for example after the host rebooted or the
+// supervisor was killed. If the supervisor still runs, it asks it to start the VMs that exited.
 func (a *app) startCommand() *cobra.Command {
 	var name string
 	cmd := a.command(&cobra.Command{

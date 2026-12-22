@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// guestAgent is a connection to the QEMU guest agent of a VM with GuestAgent.
+// guestAgent is a connection to the QEMU guest agent of a VM with GuestAgent set.
 type guestAgent struct {
 	conn net.Conn
 	enc  *json.Encoder
 	dec  *json.Decoder
 }
 
-// agentResponse is what the agent answers a request with.
+// agentResponse is the agent's answer to a request.
 type agentResponse struct {
 	Return json.RawMessage `json:"return"`
 	Error  *struct {
@@ -25,8 +25,8 @@ type agentResponse struct {
 	} `json:"error"`
 }
 
-// dialGuestAgent connects to the guest agent and synchronises with it, until ctx ends. A request
-// to an agent that does not run stays queued on its channel, so ctx should bound the wait.
+// dialGuestAgent connects to the guest agent and synchronises with it, until ctx ends. If the agent
+// is not running, a request stays queued on its channel, so ctx should have a deadline.
 func (vm *VM) dialGuestAgent(ctx context.Context) (*guestAgent, func(), error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", vm.Config.GuestAgentSocket())
@@ -39,8 +39,8 @@ func (vm *VM) dialGuestAgent(ctx context.Context) (*guestAgent, func(), error) {
 		conn.Close()
 	}
 	a := &guestAgent{conn: conn, enc: json.NewEncoder(conn), dec: json.NewDecoder(conn)}
-	// The agent answers requests in turn, so answers to an earlier client's requests may come
-	// first; guest-sync's ID tells this one's apart.
+	// The agent answers requests in order, so answers to an earlier client's requests may come
+	// first. The ID of guest-sync identifies the answer to this one.
 	id := rand.Int64N(1 << 50)
 	want := fmt.Sprint(id)
 	got, err := a.call("guest-sync", map[string]any{"id": id})
@@ -80,7 +80,7 @@ func (a *guestAgent) call(command string, args any) (json.RawMessage, error) {
 	return resp.Return, nil
 }
 
-// PingGuestAgent asks the QEMU guest agent of a VM with GuestAgent whether it answers, until ctx
+// PingGuestAgent checks that the QEMU guest agent of a VM with GuestAgent set answers before ctx
 // ends.
 func (vm *VM) PingGuestAgent(ctx context.Context) error {
 	a, closeAgent, err := vm.dialGuestAgent(ctx)
@@ -94,12 +94,12 @@ func (vm *VM) PingGuestAgent(ctx context.Context) error {
 	return nil
 }
 
-// shutdownAnswer is how long ShutdownGuest waits for the agent to say it cannot shut the guest
-// down: it answers only then.
+// shutdownAnswer is how long ShutdownGuest waits for an error from the agent. The agent only
+// answers if it cannot shut the guest down.
 const shutdownAnswer = 5 * time.Second
 
-// ShutdownGuest asks the QEMU guest agent of a VM with GuestAgent to power the guest off, as a
-// hypervisor's shutdown does. QEMU exits once the guest is off.
+// ShutdownGuest asks the QEMU guest agent of a VM with GuestAgent set to power the guest off, like
+// a hypervisor's shutdown. QEMU exits once the guest is off.
 func (vm *VM) ShutdownGuest(ctx context.Context) error {
 	a, closeAgent, err := vm.dialGuestAgent(ctx)
 	if err != nil {

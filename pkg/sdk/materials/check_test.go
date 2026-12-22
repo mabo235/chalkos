@@ -11,7 +11,7 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
-// acmedbSecrets are the secrets of the acmedb cluster db-a, without materials.
+// acmedbSecrets returns the secrets of the acmedb cluster db-a, without materials.
 func acmedbSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
 	s, err := clustersecrets.Generate("db-a", "acmedb", time.Now())

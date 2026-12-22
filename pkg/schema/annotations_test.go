@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// poolSchema is a kind's schema with every annotation chalkos reads, where spec.names holds
-// replace's x-chalkos-* keyword.
+// poolSchema returns a kind's schema with every annotation chalkos reads. replace replaces the
+// x-chalkos-* keyword on spec.names.
 func poolSchema(replace string) []byte {
 	return []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -37,7 +37,7 @@ func loadPool(t *testing.T, replace string) (*Schemas, error) {
 	return LoadFiles(map[string][]byte{"pool.example.org_v1_Pool.json": poolSchema(replace)})
 }
 
-// Each annotation is decoded once, when the schema compiles, onto the node that holds it.
+// Each annotation is decoded once, when the schema compiles, and attached to its node.
 func TestAnnotationsAreDecodedOnTheirNodes(t *testing.T) {
 	s, err := loadPool(t, `"x-chalkos-unique": [{"across": "list", "as": "ip"}]`)
 	if err != nil {
@@ -68,8 +68,7 @@ func TestAnnotationsAreDecodedOnTheirNodes(t *testing.T) {
 	}
 }
 
-// x-chalkos-fixed marks a field that every node of a cluster holds alike and decodes onto its
-// node.
+// x-chalkos-fixed marks a field that must be the same on every node of a cluster.
 func TestFixedAnnotations(t *testing.T) {
 	for keyword, want := range map[string]Annotations{
 		`"x-chalkos-fixed": "cluster"`: {Fixed: FixedCluster},
@@ -91,8 +90,8 @@ func TestFixedAnnotations(t *testing.T) {
 	}
 }
 
-// A malformed annotation, or an x-chalkos-* keyword chalkos does not read, fails the schema's load
-// and names where it is.
+// A schema with a malformed annotation or an unknown x-chalkos-* keyword does not load. The error
+// says where it is.
 func TestLoadRefusesAMalformedAnnotation(t *testing.T) {
 	for _, c := range []struct{ keyword, want string }{
 		{`"x-chalkos-unique": [{"across": "node"}]`, `across "node" is neither kind nor list`},
@@ -117,7 +116,8 @@ func TestLoadRefusesAMalformedAnnotation(t *testing.T) {
 	}
 }
 
-// An annotation beside $ref would be read by no walk, which reads the definition in its place.
+// Walks read the target of a $ref and would miss an annotation beside it, so loading refuses one
+// there.
 func TestLoadRefusesAnAnnotationBesideRef(t *testing.T) {
 	_, err := LoadFiles(map[string][]byte{"a.example.org_v1_A.json": []byte(`{
   "x-chalkos-kind": {"group": "a.example.org", "version": "v1", "kind": "A"},
@@ -128,7 +128,7 @@ func TestLoadRefusesAnAnnotationBesideRef(t *testing.T) {
 	}
 }
 
-// x-chalkos-kind is decoded strictly, its rules with it.
+// x-chalkos-kind and its rules are decoded strictly.
 func TestLoadRefusesAMalformedKind(t *testing.T) {
 	for _, c := range []struct{ kind, want string }{
 		{`{"group": "a.example.org", "version": "v1", "kind": "A", "many": true}`, `x-chalkos-kind: json: unknown field "many"`},

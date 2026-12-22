@@ -1,6 +1,6 @@
-// Package verity reads and checks dm-verity hash trees as systemd-repart and veritysetup write
-// them: a superblock, then the tree's levels, the top one first. A store's verity root hash
-// covers its data blocks, which the superblock counts; the data partition may be larger.
+// Package verity reads and checks dm-verity hash trees in the format of systemd-repart and
+// veritysetup. The superblock comes first, then the levels of the tree from the top down. A store's
+// root hash covers the data blocks counted in the superblock. The data partition may be larger.
 package verity
 
 import (
@@ -19,8 +19,8 @@ const SuperblockSize = 512
 
 var signature = []byte("verity\x00\x00")
 
-// Superblock describes a hash tree. Only what systemd-repart writes is supported: version 1,
-// hash type 1 (the salt before the block) and SHA-256.
+// Superblock describes a hash tree. It supports only what systemd-repart writes: version 1, hash
+// type 1 (the salt before the block) and SHA-256.
 type Superblock struct {
 	UUID          [16]byte
 	DataBlockSize uint32
@@ -61,7 +61,8 @@ func ParseSuperblock(b []byte) (Superblock, error) {
 	return sb, sb.validate()
 }
 
-// maxBlockSize is the largest block the kernel's dm-verity takes: one no larger than a page.
+// maxBlockSize is the largest block size that the kernel's dm-verity supports. A block must not be
+// larger than a page.
 const maxBlockSize = 4096
 
 func (sb Superblock) validate() error {
@@ -76,7 +77,7 @@ func (sb Superblock) validate() error {
 	return nil
 }
 
-// Marshal encodes the superblock as it starts a hash device.
+// Marshal encodes the superblock as it is stored at the start of a hash device.
 func (sb Superblock) Marshal() []byte {
 	b := make([]byte, SuperblockSize)
 	le := binary.LittleEndian
@@ -93,10 +94,10 @@ func (sb Superblock) Marshal() []byte {
 	return b
 }
 
-// DataSize is how many bytes of the data device the tree covers.
+// DataSize returns how many bytes of the data device the tree covers.
 func (sb Superblock) DataSize() int64 { return int64(sb.DataBlocks) * int64(sb.DataBlockSize) }
 
-// HashSize is how many bytes of the hash device the superblock and the tree take.
+// HashSize returns how many bytes of the hash device the superblock and the tree take.
 func (sb Superblock) HashSize() int64 {
 	levels := sb.levels()
 	end := sb.hashStart()
@@ -106,23 +107,23 @@ func (sb Superblock) HashSize() int64 {
 	return end * int64(sb.HashBlockSize)
 }
 
-// level is one level of the tree, in hash blocks: where it starts on the hash device and how
-// many blocks it has. Level 0 holds the digests of the data blocks.
+// level is one level of the tree. start is its position on the hash device and blocks its length,
+// both in hash blocks. Level 0 has the digests of the data blocks.
 type level struct{ start, blocks int64 }
 
-// hashStart is the first hash block after the superblock.
+// hashStart returns the number of the first hash block after the superblock.
 func (sb Superblock) hashStart() int64 {
 	hbs := int64(sb.HashBlockSize)
 	return (SuperblockSize + hbs - 1) / hbs
 }
 
-// perBlockBits is log2 of how many digests a hash block holds.
+// perBlockBits returns log2 of the number of digests in a hash block.
 func (sb Superblock) perBlockBits() int {
 	return bits.Len32(sb.HashBlockSize/sha256.Size) - 1
 }
 
-// levels lays the tree out as veritysetup does: enough levels for one block at the top, which
-// comes first on the device.
+// levels returns the levels of the tree with the same layout as veritysetup. There are enough
+// levels that the top one has a single block. The top level comes first on the device.
 func (sb Superblock) levels() []level {
 	b := sb.perBlockBits()
 	n := 0
@@ -148,16 +149,16 @@ func (sb Superblock) digest(block []byte) [sha256.Size]byte {
 	return d
 }
 
-// readChunk is how much one read takes from a device while hashing it.
+// readChunk is how many bytes are read from a device at a time while hashing it.
 const readChunk = 4 << 20
 
-// hashLevel digests n blocks of size bs that src holds from offset off and hands each finished
-// hash block of the next level to emit, in order.
+// hashLevel hashes n blocks of size bs that start at offset off in src. It calls emit with each
+// finished hash block of the next level, in order.
 func (sb Superblock) hashLevel(src io.ReaderAt, off, n int64, bs int, emit func(j int64, block []byte) error) error {
 	perBlock := int64(1) << sb.perBlockBits()
 	hashBlock := make([]byte, sb.HashBlockSize)
 	groups := max(readChunk/(int64(bs)*perBlock), 1)
-	// A level smaller than a read takes a buffer of its own size.
+	// A level smaller than readChunk needs only a buffer of its own size.
 	buf := make([]byte, min(n, groups*perBlock)*int64(bs))
 	for first := int64(0); first < n; first += groups * perBlock {
 		count := min(groups*perBlock, n-first)
@@ -180,8 +181,8 @@ func (sb Superblock) hashLevel(src io.ReaderAt, off, n int64, bs int, emit func(
 	return nil
 }
 
-// Tree computes the hash device for the data: the superblock and the tree. It returns the
-// device's content and the root hash.
+// Tree computes the hash device for the data. It returns the content of the device, which is the
+// superblock and the tree, and the root hash.
 func Tree(data io.ReaderAt, sb Superblock) ([]byte, []byte, error) {
 	if err := sb.validate(); err != nil {
 		return nil, nil, err
@@ -195,8 +196,8 @@ func Tree(data io.ReaderAt, sb Superblock) ([]byte, []byte, error) {
 	return dev, root, err
 }
 
-// Verify checks the data and hash devices against the root hash: every data block the tree
-// covers and every block of the tree. It returns the hash device's superblock.
+// Verify checks the data and hash devices against the root hash. It checks every data block that
+// the tree covers and every block of the tree. It returns the superblock of the hash device.
 func Verify(data, hash io.ReaderAt, root []byte) (Superblock, error) {
 	sb, err := readSuperblock(hash)
 	if err != nil {
@@ -221,9 +222,9 @@ func Verify(data, hash io.ReaderAt, root []byte) (Superblock, error) {
 	return sb, nil
 }
 
-// walk computes the tree level by level, handing each hash block to emit, and returns the root
-// hash. Each level above the first is computed from the level below as tree holds it, which
-// emit has checked or written by then.
+// walk computes the tree level by level, calls emit with each hash block and returns the root hash.
+// It computes each level above the first from the level below, which it reads from tree. emit has
+// checked or written that level by then.
 func (sb Superblock) walk(data, tree io.ReaderAt, emit func(l level, j int64, block []byte) error) ([]byte, error) {
 	levels := sb.levels()
 	if len(levels) == 0 {
@@ -251,8 +252,8 @@ func (sb Superblock) walk(data, tree io.ReaderAt, emit func(l level, j int64, bl
 	return sb.topDigest(tree, levels)
 }
 
-// topDigest reads the top hash block of the tree, the last of levels, and returns its digest: the
-// root hash.
+// topDigest reads the top hash block of the tree, the last of levels, and returns its digest, which
+// is the root hash.
 func (sb Superblock) topDigest(tree io.ReaderAt, levels []level) ([]byte, error) {
 	top := make([]byte, sb.HashBlockSize)
 	if _, err := tree.ReadAt(top, levels[len(levels)-1].start*int64(sb.HashBlockSize)); err != nil {
@@ -271,9 +272,9 @@ func readSuperblock(hash io.ReaderAt) (Superblock, error) {
 	return ParseSuperblock(head)
 }
 
-// Root reads the hash device's superblock and computes the root hash from its top hash block,
-// without checking the blocks below: a quick look at which tree the device holds, which Verify
-// then confirms.
+// Root reads the hash device's superblock and computes the root hash from the top hash block. It
+// does not check the blocks below. This is a quick way to see which tree the device has, before
+// Verify checks it.
 func Root(hash io.ReaderAt) (Superblock, []byte, error) {
 	sb, err := readSuperblock(hash)
 	if err != nil {

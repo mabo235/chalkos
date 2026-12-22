@@ -43,8 +43,8 @@ func TestReplaceFileKeepsThePreviousVersion(t *testing.T) {
 	}
 }
 
-// TestReplaceFileFollowsLinks checks that a secrets file that is a symbolic link is replaced
-// where it points, keeping the link.
+// TestReplaceFileFollowsLinks checks that replacing a symbolic link replaces its target and keeps
+// the link.
 func TestReplaceFileFollowsLinks(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "real", "secrets.json")
@@ -73,8 +73,8 @@ func TestReplaceFileFollowsLinks(t *testing.T) {
 }
 
 // TestDirectorySyncedAfterWrites checks that the directory of a new or replaced secrets file is
-// synced, and that a sync failing once the file is in place is an *UnsyncedError, after which
-// the file counts as replaced.
+// synced. If the sync fails after the file is in place, the error is an *UnsyncedError and the file
+// counts as replaced.
 func TestDirectorySyncedAfterWrites(t *testing.T) {
 	var synced []string
 	failing := false
@@ -113,15 +113,15 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "two" {
 		t.Errorf("the file holds %q, want it replaced", got)
 	}
-	// The file holds what Replace wrote, so the next Replace finds it unchanged.
+	// The failed sync still recorded the new content, so the next Replace sees no foreign change.
 	failing = false
 	if err := f.Replace([]byte("three")); err != nil {
 		t.Errorf("the next replace: %v", err)
 	}
 }
 
-// TestReplaceRefusesAChangedFile checks that File.Replace leaves a file alone that changed since
-// it was read.
+// TestReplaceRefusesAChangedFile checks that File.Replace does not overwrite a file that changed
+// since it was read.
 func TestReplaceRefusesAChangedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
 	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
@@ -164,7 +164,7 @@ func TestOpenLocks(t *testing.T) {
 	g.Close()
 }
 
-// Overwrite replaces the file as Replace does, but leaves its previous version as it is.
+// Overwrite replaces the file but keeps its existing previous version.
 func TestOverwriteKeepsAnOlderPreviousVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
 	for _, data := range []string{"one", "two"} {

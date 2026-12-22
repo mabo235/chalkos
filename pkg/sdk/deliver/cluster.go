@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
@@ -21,19 +22,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// Cluster is a cluster of cluster files as the front ends read it: each node's config and the
-// contract of its image in the cluster files, each read once and shared by the goroutines that
-// read nodes side by side, with the values of Secret documents from the cluster's Resolver.
-// Without cluster files it is partial and nameless: it has no node of its own, and a command
-// names each node it reaches.
+// Cluster is a cluster of cluster files as the front ends read it. It holds each node's config and
+// the contract of its image. Each is read once and shared by goroutines that read nodes in
+// parallel. The values of Secret documents come from the cluster's Resolver.
+//
+// Without cluster files the cluster is partial. It then has no name and no nodes of its own, and a
+// command must name each node it reaches.
 type Cluster struct {
 	name    string
 	fc      *fleet.Cluster
 	flavors flavor.Set
 	secrets secretsource.Resolver
-	// Read, when set, hears each contract of an image of the cluster files the cluster reads,
-	// once per node, as chalkctl keeps the images' descriptors. Set it before the first read.
-	Read func(src fleet.ImageSource, ct sdk.Contract)
+	// Read, if set, is called with each image contract the cluster reads, once per node.
+	// architecture is the node's. chalkctl uses it to keep the images' descriptors. Set it before
+	// the first read.
+	Read func(src fleet.ImageSource, architecture string, ct sdk.Contract)
 	// mu guards configs and contracts.
 	mu        sync.Mutex
 	configs   map[string]*fleet.NodeConfig
@@ -42,10 +45,10 @@ type Cluster struct {
 
 var _ flavor.Cluster = (*Cluster)(nil)
 
-// NewCluster is the cluster fc of the cluster files, whose images' contracts link the
-// validators of flavors and whose Secret documents take values from secrets; nil secrets refuses
-// a Secret that takes values from sources. A nil fc is the partial cluster without fleet
-// documents.
+// NewCluster returns the cluster fc of the cluster files. The contracts of its images link the
+// validators of flavors. Secret documents take their values from secrets; if it is nil, a Secret
+// that takes values from sources is refused. A nil fc gives the partial cluster without cluster
+// files.
 func NewCluster(fc *fleet.Cluster, flavors flavor.Set, secrets secretsource.Resolver) *Cluster {
 	c := &Cluster{fc: fc, flavors: flavors, secrets: secrets, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}}
 	if fc != nil {
@@ -54,19 +57,20 @@ func NewCluster(fc *fleet.Cluster, flavors flavor.Set, secrets secretsource.Reso
 	return c
 }
 
-// Name is the cluster's name; empty when partial.
+// Name is the cluster's name. It is empty for a partial cluster.
 func (c *Cluster) Name() string { return c.name }
 
-// Partial reports whether the cluster comes without cluster files.
+// Partial reports whether the cluster has no cluster files.
 func (c *Cluster) Partial() bool { return c.fc == nil }
 
-// Fleet is the cluster in the cluster files; nil when partial.
+// Fleet returns the cluster of the cluster files, or nil for a partial cluster.
 func (c *Cluster) Fleet() *fleet.Cluster { return c.fc }
 
-// Flavors are the flavors whose validators the images' contracts link.
+// Flavors returns the flavors whose validators are linked into the images' contracts.
 func (c *Cluster) Flavors() flavor.Set { return c.flavors }
 
-// DesiredConfig is the node's config with its Secrets' values read from the cluster's Resolver.
+// DesiredConfig returns the node's config, with the values of its Secrets read from the cluster's
+// Resolver.
 func (c *Cluster) DesiredConfig(name string) (*fleet.NodeConfig, error) {
 	nc, err := c.Config(name)
 	if err != nil {
@@ -76,9 +80,9 @@ func (c *Cluster) DesiredConfig(name string) (*fleet.NodeConfig, error) {
 	return resolved, err
 }
 
-// CheckedConfig is the node's config as a reader that decrypts nothing reads it: a key of a
-// Secret from a source the Resolver takes a placeholder for holds that placeholder, and encrypted
-// names each such key.
+// CheckedConfig returns the node's config for a reader that decrypts nothing. Where the Resolver
+// accepts a placeholder for a source, the Secret's key holds that placeholder and is listed in
+// encrypted.
 func (c *Cluster) CheckedConfig(name string) (_ *fleet.NodeConfig, encrypted []string, _ error) {
 	nc, err := c.Config(name)
 	if err != nil {
@@ -87,9 +91,8 @@ func (c *Cluster) CheckedConfig(name string) (_ *fleet.NodeConfig, encrypted []s
 	return secretsource.Resolve(nc, c.secrets, true)
 }
 
-// ImageContract is the contract of the node's image in the cluster files, read once: a node
-// read side by side keeps the contract read first, which every caller then shares and Read hears
-// once.
+// ImageContract returns the contract of the node's image in the cluster files. If goroutines read
+// it at the same time, all of them get the contract that was stored first, and Read is called once.
 func (c *Cluster) ImageContract(name string) (sdk.Contract, error) {
 	c.mu.Lock()
 	ct, ok := c.contracts[name]
@@ -116,12 +119,12 @@ func (c *Cluster) ImageContract(name string) (sdk.Contract, error) {
 	c.contracts[name] = ct
 	c.mu.Unlock()
 	if c.Read != nil {
-		c.Read(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, ct)
+		c.Read(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, nc.Architecture, ct)
 	}
 	return ct, nil
 }
 
-// NodeNames are the cluster's nodes, sorted; none on a partial cluster.
+// NodeNames returns the cluster's nodes, sorted. A partial cluster has none.
 func (c *Cluster) NodeNames() []string {
 	if c.Partial() {
 		return nil
@@ -129,8 +132,7 @@ func (c *Cluster) NodeNames() []string {
 	return c.fc.NodeNames()
 }
 
-// Documents returns the documents the cluster holds for the node, not a copy: plugins only read
-// them.
+// Documents returns the node's documents. They are not a copy, so callers must not change them.
 func (c *Cluster) Documents(name string) ([]config.Document, error) {
 	if c.Partial() {
 		return nil, nil
@@ -142,8 +144,7 @@ func (c *Cluster) Documents(name string) ([]config.Document, error) {
 	return nc.Documents, nil
 }
 
-// Node refuses a node the cluster does not have. A partial cluster has every node a command
-// names.
+// Node returns an error for a node the cluster does not have. A partial cluster accepts every name.
 func (c *Cluster) Node(name string) error {
 	if c.Partial() || slices.Contains(c.NodeNames(), name) {
 		return nil
@@ -151,7 +152,7 @@ func (c *Cluster) Node(name string) error {
 	return fmt.Errorf("the cluster %s has no node %s; its nodes are %s", c.name, name, strings.Join(c.NodeNames(), ", "))
 }
 
-// Config is a node's config as the cluster files give it, read once.
+// Config returns the node's config from the cluster files. It is read once.
 func (c *Cluster) Config(name string) (*fleet.NodeConfig, error) {
 	c.mu.Lock()
 	nc, ok := c.configs[name]
@@ -165,7 +166,7 @@ func (c *Cluster) Config(name string) (*fleet.NodeConfig, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A node read side by side keeps the config read first, which every caller then shares.
+	// If another goroutine stored the config first, every caller shares that one.
 	if first, ok := c.configs[name]; ok {
 		return first, nil
 	}
@@ -173,7 +174,7 @@ func (c *Cluster) Config(name string) (*fleet.NodeConfig, error) {
 	return nc, nil
 }
 
-// Image is the node's config in the cluster files and the metadata of its image there.
+// Image returns the node's config from the cluster files and the metadata of its image.
 func (c *Cluster) Image(name string) (*fleet.NodeConfig, schema.Metadata, error) {
 	nc, err := c.Config(name)
 	if err != nil {
@@ -183,8 +184,8 @@ func (c *Cluster) Image(name string) (*fleet.NodeConfig, schema.Metadata, error)
 	return nc, md, err
 }
 
-// CertNames are what a node's certificate is for: its name, its hostname and its static
-// addresses, as its config gives them.
+// CertNames returns the names for a node's certificate, taken from its config: its name, its
+// hostname and its static addresses.
 func (c *Cluster) CertNames(name string) (pki.NodeNames, error) {
 	if c.Partial() {
 		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which cluster files give; pass --file")
@@ -196,8 +197,8 @@ func (c *Cluster) CertNames(name string) (pki.NodeNames, error) {
 	return sdk.NodeNames(name, nc.Documents), nil
 }
 
-// SamePlatform refuses a node that runs an image of another platform than its config's image:
-// its config and images would not fit the machine.
+// SamePlatform refuses a node that runs an image for another platform than the image in its config.
+// The config and the image would not fit the machine.
 func (c *Cluster) SamePlatform(name, reported string) error {
 	if c.Partial() {
 		return nil
@@ -212,18 +213,19 @@ func (c *Cluster) SamePlatform(name, reported string) error {
 	return fmt.Errorf("%s runs an image built for %s, but its image %s is built for %s; changing a node's platform is a reinstall", name, reported, nc.ImageName, md.Platform)
 }
 
-// Delivery checks a node's config against the image ct describes, as the node would. An image of
-// another platform than the node's is an error, since the node translates config for its image's
-// platform; the image's name is not compared, as the schemas decide. A config the checks refuse is
-// a refusal; a node the cluster files lack is an error. It returns the documents it checked too,
-// with the values of their Secrets resolved.
+// Delivery checks a node's config against the image described by ct, as the node would. An image
+// for another platform than the node's is an error, because the node translates config for its
+// image's platform. The image's name is not compared; the schemas decide. If the checks refuse the
+// config, the error is marked as a refusal. A node missing from the cluster files is an ordinary
+// error. Delivery also returns the documents it checked, with the values of their Secrets filled
+// in.
 func (c *Cluster) Delivery(ctx context.Context, name string, ct sdk.Contract) (sdk.Delivery, []config.Document, error) {
 	return c.StageDelivery(ctx, nil, name, ct, nil)
 }
 
-// StageDelivery is Delivery of the config a run's stage gives the node: with patches, the
-// documents the node runs, read on conn, with the patches merged in, as
-// engine.IntermediateDocuments makes them.
+// StageDelivery is Delivery for the config that a stage of a run gives the node. With patches, it
+// reads the documents the node runs over conn and merges the patches in, using
+// engine.IntermediateDocuments.
 func (c *Cluster) StageDelivery(ctx context.Context, conn *client.Conn, name string, ct sdk.Contract, patches []orchestration.StagePatch) (sdk.Delivery, []config.Document, error) {
 	return c.stageDelivery(ctx, Output{}, conn, name, ct, patches)
 }
@@ -253,8 +255,7 @@ func (c *Cluster) stageDelivery(ctx context.Context, out Output, conn *client.Co
 	return d, docs, nil
 }
 
-// SameFlavor refuses an image of a pool whose flavor is not its cluster's: the flavor its
-// metadata.json names.
+// SameFlavor refuses a pool's image whose metadata.json names another flavor than the cluster's.
 func (c *Cluster) SameFlavor(nc *fleet.NodeConfig, md schema.Metadata) error {
 	if c.Partial() || md.Flavor == c.fc.Spec.Flavor {
 		return nil
@@ -263,8 +264,8 @@ func (c *Cluster) SameFlavor(nc *fleet.NodeConfig, md schema.Metadata) error {
 		c.name, nc.ImageName, nc.Pool, cmp.Or(md.Flavor, "none"), cmp.Or(c.fc.Spec.Flavor, "none"))
 }
 
-// FleetContract is the contract of a node's image in the cluster files, built for platform: that
-// of its directory, or of the contract layer of its image in a registry.
+// FleetContract returns the contract of a node's image in the cluster files, for platform. It is
+// read from the image's directory, or from the contract layer of an image in a registry.
 func FleetContract(flavors flavor.Set, nc *fleet.NodeConfig, platform string) (sdk.Contract, error) {
 	var c sdk.Contract
 	var err error
@@ -277,7 +278,7 @@ func FleetContract(flavors flavor.Set, nc *fleet.NodeConfig, platform string) (s
 	return c, err
 }
 
-// registryContract is the contract of the contract layer of a node's image in a registry.
+// registryContract reads the contract from the contract layer of a node's image in a registry.
 func registryContract(flavors flavor.Set, nc *fleet.NodeConfig) (sdk.Contract, error) {
 	a, err := nc.Artifact()
 	if err != nil {
@@ -286,8 +287,9 @@ func registryContract(flavors flavor.Set, nc *fleet.NodeConfig) (sdk.Contract, e
 	return sdk.ArtifactContract(flavors, a)
 }
 
-// Descriptor is the compiled descriptor of the image the cluster files give the node, whose
-// roles a node has when no flavor chalkctl knows declares roles; nil for an image without one.
+// Descriptor returns the compiled descriptor of the image that the cluster files give the node, or
+// nil if it has none. It determines the node's roles when no flavor known to chalkctl declares
+// roles.
 func (c *Cluster) Descriptor(name string) (*orchestration.Compiled, error) {
 	ct, err := c.ImageContract(name)
 	if err != nil {
@@ -300,26 +302,47 @@ func (c *Cluster) Descriptor(name string) (*orchestration.Compiled, error) {
 	return orchestration.Compile(b)
 }
 
-// Bundle is the orchestration descriptor and hook table the images of the cluster's nodes
-// carry, which a rotation of materials runs the flavor's hooks by; nil without one. The images
-// carry the same, or the rotation waits until an upgrade ends.
+// Bundle returns the orchestration descriptor and hook table that the cluster's images carry, or
+// nil if they have none. A rotation of materials runs the flavor's hooks with it. All images of an
+// architecture must carry the same one, so a rotation has to wait until an upgrade is finished. The
+// bundles of different architectures must have the same PolicyDigest.
 func (c *Cluster) Bundle() (*orchestration.Bundle, error) {
 	var b *orchestration.Bundle
-	first, digest := "", ""
+	first := ""
+	digests := map[string]string{}
 	for _, name := range c.NodeNames() {
 		ct, err := c.ImageContract(name)
 		if err != nil {
 			return nil, err
 		}
-		switch d := orchestration.Digest(ct.Orchestration, ct.Hooks); {
+		architecture := arch.Default
+		if c.fc != nil {
+			architecture = c.fc.Architecture(name)
+		}
+		d := orchestration.Digest(ct.Orchestration, ct.Hooks)
+		known, ok := digests[architecture]
+		if ok && known == d {
+			continue
+		}
+		digests[architecture] = d
+		next, err := orchestration.Load(ct.Orchestration, ct.Hooks)
+		if err != nil {
+			return nil, fmt.Errorf("the image of %s: %w", name, err)
+		}
+		switch {
 		case first == "":
-			if b, err = orchestration.Load(ct.Orchestration, ct.Hooks); err != nil {
-				return nil, fmt.Errorf("the image of %s: %w", name, err)
-			}
-			first, digest = name, d
-		case d != digest:
+			first, b = name, next
+		case ok || !samePolicy(b, next):
 			return nil, fmt.Errorf("the images of %s and %s carry different orchestration descriptors; rotate once every node of cluster %s runs one image", first, name, c.name)
 		}
 	}
 	return b, nil
+}
+
+// samePolicy reports whether the bundles of two architectures orchestrate a run in the same way.
+func samePolicy(a, b *orchestration.Bundle) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Digest == b.Digest || a.PolicyDigest != "" && a.PolicyDigest == b.PolicyDigest
 }

@@ -25,7 +25,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// deliveryCheckTable is a hook table whose delivery check is the program check-delivery.
+// deliveryCheckTable returns a hook table whose delivery check is the program check-delivery.
 func deliveryCheckTable(t *testing.T) *hook.Table {
 	t.Helper()
 	schema, err := protojson.Marshal(hook.DeliveryCheck("check-delivery", nil, hook.Reasons("NOT_NOW")).Schema())
@@ -41,8 +41,8 @@ func deliveryCheckTable(t *testing.T) *hook.Table {
 	return table
 }
 
-// checkedServer is configServer with a delivery check that answers as answer says, and records
-// the deliveries it was told of.
+// checkedServer returns configServer with a delivery check that responds with the result of answer.
+// It also returns the deliveries the check was called for.
 func checkedServer(t *testing.T, answer func(d hook.Delivery) string) (*Server, *[]hook.Delivery) {
 	t.Helper()
 	s, _ := configServer(t)
@@ -109,7 +109,7 @@ func TestDeliveryCheckSeesTheDelivery(t *testing.T) {
 		t.Errorf("trust %+v", d.Trust)
 	}
 
-	// A dry run is checked too, and says so.
+	// The check also runs for a dry run and is told that it is one.
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: baseConfig, DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestDeliveryCheckRefuses(t *testing.T) {
 	}
 }
 
-// An image without a delivery check takes deliveries without one.
+// An image without a delivery check accepts deliveries.
 func TestNoDeliveryCheck(t *testing.T) {
 	s, seen := checkedServer(t, func(hook.Delivery) string { return "" })
 	s.HookTable.Points.DeliveryCheck = ""
@@ -171,8 +171,8 @@ func TestNoDeliveryCheck(t *testing.T) {
 	}
 }
 
-// TestStagedDeliveryCheck checks that config for the staged image is checked by that image's
-// delivery check, run from its store, and that the running image's check is not asked.
+// TestStagedDeliveryCheck checks that config for the staged image goes to that image's delivery
+// check, which runs from its store. The running image's check is not called.
 func TestStagedDeliveryCheck(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
 	s.HookJournal = (&fakeJournal{}).open
@@ -209,9 +209,9 @@ func TestStagedDeliveryCheck(t *testing.T) {
 	}
 }
 
-// TestInstallDeliveryCheck checks that an install from parts is checked by the installed image's
-// delivery check, from its store, with the header's materials without their keys, and refused
-// when the check denies.
+// TestInstallDeliveryCheck checks that an install from parts calls the delivery check of the
+// installed image, from its store. The check gets the header's materials without their keys, and
+// the install is refused when it denies.
 func TestInstallDeliveryCheck(t *testing.T) {
 	for _, deny := range []bool{false, true} {
 		t.Run(fmt.Sprint("deny ", deny), func(t *testing.T) {
@@ -282,9 +282,8 @@ func TestInstallDeliveryCheck(t *testing.T) {
 	}
 }
 
-// TestInPlaceInstallDeliveryCheck checks that an install in place of the running image, which
-// runs in maintenance mode without hooks to serve, is checked by the delivery check of the
-// running image's contract.
+// TestInPlaceInstallDeliveryCheck checks that an install in place calls the delivery check in the
+// running image's contract. Such an install runs in maintenance mode, where chalkd serves no hooks.
 func TestInPlaceInstallDeliveryCheck(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	writeSchemas(t, s)

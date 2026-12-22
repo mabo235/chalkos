@@ -1,5 +1,5 @@
-// Package units holds the chalkd commands that the units and diagnostics of the common modules
-// run, in place of shell scripts: chalkd <name>, with no flavor's name before it.
+// Package units has the chalkd commands that the units and diagnostics of the common modules run
+// instead of shell scripts. They are called as chalkd <name>, without a flavor's name in front.
 // modules/node/runtime/effects.nix lists their names among chalkd's own commands.
 package units
 
@@ -12,17 +12,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Paths of the running node the commands read.
+// Paths on the running node that the commands read.
 const (
-	// runDir holds the node's config as chalkd writes it for the node's services.
+	// runDir has the node's config, which chalkd writes for the node's services.
 	runDir = "/run/chalkos"
 	// sysClassNet lists the node's network devices.
 	sysClassNet = "/sys/class/net"
-	// netifLinks holds networkd's state of each link, with the time servers DHCP announced.
+	// netifLinks has networkd's state of each link, including the time servers announced by DHCP.
 	netifLinks = "/run/systemd/netif/links"
 )
 
-// Commands are the commands, run with r.
+// Commands returns the commands of this package, which use r to run other programs.
 func Commands(r tool.Runner) []*cobra.Command {
 	return []*cobra.Command{
 		{
@@ -63,5 +63,5 @@ func Commands(r tool.Runner) []*cobra.Command {
 	}
 }
 
-// connectTimeout bounds tcp-connect's connect, which would otherwise wait for TCP's own timeout.
+// connectTimeout limits how long tcp-connect waits. TCP's own timeout is much longer.
 const connectTimeout = 5 * time.Second

@@ -13,13 +13,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// preflight checks, before the run starts, what the descriptors of its flavors require: the
-// --set values are flags of their flavor's descriptor, the consistency rules hold over the
-// cluster's desired documents, the constraints over the state the run leaves the cluster in, and
-// no disruptive gate the run passes holds unless it allows disruption, whose reasons it says, and
-// the cluster's health is OK, unless the run allows it degraded. A recovering run checks none of
-// it. Every run first refuses to reboot a node of the container platform, before any hook holds
-// it.
+// preflight checks the requirements of the run's descriptors before the run starts:
+//
+//   - The --set values are flags of their flavor's descriptor.
+//   - The consistency rules hold for the cluster's desired documents.
+//   - The constraints hold for the state in which the run leaves the cluster.
+//   - No disruptive gate that the run passes has its condition met, unless the run allows
+//     disruption. The reasons are then printed.
+//   - The cluster's health is OK, unless the run allows it to be degraded.
+//
+// A recovering run skips these checks. Every run first refuses to reboot a node of the container
+// platform, before any hook holds it.
 func (e *Engine) preflight(ctx context.Context) error {
 	if err := e.checkReboots(); err != nil {
 		return err
@@ -61,8 +65,8 @@ func (e *Engine) preflight(ctx context.Context) error {
 	return e.preflightHealth(ctx)
 }
 
-// unrebootableError refuses a run that would reboot a node of the container platform, which
-// chalkd refuses to reboot, with chalkd's reason.
+// unrebootableError refuses a run that would reboot a node of the container platform. It has the
+// same reason as chalkd, which also refuses such a reboot.
 type unrebootableError struct{ Node string }
 
 func (e *unrebootableError) Error() string {
@@ -86,8 +90,12 @@ func (e *Engine) checkReboots() error {
 	return nil
 }
 
-// checkSet refuses a --set value of a flavor no node of the run carries, of a flavor whose images
-// carry no descriptor, of a flag its descriptor lacks, or that does not parse as the flag's type.
+// checkSet refuses a --set value in these cases:
+//
+//   - No node of the run has the flavor.
+//   - The flavor's images have no descriptor.
+//   - The descriptor does not have the flag.
+//   - The value does not parse as the flag's type.
 func (e *Engine) checkSet(ds map[string]*descriptorPolicy) error {
 	carried := map[string]bool{}
 	for _, n := range e.nodes {
@@ -115,7 +123,8 @@ func (e *Engine) checkSet(ds map[string]*descriptorPolicy) error {
 	return nil
 }
 
-// rule refuses the run when the rule r of place does not hold with vars, with its message.
+// rule evaluates the rule r of place with vars, and returns an error with the rule's message if it
+// does not hold.
 func (p *descriptorPolicy) rule(place orchestration.Place, what string, r orchestration.Rule, vars map[string]any) error {
 	ok, err := p.c.Bool(place, r.Rule, vars)
 	if err != nil {
@@ -131,11 +140,11 @@ func (p *descriptorPolicy) rule(place orchestration.Place, what string, r orches
 	return fmt.Errorf("%s %s: %v", what, r.Name, msg)
 }
 
-// afterCluster is the cluster as the run leaves it: each node with its after, the image and
-// config it runs once the run ends and what changes for it. A run's node runs its desired image
-// once the run rebooted it into it, and its desired config once the run gives it, as delivers
-// says. The others run what they run, and
-// their changes are those of their running state as desired.
+// afterCluster returns the cluster as the run leaves it. Each node has an after, with the image and
+// config it runs once the run has ended and what changes for it. A node of the run has its desired
+// image if the run reboots it, and its desired config if the run delivers it, see delivers. All
+// other nodes keep what they run, and their changes are computed with their running state as the
+// desired one.
 func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 	cluster, err := p.clusterCopy()
 	if err != nil {
@@ -168,26 +177,27 @@ func (p *descriptorPolicy) afterCluster() (map[string]any, error) {
 	return cluster, nil
 }
 
-// noChange is the change of a node the run leaves as it is: no image, no documents, and the
-// descriptor's changes unset.
+// noChange returns the change of a node that the run does not change. It has no image and no
+// documents, and the descriptor's changes are unset.
 func (p *descriptorPolicy) noChange() map[string]any {
 	return map[string]any{"image": false, "documents": []any{}, p.flavor: map[string]any{}}
 }
 
-// DisruptionError refuses a run without Request.AllowDisruption that passes a disruptive gate
-// whose condition holds. Reasons are the gates' reasons. Its message names no remedy: each caller
-// says how to allow the disruption, as chalkctl's --allow-disruption.
+// DisruptionError refuses a run that would pass a disruptive gate whose condition holds, without
+// Request.AllowDisruption. Reasons are the gates' reasons. The message does not say how to allow
+// the disruption, because this depends on the caller. For chalkctl it is --allow-disruption.
 type DisruptionError struct{ Reasons []string }
 
 func (e *DisruptionError) Error() string {
 	return cmp.Or(strings.Join(e.Reasons, "\n"), "a disruptive gate's condition holds")
 }
 
-// disruptions refuses a run that passes a disruptive gate whose condition holds, naming each
-// reason, unless it allows disruption, when it says each reason before the run. A node passes the
-// beforeReboot gates when the run reboots it with its hold, and every node a delivery gives its
-// config the beforeDelivery ones, as an upgrade does a node that runs its image already; a node
-// that runs the config already gets none.
+// disruptions refuses a run that passes a disruptive gate whose condition holds, and lists the
+// reasons. If the run allows disruption, it prints them instead.
+//
+// A node passes the beforeReboot gates if the run holds and reboots it. It passes the
+// beforeDelivery gates if a delivery gives it its config, or if an upgrade does so because the node
+// already runs its image. A node that already runs the config passes none.
 func (e *Engine) disruptions(ctx context.Context) error {
 	var reasons, lines []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -196,7 +206,7 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		// A node the resumed run finished passes no gate again.
+		// A node that the resumed run finished passes no gate again.
 		if old := e.req.Resume; old != nil {
 			if nr := resumedNode(old, name); nr != nil && nr.State == Done {
 				continue
@@ -204,14 +214,14 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		}
 		var ph Phase
 		switch {
-		// A node that runs the config already gets none, unless a refresh gives it all the same.
+		// A node that already runs the config gets no delivery, unless it is refreshed.
 		case e.req.Kind == KindDeliver && n.runs != "" && n.runs == n.version && !n.refresh:
 			continue
 		case e.req.Kind == KindDeliver:
 			ph = BeforeDelivery
-		// An upgrade's node that runs the image already gets its config live, unless it runs that
-		// config: an upgrade's front end chooses its config after the plan, so preflight checks a
-		// node whose config is not known yet.
+		// In an upgrade, a node that already runs the image gets its config live, unless it runs
+		// that config too. The front end of an upgrade chooses the config after the plan. If the
+		// config is not known yet, the node is therefore checked.
 		case e.req.Kind == KindUpgrade && p.delivers(name) && !p.targetsOther(name):
 			if d := e.Delivery(name); d != nil && n.status.GetConfigVersion() == d.Version {
 				continue

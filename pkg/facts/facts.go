@@ -1,6 +1,6 @@
-// Package facts loads the node state change rules read as facts.<name>: the JSON content of a
-// file, or the JSON a program of the image's store prints, run in a sandbox. The image declares
-// its facts in /etc/chalkos/facts.json.
+// Package facts loads the node state that change rules read as facts.<name>. A fact is the JSON
+// content of a file, or the JSON that a program from the image's store prints. Programs run in a
+// sandbox. The image declares its facts in /etc/chalkos/facts.json.
 package facts
 
 import (
@@ -25,43 +25,44 @@ import (
 )
 
 const (
-	// FallbackSecret is the input that gives a command the fallback secret delivered with the
-	// config, the only input there is.
+	// FallbackSecret is the input for a command that needs the fallback secret delivered with the
+	// config. It is the only input.
 	FallbackSecret = "fallbackSecret"
-	// Timeout bounds a command: a delivery waits for its facts under the config lock.
+	// Timeout limits a command. A delivery has the config lock while it waits for its facts.
 	Timeout = 30 * time.Second
 )
 
-// Definition is a fact as facts.json declares it: a file, with the fields of it the fact keeps, or
-// a command with the inputs it takes.
+// Definition is a fact in facts.json. It is either a file, with the fields to keep, or a command
+// with its inputs.
 type Definition struct {
 	File string `json:"file,omitempty"`
-	// Fields are the keys of the file's object the fact keeps, so a rule and its messages see
-	// nothing else of the file, such as the private keys beside a share's kind; none keeps it all.
+	// Fields are the keys to keep from the file's JSON object. Rules and their messages then cannot
+	// see the rest of the file, such as the private keys next to a share's kind. If it is empty,
+	// everything is kept.
 	Fields []string `json:"fields,omitempty"`
-	// HashOthers keeps the object's other keys too, each as the SHA-256 of its value, so a rule
-	// can tell that the keys of a share changed without seeing them.
+	// HashOthers also keeps the other keys, but with the SHA-256 of their values. A rule can then
+	// see that the keys of a share changed without seeing the keys.
 	HashOthers bool     `json:"hashOthers,omitempty"`
 	Command    []string `json:"command,omitempty"`
 	Inputs     []string `json:"inputs,omitempty"`
 }
 
-// Read reads the facts an image declares, refusing a fact chalkd could not load; a missing file
-// declares none.
+// Read reads the image's facts.json and refuses a fact that chalkd could not load. If the file is
+// missing, the image has no facts.
 func Read(path string) (map[string]Definition, error) {
 	return jsonfile.ReadDefs(path, "fact", check)
 }
 
-// Parse is Read of data, the content of the facts.json at path, as an image that does not run
-// holds it.
+// Parse is like Read for data that is already loaded, such as the facts.json of an image that is
+// not running. path is used in errors.
 func Parse(path string, data []byte) (map[string]Definition, error) {
 	return jsonfile.ParseDefs(path, data, "fact", check)
 }
 
 func check(_ string, d Definition) error { return d.Check() }
 
-// Check refuses a fact that is neither a file nor a program of the image's store with arguments,
-// that takes inputs a file does not, or keeps or hashes fields a command does not.
+// Check returns an error unless the fact is either a file or a command from the image's store. Only
+// a command can have inputs, and only a file can have fields or hash them.
 func (d Definition) Check() error {
 	switch {
 	case (d.File == "") == (len(d.Command) == 0):
@@ -81,45 +82,44 @@ func (d Definition) Check() error {
 	return nil
 }
 
-// Runner runs a command fact's program with stdin and returns what it prints, at most limit
-// bytes; more is an error. It writes what the program writes to standard error to stderr as it
-// comes, and stops the program when ctx ends.
+// Runner runs a command fact's program with stdin and returns its output. More than limit bytes of
+// output is an error. Standard error is written to stderr as it arrives. The program is stopped
+// when ctx ends.
 type Runner interface {
 	Run(ctx context.Context, c Command, stdin []byte, limit int, stderr io.Writer) ([]byte, error)
 }
 
-// Command is a command fact to run: the fact's name, its program with its arguments, and whether
-// it reads the fallback secret, which a sandbox gives what testing the secret takes.
+// Command is a command fact to run: the fact's name and its program with arguments. If Secret is
+// set, it reads the fallback secret, and a sandbox must give it what it needs to test the secret.
 type Command struct {
 	Name   string
 	Argv   []string
 	Secret bool
 }
 
-// Loader loads the facts of one delivery, each once, when a rule first reads it; the loaders For
-// other inputs share what it loaded: a file is read once a delivery, and a command runs once for
-// each input it reads. It is not for concurrent use: chalkd calls them in sequence, under the
-// config lock.
+// Loader loads the facts of one delivery. It loads each fact once, when a rule first reads it.
+// Loaders made with For share the results, so a file is read once per delivery and a command runs
+// once for each input. A Loader is not safe for concurrent use. chalkd uses it from one goroutine
+// at a time, under the config lock.
 type Loader struct {
 	Definitions map[string]Definition
 	Run         Runner
-	// Input is what every command reads on standard input, config and oldConfig as rules see
-	// them; Inputs holds the inputs a command receives besides when it declares them.
+	// Input is passed to every command on standard input. It has config and oldConfig in the form
+	// that rules see. Inputs are passed too, but only to commands that declare them.
 	Input  map[string]any
 	Inputs map[string]any
-	// Install reads every fact as null, files and commands alike, as at an install in place: the
-	// node has no state yet for its facts to read, and what an earlier attempt that failed left
-	// behind, such as a storage.json, is not the node's.
+	// Install makes every fact null, for an install in place. The node has no state yet. Files left
+	// by an earlier failed attempt, such as a storage.json, are not the node's.
 	Install bool
-	// Timeout bounds each command; zero is Timeout.
+	// Timeout limits each command. The default is the constant Timeout.
 	Timeout time.Duration
-	// Journal emits the lines a command writes to standard error with the fact's fields; nil sends
-	// them to the journal as chalkos-fact. Tests replace it.
+	// Journal returns a function that logs the lines a command writes to standard error, with the
+	// fact's fields. The default sends them to the journal as chalkos-fact. Tests replace it.
 	Journal func(fields map[string]string) func(runner.Line)
 
 	ctx context.Context
-	// loaded holds the facts by name as this loader's rules read them, overrides among them;
-	// shared the files and the commands' results of the delivery, by fact and input.
+	// loaded has the facts by name for this loader's rules, including overrides. shared has the
+	// delivery's files and command results, by fact and input.
 	loaded map[string]loaded
 	shared map[string]loaded
 }
@@ -129,27 +129,27 @@ type loaded struct {
 	err   error
 }
 
-// NewLoader is a loader for one delivery whose commands run under ctx.
+// NewLoader returns a loader for one delivery. Its commands run with ctx.
 func NewLoader(ctx context.Context, defs map[string]Definition, run Runner) *Loader {
 	return &Loader{Definitions: defs, Run: run, ctx: ctx, loaded: map[string]loaded{}, shared: map[string]loaded{}}
 }
 
-// For is a loader of the same delivery whose commands read input instead, as for a check of
-// another config set than the delivered one. It shares the facts l loaded, but not its overrides.
+// For returns a loader for the same delivery whose commands read another input, for example to
+// check a different config set. It shares the facts that l has loaded, but not its overrides.
 func (l *Loader) For(input map[string]any) *Loader {
 	other := *l
 	other.Input, other.loaded = input, map[string]loaded{}
 	return &other
 }
 
-// Override makes name read as v for this loader, whatever the image declares, as for a check of
-// a config against storage that is yet to be made.
+// Override sets the value of a fact for this loader, whatever the image declares. It is used, for
+// example, to check a config against storage that does not exist yet.
 func (l *Loader) Override(name string, v any) {
 	l.loaded[name] = loaded{value: v}
 }
 
-// Fact is the value of the fact name: null for a fact the image does not declare, which no rule
-// of a built image reads: the build refuses one that does.
+// Fact returns the value of the fact name. It is null if the image does not declare the fact. The
+// build refuses a rule that reads such a fact.
 func (l *Loader) Fact(name string) (any, error) {
 	if f, ok := l.loaded[name]; ok {
 		return f.value, f.err
@@ -187,8 +187,9 @@ func (l *Loader) load(name string) (any, error) {
 	return v, err
 }
 
-// readFile is a file's JSON, null when it is missing, with only fields kept of its object when
-// fields are given, and its other keys as the hashes of their values with hashOthers.
+// readFile returns the JSON content of a file, or null if the file is missing. If fields are given,
+// only those keys of the object are kept. With hashOthers, the other keys are kept with the hashes
+// of their values.
 func readFile(path string, fields []string, hashOthers bool) (any, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -220,8 +221,8 @@ func readFile(path string, fields []string, hashOthers bool) (any, error) {
 	return kept, nil
 }
 
-// hashOf is the hex SHA-256 of a value of a file's object: of a string as it is, and of any other
-// value as its JSON, as a Secret's values are hashed.
+// hashOf returns the hex SHA-256 of a value. A string is hashed as it is, any other value as its
+// JSON. A Secret's values are hashed the same way.
 func hashOf(v any) string {
 	s, isString := v.(string)
 	if !isString {
@@ -232,7 +233,7 @@ func hashOf(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// stdin is what a command fact reads: the config, and the inputs it declares.
+// stdin returns the input for a command fact: the config and the inputs it declares.
 func (l *Loader) stdin(def Definition) ([]byte, error) {
 	input := map[string]any{}
 	maps.Copy(input, l.Input)
@@ -244,11 +245,14 @@ func (l *Loader) stdin(def Definition) ([]byte, error) {
 	return json.Marshal(input)
 }
 
-// command runs the command fact name with stdin. What a program writes to standard error goes to
-// the journal line by line, under SYSLOG_IDENTIFIER chalkos-fact and CHALKOS_FACT, and why what it
-// printed is no JSON goes there too, not into the error, since the program can echo the config it
-// reads. Readers read the journal, so of a program that reads an input, such as the fallback
-// secret, only the length of what it wrote goes there.
+// command runs the program of the command fact name with stdin.
+//
+// A program can print the config it reads, so its output must not appear in the error. Its standard
+// error goes to the journal line by line, with SYSLOG_IDENTIFIER=chalkos-fact and the field
+// CHALKOS_FACT. If the output is not valid JSON, the reason also goes to the journal only.
+//
+// Clients with the reader role can read the journal. If a program reads an input such as the
+// fallback secret, only the length of its standard error is logged.
 func (l *Loader) command(name string, def Definition, stdin []byte) (any, error) {
 	argv := def.Command
 	if len(argv) == 0 {
@@ -297,7 +301,7 @@ func (l *Loader) command(name string, def Definition, stdin []byte) (any, error)
 	return v, nil
 }
 
-// journal is where a command fact's lines go.
+// journal returns the function that logs a command fact's lines.
 func (l *Loader) journal(fields map[string]string) func(runner.Line) {
 	if l.Journal != nil {
 		return l.Journal(fields)
@@ -305,7 +309,7 @@ func (l *Loader) journal(fields map[string]string) func(runner.Line) {
 	return (&runner.Journal{Identifier: "chalkos-fact", Fields: fields}).Emit
 }
 
-// counter counts what is written to it.
+// counter counts the bytes written to it.
 type counter struct{ n int }
 
 func (c *counter) Write(p []byte) (int, error) {

@@ -25,7 +25,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// holdNodeIssuer keeps ca, with its key, among the materials of s's node.
+// holdNodeIssuer stores ca with its key in the materials of s's node.
 func holdNodeIssuer(t *testing.T, s *Server, ca pki.CertKey) {
 	t.Helper()
 	if err := materials.Write(materialsDir(s.Paths.StateDir), &nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{
@@ -35,7 +35,8 @@ func holdNodeIssuer(t *testing.T, s *Server, ca pki.CertKey) {
 	}
 }
 
-// certificateRequest is a PKCS #10 request for a new ECDSA P-256 key, of the common name.
+// certificateRequest returns a PKCS #10 request for a new ECDSA P-256 key with the common name
+// name.
 func certificateRequest(t *testing.T, name string) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -49,7 +50,7 @@ func certificateRequest(t *testing.T, name string) []byte {
 	return req
 }
 
-// nodePeer is the context of a call by the node of the certificate, of the role node.
+// nodePeer returns the context of a call by the node with this certificate, in the role node.
 func nodePeer(t *testing.T, cert pki.CertKey) context.Context {
 	t.Helper()
 	leaf, err := pki.ParseCertificate([]byte(cert.Certificate))
@@ -74,7 +75,7 @@ func TestIssueNodeCertificate(t *testing.T) {
 	if _, err := ask(certificateRequest(t, "w1")); reasonOf(err) != reason.NotAnIssuer || codeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("a node without the node issuer: %v", err)
 	}
-	// A node issuer of another cluster is not one the node's trust issues with.
+	// The node's trust does not issue with a node issuer of another cluster.
 	other, err := pki.NewNodeIssuer(c.ca, "other", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +117,8 @@ func mustLeaf(t *testing.T, ck pki.CertKey) *x509.Certificate {
 	return leaf
 }
 
-// TestIssueOwnFromTheHeldNodeIssuer renews a node that holds its cluster's node issuer from it.
+// TestIssueOwnFromTheHeldNodeIssuer renews a node that has its cluster's node issuer, using that
+// issuer.
 func TestIssueOwnFromTheHeldNodeIssuer(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -134,8 +136,8 @@ func TestIssueOwnFromTheHeldNodeIssuer(t *testing.T) {
 	}
 }
 
-// TestIssueOwnThroughAPeer renews a node that holds no node issuer through the chalkd at the
-// Endpoint its image names, which holds one.
+// TestIssueOwnThroughAPeer renews a node without a node issuer. It uses the chalkd at the Endpoint
+// its image configures, which has one.
 func TestIssueOwnThroughAPeer(t *testing.T) {
 	c := newCreds(t)
 	issuer, _ := newTestServer(t, normal, vda)

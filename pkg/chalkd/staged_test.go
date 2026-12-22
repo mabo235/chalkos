@@ -29,24 +29,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// The images of stagedServer's ESP: the one it runs, booted from chalkos_2.efi, and the one
-// chalkos_3+3.efi stages to boot next, as writeESP names their stores.
+// The images on stagedServer's ESP, with the root hashes writeESP uses. The node runs the first,
+// booted from chalkos_2.efi. The second is staged as chalkos_3+3.efi and boots next.
 var (
 	runningImage = bytes.Repeat([]byte{'2'}, 32)
 	stagedImage  = bytes.Repeat([]byte{'3'}, 32)
 )
 
-// stagedServer is configServer after an upgrade without a reboot: the running image's slot and
-// the staged image's both hold baseConfig, and the staged image's store, as ReadImage mounts it,
-// holds the schemas given.
+// stagedServer returns a configServer after an upgrade without a reboot. The slots of the running
+// and the staged image both have baseConfig. ReadImage mounts a store for the staged image that has
+// the given schemas.
 func stagedServer(t *testing.T, schemas map[string][]byte) (*Server, *tooltest.Runner) {
 	t.Helper()
 	return stagedServerOf(t, schemas, "chalkos_2.efi", "chalkos_3+3.efi")
 }
 
-// stagedServerOf is stagedServer with the staged image's UKI under the name staged, its entry's
-// while it is active or .staged-chalkos_3.efi while it is staged alone, and the node booted from
-// the entry booted of the running image.
+// stagedServerOf is stagedServer with other UKI names. staged is the staged image's UKI: an entry's
+// name if the image is active, or .staged-chalkos_3.efi if it is only staged. booted is the running
+// image's entry that the node booted from.
 func stagedServerOf(t *testing.T, schemas map[string][]byte, booted, staged string) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := configServer(t)
@@ -54,7 +54,7 @@ func stagedServerOf(t *testing.T, schemas map[string][]byte, booted, staged stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The boot loader names the entry by its ID, the name without the tries.
+	// The boot loader identifies the entry by its ID, which is the name without the tries.
 	id, _, _ := strings.Cut(booted, "+")
 	writeESP(t, s.Paths.ESP, s.Paths.EFIVars, s.Paths.Cmdline, strings.TrimSuffix(id, ".efi")+".efi", booted, staged)
 	for _, h := range [][]byte{runningImage, stagedImage} {
@@ -89,11 +89,12 @@ func sendStaged(s *Server, text string) error {
 	return err
 }
 
-// TestApplyConfigStaged checks config against the staged image and keeps it in that image's slot
-// alone: the running slot stays, and nothing restarts. An image staged and not active yet is the
-// staged image as one that boots next is, and so is it to GetConfig and Status, whose boot names
-// its state. Neither is the known-good image, not even while the running image's boot was not
-// found healthy, as a staged UKI carries no tries.
+// TestApplyConfigStaged checks that staged config is checked by the staged image and written only
+// to that image's slot. The running slot does not change and nothing restarts.
+//
+// An image that is staged but not active is treated like one that boots next, also by GetConfig and
+// Status, and the boot status reports which of the two it is. Neither is the known-good image, even
+// if the running image's boot was not found healthy, because a staged UKI has no tries.
 func TestApplyConfigStaged(t *testing.T) {
 	for _, tc := range []struct {
 		booted, staged string
@@ -133,8 +134,9 @@ func TestApplyConfigStaged(t *testing.T) {
 	}
 }
 
-// TestRecordImagesKeepsTheStagedSlot forgets the config slots of images no UKI boots, but keeps
-// the slot of the image staged and not active yet, whose activation boots it with that slot.
+// TestRecordImagesKeepsTheStagedSlot checks that recordImages removes the config slots of images
+// that no UKI boots. It keeps the slot of an image that is staged but not active, because the image
+// boots with that slot once activated.
 func TestRecordImagesKeepsTheStagedSlot(t *testing.T) {
 	s, _ := stagedServerOf(t, fixtureSchemas(t), "chalkos_2.efi", ".staged-chalkos_3.efi")
 	s.recordImages(nil)
@@ -150,9 +152,9 @@ func TestRecordImagesKeepsTheStagedSlot(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStagedRefuses refuses a staged config the staged image does not accept, one that
-// changes the machine's storage destructively, and one that comes with node state, and keeps the
-// staged slot as it was.
+// TestApplyConfigStagedRefuses checks which staged configs are refused: one the staged image does
+// not accept, one that changes the machine's storage destructively, and one sent with node state.
+// The staged slot does not change.
 func TestApplyConfigStagedRefuses(t *testing.T) {
 	withoutDemo := fixtureSchemas(t)
 	delete(withoutDemo, "demo.example.org_v1alpha1_Demo.json")
@@ -183,8 +185,8 @@ func TestApplyConfigStagedRefuses(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStagedAddsAVolume makes the additive change a staged config makes to the
-// machine at once, while the running image runs, with the fallback secret, and says so.
+// TestApplyConfigStagedAddsAVolume checks that a volume added by staged config is created at once
+// with the fallback secret, while the running image runs, and that the response reports it.
 func TestApplyConfigStagedAddsAVolume(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	r.Rules = volumeRules(s)
@@ -206,9 +208,10 @@ func TestApplyConfigStagedAddsAVolume(t *testing.T) {
 	}
 }
 
-// TestApplyConfigCoversTheStagedImage delivers config to the running image and, once that image
-// applied it, to the staged image's slot, in either state, which the staged image's checker passed:
-// both slots run the config, and the answer names the staged slot's versions.
+// TestApplyConfigCoversTheStagedImage checks that config delivered to the running image is also
+// written to the staged image's slot, whether that image is active or not. The staged image's
+// checker checks it first, and the write happens after the running image applied the config. The
+// response has the staged slot's versions.
 func TestApplyConfigCoversTheStagedImage(t *testing.T) {
 	for _, staged := range []string{"chalkos_3+3.efi", ".staged-chalkos_3.efi"} {
 		t.Run(staged, func(t *testing.T) {
@@ -233,9 +236,9 @@ func TestApplyConfigCoversTheStagedImage(t *testing.T) {
 	}
 }
 
-// TestApplyConfigRefusedByEitherImage refuses config that either image refuses before anything
-// changes: the slots of both images stay, nothing runs and no baseline of the effects stays. The
-// staged image's refusal names it.
+// TestApplyConfigRefusedByEitherImage checks that config refused by either image changes nothing.
+// Both slots stay, no command runs and no effects baseline is left. A refusal by the staged image
+// says which image it is.
 func TestApplyConfigRefusedByEitherImage(t *testing.T) {
 	withoutDemo := fixtureSchemas(t)
 	delete(withoutDemo, "demo.example.org_v1alpha1_Demo.json")
@@ -269,9 +272,9 @@ func TestApplyConfigRefusedByEitherImage(t *testing.T) {
 	}
 }
 
-// TestStagedRefusalNamesTheFallbackSecret names the image in a refusal of the staged image, with
-// the refusal's code, and, when the staged image's storage needs the fallback secret the request
-// does not carry, config apply --staged, which sends it for the staged image's storage.
+// TestStagedRefusalNamesTheFallbackSecret checks that a refusal by the staged image keeps its code
+// and says which image refused. If the staged image's storage needs a fallback secret that the
+// request lacks, the error also suggests config apply --staged, which sends the secret.
 func TestStagedRefusalNamesTheFallbackSecret(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
 	refusal := rpc.Reasonf(connect.CodeInvalidArgument, storage.ReasonNoFallbackSecret, "volume extra is encrypted and the node's fallback is recovery-key, but %s", storage.NoFallbackSecret)
@@ -286,7 +289,7 @@ func TestStagedRefusalNamesTheFallbackSecret(t *testing.T) {
 	}{
 		"with a secret": {refusal, secret},
 		"other":         {rpc.Errorf(connect.CodeFailedPrecondition, "the config does not suit the image"), ""},
-		// The reason tells the refusal apart, not its words.
+		// The refusal is recognised by its reason, not by its text.
 		"the words alone": {rpc.Errorf(connect.CodeInvalidArgument, "volume extra is encrypted, but %s", storage.NoFallbackSecret), ""},
 	} {
 		err := s.stagedRefusal(stagedImage, tc.err, tc.secret)
@@ -296,10 +299,9 @@ func TestStagedRefusalNamesTheFallbackSecret(t *testing.T) {
 	}
 }
 
-// TestApplyConfigAddsAVolumeForBothImages adds a volume the config names to the machine once, as
-// the running image applies the config, and writes the staged image's slot after: that image
-// checked its config against the storage the running image records by then, which the new
-// volume is in, so its slot adds nothing more.
+// TestApplyConfigAddsAVolumeForBothImages checks that a new volume is added to the machine only
+// once. The running image adds and records it when it applies the config. The staged image checks
+// its config against that storage, so writing its slot adds nothing more.
 func TestApplyConfigAddsAVolumeForBothImages(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	r.Rules = volumeRules(s)
@@ -317,10 +319,12 @@ func TestApplyConfigAddsAVolumeForBothImages(t *testing.T) {
 	}
 }
 
-// TestApplyConfigNamesAStagedSlotItCouldNotWrite fails a delivery whose write of the staged
-// image's slot fails once the running image applied it, here as something that is no config link
-// stands where the slot's previous config would be: the running image runs the config, the staged
-// slot keeps its earlier one, and the error says so, with the units the running image restarted. Delivered again, the config goes to the staged
+// TestApplyConfigNamesAStagedSlotItCouldNotWrite checks a delivery whose write of the staged
+// image's slot fails after the running image applied the config. To cause this, the test puts
+// something that is not a config link in place of the slot's previous config.
+//
+// The running image runs the new config and the staged slot keeps its earlier one. The error says
+// so and lists the units the running image restarted. Delivering the config again writes the staged
 // slot.
 func TestApplyConfigNamesAStagedSlotItCouldNotWrite(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
@@ -349,11 +353,13 @@ func TestApplyConfigNamesAStagedSlotItCouldNotWrite(t *testing.T) {
 	}
 }
 
-// TestStagedSlotOfItsOwnVolumeIsWrittenAfterIt makes the storage change the staged image's config
-// makes on top of the running image's, a volume of its own here, before it writes that image's
-// slot, and records it in storage.json first. A slot that cannot be written then leaves the volume
-// made and recorded, and the error says so with what the running image's delivery did; written
-// again, the slot takes the config and the volume is not made again.
+// TestStagedSlotOfItsOwnVolumeIsWrittenAfterIt checks the order of writes when the staged image's
+// config adds a volume of its own. The volume is made on top of the running image's changes and
+// recorded in storage.json before the slot is written.
+//
+// If the slot cannot be written, the volume stays made and recorded, and the error says so along
+// with what the running image's delivery did. A repeated delivery writes the slot and does not make
+// the volume again.
 func TestStagedSlotOfItsOwnVolumeIsWrittenAfterIt(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	r.Rules = volumeRules(s)
@@ -403,9 +409,10 @@ func TestStagedSlotOfItsOwnVolumeIsWrittenAfterIt(t *testing.T) {
 	}
 }
 
-// TestStagedStorageChangeFailingPartWay names the volume a storage change of the staged image's
-// config recorded before it failed, here as its units do not start, in the error of the delivery,
-// and leaves the slot as it was; one that fails before it records anything names none.
+// TestStagedStorageChangeFailingPartWay checks a storage change for the staged image that fails
+// after it recorded a volume, here because the volume's units do not start. The delivery's error
+// lists the volume and the slot stays as it was. A change that fails before it records anything
+// lists no volume.
 func TestStagedStorageChangeFailingPartWay(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fail string
@@ -438,9 +445,9 @@ func TestStagedStorageChangeFailingPartWay(t *testing.T) {
 	}
 }
 
-// TestFailedEffectsWriteTheStagedSlot writes the staged image's slot, or replaces the pending
-// config, once the running image runs the config, even when an effect fails after it: the error
-// says the delivery is applied, and the image that boots next boots it too.
+// TestFailedEffectsWriteTheStagedSlot checks that the staged image's slot is written, or the
+// pending config replaced, even if an effect fails after the running image took the config. The
+// error says the delivery is applied. The image that boots next then boots with the same config.
 func TestFailedEffectsWriteTheStagedSlot(t *testing.T) {
 	fail := tooltest.Rule{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")}
 	t.Run("staged image", func(t *testing.T) {
@@ -468,10 +475,10 @@ func TestFailedEffectsWriteTheStagedSlot(t *testing.T) {
 	})
 }
 
-// TestRollbackConfigCoversTheStagedImage has a rollback outside a trial write the staged image's
-// slot, or replace the pending config, with the config it rolls back to, as a delivery does. A
-// staged image that refuses that config leaves its slot as it was, and the rollback of the running
-// image goes through with a warning that says so.
+// TestRollbackConfigCoversTheStagedImage checks that a rollback outside a trial also writes its
+// config to the staged image's slot, or replaces the pending config, as a delivery does. If the
+// staged image refuses that config, its slot stays as it was. The running image is still rolled
+// back, with a warning.
 func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 	t.Run("staged image", func(t *testing.T) {
 		s, _ := stagedServer(t, fixtureSchemas(t))
@@ -529,8 +536,9 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 	})
 }
 
-// TestRollbackConfigNamesARefusalWhenAnEffectFails names the staged image's refusal in the error
-// of a rollback whose effect failed, which loses the response that would warn of it.
+// TestRollbackConfigNamesARefusalWhenAnEffectFails checks that the error of a rollback with a
+// failed effect includes the staged image's refusal. There is no response in that case to carry the
+// warning.
 func TestRollbackConfigNamesARefusalWhenAnEffectFails(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	if _, err := sendConfig(s, nextConfig); err != nil {
@@ -549,9 +557,9 @@ func TestRollbackConfigNamesARefusalWhenAnEffectFails(t *testing.T) {
 	}
 }
 
-// TestConsoleRollbackKeepsTheStagedSlot rolls the running image back alone when the console asks:
-// the console holds no admin credentials, so the staged image's slot and the pending config, which
-// deliveries by an admin write, stay as they are.
+// TestConsoleRollbackKeepsTheStagedSlot checks that a rollback from the console only affects the
+// running image. The console has no admin credentials, so it must not change the staged image's
+// slot or the pending config, which only an admin's delivery may write.
 func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 	t.Run("staged image", func(t *testing.T) {
 		s, _ := stagedServer(t, fixtureSchemas(t))
@@ -585,9 +593,9 @@ func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 	})
 }
 
-// TestDryRunPlansTheStagedSlot has a dry run check the config with both images and name the slot
-// the staged image's checker passed, with the storage its config adds, and change nothing; the
-// staged image's refusal refuses it.
+// TestDryRunPlansTheStagedSlot checks that a dry run has both images check the config and changes
+// nothing. The response has the planned staged slot and the storage its config adds. A refusal by
+// the staged image refuses the dry run.
 func TestDryRunPlansTheStagedSlot(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	r.Rules = volumeRules(s)
@@ -616,9 +624,9 @@ func TestDryRunPlansTheStagedSlot(t *testing.T) {
 	}
 }
 
-// TestApplyConfigLeavesTheKnownGoodImage leaves the known-good image a rollback staged with the
-// config it last ran, without its check, and says so; Status names the image known-good, so a
-// client advises no delivery for it.
+// TestApplyConfigLeavesTheKnownGoodImage checks that a delivery does not change or check the config
+// of the known-good image a rollback staged, and warns about it. Status reports the image as
+// known-good, so clients do not advise a delivery for it.
 func TestApplyConfigLeavesTheKnownGoodImage(t *testing.T) {
 	s, _ := knownGoodServer(t)
 	if b := status(t, s).Boot; !bytes.Equal(b.GetStaged().GetRootHash(), stagedImage) || !b.GetStagedKnownGood() {
@@ -637,9 +645,9 @@ func TestApplyConfigLeavesTheKnownGoodImage(t *testing.T) {
 	}
 }
 
-// TestTrialWritesTheStagedSlotOnceConfirmed checks config on trial with the staged image too, and
-// writes that image's slot from the copy the trial keeps only once the trial is confirmed; a trial
-// rolled back leaves it as it was. Either way the copy goes with the trial.
+// TestTrialWritesTheStagedSlotOnceConfirmed checks that the staged image also checks config on
+// trial, but its slot is written only when the trial is confirmed, from the copy the trial keeps.
+// After a rollback the slot is as it was. The copy is removed in both cases.
 func TestTrialWritesTheStagedSlotOnceConfirmed(t *testing.T) {
 	copyOf := func(s *Server) string { return slotVersionAt(t, filepath.Join(s.Paths.StateDir, trialStagedSlot)) }
 	for _, confirm := range []bool{true, false} {
@@ -679,8 +687,8 @@ func TestTrialWritesTheStagedSlotOnceConfirmed(t *testing.T) {
 	}
 }
 
-// stagedTrial is stagedServer with config nextConfig on trial for an hour, whose staged slot the
-// trial holds back in its copy.
+// stagedTrial returns a stagedServer with nextConfig on trial for an hour. The trial keeps the
+// staged slot's new config in its copy.
 func stagedTrial(t *testing.T) *Server {
 	t.Helper()
 	s, _ := stagedServer(t, fixtureSchemas(t))
@@ -691,16 +699,16 @@ func stagedTrial(t *testing.T) *Server {
 	return s
 }
 
-// trialCopy is the version the copy of the staged image's slot that a trial keeps holds; empty
-// without one.
+// trialCopy returns the config version in a trial's copy of the staged image's slot, or "" if there
+// is no copy.
 func trialCopy(t *testing.T, s *Server) string {
 	t.Helper()
 	return slotVersionAt(t, filepath.Join(s.Paths.StateDir, trialStagedSlot))
 }
 
-// TestConfirmConfigKeepsTheStagedSlotWhileTheTrialStays writes the staged slot only once the
-// trial's record is gone: a confirmation that cannot remove it fails and writes nothing, so the
-// rollback at the deadline or on request leaves both slots as they were before the trial.
+// TestConfirmConfigKeepsTheStagedSlotWhileTheTrialStays checks that a confirmation that cannot
+// remove the trial's record fails and does not write the staged slot. A later rollback, at the
+// deadline or on request, then leaves both slots as they were before the trial.
 func TestConfirmConfigKeepsTheStagedSlotWhileTheTrialStays(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -731,10 +739,10 @@ func TestConfirmConfigKeepsTheStagedSlotWhileTheTrialStays(t *testing.T) {
 	}
 }
 
-// TestALeftoverTrialCopyIsNeverWritten leaves the copy of the staged slot as a crash does after a
-// confirmation removed the trial's record: nothing writes it, a confirmation sent again finds the
-// node on the config and warns that the staged slot was not written, the boot and chalkd's start
-// remove it, and the config delivered again writes the staged slot.
+// TestALeftoverTrialCopyIsNeverWritten checks the state after a crash that removed the trial's
+// record but left the copy of the staged slot. Nothing writes that copy. A repeated confirmation
+// succeeds and warns that the staged slot was not written. The boot and chalkd's start remove the
+// copy, and delivering the config again writes the staged slot.
 func TestALeftoverTrialCopyIsNeverWritten(t *testing.T) {
 	confirmAgain := func(t *testing.T, s *Server) []string {
 		t.Helper()
@@ -778,8 +786,7 @@ func TestALeftoverTrialCopyIsNeverWritten(t *testing.T) {
 			if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
 				t.Errorf("staged version after the delivery = %q, want the config's", v)
 			}
-			// A copy whose slot was written, as a removal that failed after the write leaves it, says
-			// nothing.
+			// There is no warning if the slot was written and only the removal of the copy failed.
 			held, _, err := slot.Read(slot.Dir(s.Loader.Slots, stagedImage))
 			if err != nil {
 				t.Fatal(err)
@@ -795,9 +802,9 @@ func TestALeftoverTrialCopyIsNeverWritten(t *testing.T) {
 }
 
 // TestConfirmConfigWarnsOfAHeldBackWriteThatFailed confirms a trial whose staged slot or pending
-// config cannot be written, as something that is no config link stands where the slot's previous
-// config would be, and warns of it: the trial ends, the slot keeps what it held, and the copy
-// goes.
+// config cannot be written. To cause this, the test puts something that is not a config link in
+// place of the slot's previous config. The trial ends with a warning, the slot keeps its config and
+// the copy is removed.
 func TestConfirmConfigWarnsOfAHeldBackWriteThatFailed(t *testing.T) {
 	confirm := func(t *testing.T, s *Server) []string {
 		t.Helper()
@@ -838,19 +845,21 @@ func TestConfirmConfigWarnsOfAHeldBackWriteThatFailed(t *testing.T) {
 	})
 }
 
-// TestConfirmConfigDropsTheCopyOfAnImageNoLongerStaged writes the trial's copy only to the slot of
-// the image still staged in the inactive slot, and not the running one, and not the known-good
-// one: after a boot into the staged image whose rollback of the trial failed, the record names the
-// running image, whose slot never got the config; once the staged image's slot is retired it
-// names none; and after a fallback that left the staged image as the one the node falls back to,
-// it names the known-good image, which keeps the config it last ran. Each time the confirmation
-// warns, the copy goes, and no slot takes it.
+// TestConfirmConfigDropsTheCopyOfAnImageNoLongerStaged checks that the trial's copy is only written
+// to an image that is still staged, not running and not known-good. In each other case the
+// confirmation warns, removes the copy and writes no slot:
+//
+//   - The node booted the staged image and the rollback of the trial failed, so the record refers
+//     to the running image.
+//   - The staged image's slot was retired.
+//   - After a fallback, the staged image is the known-good image, which keeps the config it last
+//     ran.
 func TestConfirmConfigDropsTheCopyOfAnImageNoLongerStaged(t *testing.T) {
 	version := hashOf(t, nextConfig)
 	for name, tc := range map[string]struct {
 		change func(*Server) error
-		// kept is whether STATE still keeps the staged image's slot, which then holds the config
-		// from before the trial.
+		// kept says that STATE still has the staged image's slot. It then has the config from
+		// before the trial.
 		kept bool
 		want string
 	}{
@@ -896,9 +905,9 @@ func TestConfirmConfigDropsTheCopyOfAnImageNoLongerStaged(t *testing.T) {
 	}
 }
 
-// TestEveryEndOfATrialDropsItsCopy removes the copy of the staged slot a trial kept, and writes
-// nothing to the staged slot, at every end of the trial besides its confirmation: a rollback on
-// request, a boot, and the deadline that finds the slot running the config from before the trial.
+// TestEveryEndOfATrialDropsItsCopy checks that every end of a trial other than a confirmation
+// removes the copy of the staged slot and does not write the slot. The ends are a rollback on
+// request, a boot, and a deadline that finds the slot running the config from before the trial.
 func TestEveryEndOfATrialDropsItsCopy(t *testing.T) {
 	for name, end := range map[string]func(*Server) error{
 		"rollback": func(s *Server) error {
@@ -933,8 +942,8 @@ func TestEveryEndOfATrialDropsItsCopy(t *testing.T) {
 	}
 }
 
-// TestTrialDeadlineStartsAfterTheStagedCheck counts a trial's time from its record on: the staged
-// image's check, which may take its time, comes before it.
+// TestTrialDeadlineStartsAfterTheStagedCheck checks that a trial's time starts when its record is
+// written. The staged image's check runs before that and can be slow.
 func TestTrialDeadlineStartsAfterTheStagedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := stagedServer(t, fixtureSchemas(t))
@@ -961,9 +970,9 @@ func TestTrialDeadlineStartsAfterTheStagedCheck(t *testing.T) {
 	})
 }
 
-// TestCheckSecondTrial refuses a trial whose config adds storage for the staged image on top of
-// what the running image's config adds, which a rollback cannot undo, as the image's own
-// translation of the config may.
+// TestCheckSecondTrial checks that a trial is refused if the staged image adds storage beyond what
+// the running image adds. This can happen because each image translates the config itself. A
+// rollback cannot undo such a change.
 func TestCheckSecondTrial(t *testing.T) {
 	if err := checkSecondTrial(secondWrite{image: stagedImage}); err != nil {
 		t.Errorf("a staged slot without storage changes = %v", err)
@@ -974,7 +983,7 @@ func TestCheckSecondTrial(t *testing.T) {
 	}
 }
 
-// slotVersionAt is the version of the slot dir; empty without one.
+// slotVersionAt returns the version in the slot dir, or "" if there is none.
 func slotVersionAt(t *testing.T, dir string) string {
 	t.Helper()
 	v, err := slot.Version(dir)
@@ -984,7 +993,7 @@ func slotVersionAt(t *testing.T, dir string) string {
 	return v
 }
 
-// stopTrials stops s's trial deadlines with the test.
+// stopTrials stops the trial deadlines of s when the test ends.
 func stopTrials(t *testing.T, s *Server) {
 	t.Cleanup(func() {
 		s.mu.Lock()
@@ -995,8 +1004,8 @@ func stopTrials(t *testing.T, s *Server) {
 	})
 }
 
-// TestApplyConfigWaitsForAnUpgrade refuses config while an upgrade runs, which writes the config
-// slots too.
+// TestApplyConfigWaitsForAnUpgrade checks that config is refused while an upgrade runs, because the
+// upgrade also writes config slots.
 func TestApplyConfigWaitsForAnUpgrade(t *testing.T) {
 	s, _ := configServer(t)
 	s.upgrading.Lock()
@@ -1006,7 +1015,7 @@ func TestApplyConfigWaitsForAnUpgrade(t *testing.T) {
 	}
 }
 
-// TestGetConfigStaged returns the staged slot's documents.
+// TestGetConfigStaged checks that GetConfig returns the staged slot's documents on request.
 func TestGetConfigStaged(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -1019,11 +1028,13 @@ func TestGetConfigStaged(t *testing.T) {
 	}
 }
 
-// TestUpgradeOfAStagedImageNamesApplyConfigStaged names config apply --staged when the config an
-// upgrade sends again for a staged image is refused in the recheck, which retires the image;
-// config apply --staged would have kept it. Any other failure names it not, also of the staged
-// image: one that came before the recheck, such as of the image's architecture, retired nothing,
-// and a recheck that could not mount the store retired the image but refused no config.
+// TestUpgradeOfAStagedImageNamesApplyConfigStaged checks when a failed upgrade suggests config
+// apply --staged. It does so if the upgrade sent config for an image that was already staged and
+// the recheck refused it. That retires the image, which config apply --staged would have kept.
+//
+// No other failure suggests it. A failure before the recheck, such as a wrong architecture, retires
+// nothing. A recheck that could not mount the store retires the image, but did not refuse its
+// config.
 func TestUpgradeOfAStagedImageNamesApplyConfigStaged(t *testing.T) {
 	c := newCreds(t)
 	s, _ := stagedServer(t, fixtureSchemas(t))
@@ -1051,16 +1062,16 @@ func TestUpgradeOfAStagedImageNamesApplyConfigStaged(t *testing.T) {
 	if err := send(stagedImage); err == nil || !strings.Contains(err.Error(), "the staged image was retired with it: chalkctl config apply --staged") {
 		t.Errorf("upgrade of the staged image = %v, want config apply --staged named", err)
 	}
-	// A recheck that could not mount the store retired the image without refusing its config.
+	// A recheck that could not mount the store retires the image, but does not refuse its config.
 	installErr = &upgrade.StagedRetiredError{Err: errors.New("mount the written store: wrong fs type")}
 	if err := send(stagedImage); err == nil || !strings.Contains(err.Error(), "the staged image was retired with it") || strings.Contains(err.Error(), "--staged") {
 		t.Errorf("upgrade of the staged image whose store did not mount = %v, want it retired and no --staged named", err)
 	}
 }
 
-// knownGoodServer is stagedServer after a rollback from a boot that was not found healthy: the
-// running image booted from the counted chalkos_2+1-2.efi, and the image staged to boot next from
-// the uncounted chalkos_3.efi is the one the node falls back to.
+// knownGoodServer returns a stagedServer after a rollback from a boot that was not found healthy.
+// The running image booted from chalkos_2+1-2.efi, which counts tries. The staged image boots next
+// from chalkos_3.efi, which does not, and is the one the node falls back to.
 func knownGoodServer(t *testing.T) (*Server, *tooltest.Runner) {
 	t.Helper()
 	s, r := stagedServer(t, fixtureSchemas(t))
@@ -1073,10 +1084,10 @@ func knownGoodServer(t *testing.T) (*Server, *tooltest.Runner) {
 	return s, r
 }
 
-// TestKnownGoodImageKeepsItsConfig refuses other config for the image a rollback staged as the
-// node's known-good one, from config apply --staged and from an upgrade, as it boots with the
-// config it last ran; the same config, or an upgrade without config, changes nothing and keeps
-// the record of the rollback.
+// TestKnownGoodImageKeepsItsConfig checks that new config for the known-good image is refused, both
+// from config apply --staged and from an upgrade, because that image boots with the config it last
+// ran. Sending the same config, or an upgrade without config, changes nothing and keeps the
+// rollback's record.
 func TestKnownGoodImageKeepsItsConfig(t *testing.T) {
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
 	t.Run("config apply --staged", func(t *testing.T) {
@@ -1126,9 +1137,9 @@ func TestKnownGoodImageKeepsItsConfig(t *testing.T) {
 	})
 }
 
-// TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup writes the staged image's slot when
-// the write of the running slot replaced it and then failed to clean up: the running image holds
-// the config, so the image that boots next takes it too, and the error names the cleanup.
+// TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup checks a write of the running slot
+// that replaced the config but failed to clean up. The running image has the new config, so the
+// staged image's slot is written too. The error mentions the cleanup.
 func TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes what it cannot write")

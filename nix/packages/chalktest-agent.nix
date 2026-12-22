@@ -1,4 +1,4 @@
-# chalktest-agent of test/fixtures/agent, the service of the test images' chalktest flavor.
+# chalktest-agent of test/fixtures/agent, the service of the chalktest flavor in the test images.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalktest-agent";

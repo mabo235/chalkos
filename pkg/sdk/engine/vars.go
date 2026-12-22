@@ -12,9 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// nodeVars is the node as a descriptor's CEL sees it: its name, image facts, running config,
-// desired config and image, and the facts hook's answer under its flavor. It is made from what the
-// run read of the node, once until the run reads it again.
+// nodeVars returns the node as a descriptor's CEL expressions see it. This has its name, image
+// facts, running config, desired config and image, and the facts hook's answer under its flavor.
+// The value is cached until the run reads the node again.
 func (p *descriptorPolicy) nodeVars(name string) map[string]any {
 	p.mu.Lock()
 	v, ok := p.nodes[name]
@@ -37,7 +37,7 @@ func (p *descriptorPolicy) nodeVars(name string) map[string]any {
 		"materials": orchestration.MaterialsOf(o.Status.GetMaterials()),
 	}
 	p.mu.Lock()
-	// A read of the nodes since the one v was made from replaced it.
+	// Do not cache v if the nodes were read again since it was made.
 	if p.gen == gen {
 		if p.nodes == nil {
 			p.nodes = map[string]map[string]any{}
@@ -55,7 +55,7 @@ func orEmpty(m map[string]any) map[string]any {
 	return m
 }
 
-// configVars is the config the node runs: its version and its documents.
+// configVars returns the version and the documents of the config that the node runs.
 func configVars(o Observation) map[string]any {
 	var docs config.Documents
 	if o.Config != nil {
@@ -64,7 +64,7 @@ func configVars(o Observation) map[string]any {
 	return map[string]any{"version": o.Status.GetConfigVersion(), "documents": documentVars(docs)}
 }
 
-// documentVars are documents as a descriptor reads them: apiVersion, kind, name and spec.
+// documentVars returns documents as a descriptor reads them, with apiVersion, kind, name and spec.
 func documentVars(docs config.Documents) []any {
 	out := []any{}
 	for _, d := range docs {
@@ -74,8 +74,8 @@ func documentVars(docs config.Documents) []any {
 	return out
 }
 
-// desiredConfig is the config the cluster's documents give the node, redacted and without a
-// version; the config it runs on a cluster known without its documents.
+// desiredConfig returns the config that the cluster's documents give the node, redacted and with an
+// empty version. If the cluster's documents are not known, it returns the running config.
 func (p *descriptorPolicy) desiredConfig(name string) map[string]any {
 	c := p.e.Nodes.Cluster()
 	if c.Partial() {
@@ -91,24 +91,24 @@ func (p *descriptorPolicy) desiredConfig(name string) map[string]any {
 	return map[string]any{"version": "", "documents": documentVars(config.Redact(docs).Documents())}
 }
 
-// desiredImage is the facts of the image the run gives the node: an upgrade's image, a
-// rollback's, else the one it runs.
+// desiredImage returns the facts of the image that an upgrade gives the node. In any other run,
+// including a rollback, they are those of the image it runs.
 func (p *descriptorPolicy) desiredImage(name string, o Observation) map[string]any {
-	// An image without facts has none, whatever the running one has.
+	// If the image has no facts, use none, even if the running image has some.
 	if n := p.e.nodes[name]; n != nil && n.image != nil {
 		return orEmpty(imageFacts(n.image.Facts()))
 	}
 	return orEmpty(o.Image)
 }
 
-// changesImage reports whether the run boots the node into another image than it runs: a run
-// that stops before the reboot, as until stage or until activate, boots none.
+// changesImage reports whether the run boots the node into another image than it runs. A run that
+// stops before the reboot, for example until stage or until activate, does not.
 func (p *descriptorPolicy) changesImage(name string) bool {
 	return p.e.req.Until == UntilReboot && p.targetsOther(name)
 }
 
-// targetsOther reports whether the image the run gives the node, which it boots or stages, is
-// another than the one it runs.
+// targetsOther reports whether the image that the run boots or stages on the node is another than
+// the one it runs.
 func (p *descriptorPolicy) targetsOther(name string) bool {
 	n := p.e.nodes[name]
 	o, ok := p.e.seenAs(name)
@@ -120,7 +120,7 @@ func (p *descriptorPolicy) targetsOther(name string) bool {
 	case KindUpgrade:
 		return n.image != nil && !bytes.Equal(n.image.Header().GetRootHash(), running)
 	case KindRollback:
-		return !bytes.Equal(p.e.rollbackTo.GetRootHash(), running)
+		return !bytes.Equal(p.e.rollbackTo.of(name).GetRootHash(), running)
 	case KindReboot:
 		boot := o.Status.GetBoot()
 		return boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE && !bytes.Equal(boot.GetStaged().GetRootHash(), running)
@@ -128,9 +128,9 @@ func (p *descriptorPolicy) targetsOther(name string) bool {
 	return false
 }
 
-// change is what the run changes on the node: change.image, change.documents, the documents the
-// config it gives the node changes, and the descriptor's changes under its flavor, each evaluated
-// after the changes it reads.
+// change returns what the run changes on the node. change.image says whether the image changes, and
+// change.documents lists the documents that the delivered config changes. The descriptor's own
+// changes are under its flavor, each evaluated after the changes that it reads.
 func (p *descriptorPolicy) change(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
 	desired := nv["desired"].(map[string]any)
@@ -141,9 +141,9 @@ func (p *descriptorPolicy) change(name string) (map[string]any, error) {
 	return p.changeOver(name, nv, desired, p.changesImage(name), documents)
 }
 
-// delivers reports whether the run gives the node its desired config: a delivery does; an
-// upgrade with the image it boots into, or by itself to a node that runs the image already
-// unless it stops at staging; a reboot and a rollback do not.
+// delivers reports whether the run gives the node its desired config. A delivery does. An upgrade
+// does so with the image that it boots, or live if the node already runs the image, unless it stops
+// at staging. A reboot and a rollback do not.
 func (p *descriptorPolicy) delivers(name string) bool {
 	if p.e.nodes[name] == nil {
 		return false
@@ -152,7 +152,7 @@ func (p *descriptorPolicy) delivers(name string) bool {
 	case KindDeliver:
 		return true
 	case KindUpgrade:
-		// A run that withholds config, as a resume of one that did, delivers none.
+		// A run that withholds config, or a resume of one, delivers none.
 		if p.e.Withheld() {
 			return false
 		}
@@ -161,15 +161,16 @@ func (p *descriptorPolicy) delivers(name string) bool {
 	return false
 }
 
-// unchanged is the change of a node the run leaves as it is: no image, no documents, and the
-// descriptor's changes with the node's running config and image as desired.
+// unchanged returns the change of a node that the run does not change. It has no image and no
+// documents, and the descriptor's changes are evaluated with the running config and image as the
+// desired ones.
 func (p *descriptorPolicy) unchanged(name string) (map[string]any, error) {
 	nv := p.nodeVars(name)
 	return p.changeOver(name, nv, map[string]any{"image": nv["image"], "config": nv["config"]}, false, []any{})
 }
 
-// changeOver is the change of the node called name, of the variables nv, towards desired, its
-// image and config, with image and documents as change.image and change.documents.
+// changeOver returns the change of the node called name from its state in nv to desired, which has
+// an image and a config. image and documents become change.image and change.documents.
 func (p *descriptorPolicy) changeOver(name string, nv, desired map[string]any, image bool, documents []any) (map[string]any, error) {
 	running := map[string]any{"image": nv["image"], "config": nv["config"]}
 	fields := map[string]any{}
@@ -189,8 +190,9 @@ func (p *descriptorPolicy) changeOver(name string, nv, desired map[string]any, i
 	return ch, nil
 }
 
-// changedDocuments are the documents whose spec differs between running and desired config, each
-// {kind, name, old, new}, old or new null for a document added or removed.
+// changedDocuments returns the documents whose spec differs between the running and the desired
+// config, each as {kind, name, old, new}. old is null for an added document, and new for a removed
+// one.
 func changedDocuments(running, desired any) []any {
 	type key struct{ kind, name string }
 	specs := func(c any) (map[key]any, []key) {
@@ -225,16 +227,16 @@ func changedDocuments(running, desired any) []any {
 	return out
 }
 
-// sameJSON reports whether two JSON-like values encode alike.
+// sameJSON reports whether two JSON-like values have the same encoding.
 func sameJSON(a, b any) bool {
 	x, errA := json.Marshal(a)
 	y, errB := json.Marshal(b)
 	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
-// clusterVars is the cluster as a descriptor sees it: its name and every node of the flavor the
-// run read, with its roles. It is made once until the run reads the nodes again, and shared: a
-// caller that adds to its nodes takes clusterCopy.
+// clusterVars returns the cluster as a descriptor sees it, with its name and every node of the
+// flavor that the run read, including their roles. The value is cached until the run reads the
+// nodes again, and it is shared. A caller that changes its nodes must use clusterCopy.
 func (p *descriptorPolicy) clusterVars() (map[string]any, error) {
 	p.mu.Lock()
 	c, gen := p.cluster, p.gen
@@ -254,8 +256,8 @@ func (p *descriptorPolicy) clusterVars() (map[string]any, error) {
 	return c, nil
 }
 
-// clusterCopy is clusterVars with its list of nodes and each node's map copied, so a caller may
-// set a node's fields.
+// clusterCopy returns clusterVars with a copy of the node list and of each node's map, so that the
+// caller can set fields of a node.
 func (p *descriptorPolicy) clusterCopy() (map[string]any, error) {
 	c, err := p.clusterVars()
 	if err != nil {
@@ -285,7 +287,7 @@ func (p *descriptorPolicy) newClusterVars() (map[string]any, error) {
 	return map[string]any{"name": p.e.Nodes.Cluster().Name(), "nodes": nodes}, nil
 }
 
-// clusterNodes are the nodes of the flavor the run read, by name.
+// clusterNodes returns the names of the flavor's nodes that the run read, sorted.
 func (p *descriptorPolicy) clusterNodes() []string {
 	p.e.seenMu.Lock()
 	defer p.e.seenMu.Unlock()
@@ -298,8 +300,8 @@ func (p *descriptorPolicy) clusterNodes() []string {
 	return names
 }
 
-// stepVars are the variables of a step about target run on node: node, target, role (node's),
-// change (target's), cluster and flags.
+// stepVars returns the variables of a step for target that runs on node: node, target, role (of
+// node), change (of target), cluster and flags.
 func (p *descriptorPolicy) stepVars(node, target string) (map[string]any, error) {
 	role, err := p.roleMap(node)
 	if err != nil {

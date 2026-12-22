@@ -1,17 +1,23 @@
-// Package outputs runs the programs of an image's store that read a node's config documents.
-// Each output of /etc/chalkos/outputs.json is a renderer that writes a service's config files into
-// a directory, with an optional check of them; outputs are staged and swapped in by a symlink
-// rename once the delivery is stored, so a service never reads half an output, and rendered again
-// at boot, since /run is a tmpfs. Each validator of /etc/chalkos/validators.json is a renderer
-// without files, which runs after the change rules and before the renderers, never at boot, as
+// Package outputs runs programs of an image's store that read a node's config documents.
+//
+// Each output in /etc/chalkos/outputs.json has a renderer that writes a service's config files into
+// a directory, and optionally a check of these files. Outputs are staged first. Once the delivery
+// is stored, they are swapped in by renaming a symlink, so a service never reads half an output.
+// They are rendered again at boot because /run is a tmpfs.
+//
+// Each validator in /etc/chalkos/validators.json only checks the config and writes no files.
+// Validators run after the change rules and before the renderers, but not at boot. They are called
+// as
 //
 //	<program> validate <name>
 //
-// Every program reads one JSON object on standard input, {"node": {"name": …}, "documents":
-// {"<Kind>": [<document>, …]}}: the documents of its input kinds, sorted by name, with their
-// defaults, without the Secrets and with every other secret value hashed. A program refuses a
-// config by printing a pkg/refusals report on standard output, whatever its exit status; otherwise
-// any status but 0 is a failure, which refuses the config too. Standard error goes to the journal.
+// Every program reads one JSON object on standard input: {"node": {"name": …}, "documents":
+// {"<Kind>": [<document>, …]}}. It has the documents of the program's input kinds, sorted by name
+// and with their defaults. Secrets are left out, and every other secret value is hashed.
+//
+// A program refuses a config by printing a pkg/refusals report on standard output, whatever its
+// exit status. Without a report, any exit status but 0 is a failure, which also refuses the config.
+// Standard error goes to the journal.
 package outputs
 
 import (
@@ -28,36 +34,37 @@ import (
 )
 
 const (
-	// DefaultRoot is where a node renders the outputs: each output's files below
-	// DefaultRoot/.rendered, linked from the output's dir.
+	// DefaultRoot is where a node renders its outputs. The files of each output are below
+	// DefaultRoot/.rendered, and the output's dir links to them.
 	DefaultRoot = "/run/chalkos/outputs"
-	// MaxSize bounds the bytes of an output's files, which land on /run, a tmpfs.
+	// MaxSize limits the total size of an output's files in bytes. They are stored on /run, which
+	// is a tmpfs.
 	MaxSize = 16 << 20
 )
 
-// Definition is an output as outputs.json declares it.
+// Definition is an output declared in outputs.json.
 type Definition struct {
-	// Inputs are the kinds, by name, whose documents the renderer reads.
+	// Inputs are the names of the kinds whose documents the renderer reads.
 	Inputs []string `json:"inputs"`
-	// Render is a program of the image's store and its arguments, which writes the output's
-	// files into $OUT; Check, optional, a program and its arguments that reads them there and
-	// fails to refuse them.
+	// Render is a program of the image's store with its arguments. It writes the output's files
+	// into $OUT. Check is an optional second program that reads the files there and fails if it
+	// refuses them.
 	Render []string `json:"render"`
 	Check  []string `json:"check"`
-	// Dir is where services read the files: a link to the directory that holds them.
+	// Dir is where services read the files. It is a link to the directory with the files.
 	Dir string `json:"dir"`
-	// User, Group and Mode are the owner and the octal mode of the files.
+	// User, Group and Mode are the owner, group and octal mode of the files.
 	User  string `json:"user"`
 	Group string `json:"group"`
 	Mode  string `json:"mode"`
-	// Replace lets a swap replace whatever dir holds, as the networkd output replaces what else
-	// writes to /run/systemd/network; without it a swap replaces only nothing, an empty
-	// directory or a link to an earlier render.
+	// Replace lets a swap replace anything at dir. The networkd output needs this because other
+	// programs write to /run/systemd/network. Without it, a swap only replaces an empty directory
+	// or a link to an earlier render, or creates a missing dir.
 	Replace bool `json:"replace,omitempty"`
 }
 
-// Read reads the outputs an image declares for a node that renders them below root, DefaultRoot
-// on a node; a missing file declares none.
+// Read reads the outputs an image declares. root is where the node renders them, normally
+// DefaultRoot. A missing file means no outputs.
 func Read(path, root string) (map[string]Definition, error) {
 	defs, err := jsonfile.ReadDefs(path, string(RoleOutput), func(name string, d Definition) error { return d.check(name, root) })
 	if err != nil {
@@ -82,8 +89,8 @@ func Read(path, root string) (map[string]Definition, error) {
 	return defs, nil
 }
 
-// check refuses a definition of the output name chalkd could not carry out: one checkDefinition
-// refuses, a dir it must not replace or a mode that is no octal number.
+// check refuses a definition that chalkd could not carry out: one that checkDefinition refuses, a
+// dir it must not replace, or a mode that is not an octal number.
 func (d Definition) check(name, root string) error {
 	programs := map[string][]string{partRenderer: d.Render}
 	if len(d.Check) > 0 {
@@ -101,14 +108,16 @@ func (d Definition) check(name, root string) error {
 	return nil
 }
 
-// runOwned are the directories below /run that systemd, NixOS and chalkd keep their state in, which
-// no output's dir may be or lie in, but for networkd's dir, /run/systemd/network.
+// runOwned are the directories below /run where systemd, NixOS and chalkd keep their state. An
+// output's dir must not be one of them or inside one. The only exception is networkd's
+// /run/systemd/network.
 var runOwned = []string{"systemd", "credentials", "chalkd", "wrappers", "current-system", "booted-system", "user", "dbus", "udev", "keys", "lock", "log"}
 
-// checkDir refuses a dir of the output name that a swap could not safely replace by a link: one
-// that is not clean or lies outside /run, a tmpfs, one with a dot component like chalkd's own
-// links, one in a directory of runOwned, or one in /run/chalkos, where the config and credentials
-// live, other than below root/<name>.
+// checkDir refuses a dir that a swap could not safely replace with a link. An output's dir must:
+//   - be a clean path below /run, which is a tmpfs
+//   - have no component that starts with a dot, as chalkd's own links do
+//   - not be in a directory of runOwned
+//   - if it is in /run/chalkos, where the config and credentials are, be root/<name> or below it
 func checkDir(name, dir, root string) error {
 	chalkos := filepath.Dir(root)
 	run := filepath.Dir(chalkos)

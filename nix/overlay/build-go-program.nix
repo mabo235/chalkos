@@ -1,12 +1,15 @@
-# Builds Go programs of this repository. They share go.mod and go.sum; with proxyVendor the
-# module download depends on those two files alone, so one vendorHash serves programs built from
-# different parts of the source. A program is built from cmd/<pname> unless subPackages says
-# otherwise, and without its tests, which the go-unit check runs. Unless it runs or builds tests,
-# its source leaves out the _test.go files and testdata directories, so a change to a test alone
-# rebuilds no program and no image. The Go toolchain is go of the chalkos scope (default.nix).
-# Every program is of chalkos's version, from version.nix, which the linker sets in pkg/version;
-# the flake's packages of chalkctl and chalkbuild set the git revision there too. Its meta names
-# chalkos's licence, Apache-2.0.
+# Builds the Go programs of this repository.
+#
+# - They share go.mod and go.sum. With proxyVendor the module download depends only on those two
+#   files, so one vendorHash works for programs built from different parts of the source.
+# - A program is built from cmd/<pname> unless subPackages is set.
+# - Tests are not run here, but by the go-unit check. The source leaves out _test.go files and
+#   testdata directories unless the program runs or builds tests, so a change to a test does not
+#   rebuild programs and images.
+# - The Go toolchain is go of the chalkos scope; see default.nix.
+# - The linker sets the version from version.nix in pkg/version. For chalkctl and chalkbuild, the
+#   flake's packages also set the git revision there.
+# - meta has chalkos's licence, Apache-2.0.
 {
   buildGoModule,
   cacert,
@@ -16,11 +19,11 @@
 }:
 {
   pname,
-  # Source paths besides go.mod and go.sum.
+  # Source paths in addition to go.mod and go.sum.
   paths,
-  # Whether the source keeps the tests, for a program that runs or builds them.
+  # Keeps the tests in the source, for a program that runs or builds them.
   withTests ? false,
-  # Flags of the linker besides the one that sets the version.
+  # Linker flags in addition to the one that sets the version.
   ldflags ? [ ],
   ...
 }@args:
@@ -61,11 +64,10 @@ in
       fileset = if withTests then sources else lib.fileset.difference sources tests;
     };
     proxyVendor = true;
-    # After a change of go.mod or go.sum, `nix run .#update-vendor-hash` sets it again: it builds
-    # the module download with lib.fakeHash and writes back the hash the build reports.
+    # Run `nix run .#update-vendor-hash` to update this after a change of go.mod or go.sum.
     vendorHash = "sha256-RxjWkZjJwjmfp1J+ubsS/F+Ed/C7U7x/2rUcxQalmDE=";
-    # Every program shares one module download: the same name, source and inputs make one
-    # derivation, which a build fetches once.
+    # All programs share one module download. The same name, source and inputs give the same
+    # derivation, which is fetched only once.
     overrideModAttrs = _: _: {
       name = "chalkos-go-modules";
       src = lib.fileset.toSource {
@@ -90,8 +92,8 @@ in
       mainProgram = pname;
       license = lib.licenses.asl20;
     };
-    # The source paths, relative to the repository, which the go-lint check compares with the
-    # packages the program imports.
+    # The source paths relative to the repository. The go-lint check compares them with the packages
+    # the program imports.
     passthru = {
       goPaths = map (p: lib.path.removePrefix ../../. p) (lib.filter lib.isPath paths);
     }

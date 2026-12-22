@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// FromJSON keeps a number as JSON writes it and refuses JSON that is no object.
+// FromJSON keeps numbers as JSON writes them and refuses JSON that is not an object.
 func TestFromJSON(t *testing.T) {
 	d, err := FromJSON([]byte(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Host", "metadata": {"name": "h"}, "spec": {"n": 12345678901234567890}}`))
 	if err != nil {
@@ -24,9 +24,9 @@ func TestFromJSON(t *testing.T) {
 	}
 }
 
-// Restore takes only the data and stringData of an embedded Secret object from the delivered
-// document, so the defaults a check filled in next to the object, in the same spec field, stay; it
-// refuses a document that lost the place of a delivered Secret object.
+// Restore only takes data and stringData of an embedded Secret object from the delivered document,
+// so defaults that a check filled in beside the object, in the same spec field, are kept. It
+// refuses a document in which the place of a delivered Secret object is missing.
 func TestRestoreEmbeddedKeepsSiblingDefaults(t *testing.T) {
 	delivered := parseDocs(t, `
 apiVersion: other.example.org/v1alpha1
@@ -79,13 +79,13 @@ spec:
 	}
 }
 
-// Restore puts the delivered secret values in place of the hashes of documents a check gave back
-// with their defaults, and refuses documents that are not the delivered ones: another secret
-// value, a document that was not delivered, one twice and one missing.
+// Restore replaces the hashes in checked documents with the delivered secret values and keeps the
+// defaults. It refuses documents that do not match the delivered ones: a different secret value, or
+// a document that was not delivered, occurs twice or is missing.
 func TestRestore(t *testing.T) {
 	delivered := parseDocs(t, withSecrets)
 	checked := Redact(delivered).docs
-	// A default the check filled in, outside the secret values.
+	// A default that the check filled in, outside the secret values.
 	checked[2].Object = map[string]any{"apiVersion": CoreAPI, "kind": "Host", "metadata": map[string]any{"name": "default"}, "spec": map[string]any{"hostname": "h1", "extra": "default"}}
 	got, err := Restore(checked, delivered)
 	if err != nil {
@@ -111,8 +111,8 @@ func TestRestore(t *testing.T) {
 	}
 }
 
-// Restore restores the values of a Secret object in a list too, keeps a delivered Secret without
-// data without one, and refuses a checked Secret that lost its spec.
+// Restore also restores the values of a Secret object in a list. A delivered Secret without data
+// stays without it, and a checked Secret without a spec is refused.
 func TestRestoreEdges(t *testing.T) {
 	delivered := parseDocs(t, withSecrets)
 	listed := parseDocs(t, strings.Replace(withSecrets, "data: {k: bGlzdA==}", "data: {k: b3RoZXI=}", 1))
@@ -139,8 +139,8 @@ func TestRestoreEdges(t *testing.T) {
 	}
 }
 
-// Restore takes the delivered values of the spec fields that embed a Secret object at any depth,
-// and keeps the defaults a check filled into the other fields of the same spec.
+// Restore finds embedded Secret objects at any depth of the spec and keeps the defaults that a
+// check filled into the other fields of the same spec.
 func TestRestoreEmbeddedKeepsDefaults(t *testing.T) {
 	delivered := parseDocs(t, `
 apiVersion: other.example.org/v1alpha1
@@ -168,8 +168,8 @@ spec:
 	}
 }
 
-// Restore compares a document without secret values too: it keeps the defaults a check filled
-// into it and refuses one into which the check put a Secret object with values.
+// Restore compares documents without secret values too. It keeps the defaults that a check filled
+// in, and refuses a document to which the check added a Secret object with values.
 func TestRestoreRefusesASecretAddedToADocumentWithoutOne(t *testing.T) {
 	delivered := parseDocs(t, `
 apiVersion: other.example.org/v1alpha1
@@ -196,8 +196,8 @@ spec: {objects: []}
 	}
 }
 
-// Restore puts values back only into an embedded Secret object whose apiVersion and kind the check
-// gave back as they were delivered, not into one it spelled otherwise.
+// Restore refuses an embedded Secret object if the check returned its apiVersion or kind in a
+// different spelling than delivered.
 func TestRestoreRefusesARespelledSecret(t *testing.T) {
 	delivered := parseDocs(t, `
 apiVersion: other.example.org/v1alpha1

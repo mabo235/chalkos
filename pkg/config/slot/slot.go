@@ -1,6 +1,7 @@
-// Package slot keeps a node's config on STATE, a slot per image, and writes it for the node's
-// services: the documents below /run/chalkos/config and, for each unit that reads config kinds,
-// the secret values those kinds reference, as files systemd loads as the unit's credentials.
+// Package slot keeps a node's config on STATE, with one slot per image, and writes it for the
+// node's services. They find the documents below /run/chalkos/config. Each unit that reads config
+// kinds also gets the secret values those kinds reference, as files that systemd loads as the
+// unit's credentials.
 package slot
 
 import (
@@ -21,18 +22,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Stored is the config an image's slot on STATE keeps.
+// Stored is the config in an image's slot on STATE.
 type Stored struct {
-	// Delivered are the documents as they were delivered, Secrets included, which a later config
-	// is compared with.
+	// Delivered are the documents as they were delivered, including Secrets. A later config is
+	// compared with them.
 	Delivered config.Documents
-	// Documents are the same documents with the image's schema defaults filled in, which the
-	// node's services read.
+	// Documents are the same documents with the image's schema defaults filled in. The node's
+	// services read these.
 	Documents config.Documents
-	// Version is config.Hash of the documents as they were delivered.
+	// Version is the config.Hash of the delivered documents.
 	Version string
-	// Identity is the node's identity the documents translate to on the slot's image, as JSON,
-	// which the boot applies.
+	// Identity is the node's identity as JSON, translated from the documents for the slot's image.
+	// The boot applies it.
 	Identity []byte
 }
 
@@ -44,25 +45,26 @@ const (
 	documentsDir = "documents"
 )
 
-// previousSuffix ends the name of the link beside a slot that names the slot's previous config.
+// previousSuffix is the suffix of the link beside a slot that points to the slot's previous config.
 const previousSuffix = ".previous"
 
-// Previous is the link beside the slot dir that names the slot's previous config, such as
-// /state/config/.<root hash>.previous: the set WriteKeepingPrevious replaced last. Read and
-// Version read it as they read a slot; it does not exist while the slot keeps no previous config.
+// Previous returns the path of the link beside the slot dir that points to its previous config,
+// such as /state/config/.<root hash>.previous. That config is the one WriteKeepingPrevious last
+// replaced. Read and Version accept the link like a slot. It does not exist if the slot has no
+// previous config.
 func Previous(dir string) string {
 	return filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+previousSuffix)
 }
 
-// Pending is the slot below root that holds config delivered for the next image before an
-// upgrade installs it, written and read as a slot without defaults or an identity. Its name is no
-// root hash, so List and Retire pass it by.
+// Pending returns the slot below root for config that is delivered for the next image before an
+// upgrade installs it. It is written and read like a slot, but has no defaults and no identity. Its
+// name is not a root hash, so List and Retire ignore it.
 func Pending(root string) string {
 	return filepath.Join(root, "pending")
 }
 
-// Written is when the set the slot dir holds was written: the modification time of its version
-// file, which every write creates anew. It is false when the slot holds no set.
+// Written returns when the config in the slot dir was written. This is the modification time of its
+// version file, which every write creates anew. The result is false if the slot is empty.
 func Written(dir string) (time.Time, bool, error) {
 	info, err := os.Stat(filepath.Join(dir, versionFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -74,13 +76,13 @@ func Written(dir string) (time.Time, bool, error) {
 	return info.ModTime(), true, nil
 }
 
-// Dir is the slot of the image whose store has the root hash, below root, such as
-// /state/config.
+// Dir returns the slot below root, such as /state/config, for the image whose store has the given
+// root hash.
 func Dir(root string, rootHash []byte) string {
 	return filepath.Join(root, hex.EncodeToString(rootHash))
 }
 
-// List returns the root hashes of the slots below root, in order; none when root does not
+// List returns the root hashes of the slots below root, in order. It returns none if root does not
 // exist.
 func List(root string) ([][]byte, error) {
 	entries, err := os.ReadDir(root)
@@ -100,13 +102,13 @@ func List(root string) ([][]byte, error) {
 	return hashes, nil
 }
 
-// slotHash is the root hash a slot's name gives; false for a name that is no root hash.
+// slotHash returns the root hash in a slot's name, or false if the name is not a root hash.
 func slotHash(name string) ([]byte, bool) {
 	h, err := hex.DecodeString(name)
 	return h, err == nil && len(h) > 0 && name == hex.EncodeToString(h)
 }
 
-// Retire removes, as Remove does, every slot below root except those in keep.
+// Retire removes every slot below root except those in keep, using Remove.
 func Retire(root string, keep [][]byte) error {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -117,8 +119,9 @@ func Retire(root string, keep [][]byte) error {
 	}
 	names := map[string]bool{}
 	for _, e := range entries {
-		// A slot's link is named by its hash; its directories, the links a replace makes and its
-		// previous config's link start with a dot, the hash, and "-", ".link" or ".previous".
+		// A slot's link is named by its hash. Its other entries start with a dot and the hash,
+		// followed by "-" for its directories, ".link" for the links made during a replace, or
+		// ".previous" for the link to its previous config.
 		name, _, _ := strings.Cut(strings.TrimPrefix(e.Name(), "."), "-")
 		name = strings.TrimSuffix(strings.TrimSuffix(name, ".link"), previousSuffix)
 		if _, ok := slotHash(name); ok {
@@ -136,9 +139,9 @@ func Retire(root string, keep [][]byte) error {
 	return atomicfile.SyncDir(root)
 }
 
-// Remove removes the slot dir with its previous config and what interrupted writes left, its links
-// before the directories they named, so a reader finds the slot whole or not at all. A slot that
-// does not exist is removed already; a directory where its link would be is refused.
+// Remove removes the slot dir with its previous config and anything interrupted writes left. It
+// removes the links before their directories, so a reader finds either the whole slot or none. It
+// is not an error if the slot does not exist. A directory in place of the link is refused.
 func Remove(dir string) error {
 	root := filepath.Dir(dir)
 	if err := checkLink(dir); err != nil {
@@ -153,19 +156,23 @@ func Remove(dir string) error {
 	if err := removeLink(Previous(dir)); err != nil {
 		return err
 	}
-	// The links go to disk before the directories they named, so a power cut never leaves a link
-	// to a removed directory.
+	// Sync the removal of the links before removing their directories, so that a power cut never
+	// leaves a link to a removed directory.
 	if err := atomicfile.SyncDir(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return removeStale(dir)
 }
 
-// Write replaces the slot dir, such as /state/config/<root hash>, as a whole: delivered/ and
-// documents/ hold the documents without and with defaults, each as <group>/<Kind>/<name>.json.
-// Secrets go to secrets/<name>.json and the identity to identity.json, both readable by root
-// alone, and the version to version. A slot Write writes keeps no previous config. A failure once
-// the slot's link moved is a ReplacedError: the slot holds s.
+// Write replaces the slot dir, such as /state/config/<root hash>, as a whole. The slot then has no
+// previous config. It contains:
+//
+//   - delivered/ and documents/: the documents without and with defaults, each as
+//     <group>/<Kind>/<name>.json. Secrets are in secrets/<name>.json, readable only by root.
+//   - identity.json: the identity, readable only by root.
+//   - version: the version.
+//
+// If Write fails after the slot's link moved, it returns a ReplacedError; the slot then contains s.
 func Write(dir string, s Stored) error {
 	if err := checkLink(dir); err != nil {
 		return err
@@ -176,12 +183,16 @@ func Write(dir string, s Stored) error {
 	return replace(dir, fill(s))
 }
 
-// WriteKeepingPrevious writes s as Write does and keeps the set the slot held as its previous
-// config, one level deep; a repeated delivery keeps it as it is, and a slot that holds no set is
-// written as Write writes it. The previous link is renamed and synced after the new set is on disk
-// and before the slot's link, and a directory goes only once no link names it, so a power cut
-// leaves the previous config either the set before or the set the slot still holds. A failure
-// once the slot's link moved is a ReplacedError, as Write's is.
+// WriteKeepingPrevious writes s like Write, but keeps the config that the slot contained as its
+// previous config. Only one previous config is kept. Writing the version the slot already contains
+// does not change the previous config. An empty slot is written as by Write.
+//
+// The order of steps protects against a power cut. The new config is written to disk first, then
+// the previous link is renamed and synced, then the slot's link moves. A directory is removed only
+// once no link points to it. After a power cut, the previous link therefore points either to the
+// earlier previous config or to the config the slot still contains.
+//
+// If it fails after the slot's link moved, it returns a ReplacedError, like Write.
 func WriteKeepingPrevious(dir string, s Stored) error {
 	prev := Previous(dir)
 	if err := checkLink(dir); err != nil {
@@ -213,9 +224,9 @@ func WriteKeepingPrevious(dir string, s Stored) error {
 		}
 		return replace(dir, fill(s), filepath.Join(filepath.Dir(dir), kept))
 	}
-	// The previous link moves once the new set is filled and on disk, so a set that cannot be
-	// written keeps the previous config. A power cut between that rename and the slot link's
-	// leaves both links naming the held set, which callers take for no previous config.
+	// Move the previous link only after the new config is complete and on disk, so that a failed
+	// write keeps the previous config. After a power cut between this rename and that of the slot's
+	// link, both links point to the held config. Callers treat that as having no previous config.
 	moved := false
 	err = replaceAfter(dir, fill(s), func() error {
 		moved = true
@@ -224,8 +235,8 @@ func WriteKeepingPrevious(dir string, s Stored) error {
 	if err == nil || !moved {
 		return err
 	}
-	// While the slot's link still names the held set, the previous link goes back to the set it
-	// named, which is still there: only a replace that got through removes it.
+	// If the slot's link still points to the held config, restore the previous link to its old
+	// target. That target still exists, because only a successful replace removes it.
 	if now, rerr := os.Readlink(dir); rerr != nil || now != held {
 		return err
 	}
@@ -239,10 +250,10 @@ func WriteKeepingPrevious(dir string, s Stored) error {
 	return err
 }
 
-// RestorePrevious makes the slot dir's previous config its config again, and the set it held its
-// previous one, by swapping the two links. The slot's link moves first, so a power cut leaves both
-// naming the restored set, which callers take for no previous config. The set the slot held may
-// then go with the next write, never the restored one.
+// RestorePrevious swaps the config of the slot dir with its previous config by swapping the two
+// links. The slot's link moves first. After a power cut both links therefore point to the restored
+// config, which callers treat as having no previous config. The next write may then remove the
+// config that the slot contained before, but never the restored one.
 func RestorePrevious(dir string) error {
 	prev := Previous(dir)
 	if err := checkLink(dir); err != nil {
@@ -262,7 +273,7 @@ func RestorePrevious(dir string) error {
 	if err != nil {
 		return err
 	}
-	// A previous link whose set is gone would leave the slot's link dangling.
+	// If the previous link's target is gone, the slot's link would dangle after the swap.
 	_, err = os.Stat(prev)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -276,9 +287,10 @@ func RestorePrevious(dir string) error {
 	return relink(prev, held)
 }
 
-// fill fills a new slot's directory with s. The slot is readable by root alone: the node's services
-// read the copy WriteRuntime writes, and a slot holds documents of kinds withheld from them, of an
-// image whose schemas, which name those kinds, the writer may not have.
+// fill fills a new slot's directory with s. Only root can read the slot, because it contains
+// documents of kinds that are withheld from the node's services. The services read the copy from
+// WriteRuntime. The withheld documents cannot be left out here, because the writer may not have the
+// schemas of the slot's image, which declare those kinds.
 func fill(s Stored) func(tmp string) error {
 	return func(tmp string) error {
 		if err := os.Chmod(tmp, 0o700); err != nil {
@@ -303,13 +315,13 @@ func fill(s Stored) func(tmp string) error {
 	}
 }
 
-// relink makes link a relative symbolic link to target, a name in link's directory, in one rename,
-// and syncs the directory.
+// relink points link to target, a name in link's directory, with a relative symbolic link. It uses
+// a single rename and then syncs the directory.
 func relink(link, target string) error {
 	return relinkVia(link, link+".link", target)
 }
 
-// relinkVia is relink with tmp as the new link that is renamed over link.
+// relinkVia is relink with tmp as the temporary name of the new link.
 func relinkVia(link, tmp, target string) error {
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -324,7 +336,7 @@ func relinkVia(link, tmp, target string) error {
 	return atomicfile.SyncDir(filepath.Dir(link))
 }
 
-// removeLink removes the link and the link an interrupted relink of it left, after checkLink.
+// removeLink removes link and the temporary link of an interrupted relink, after checkLink.
 func removeLink(link string) error {
 	if err := checkLink(link); err != nil {
 		return err
@@ -337,8 +349,8 @@ func removeLink(link string) error {
 	return nil
 }
 
-// Read returns the slot dir, its documents ordered by apiVersion, kind and name; found is false
-// when there is none.
+// Read returns the config in the slot dir, with its documents ordered by apiVersion, kind and name.
+// found is false if there is none.
 func Read(dir string) (s Stored, found bool, err error) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return Stored{}, false, nil
@@ -364,8 +376,8 @@ func Read(dir string) (s Stored, found bool, err error) {
 	return s, true, nil
 }
 
-// readDocuments reads the documents writeDocuments wrote below root, ordered by apiVersion, kind
-// and name; none when root does not exist.
+// readDocuments reads the documents that writeDocuments wrote below root, ordered by apiVersion,
+// kind and name. It returns none if root does not exist.
 func readDocuments(root string) ([]config.Document, error) {
 	var docs []config.Document
 	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
@@ -392,7 +404,7 @@ func readDocuments(root string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// Version returns the version of the set kept in dir, or "" when there is none.
+// Version returns the version of the config in dir, or "" if there is none.
 func Version(dir string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, versionFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -404,9 +416,9 @@ func Version(dir string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// PreviousVersion returns the version of the slot dir's previous config, or "" when it keeps
-// none. A previous link that names the set the slot holds, as a write interrupted between the
-// previous link and the slot's leaves it, is no previous config.
+// PreviousVersion returns the version of the slot dir's previous config, or "" if there is none. If
+// a write was interrupted between moving the previous link and the slot's link, both point to the
+// same config. That does not count as a previous config.
 func PreviousVersion(dir string) (string, error) {
 	running, err := Version(dir)
 	if err != nil {
@@ -419,8 +431,8 @@ func PreviousVersion(dir string) (string, error) {
 	return previous, nil
 }
 
-// ReadPrevious reads the slot dir's previous config as Read reads a slot; found is false when
-// PreviousVersion finds none.
+// ReadPrevious reads the slot dir's previous config like Read. found is false if PreviousVersion
+// finds none.
 func ReadPrevious(dir string) (s Stored, found bool, err error) {
 	if v, err := PreviousVersion(dir); err != nil || v == "" {
 		return Stored{}, false, err
@@ -428,20 +440,21 @@ func ReadPrevious(dir string) (s Stored, found bool, err error) {
 	return Read(Previous(dir))
 }
 
-// replace fills a new directory next to dir, points dir, a relative symbolic link, at it and
-// removes older directories but those keep names. Renaming a link over another is atomic, so a
-// reader or a power cut finds either set whole; relative, it resolves wherever STATE is mounted.
+// replace fills a new directory next to dir, points the link dir to it and removes older
+// directories except those in keep. Renaming a link over another is atomic, so a reader or a power
+// cut finds either the old or the new config complete. The link is relative, so it resolves
+// wherever STATE is mounted.
 func replace(dir string, fill func(tmp string) error, keep ...string) error {
 	return replaceAfter(dir, fill, nil, keep...)
 }
 
-// ReplacedError is the failure of a write after the slot's link moved: the slot holds the new set,
-// and Err is what failed after, such as the sync of the slots' directory or the removal of sets
-// earlier writes left.
+// ReplacedError is returned by a write that failed after the slot's link moved. The slot contains
+// the new config. Err is the later failure, such as syncing the slots' directory or removing old
+// directories.
 type ReplacedError = atomicfile.ReplacedError
 
-// replaceAfter replaces dir as replace does and calls filled, unless nil, once the new set is on
-// disk and before dir's link moves; when filled fails, dir stays as it was.
+// replaceAfter is replace with a hook: if filled is not nil, it is called once the new config is on
+// disk and before dir's link moves. If filled fails, dir does not change.
 func replaceAfter(dir string, fill func(tmp string) error, filled func() error, keep ...string) error {
 	parent, base := filepath.Dir(dir), filepath.Base(dir)
 	if err := atomicfile.MkdirAll(parent, 0o755); err != nil {
@@ -487,8 +500,8 @@ func replaceAfter(dir string, fill func(tmp string) error, filled func() error, 
 	return nil
 }
 
-// removeStale removes the directories next to dir that earlier or interrupted writes left, all
-// but those keep names.
+// removeStale removes the directories next to dir that earlier or interrupted writes left, except
+// those in keep.
 func removeStale(dir string, keep ...string) error {
 	stale, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-*"))
 	if err != nil {
@@ -504,8 +517,8 @@ func removeStale(dir string, keep ...string) error {
 	return nil
 }
 
-// checkLink fails when something other than a symbolic link is at dir. Nothing here writes
-// anything else there, so it must not replace or remove it.
+// checkLink fails if dir exists but is not a symbolic link. This package only creates links there,
+// so it must not replace or remove anything else.
 func checkLink(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -524,8 +537,8 @@ func checkLink(dir string) error {
 	}
 }
 
-// fillDir makes tmp readable by all, fills it and syncs every directory in it, tmp included, so
-// the new set is on disk before a link names it.
+// fillDir makes tmp readable by all, fills it and syncs every directory in it, including tmp. The
+// new config is then on disk before a link points to it.
 func fillDir(tmp string, fill func(string) error) error {
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return err
@@ -541,9 +554,9 @@ func fillDir(tmp string, fill func(string) error) error {
 	})
 }
 
-// writeDocuments writes each document as JSON below root: Secrets to secrets/<name>.json, every
-// other document to <group>/<Kind>/<name>.json. stored is set for the set the node keeps on STATE;
-// the copy for the node's services leaves out Secrets.
+// writeDocuments writes each document as JSON below root: Secrets to secrets/<name>.json, all
+// others to <group>/<Kind>/<name>.json. stored is true for the config kept on STATE. If it is
+// false, for the copy for the node's services, Secrets are left out.
 func writeDocuments(root string, docs []config.Document, stored bool) error {
 	for _, d := range docs {
 		group, _, _ := strings.Cut(d.APIVersion, "/")
@@ -577,7 +590,7 @@ func writeDocuments(root string, docs []config.Document, stored bool) error {
 	return nil
 }
 
-// readDocument reads the document of a slot's JSON file.
+// readDocument reads a document from a slot's JSON file.
 func readDocument(path string) (config.Document, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -590,8 +603,8 @@ func readDocument(path string) (config.Document, error) {
 	return d, nil
 }
 
-// validName tells whether s can name a file or directory in one path element, other than the
-// hidden ones this package uses itself.
+// validName reports whether s can be used as a single path element. Hidden names are not valid,
+// because this package uses them itself.
 func validName(s string) bool {
 	return s != "" && !strings.HasPrefix(s, ".") && !strings.ContainsAny(s, "/\x00") && len(s) <= 255
 }

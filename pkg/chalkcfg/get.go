@@ -53,7 +53,7 @@ func getCommand(s store) *cobra.Command {
 			if len(docs) == 0 && out.format == "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "the node has no %s documents\n", kind)
 			}
-			// Nothing reaches stdout unless every document's output succeeded.
+			// Buffer the output, so that nothing is printed if one document fails.
 			var buf bytes.Buffer
 			if err := out.write(&buf, docs, name != ""); err != nil {
 				return err
@@ -66,8 +66,8 @@ func getCommand(s store) *cobra.Command {
 	return cmd
 }
 
-// listKinds writes a table of the kinds the image declares, Secret and withheld kinds excepted,
-// with their groups and the node's number of documents of each.
+// listKinds writes a table of the kinds the image declares, with their groups and the number of
+// documents the node has. It leaves out Secret and withheld kinds.
 func (n node) listKinds(w io.Writer) error {
 	kinds := maps.Clone(n.kinds)
 	maps.DeleteFunc(kinds, withheldKind)

@@ -31,7 +31,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// nodeFence reads the generation of the fence s keeps on STATE; 0 without one.
+// nodeFence returns the generation of the fence that s keeps on STATE, or 0 if there is none.
 func nodeFence(t *testing.T, s *chalkd.Server) uint64 {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", "fence.json"))
@@ -45,8 +45,9 @@ func nodeFence(t *testing.T, s *chalkd.Server) uint64 {
 	return f.Generation
 }
 
-// Each config apply takes the next token, which the node and the record beside the secrets file
-// keep, the record with the delivery's run; the run lock refuses a second command meanwhile.
+// Each config apply takes the next token. The node keeps it, and so does the record beside the
+// secrets file, together with the delivery's run. The run lock refuses a second command while the
+// first one runs.
 func TestConfigApplyTakesAToken(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -77,8 +78,8 @@ func TestConfigApplyTakesAToken(t *testing.T) {
 	}
 }
 
-// A node that took a newer token from another executor ends the command with exit status 75 and a
-// line saying so; a node whose fence the record does not know is named before the run starts.
+// If a node took a newer token from another executor, the command ends with exit status 75 and a
+// line that says so. A node whose fence the record does not know is reported before the run starts.
 func TestStaleFenceExits75(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -125,15 +126,16 @@ func TestStaleFenceExits75(t *testing.T) {
 	}
 }
 
-// chalkctl names its executor after the user and the host, with a suffix of its own, so two
-// commands of one user on one machine are told apart.
+// The executor's name contains the user, the host and a random suffix, so two commands of one user
+// on one machine have different names.
 func TestExecutorName(t *testing.T) {
 	if got := executorName(); !regexp.MustCompile(`^chalkctl(/[^@#]+@[^#]+)?#[0-9a-f]{4}$`).MatchString(got) {
 		t.Errorf("executorName() = %q", got)
 	}
 }
 
-// A dry run changes nothing, so it takes no run lock and no token, and passes on a fenced node.
+// A dry run changes nothing, so it takes neither the run lock nor a token. It also works on a
+// fenced node.
 func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -168,8 +170,8 @@ func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
 	}
 }
 
-// A node whose fence names another cluster than the cluster files' is refused before any node
-// is raised: its address may reach another cluster's node, or it moved without a reinstall.
+// A node whose fence belongs to another cluster is refused before any node is raised. The address
+// may reach another cluster's node, or the node was moved without a reinstall.
 func TestFenceRefusesANodeOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -181,14 +183,14 @@ func TestFenceRefusesANodeOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// A node whose fence cannot be read for another reason than not answering is named on standard
-// error, and the command goes on without it, as without a node that is down.
+// If a node answers but its fence cannot be read, the command reports the node on standard error
+// and goes on without it, just as it does for a node that is down.
 func TestFenceNamesNodesItCouldNotRead(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	// The plan reads the node's status first, for the refresh of its materials; the second Status
-	// is the fence's read, and the command reads the node's status later too.
+	// Refuse only the second Status call, which reads the fence. The first one is the plan's, for
+	// refreshing the node's materials. The command makes more Status calls later.
 	var mu sync.Mutex
 	statuses := 0
 	ta.setWrap(func(h http.Handler) http.Handler {
@@ -217,7 +219,7 @@ func TestFenceNamesNodesItCouldNotRead(t *testing.T) {
 	}
 }
 
-// raiseAs raises the node at addr to cluster/generation as another executor would.
+// raiseAs raises the node at addr to cluster/generation, like another executor would.
 func raiseAs(t *testing.T, ta *testApp, addr, cluster string, generation uint64) {
 	t.Helper()
 	cert, err := sdk.AdminCertificate(ta.secrets, "other", time.Now())
@@ -235,8 +237,9 @@ func raiseAs(t *testing.T, ta *testApp, addr, cluster string, generation uint64)
 	}
 }
 
-// The run directory is --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read
-// from a path, then $XDG_STATE_HOME/chalkos/runs, else ~/.local/state/chalkos/runs.
+// The run directory is --runs-dir or else $CHALKOSRUNSDIR. Without them it is runs/ beside a
+// secrets file with a local path, followed by $XDG_STATE_HOME/chalkos/runs or
+// ~/.local/state/chalkos/runs.
 func TestRunsDirOrder(t *testing.T) {
 	a := &app{home: "/home/alice"}
 	secrets := func(path string) flavor.NodeFlags {
@@ -273,9 +276,9 @@ func TestRunsDirOrder(t *testing.T) {
 	}
 }
 
-// Where runs/ beside the secrets file cannot be written, the run files go to
-// $XDG_STATE_HOME/chalkos/runs, which the lock's message names; where that fails too, the error
-// names --runs-dir and $CHALKOSRUNSDIR.
+// If runs/ beside the secrets file is not writable, the run files go to
+// $XDG_STATE_HOME/chalkos/runs, and the lock's message contains that path. If that fails too, the
+// error mentions --runs-dir and $CHALKOSRUNSDIR.
 func TestRunsDirFallsBackToTheStateDirectory(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only directory")
@@ -321,9 +324,9 @@ func TestRunsDirFallsBackToTheStateDirectory(t *testing.T) {
 	}
 }
 
-// An install seeds the node from the newest record of every run directory, as a command writes to
-// the state directory's while runs/ beside the secrets file is read-only, and an older record
-// there would otherwise shadow it.
+// An install seeds the node from the newest record in all run directories. While runs/ beside the
+// secrets file is read-only, commands write to the state directory instead, and the older record in
+// runs/ must not hide the newer one.
 func TestReadRecordTakesTheNewest(t *testing.T) {
 	t.Setenv(flavor.RunsDirEnv, "")
 	dir := t.TempDir()
@@ -360,8 +363,8 @@ func TestReadRecordTakesTheNewest(t *testing.T) {
 	}
 }
 
-// A command reads the nodes it plans from under the run lock: while another command holds it, the
-// command fails before it sends the node anything.
+// A command takes the run lock before it reads the nodes for its plan. While another command holds
+// the lock, it fails before it sends anything to the node.
 func TestCommandsReadUnderTheRunLock(t *testing.T) {
 	for _, cmd := range [][]string{
 		{"config", "apply", "n1"},
@@ -395,8 +398,8 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 	}
 }
 
-// A rotation the secrets file does not permit is refused before chalkctl takes a token, so it
-// raises no node's fence.
+// If the secrets file does not permit a rotation, the rotation is refused before chalkctl takes a
+// token, so no node's fence is raised.
 func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
 	l := newRotationLab(t)
 	for _, args := range [][]string{{"lab/ca", "--resume"}, {"lab/node-issuer", "--resume"}} {
@@ -409,8 +412,9 @@ func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
 	}
 }
 
-// A command a newer fence stopped says another run took over; only an engine run's says that runs
-// describe shows what it did, as a one-off command, such as config confirm, keeps no record.
+// When a newer fence stops a command, the error says that another run took over. Only for an engine
+// run does it also mention runs describe, because a one-off command such as config confirm keeps no
+// record.
 func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 	detail, err := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "lab/9"})
 	if err != nil {
@@ -418,7 +422,8 @@ func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 	}
 	refusal := connect.NewError(connect.CodeFailedPrecondition, "fence lab/2 is older than lab/9").WithDetail(detail)
 	took := "another run took over this cluster (fence lab/9); this run sent nothing else"
-	// A node may accept a newer fence of another cluster; the hint names the run's own record.
+	// The newer fence may belong to another cluster. The hint must still point to the run's own
+	// record.
 	prodDetail, err := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "prod/100"})
 	if err != nil {
 		t.Fatal(err)
@@ -440,9 +445,9 @@ func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 	}
 }
 
-// newerTrust has the node of s hold a trust generation two above the test secrets file's, as after
-// a rotation or revocation another copy of the file finished, and returns the file's and the
-// node's.
+// newerTrust gives the node of s a trust generation two above that of the test secrets file, as if
+// a rotation or revocation had finished with another copy of the file. It returns the generations
+// of the file and of the node.
 func newerTrust(t *testing.T, ta *testApp, s *chalkd.Server) (uint64, uint64) {
 	t.Helper()
 	b, err := sdk.TrustBundleOf(ta.secrets)
@@ -456,8 +461,8 @@ func newerTrust(t *testing.T, ta *testApp, s *chalkd.Server) (uint64, uint64) {
 	return ta.secrets.TrustGeneration, b.Generation
 }
 
-// TestApplyRefusesAStaleSecretsFile delivers nothing from a secrets file older than the trust a
-// node holds.
+// TestApplyRefusesAStaleSecretsFile proves that nothing is delivered when a node has newer trust
+// than the secrets file.
 func TestApplyRefusesAStaleSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, nil)
@@ -474,9 +479,9 @@ func TestApplyRefusesAStaleSecretsFile(t *testing.T) {
 	}
 }
 
-// TestApplyDeliversTrustANodeMissed gives a node that holds an older trust generation than the
-// secrets file, as one unreachable when a revocation was pushed, the file's lists with config
-// apply, and a dry run gives it nothing.
+// TestApplyDeliversTrustANodeMissed proves that config apply sends the trust lists of the secrets
+// file to a node with an older trust generation. This happens when a node was unreachable while a
+// revocation was pushed. A dry run sends nothing.
 func TestApplyDeliversTrustANodeMissed(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -510,8 +515,8 @@ func TestApplyDeliversTrustANodeMissed(t *testing.T) {
 	}
 }
 
-// TestApplyDeliversTrustFromAReadOnlySecretsFile gives a node behind the trust generation of a
-// secrets file chalkctl can't write the file's lists: the catch-up only reads the file.
+// TestApplyDeliversTrustFromAReadOnlySecretsFile proves that a node with older trust also gets the
+// trust lists when chalkctl cannot write the secrets file, because the file is only read.
 func TestApplyDeliversTrustFromAReadOnlySecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)

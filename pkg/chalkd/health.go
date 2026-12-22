@@ -33,60 +33,63 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// Health decides whether a boot of the node is healthy, which a boot of a new image must be to
-// be blessed: chalkd serves, the node's identity was applied, no unit failed and the required units
-// run. The node health hooks of the image's descriptor, if it names any, decide last.
+// Health decides whether a boot of the node is healthy. A new image is only blessed after a healthy
+// boot. chalkd must serve, the node's identity must be applied, no unit may have failed, and the
+// required units must run. The node health hooks in the image's descriptor, if there are any, run
+// last.
 type Health struct {
 	Run tool.Runner
-	// Chalkd is where chalkd serves.
+	// Chalkd is the address where chalkd serves.
 	Chalkd string
-	// NodeCertificate is the file of the node's certificate and key, which the check presents to
-	// chalkd: a handshake without a client certificate would fill its log with refusals.
+	// NodeCertificate is the file with the node's certificate and key. The check presents it to
+	// chalkd, because handshakes without a client certificate would fill chalkd's log with
+	// refusals.
 	NodeCertificate string
-	// ESP, EFIVars and Cmdline are what the reboot after an unhealthy boot reads.
+	// ESP, EFIVars and Cmdline are read to decide whether to reboot after an unhealthy boot.
 	ESP, EFIVars, Cmdline string
-	// Record is the file the journal of a boot that was not found healthy is kept in.
+	// Record is the file that keeps the journal of a boot that was not found healthy.
 	Record string
-	// Started is when the container started, whose journal the record keeps; the zero time off
-	// the container platform, where it keeps the boot's.
+	// Started is when the container started. The record then keeps the journal since that time. On
+	// other platforms it is zero, and the record keeps the journal of the boot.
 	Started time.Time
-	// IgnoreUnits are units whose failure leaves a node healthy while the common checks decide.
+	// IgnoreUnits are units whose failure does not count in the common checks.
 	IgnoreUnits []string
 	// RequireUnits are units that must be active for the boot to be healthy, such as a flavor's
-	// services: one still starting keeps the check waiting.
+	// services. The check keeps waiting while one of them is starting.
 	RequireUnits []string
-	// Interval is the time between two checks while waiting; zero is five seconds.
+	// Interval is the time between two checks while waiting. Zero means five seconds.
 	Interval time.Duration
-	// FlavorName is the image's flavor, whose node health hooks Hooks are; RunHook runs one,
-	// logging an OK answer unless quiet. They run after the other checks passed.
+	// FlavorName is the image's flavor, and Hooks are its node health hooks. They run after the
+	// other checks passed. RunHook runs one of them and logs an OK answer unless quiet is set.
 	FlavorName string
 	Hooks      []NodeHook
 	RunHook    func(ctx context.Context, h NodeHook, quiet bool) (*hookv1.RunResponse, error)
-	// recent is the last run of Hooks that CheckRecent reuses; nil without hooks.
+	// recent is the last run of Hooks, which CheckRecent reuses. It is nil without hooks.
 	recent *hookRun
 
-	// setup, until it succeeds once, runs before the node health hooks of each check; mu guards
-	// it and what it sets.
+	// setup runs before the node health hooks of each check until it has succeeded once. mu guards
+	// setup and the fields it sets.
 	mu    sync.Mutex
 	setup func() error
 }
 
-// recentHooks is how long CheckRecent reuses the answer of a run of the node health hooks.
+// recentHooks is how long CheckRecent reuses an answer of the node health hooks.
 const recentHooks = 10 * time.Second
 
-// hookRun shares one run of the node health hooks among the callers that ask at once, and keeps
-// its answer for recentHooks.
+// hookRun lets concurrent callers share one run of the node health hooks. It keeps the answer for
+// recentHooks.
 type hookRun struct {
 	mu sync.Mutex
-	// done is closed when the run in flight ends; nil while none runs.
+	// done is closed when the current run ends. It is nil when none runs.
 	done chan struct{}
 	err  error
 	at   time.Time
 }
 
-// answer is the answer of a run of the hooks that ended less than recentHooks ago, of the run in
-// flight, or of a new run. A run whose caller's context ended answers that caller with the
-// context's error and is not kept: the callers that waited for it start a run of their own.
+// answer returns the result of a run that ended less than recentHooks ago, else of the current run,
+// else of a new one. If the context of the caller that started a run ends, that caller gets the
+// context's error and the result is not kept. A caller that waited for that run then starts a new
+// one.
 func (r *hookRun) answer(ctx context.Context, run func(context.Context) error) error {
 	r.mu.Lock()
 	for r.done != nil {
@@ -118,14 +121,15 @@ func (r *hookRun) answer(ctx context.Context, run func(context.Context) error) e
 	return err
 }
 
-// NodeHook is a node health hook of the image's descriptor and its arguments for this node.
+// NodeHook is a node health hook in the image's descriptor, with its arguments for this node.
 type NodeHook struct {
 	Name string
 	Args *structpb.Struct
 }
 
-// UseNodeHooks has h run the node health hooks of the image's orchestration bundle b on s, the
-// node named node, with their arguments evaluated for it. A bundle without them leaves h as it is.
+// UseNodeHooks makes h run the node health hooks of the image's orchestration bundle b on s. Their
+// arguments are evaluated for the node called node. Without such hooks in the bundle, h does not
+// change.
 func (h *Health) UseNodeHooks(s *Server, b *orchestration.Bundle, node string) error {
 	steps := b.NodeHealth()
 	if len(steps) == 0 {
@@ -157,10 +161,13 @@ func (h *Health) UseNodeHooks(s *Server, b *orchestration.Bundle, node string) e
 	return nil
 }
 
-// NodeHooksAtCheck has h set up the node health hooks of the bundle load reads at its next check,
-// on s, whose HookTable is the bundle's, for the node its certificate names, as UseNodeHooks does. Until that succeeds, a check finds
-// the boot not healthy yet with the error, so a certificate written late is waited for, and a boot
-// whose hooks cannot be set up fails at the deadline with the error in its record.
+// NodeHooksAtCheck makes h set up the node health hooks at its next check, as UseNodeHooks does.
+// load reads the bundle, whose hook table must also be s's HookTable. The node's name comes from
+// its certificate.
+//
+// Until the setup succeeds, each check reports the boot as not healthy yet, with the error. A node
+// certificate that is written late is therefore waited for. If the hooks can never be set up, the
+// boot fails at the deadline with the error in its record.
 func (h *Health) NodeHooksAtCheck(s *Server, load func() (*orchestration.Bundle, error)) {
 	h.setup = func() error {
 		b, err := load()
@@ -181,7 +188,7 @@ func (h *Health) NodeHooksAtCheck(s *Server, load func() (*orchestration.Bundle,
 	}
 }
 
-// setUp runs setup until it succeeded once.
+// setUp runs setup until it has succeeded once.
 func (h *Health) setUp() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -210,26 +217,24 @@ func DefaultHealth() *Health {
 	}
 }
 
-// Check returns nil when the node is healthy, or what is not.
+// Check returns nil when the node is healthy, or an error that says what is not.
 func (h *Health) Check(ctx context.Context) error {
 	return h.check(ctx, nil, false)
 }
 
-// CheckIgnoring is Check with the units given left out besides those the image ignores, as a
-// config's trial names them.
+// CheckIgnoring is like Check but also ignores the given units, which a config's trial uses.
 func (h *Health) CheckIgnoring(ctx context.Context, ignore []string) error {
 	return h.check(ctx, ignore, false)
 }
 
-// CheckRecent is Check for Status, which clients poll: the answer of the node health hooks may be
-// up to recentHooks old, callers that ask at once share one run of them, and an OK answer is not
-// logged.
+// CheckRecent is the Check for Status, which clients poll. The answer of the node health hooks may
+// be up to recentHooks old, concurrent callers share one run, and an OK answer is not logged.
 func (h *Health) CheckRecent(ctx context.Context) error {
 	return h.check(ctx, nil, true)
 }
 
-// check runs the checks, leaving out the units ignore names besides those the image ignores. With
-// recent, the node health hooks answer as CheckRecent says.
+// check runs the checks. It ignores the units in ignore as well as those the image ignores. With
+// recent, the node health hooks answer as described for CheckRecent.
 func (h *Health) check(ctx context.Context, ignore []string, recent bool) error {
 	if err := h.chalkdServes(ctx); err != nil {
 		return err
@@ -249,9 +254,8 @@ func (h *Health) check(ctx context.Context, ignore []string, recent bool) error 
 	return h.nodeHooks(ctx, false)
 }
 
-// nodeHooks runs the flavor's node health hooks in their order; quiet leaves OK answers out of
-// the journal. A hook that answers RETRY is asked again after the delay it gives; one that answers
-// DENIED fails the boot at once.
+// nodeHooks runs the flavor's node health hooks in order. With quiet, OK answers are not logged. A
+// hook that answers RETRY is asked again after the delay it returns. DENIED fails the boot at once.
 func (h *Health) nodeHooks(ctx context.Context, quiet bool) error {
 	for _, hook := range h.Hooks {
 		name := h.FlavorName + "/" + hook.Name
@@ -270,7 +274,7 @@ func (h *Health) nodeHooks(ctx context.Context, quiet bool) error {
 	return nil
 }
 
-// NodeNameOf is the name of the node whose certificate and key file holds.
+// NodeNameOf returns the name of the node whose certificate and key are in file.
 func NodeNameOf(file string) (string, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -286,9 +290,9 @@ func NodeNameOf(file string) (string, error) {
 	return cert.Leaf.Subject.CommonName, nil
 }
 
-// chalkdServes checks that chalkd completes a TLS handshake with the node's certificate: the node
-// is reachable and managed. The check presents that certificate too, so chalkd does not log a
-// refused handshake every few seconds.
+// chalkdServes checks that chalkd completes a TLS handshake with the node's certificate, so the
+// node can be reached and managed. The check presents the same certificate as its client
+// certificate. Otherwise chalkd would log a refused handshake every few seconds.
 func (h *Health) chalkdServes(ctx context.Context) error {
 	data, err := os.ReadFile(h.NodeCertificate)
 	if err != nil {
@@ -299,7 +303,7 @@ func (h *Health) chalkdServes(ctx context.Context) error {
 		return fmt.Errorf("the node certificate: %w", err)
 	}
 	cfg := &tls.Config{
-		// The certificate is compared with the node's own instead.
+		// The certificate is compared with the node's own below.
 		InsecureSkipVerify: true,
 		MinVersion:         tls.VersionTLS13,
 		Certificates:       []tls.Certificate{cert},
@@ -318,9 +322,10 @@ func (h *Health) chalkdServes(ctx context.Context) error {
 	return conn.Close()
 }
 
-// applied checks that the node's config was applied and that no unit of the boot failed: none
-// that multi-user.target or sysinit.target pull in, or what those need. Jobs a timer or a socket
-// started, which may fail at any time, do not count, nor the units the image ignores.
+// applied checks that the node's config was applied and that no unit of the boot failed. Those are
+// the units that multi-user.target or sysinit.target pull in, and their dependencies. Jobs started
+// by a timer or socket may fail at any time and do not count. Units the image ignores do not count
+// either.
 func (h *Health) applied(ctx context.Context, ignore []string) error {
 	if _, err := systemctl.IsActive(ctx, h.Run, "chalkos-config.service"); err != nil {
 		return errors.New("the config was not applied")
@@ -345,8 +350,9 @@ func (h *Health) applied(ctx context.Context, ignore []string) error {
 	return nil
 }
 
-// required checks that every unit the image requires is active. A unit that is not says its state
-// and the status text it last reported, as a Type=notify service tells what it waits for.
+// required checks that every unit the image requires is active. For a unit that is not, the error
+// has its state and its last status text. A Type=notify service uses that text to say what it waits
+// for.
 func (h *Health) required(ctx context.Context) error {
 	if len(h.RequireUnits) == 0 {
 		return nil
@@ -376,10 +382,10 @@ func (h *Health) required(ctx context.Context) error {
 	return nil
 }
 
-// Wait checks until the node is healthy or the timeout passed. After an unhealthy boot it reboots
-// the node, but only while the boot loader counts this boot and a reboot leads it on: to another
-// try of this image, or to the image it falls back to. The checks end at the timeout, so Wait
-// decides before systemd's own timeout of the health check stops it.
+// Wait checks until the node is healthy or the timeout has passed. After an unhealthy boot it may
+// reboot the node. It does so only if the boot loader counts this boot and a reboot makes progress,
+// either to another try of this image or to the image it falls back to. The checks stop at the
+// timeout, so that Wait can decide before systemd's own timeout stops the health check.
 func (h *Health) Wait(ctx context.Context, timeout time.Duration) error {
 	interval := h.Interval
 	if interval == 0 {
@@ -404,17 +410,18 @@ func (h *Health) Wait(ctx context.Context, timeout time.Duration) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case denied:
-		// A node health hook denied the boot, which waiting does not change.
+		// A node health hook denied the boot, so waiting longer does not help.
 		return h.unhealthy(ctx, err)
 	}
 	return h.unhealthy(ctx, fmt.Errorf("the node did not become healthy within %v: %s", timeout, last))
 }
 
-// Stopped handles a health check that ended undecided, stopped at its unit's timeout or crashed;
-// result and status are systemd's $SERVICE_RESULT and $EXIT_STATUS for ExecStopPost=. Like Wait
-// after an unhealthy boot, it records the boot and reboots only when that leads the boot loader
-// on, so a boot with nothing to fall back to never reboots in a loop. A check that succeeded or
-// failed with status 1 decided by itself.
+// Stopped handles a health check that ended without a decision, because it crashed or systemd
+// stopped it at its timeout. result and status are $SERVICE_RESULT and $EXIT_STATUS, which systemd
+// sets for ExecStopPost=. A check that succeeded or failed with status 1 has already decided.
+//
+// Like Wait, it records the unhealthy boot and reboots only if that makes progress. A boot with
+// nothing to fall back to therefore never ends in a reboot loop.
 func (h *Health) Stopped(ctx context.Context, result, status string) error {
 	if result == "" || result == "success" || result == "exit-code" && status == "1" {
 		return nil
@@ -422,8 +429,8 @@ func (h *Health) Stopped(ctx context.Context, result, status string) error {
 	return h.unhealthy(ctx, fmt.Errorf("the health check ended before it decided: %s, status %s", result, status))
 }
 
-// unhealthy records a boot that was not found healthy and reboots the node when that leads the
-// boot loader on.
+// unhealthy records a boot that was not found healthy. It reboots the node if that makes progress
+// in the boot loader's order.
 func (h *Health) unhealthy(ctx context.Context, err error) error {
 	h.record(ctx, err)
 	reboot, why := h.rebootHelps()
@@ -438,7 +445,7 @@ func (h *Health) unhealthy(ctx context.Context, err error) error {
 	return err
 }
 
-// booted finds the entry the node booted and the root hash of the store it runs.
+// booted returns the entry the node booted and the root hash of the store it runs.
 func (h *Health) booted() (esp.Entry, []byte, error) {
 	running, err := uki.RunningHash(h.Cmdline)
 	if err != nil {
@@ -452,7 +459,8 @@ func (h *Health) booted() (esp.Entry, []byte, error) {
 	return booted, running, err
 }
 
-// rebootHelps says whether a reboot after an unhealthy boot leads the boot loader on, and why.
+// rebootHelps reports whether a reboot after an unhealthy boot makes progress to another try or
+// image. The string is the reason.
 func (h *Health) rebootHelps() (bool, string) {
 	entries, err := esp.Entries(h.ESP)
 	if err != nil {
@@ -465,9 +473,8 @@ func (h *Health) rebootHelps() (bool, string) {
 	return upgrade.RebootHelps(entries, h.EFIVars, running)
 }
 
-// forgetFailedBoot removes the record of a failed boot once a boot the loader counts was found
-// healthy: the node boots that image for good, and the record would describe an image it tried
-// before.
+// forgetFailedBoot removes the record of a failed boot after a counted boot was found healthy. The
+// node keeps that image from now on, and the record is about an earlier one.
 func (h *Health) forgetFailedBoot() {
 	booted, _, err := h.booted()
 	if err != nil || booted.TriesLeft < 0 {
@@ -478,14 +485,14 @@ func (h *Health) forgetFailedBoot() {
 	}
 }
 
-// recordLines is how much of the boot's journal a failed boot keeps.
+// recordLines is how many journal lines are kept of a failed boot.
 const recordLines = 30
 
-// record keeps the journal lines chalkd and the health check wrote during this boot, with the
-// failure, in a file on VAR, where the image the node falls back to finds them. The journal does
-// not serve: the read-only image makes a new machine ID at every boot, under which the journal of
-// a boot is kept apart from the others. The record names the store of the boot and the generation
-// of its entry, which stays the same while the boot loader counts it.
+// record stores the failure and the journal lines of chalkd and the health check from this boot in
+// a file on VAR. The image the node falls back to can read them there. It could not find them in
+// the journal, because the read-only image gets a new machine ID at every boot, and the journal is
+// kept per machine ID. The record starts with the root hash of the boot's store and the generation
+// of its entry. The generation stays the same while the boot loader counts the entry.
 func (h *Health) record(ctx context.Context, failure error) {
 	booted, running, _ := h.booted()
 	args := append(thisBoot(h.Started), "--no-pager", "--output=short-iso", "--lines="+strconv.Itoa(recordLines), "--unit=chalkd.service", "--unit=chalkos-health.service")

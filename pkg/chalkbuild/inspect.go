@@ -36,7 +36,7 @@ func inspectCommand() *cobra.Command {
 	return cmd
 }
 
-// layoutReport is what inspect reports of a layout's image.
+// layoutReport is inspect's report about the image in a layout.
 type layoutReport struct {
 	Format                string           `json:"format"`
 	Manifest              string           `json:"manifest"`
@@ -52,7 +52,7 @@ type layoutReport struct {
 	SecureBootCapable     bool             `json:"secureBootCapable"`
 	SignatureVerification string           `json:"signatureVerification"`
 	MachineTrust          string           `json:"machineTrust"`
-	// SecureBoot preserves the original signing capability flag for release scripts.
+	// SecureBoot repeats SecureBootCapable under its original name, for release scripts.
 	SecureBoot bool `json:"secureBoot"`
 }
 
@@ -66,7 +66,7 @@ type referrerReport struct {
 	ArtifactType string `json:"artifactType"`
 }
 
-// inspect reports the layout's identity even when requested verification fails.
+// inspect reports the layout's identity even when the requested verification fails.
 func inspect(ctx context.Context, stdout io.Writer, dir, cert string, asJSON bool) error {
 	ms, err := ociimage.ReadLayout(ctx, dir)
 	if err != nil {

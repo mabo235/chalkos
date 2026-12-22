@@ -12,13 +12,13 @@ import (
 	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 )
 
-// The checker's unit runs the image's chalkd, bound over an empty file chalkd leaves in the
-// public directory, with the image's store bound over /nix/store and the facts socket bound from
-// chalkd's own directory, in the sandbox.
+// The unit runs the image's chalkd, which is bound over an empty file in the public directory. The
+// image's store is bound over /nix/store, and the facts socket is bound from chalkd's own
+// directory.
 func TestUnitArgs(t *testing.T) {
 	got := DefaultSandbox("/run/chalkd/check").unitArgs(Image{Store: "/run/chalkd/upgrade-store/nix/store", System: "/nix/store/s-system", Checker: "/run/chalkd/upgrade-store/nix/store/c-chalkd/bin/chalkd"})
-	// The sandbox is spelled out on purpose: it is the boundary of untrusted image code, so it is
-	// not checked against the properties slice it is built from.
+	// The properties are listed here in full on purpose and not taken from the properties slice,
+	// because the sandbox is the security boundary for untrusted image code.
 	want := []string{
 		"systemd-run", "--quiet", "--service-type=oneshot", "--unit=chalkos-check.service",
 		"--property=NoNewPrivileges=yes",
@@ -70,9 +70,9 @@ func TestUnitArgs(t *testing.T) {
 	}
 }
 
-// fakeSystemd puts a systemd-run and a systemctl on PATH. systemd-run notes the modes of the
-// check's files and runs body with $in and $out, the input and the result systemd opens;
-// systemctl answers show with show. Both log their arguments to the returned file.
+// fakeSystemd puts a fake systemd-run and systemctl on PATH. systemd-run records the modes of the
+// check's files and runs body, with the input as $in and the result as $out. systemctl answers show
+// with the text show. Both log their arguments to the returned file.
 func fakeSystemd(t *testing.T, body, show string) (log string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -97,14 +97,14 @@ echo "systemd-run modes $(stat -c %a "$dir" "$dir/input" "$out" "$dir/facts.sock
 	return log
 }
 
-// testSandbox is a sandbox below a directory of the test's own.
+// testSandbox returns a sandbox in a temporary directory.
 func testSandbox(t *testing.T) Sandbox {
 	root := t.TempDir()
 	return Sandbox{Dir: filepath.Join(root, "private"), Public: filepath.Join(root, "public"), Memory: "512M", Timeout: time.Minute}
 }
 
-// Run stops a unit a crashed chalkd left behind, hands the unit its input in a directory and a
-// result root's alone, reads the result and removes its directories after.
+// Run stops a unit left by a crashed chalkd. It gives the unit its input in a directory and a
+// result file that only root can access, reads the result, and then removes its directories.
 func TestSandboxRun(t *testing.T) {
 	log := fakeSystemd(t, `grep -q '"node":"n1"' "$in" && printf '{"identity":"id"}' >"$out"`, "")
 	s := testSandbox(t)
@@ -124,8 +124,8 @@ func TestSandboxRun(t *testing.T) {
 	}
 }
 
-// A checker that fails is an error with the unit's status, unknown when the manager knows none,
-// and one that answers too much or nothing is refused.
+// If a checker fails, the error has the unit's status, or unknown if the manager does not know it.
+// A result that is empty or too large is refused.
 func TestSandboxRunFails(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body, show, want string
@@ -149,7 +149,7 @@ func TestSandboxRunFails(t *testing.T) {
 	}
 }
 
-// A checker chalkd stops waiting for is stopped.
+// The checker is stopped when chalkd stops waiting for it.
 func TestSandboxRunStops(t *testing.T) {
 	log := fakeSystemd(t, "exec sleep 5", "")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

@@ -9,7 +9,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// The steps of a Field that are not a property's name.
+// The steps of a Field that are not property names.
 const (
 	// ItemStep stands for each item of a list.
 	ItemStep = "[]"
@@ -17,36 +17,37 @@ const (
 	ValueStep = "<name>"
 )
 
-// A Node is a node of a kind's schema that a walk reaches: a property, a list's items, a map's
-// values or a branch of an anyOf. A node with $ref stands for the end of its $ref chain, with the
-// keywords beside each $ref laid over the target's; compile refuses an x-chalkos-* keyword there.
-// The walks follow no other applicators, such as allOf or oneOf, since the kinds' schemas use none.
+// A Node is a schema node that a walk reaches: a property, the items of a list, the values of a map
+// or a branch of an anyOf. For a node with $ref, the walk follows the chain to its end. The
+// keywords beside each $ref override those of the target. compile refuses x-chalkos-* keywords
+// there. The walks do not follow other applicators such as allOf or oneOf, because the kinds'
+// schemas do not use them.
 type Node struct {
 	// Schema is the node, with $ref followed.
 	Schema *jsonschema.Schema
-	// Field is the node's place in the schema, a step per level below the document: a property's
-	// name, ItemStep or ValueStep. It is empty at the root, and a branch of an anyOf has the Field
-	// of the anyOf.
+	// Field is the node's position in the schema, with one step per level below the document. A
+	// step is a property's name, ItemStep or ValueStep. Field is empty at the root. A branch of an
+	// anyOf has the Field of the anyOf.
 	Field []string
-	// Path is, in Walk, the value's path below the document, such as spec.rules[2].to; in
-	// WalkSchema the field's, as FieldPath writes it.
+	// Path is the path below the document. In Walk it is that of the value, such as
+	// spec.rules[2].to. In WalkSchema it is that of the field, in the form of FieldPath.
 	Path string
-	// Value is, in Walk, the value the node describes, nil where the document leaves it out.
+	// Value is the value the node describes, in Walk only. It is nil if the document leaves it out.
 	Value any
 
-	// written is the node as the schema names it, $ref not followed.
+	// written is the node as written in the schema, before $ref is followed.
 	written *jsonschema.Schema
 }
 
-// Annotations are the node's annotations, as AnnotationsOf reads them.
+// Annotations returns the node's annotations (see AnnotationsOf).
 func (n Node) Annotations() Annotations { return AnnotationsOf(n.Schema) }
 
-// Keywords are the node's keywords, as KeywordsOf reads them.
+// Keywords returns the node's keywords (see KeywordsOf).
 func (n Node) Keywords() map[string]any { return KeywordsOf(n.written) }
 
-// FieldPath writes a Field as a path: properties after dots, or in quoted brackets for a name
-// that is not a plain identifier, [] for each item of a list and .<name> for each value of a map,
-// as in spec.rules[].to and spec.nodes.<name>.address.
+// FieldPath writes a Field as a path, such as spec.rules[].to or spec.nodes.<name>.address. A
+// property follows a dot, or is in quoted brackets if its name is not a plain identifier. [] stands
+// for each item of a list and .<name> for each value of a map.
 func FieldPath(field []string) string {
 	path := ""
 	for _, step := range field {
@@ -62,10 +63,11 @@ func FieldPath(field []string) string {
 	return path
 }
 
-// plainKey is a field or map key a path writes after a dot; any other goes in quoted brackets.
+// plainKey matches the field names and map keys that a path writes after a dot. Any other name is
+// written in quoted brackets.
 var plainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
-// PropertyPath is path with the field or map key name appended.
+// PropertyPath returns path with name appended, the name of a field or a map key.
 func PropertyPath(path, name string) string {
 	switch {
 	case !plainKey.MatchString(name):
@@ -76,7 +78,7 @@ func PropertyPath(path, name string) string {
 	return path + "." + name
 }
 
-// Resolve follows a chain of $ref from s to the schema it ends at.
+// Resolve follows a chain of $ref from s and returns the schema at its end.
 func Resolve(s *jsonschema.Schema) *jsonschema.Schema {
 	for s.Ref != nil {
 		s = s.Ref
@@ -84,10 +86,10 @@ func Resolve(s *jsonschema.Schema) *jsonschema.Schema {
 	return s
 }
 
-// Walk visits v, a document of the kind or a value in one, alongside the kind's schema,
-// fields in name order; visit returns whether to descend. An anyOf follows branchFor's pick. A key
-// or item the schema says nothing about is left alone, and a kind the schemas do not declare walks
-// nothing.
+// Walk visits v, which is a document of the kind or a value in one, together with the kind's
+// schema. It visits fields in name order. visit returns whether to descend. For an anyOf it follows
+// the branch that branchFor returns. It skips keys and items that the schema does not describe, and
+// visits nothing if the schemas do not declare the kind.
 func (s *Schemas) Walk(apiVersion, kind string, v any, visit func(Node) bool) {
 	if sch, ok := s.schemas[key(apiVersion, kind)]; ok {
 		walkValue(Node{Schema: sch, Value: v}, visit)
@@ -126,10 +128,10 @@ func walkValue(n Node, visit func(Node) bool) {
 	}
 }
 
-// WalkSchema visits the kind's schema without a value, fields in name order; visit returns
-// whether to descend. It visits every branch of an anyOf, since without a value it cannot pick
-// one, and skips a schema already above it on its path, so a recursive schema ends. A kind the
-// schemas do not declare walks nothing.
+// WalkSchema visits the kind's schema without a value, with fields in name order. visit returns
+// whether to descend. Without a value it cannot select a branch of an anyOf, so it visits all of
+// them. It skips a schema that is already above it on its path, so that a recursive schema ends. It
+// visits nothing if the schemas do not declare the kind.
 func (s *Schemas) WalkSchema(apiVersion, kind string, visit func(Node) bool) {
 	if sch, ok := s.schemas[key(apiVersion, kind)]; ok {
 		walkSchema(Node{Schema: sch}, nil, visit)
@@ -163,9 +165,9 @@ func walkSchema(n Node, on []*jsonschema.Schema, visit func(Node) bool) {
 	}
 }
 
-// branchFor picks the anyOf branch that describes v: the first whose type, $ref followed, is v's
-// JSON type, such as the object branch of a nullable object or of networkd's object-or-list
-// sections, or the first branch when none is.
+// branchFor returns the first anyOf branch whose type matches the JSON type of v, after following
+// $ref. An example is the object branch of a nullable object, or of a networkd section that may be
+// an object or a list. If no branch matches, it returns the first one.
 func branchFor(branches []*jsonschema.Schema, v any) *jsonschema.Schema {
 	for _, b := range branches {
 		r := b
@@ -185,7 +187,7 @@ func branchFor(branches []*jsonschema.Schema, v any) *jsonschema.Schema {
 	return branches[0]
 }
 
-// jsonTypes are the JSON Schema types that describe v, a decoded JSON value.
+// jsonTypes returns the JSON Schema types that match v, a decoded JSON value.
 func jsonTypes(v any) []string {
 	switch v.(type) {
 	case nil:

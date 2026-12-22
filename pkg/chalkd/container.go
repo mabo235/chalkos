@@ -14,10 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// containerPathsUnder are PathsUnder(root) in a container of the container platform: the image
-// names its store in platform.Cmdline, each start of the container has the boot ID container-init
-// writes, and the host's firmware variables, TPMs, measurements and security file system stay out
-// of reach.
+// containerPathsUnder returns PathsUnder(root) for the container platform. The image's store is
+// given in platform.Cmdline, and container-init writes a boot ID at each start of the container.
+// The host's firmware variables, TPMs, measurements and security file system are not accessible.
 func containerPathsUnder(root string) Paths {
 	p := PathsUnder(root)
 	absent := filepath.Join(root, "nonexistent")
@@ -28,9 +27,9 @@ func containerPathsUnder(root string) Paths {
 }
 
 // containerRefusals are the procedures chalkd refuses on the container platform, where
-// Server.Container is set: a container runs on its host's kernel and has no disk, firmware, boot
-// loader or reboot of its own. Each has what it does, in a few words, and what to do instead where
-// there is something.
+// Server.Container is set. A container runs on its host's kernel and has no disk, firmware, boot
+// loader or reboot of its own. Each entry says briefly what the procedure does and, where possible,
+// what to do instead.
 var containerRefusals = map[string]struct{ what, instead string }{
 	nodev1connect.NodeServiceInstallProcedure:           {"install", "write the node's state with chalkctl node state"},
 	nodev1connect.NodeServiceUpgradeProcedure:           {"upgrade", "run the new image's container from a new chalkctl node state instead"},
@@ -44,7 +43,7 @@ var containerRefusals = map[string]struct{ what, instead string }{
 	nodev1connect.NodeServiceDisksProcedure:             {"disk listing", ""},
 }
 
-// refuseOnContainer refuses a call of the procedure a container cannot serve.
+// refuseOnContainer returns an error if a container cannot serve the procedure.
 func (s *Server) refuseOnContainer(procedure string) error {
 	r, ok := containerRefusals[procedure]
 	if !s.Container || !ok {
@@ -57,11 +56,11 @@ func (s *Server) refuseOnContainer(procedure string) error {
 	return rpc.Reasonf(connect.CodeFailedPrecondition, reason.UnsupportedOnPlatform, "%s is unsupported on the container platform%s", r.what, hint)
 }
 
-// started is when the container started; the zero time off the container platform.
+// started returns when the container started, or the zero time on other platforms.
 func (s *Server) started() time.Time { return containerStarted(s.Container, s.Paths.BootID) }
 
-// containerStarted is when the container started, as container-init wrote its boot ID at bootID;
-// the zero time off the container platform or without a boot ID.
+// containerStarted returns when the container started, which is when container-init wrote the boot
+// ID at bootID. It returns the zero time on other platforms or without a boot ID.
 func containerStarted(container bool, bootID string) time.Time {
 	if !container {
 		return time.Time{}
@@ -73,9 +72,9 @@ func containerStarted(container bool, bootID string) time.Time {
 	return fi.ModTime()
 }
 
-// thisBoot are journalctl's arguments that select the boot the node runs: --boot, or since the
-// container started on the container platform, whose journal keys every start by the host's boot
-// ID. started is containerStarted's.
+// thisBoot returns the journalctl arguments that select the current boot. That is --boot, except on
+// the container platform. There the journal has the host's boot ID for every start, so the
+// arguments select the entries since the container started. started comes from containerStarted.
 func thisBoot(started time.Time) []string {
 	if started.IsZero() {
 		return []string{"--boot"}

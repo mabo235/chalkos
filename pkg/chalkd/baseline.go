@@ -17,47 +17,49 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// baseline is what the effects compare a delivery with while an earlier one is not applied whole:
-// the running slot's config, the rules' facts, the outputs' states and the kinds' hashes from
-// before the first delivery that failed part way, so a retry does not find what it applied
-// unchanged. It holds what the rules see alone: secret values hashed as config.Redact hashes them,
-// and facts as their definitions keep them, the share's keys as hashes. It lives in /run: a
+// baseline is the state from before the first delivery that failed part way. Effects compare a
+// delivery with it until one is applied completely, so a retry still sees what the failed one
+// changed. It has the running slot's config, the rules' facts, the outputs' states and the kinds'
+// hashes.
+//
+// It contains only what the rules may see. Secret values are hashed as in config.Redact. Facts are
+// kept as their definitions specify, so the share's keys are hashes. The file is in /run, because a
 // reboot starts every unit anyway.
 type baseline struct {
 	Documents []map[string]any         `json:"documents"`
 	Facts     recordedFacts            `json:"facts"`
 	Outputs   map[string]outputs.State `json:"outputs"`
-	// Kinds are the hashes of the kinds' documents, by kind, as config.KindHashes gives them.
+	// Kinds maps each kind to the hash of its documents, from config.KindHashes.
 	Kinds map[string]string `json:"kinds"`
-	// Attempts are what each delivery since applied, or may have, as it records before its first
-	// change: a unit it restarted runs that delivery's config, which a later delivery of the
-	// baseline's own config must undo.
+	// Attempts are the deliveries since then, each recorded before its first change. A unit that
+	// one of them restarted runs that delivery's config. A later delivery of the baseline's own
+	// config must undo that.
 	Attempts []baselineAttempt `json:"attempts,omitempty"`
 }
 
-// baselineAttempt is what a delivery applied, or may have: its documents, with their secret
-// values hashed, the states of the outputs it rendered, the hashes of its kinds and the facts the
-// rules read once it changed the node.
+// baselineAttempt is what a delivery applied, or may have applied. It has the documents with hashed
+// secret values, the states of the rendered outputs, the kinds' hashes, and the facts the rules
+// read after the node changed.
 type baselineAttempt struct {
 	Documents []map[string]any         `json:"documents"`
 	Outputs   map[string]outputs.State `json:"outputs"`
 	Kinds     map[string]string        `json:"kinds"`
-	// Facts are recorded once the delivery loaded them, after its changes. An attempt without
-	// them, as one chalkd stopped before, makes every rule that reads a fact due.
+	// Facts are recorded after the delivery's changes. They are missing if chalkd stopped before
+	// that, and then every rule that reads a fact is due.
 	Facts recordedFacts `json:"facts,omitempty"`
 }
 
-// baselineFact is a fact as a rule read it: its value, or why it could not be loaded, which says
-// nothing of the value.
+// baselineFact is a fact as a rule read it. It has either the value or the error that prevented
+// loading it. An error says nothing about the value.
 type baselineFact struct {
 	Value any    `json:"value"`
 	Error string `json:"error,omitempty"`
 }
 
-// recordedFacts are the facts the rules read, by name, as a baseline or an attempt records them.
+// recordedFacts maps the names of the facts the rules read to what a baseline or attempt recorded.
 type recordedFacts map[string]baselineFact
 
-// recordFacts loads the facts names from f.
+// recordFacts loads the named facts from f.
 func recordFacts(names []string, f rules.Facts) recordedFacts {
 	r := recordedFacts{}
 	for _, name := range names {
@@ -86,13 +88,13 @@ func readBaseline(path string) (b baseline, found bool, err error) {
 	return b, true, nil
 }
 
-// newBaseline records old, the running slot's config, the facts the rules read, names, as f
-// loads them, the states of the outputs the node serves and the hashes of old's kinds.
+// newBaseline records old, the running slot's config, with the states of the served outputs and the
+// hashes of old's kinds. It loads the named facts, which the rules read, from f.
 func newBaseline(old config.Redacted, names []string, f rules.Facts, states map[string]outputs.State, kinds map[string]string) baseline {
 	return baseline{Documents: old.Objects(), Facts: recordFacts(names, f), Outputs: states, Kinds: kinds}
 }
 
-// write records the baseline at path, readable by root alone.
+// write stores the baseline at path, readable only by root.
 func (b baseline) write(path string) error {
 	data, err := json.Marshal(b)
 	if err != nil {
@@ -101,14 +103,14 @@ func (b baseline) write(path string) error {
 	return atomicfile.WriteFile(path, data, 0o600)
 }
 
-// applied is what the attempt applied, its facts left out, as JSON.
+// applied returns the attempt as JSON, without its facts.
 func (a baselineAttempt) applied() ([]byte, error) {
 	a.Facts = nil
 	return a.recorded()
 }
 
-// recorded is the attempt as JSON, as the baseline reads it back: its numbers, which the file
-// keeps as json.Number, compare with those of an attempt read from the file.
+// recorded returns the attempt as JSON after one round trip through the decoder. The decoder reads
+// numbers as json.Number, so the result can be compared with an attempt read from the file.
 func (a baselineAttempt) recorded() ([]byte, error) {
 	data, err := json.Marshal(a)
 	if err != nil {
@@ -121,13 +123,13 @@ func (a baselineAttempt) recorded() ([]byte, error) {
 	return json.Marshal(read)
 }
 
-// maxAttempts is how many attempts a baseline keeps, the newest.
+// maxAttempts is how many attempts a baseline keeps. The oldest are dropped first.
 const maxAttempts = 16
 
-// addAttempt adds a, what a delivery applies, to the baseline at path and returns the baseline as
-// it was, which a delivery refused before it changed anything restores. Every delivery adds one,
-// a retry or one of the baseline's own config too: either can change the facts alone, as a share
-// does. Beyond maxAttempts the oldest go.
+// addAttempt adds a to the baseline at path. It returns the old file content, which the caller
+// restores if the delivery is refused before it changed anything. Every delivery adds an attempt,
+// even a retry or one of the baseline's own config, because it may change only facts, as a share
+// does.
 func addAttempt(path string, a baselineAttempt) (previous []byte, err error) {
 	previous, err = os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -147,10 +149,10 @@ func addAttempt(path string, a baselineAttempt) (previous []byte, err error) {
 	return previous, b.write(path)
 }
 
-// setAttemptFacts records facts, as the delivery that applied what a applied loaded them once it
-// changed the node, on the newest attempt in the baseline at path, which addAttempt added for that
-// delivery. An older attempt that applied the same and read the same facts, as an earlier run of
-// a retried delivery, goes, so the baseline holds each once.
+// setAttemptFacts records the facts a delivery loaded after it changed the node. It stores them on
+// the newest attempt in the baseline at path, which must be a, the one addAttempt added for that
+// delivery. An older attempt with the same content and facts, such as an earlier try, is removed as
+// a duplicate.
 func setAttemptFacts(path string, a baselineAttempt, facts recordedFacts) error {
 	b, found, err := readBaseline(path)
 	if err != nil {
@@ -183,18 +185,18 @@ func setAttemptFacts(path string, a baselineAttempt, facts recordedFacts) error 
 	return b.write(path)
 }
 
-// documents are the baseline's documents, which newBaseline recorded redacted.
+// documents returns the baseline's documents, which newBaseline stored redacted.
 func (b baseline) documents() config.Redacted {
 	return config.RedactedObjects(b.Documents)
 }
 
-// documents are the attempt's documents, which recordAttempt recorded redacted.
+// documents returns the attempt's documents, which recordAttempt stored redacted.
 func (a baselineAttempt) documents() config.Redacted {
 	return config.RedactedObjects(a.Documents)
 }
 
-// Fact is the fact name as it was; a fact the rules did not read then, which the running image's
-// rules all read, cannot be told, so the rules that read it are due.
+// Fact returns the recorded value of the named fact. It returns an error for a fact that was not
+// recorded, so the rules that read it are due.
 func (f recordedFacts) Fact(name string) (any, error) {
 	r, ok := f[name]
 	switch {
@@ -206,8 +208,8 @@ func (f recordedFacts) Fact(name string) (any, error) {
 	return r.Value, nil
 }
 
-// dropBaseline removes the baseline once a delivery is applied whole. One left behind only makes
-// the next delivery compare with an older state, which takes more effects than it needed to.
+// dropBaseline removes the baseline after a delivery was applied completely. If the removal fails,
+// the next delivery compares with an older state and only takes more effects than it needs.
 func (s *Server) dropBaseline() {
 	if err := os.Remove(s.Paths.EffectsBaseline); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("remove the baseline of the effects: %v", err)

@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// report is a shell command that prints a report of refusals of Demo documents, each "<name>
-// <path> <message>".
+// report returns a shell command that prints a report of refusals of Demo documents. Each argument
+// is "<name> <path> <message>".
 func report(rs ...string) string {
 	var items []string
 	for _, r := range rs {
@@ -22,9 +22,9 @@ func report(rs ...string) string {
 	return `echo '{"refusals": [` + strings.Join(items, ", ") + `]}'`
 }
 
-// A renderer refuses the config with a report on standard output, whether it fails or not; the
-// failure holds the refusals, each once, and the delivery's refusal reports each once however
-// many outputs reported it, as a rule's refusal reads, before the other failures.
+// A renderer refuses the config with a report on standard output, whether it exits 0 or not. The
+// failure has each refusal once. The message for the delivery also has each refusal once, even if
+// several outputs reported it. It reads like a rule's refusal and comes before the other failures.
 func TestRenderRefusals(t *testing.T) {
 	r := renderer(t)
 	taken := refusals.Refusal{Kind: "Demo", Name: "one", Path: "spec.name", Message: "is taken"}
@@ -52,7 +52,7 @@ func TestRenderRefusals(t *testing.T) {
 	if f := byName["passed"]; !slices.Equal(f.Refusals, []refusals.Refusal{taken}) {
 		t.Errorf("a renderer that refuses and exits 0 = %#v", f)
 	}
-	// A check's standard output is discarded; its failure says the check failed.
+	// The standard output of a check is discarded, so its failure only says that the check failed.
 	if f := byName["checked"]; f.Refusals != nil || f.Problem != "its check refused the rendered files (exit 1); see the node's journal" {
 		t.Errorf("checked = %#v", f)
 	}
@@ -72,15 +72,15 @@ func TestRenderRefusals(t *testing.T) {
 	}
 }
 
-// A renderer that prints anything but a report of refusals, or more than refusals.MaxReport
-// bytes, fails its output.
+// An output fails if its renderer prints something that is not a report of refusals, or more than
+// refusals.MaxReport bytes.
 func TestRenderPrintsNoReport(t *testing.T) {
 	for name, c := range map[string]struct{ body, want string }{
 		"a line":      {`echo rendered`, "its renderer's standard output: it is no report of refusals"},
 		"a bad field": {report("One spec.name taken"), `its renderer's standard output: refusal 1: name "One" is no document name`},
 		"too much":    {`head -c 65537 /dev/zero`, "its renderer: it printed more than 65536 bytes"},
-		// A failed renderer that prints no report fails for its exit status, as it would print
-		// nothing.
+		// If the renderer fails and prints something that is not a report, the error is about its
+		// exit status.
 		"a line and a failure": {`echo rendered; exit 3`, "its renderer failed (exit 3); see the node's journal"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,8 +94,8 @@ func TestRenderPrintsNoReport(t *testing.T) {
 	}
 }
 
-// A refusal cannot carry a secret's value: a renderer that refuses with all it read reports the
-// Secret's reference, never its value, which it never reads.
+// A refusal cannot contain a secret's value, because the renderer never reads it. Even a renderer
+// that prints everything it read reports only the Secret's reference.
 func TestRefusalsCarryNoSecret(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `printf '{"refusals": [{"kind": "Demo", "name": "two", "path": "spec.token", "message": "%s"}]}' "$(sed 's/["\\]/\\&/g')"`), "")

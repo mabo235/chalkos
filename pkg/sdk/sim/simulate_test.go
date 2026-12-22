@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// The acmedb upgrade gives its golden trail and shows each of
-// its expectations; its reboots are of the run's executor.
+// The acmedb upgrade matches its golden trail and all its expectations. Its reboots come from the
+// run's executor.
 func TestSimulateUpgrade(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
 	if err != nil {
@@ -25,7 +25,7 @@ func TestSimulateUpgrade(t *testing.T) {
 	}
 }
 
-// lab is testdata/upgrade.yaml without its expectations and golden, for a test to change.
+// lab returns testdata/upgrade.yaml without its expectations and golden file, for a test to change.
 func lab(t *testing.T) Scenario {
 	t.Helper()
 	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
@@ -36,8 +36,8 @@ func lab(t *testing.T) Scenario {
 	return sc
 }
 
-// Groups make nodes, two clusters run at once, and a fault that holds for good is set before the
-// run: a node that falls back fails the upgrade of its cluster alone.
+// A scenario can have groups of nodes, two clusters that run at once, and a permanent fault from
+// the start. A node that falls back only fails the upgrade of its own cluster.
 func TestSimulateGroupsClustersAndFaults(t *testing.T) {
 	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil
@@ -59,8 +59,8 @@ func TestSimulateGroupsClustersAndFaults(t *testing.T) {
 	}
 }
 
-// The lines of the nodes of a wave that change at once are grouped by node in the wave's order;
-// other lines stay where they are.
+// The lines of nodes that change at the same time are grouped by node, in the wave's order. Other
+// lines stay where they are.
 func TestGroupedLines(t *testing.T) {
 	lines := []string{
 		"cluster: settle 1m: OK",
@@ -89,8 +89,8 @@ func TestGroupedLines(t *testing.T) {
 	}
 }
 
-// A ready gate that pauses on its timeout pauses the acmedb upgrade at db-1's ready gate, with db-1
-// held on its new image, and the run goes on once the gate passes.
+// If a ready gate is set to pause on its timeout, the acmedb upgrade pauses at db-1's ready gate.
+// db-1 stays held on its new image. The run continues once the gate passes.
 func TestSimulateReadyPause(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "ready-pause.yaml"))
 	if err != nil {
@@ -99,7 +99,7 @@ func TestSimulateReadyPause(t *testing.T) {
 	Simulate(t, sc)
 }
 
-// A quorum refusal must block the upgrade before the first drain or reboot.
+// If the quorum gate refuses, the upgrade must stop before the first drain or reboot.
 func TestBlockedUpgrade(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "blocked.yaml"))
 	if err != nil {

@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/operation"
 )
 
-// A version holds fingerprints of public values alone; it changes when the accept phase is
-// applied and at the finish, and at no other transition.
+// A version contains only fingerprints of public values. It changes twice in a rotation: when the
+// accept phase is applied and at the finish.
 func TestVersionsChangeTwicePerRotation(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
@@ -61,7 +61,8 @@ func TestVersionsChangeTwicePerRotation(t *testing.T) {
 	}
 }
 
-// A material the cluster no longer holds counts as changed; one recorded is compared alone.
+// A material that the cluster no longer has counts as changed. Only recorded materials are
+// compared.
 func TestChangedByName(t *testing.T) {
 	ca := operation.MaterialVersion{Name: "ca", Issuer: "sha256:5b1d0e2a9c41", Trust: []string{"sha256:5b1d0e2a9c41"}}
 	key := operation.MaterialVersion{Name: "tokenKey", Issuer: "sha256:aaaaaaaaaaaa", Trust: []string{"sha256:aaaaaaaaaaaa"}}

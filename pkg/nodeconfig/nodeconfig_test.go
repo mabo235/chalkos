@@ -47,8 +47,8 @@ func contractDir(l Loader) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(l.RunDir)), "etc")
 }
 
-// writeContract writes the file name of the test loader's contract and loads the contract again,
-// its outputs rendered below RunDir/outputs.
+// writeContract writes a file of the test loader's contract and loads the contract again. Outputs
+// are rendered below RunDir/outputs.
 func writeContract(t *testing.T, l *Loader, name, content string) {
 	t.Helper()
 	dir := contractDir(*l)
@@ -60,11 +60,11 @@ func writeContract(t *testing.T, l *Loader, name, content string) {
 	l.Contract = c
 }
 
-// running is the root hash of the image the test loader runs, as its kernel command line names it.
+// running is the root hash of the image the test loader runs, as given in its kernel command line.
 var running = strings.Repeat("ab", 32)
 
-// writeSlot writes the slot of the image with the root hash, in hex, holding the identity and the
-// documents, as delivered and as their defaults leave them.
+// writeSlot writes the slot of the image with the given root hash in hex. The slot stores the
+// documents both as delivered and with their defaults filled in.
 func writeSlot(t *testing.T, l Loader, hash, identity, documents string) {
 	t.Helper()
 	docs, err := config.Parse(strings.NewReader(documents))
@@ -109,8 +109,8 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestLoadWithoutSlots applies nothing on a node without config slots, which is not installed, such
-// as the installer, whose STATE is not mounted: it reads no kernel command line either.
+// A node without config slots, such as the installer, loads nothing. STATE is not mounted there,
+// and the kernel command line is not read.
 func TestLoadWithoutSlots(t *testing.T) {
 	l, hostname := newTestLoader(t)
 	if err := os.Remove(l.Cmdline); err != nil {
@@ -124,8 +124,7 @@ func TestLoadWithoutSlots(t *testing.T) {
 	}
 }
 
-// TestLoadSelectsTheRunningImagesSlot applies the slot the kernel command line's usrhash= names,
-// not another image's.
+// Load applies the slot of the image in usrhash=, not the slot of another image.
 func TestLoadSelectsTheRunningImagesSlot(t *testing.T) {
 	l, hostname := newTestLoader(t)
 	writeSlot(t, l, strings.Repeat("cd", 32), strings.Replace(nodeIdentity, "w1", "other", 1), "")
@@ -141,9 +140,8 @@ func TestLoadSelectsTheRunningImagesSlot(t *testing.T) {
 	}
 }
 
-// TestLoadWithoutTheRunningImagesSlot fails on a node whose slots hold another image's config
-// alone, and applies none of it: the boot runs without config, so boot counting falls back to an
-// image that has its own.
+// Load fails if the slots belong only to other images, and applies none of them. Boot counting can
+// then fall back to an image that has its own config.
 func TestLoadWithoutTheRunningImagesSlot(t *testing.T) {
 	l, hostname := newTestLoader(t)
 	writeSlot(t, l, strings.Repeat("cd", 32), nodeIdentity, "")
@@ -200,7 +198,7 @@ func TestLoadWritesConfig(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(l.RunDir, "credentials", "idle")); err != nil || len(entries) != 0 {
 		t.Errorf("idle's credentials = %v, %v; want an empty directory", entries, err)
 	}
-	// A unit of no kinds loads no credentials.
+	// A unit without kinds loads no credentials.
 	if _, err := os.Stat(filepath.Join(l.RunDir, "credentials", "reloaded")); !os.IsNotExist(err) {
 		t.Errorf("reloaded's credentials: %v; want none", err)
 	}
@@ -218,7 +216,7 @@ func TestLoadWithoutConfigMakesCredentialDirectories(t *testing.T) {
 	}
 }
 
-// A boot grants each unit the image grants materials to the files of those the node holds.
+// At boot, each unit gets the files of its granted materials that the node has.
 func TestMaterialsAreGrantedAtBoot(t *testing.T) {
 	l, _ := newTestLoader(t)
 	l.Materials = filepath.Join(filepath.Dir(l.Slots), "materials")
@@ -237,8 +235,8 @@ func TestMaterialsAreGrantedAtBoot(t *testing.T) {
 	}
 }
 
-// outputLoader is a loader whose image renders the output demo from the Demo documents with the
-// shell commands given, for the node its certificate on STATE names, w1.
+// outputLoader returns a loader whose image renders the output demo from the Demo documents with
+// the given shell commands. The node is w1, taken from its certificate on STATE.
 func outputLoader(t *testing.T, render string) Loader {
 	t.Helper()
 	l, _ := newTestLoader(t)
@@ -264,8 +262,8 @@ func outputLoader(t *testing.T, render string) Loader {
 	return l
 }
 
-// Load renders every output of the running slot's documents and swaps it in, as /run starts
-// empty at boot, for the node its certificate names.
+// /run is empty at boot, so Load renders every output of the running slot's documents and swaps it
+// in. The outputs are for the node in the certificate.
 func TestLoadRendersOutputs(t *testing.T) {
 	l := outputLoader(t, `cat > "$OUT/demo.json"`)
 	if err := l.Load(); err != nil {
@@ -281,8 +279,8 @@ func TestLoadRendersOutputs(t *testing.T) {
 	}
 }
 
-// A renderer that fails at boot fails the load, which fails chalkos-config and so the boot's
-// health check, after the rest of the config is applied; the status names the output.
+// A renderer that fails at boot fails Load, after the rest of the config is applied. chalkos-config
+// then fails, and so does the boot's health check. The status includes the failed output.
 func TestLoadFailsForAFailingOutput(t *testing.T) {
 	l := outputLoader(t, `exit 2`)
 	err := l.Load()
@@ -297,8 +295,8 @@ func TestLoadFailsForAFailingOutput(t *testing.T) {
 	}
 }
 
-// An image with outputs renders them for the node its certificate names, so a boot whose
-// certificate cannot be read fails the load and renders nothing for a node without a name.
+// Outputs are rendered for the node in the certificate. If the certificate cannot be read, Load
+// fails and renders nothing.
 func TestLoadFailsWithoutTheNodesName(t *testing.T) {
 	l := outputLoader(t, `cat > "$OUT/demo.json"`)
 	if err := os.Remove(l.NodeCertificate); err != nil {
@@ -312,8 +310,8 @@ func TestLoadFailsWithoutTheNodesName(t *testing.T) {
 	}
 }
 
-// A boot runs no validators: the image's checker passed the slot, its validators among it, before
-// the slot was written. A validator that would refuse the documents leaves the outputs rendered.
+// Load runs no validators, because the image's checker ran them before the slot was written.
+// Outputs are rendered even if a validator would now refuse the documents.
 func TestLoadRunsNoValidators(t *testing.T) {
 	l := outputLoader(t, `cat > "$OUT/demo.json"`)
 	ran := filepath.Join(t.TempDir(), "ran")
@@ -337,8 +335,8 @@ echo '{"refusals": [{"kind": "Demo", "name": "one", "path": "spec.name", "messag
 	}
 }
 
-// The running node's loader reads and writes the node's own paths, and a loader under a root the
-// same paths below it.
+// The running node's loader uses the node's own paths. A loader under a root uses the same paths
+// below that root.
 func TestLoaderUnder(t *testing.T) {
 	l := Default()
 	if l.RunDir != "/run/chalkos" || l.Slots != "/state/config" || l.Cmdline != "/proc/cmdline" ||

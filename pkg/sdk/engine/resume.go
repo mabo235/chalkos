@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -18,16 +19,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// Resume starts the run Plan planned as a resume of Request.Resume, the unfinished run it
-// continues, in place of Start. It refuses a plan whose images or config differ from those the run
-// recorded, before it sends anything. It takes a new fence over every node of the cluster and keeps
-// the run's ID, start, inputs, pinned choices and trail, recording the resume. It then settles what
-// the run sent, so nothing is sent twice: a trial the run delivered and the node still runs is
-// confirmed once the delivered gates pass, and one the node ended with the config before is
-// recorded so, and the node gets its delivery again; a trial the run had started rolling back is
-// rolled back, and its failure ends the resume; a node the run sent its reboot, which took it
-// or answered it, is waited for and released without a second hold or reboot. A target boot that is
-// blessed, or one the node fell back from, the ensure steps find themselves.
+// Resume starts the planned run as a resume of the unfinished run Request.Resume. It replaces
+// Start. Before it sends anything, it refuses a plan whose images or config differ from those that
+// the run recorded.
+//
+// Resume takes a new fence over every node of the cluster. It keeps the run's ID, start, inputs,
+// pinned choices and trail, and records the resume. It then settles what the run sent, so that
+// nothing is sent twice:
+//
+//   - A trial that the node still runs is confirmed once the delivered gates pass.
+//   - A trial that the node ended by going back to the previous config is recorded as such, and the
+//     node gets its delivery again.
+//   - A trial that the run had started to roll back is rolled back. Its failure ends the resume.
+//   - A node that took or answered its reboot is waited for and released, without a second hold or
+//     reboot.
+//
+// The ensure steps themselves recognise a blessed boot of the target, and a node that fell back
+// from it.
 func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, Taken, error) {
 	old := e.req.Resume
 	if old == nil {
@@ -80,8 +88,8 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	return ctx, taken, nil
 }
 
-// Keep the plan and its policy scope together until the hook accepts a
-// replacement. A crash or refused replan must still allow the original scope.
+// retainHookPlan keeps the old plan and its policies in rec until the plan hook accepts a
+// replacement. After a crash or a refused plan, the original plan can then still be resumed.
 func retainHookPlan(rec, old *Record) error {
 	if !slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
 		return nil
@@ -94,10 +102,14 @@ func retainHookPlan(rec, old *Record) error {
 	return nil
 }
 
-// sameInputs refuses a resume whose plan now changes a node the run did not plan, as an upgrade of
-// every node does once the cluster files name another, leaves out a node the run did not finish,
-// gives a node another image or config than the run recorded, or none where it recorded one, or
-// rolls back to another image.
+// sameInputs refuses a resume whose plan differs from the recorded run in one of these ways:
+//
+//   - It changes a node that the run did not plan. This happens to an upgrade of every node once
+//     the cluster files have another one.
+//   - It leaves out a node that the run did not finish.
+//   - It gives a node another image or config than recorded, or no config where one was recorded.
+//   - It rolls back to another image.
+//   - It has another setting for disruption or other descriptor flags.
 func sameInputs(old, now *Record) error {
 	refuse := func(what, is, was string) error {
 		return fmt.Errorf("%s %s now, and run %s recorded %s; rerun without --resume to plan afresh", what, is, old.ID, was)
@@ -130,8 +142,8 @@ func sameInputs(old, now *Record) error {
 			return refuse(name+" gets", "no config", "config "+w)
 		}
 	}
-	if w, n := old.Inputs.RollbackTo, now.Inputs.RollbackTo; w != "" && n != w {
-		return refuse("the nodes roll back to", short(n), short(w))
+	if w, n := old.Inputs, now.Inputs; (w.RollbackTo != "" || len(w.RollbackImages) > 0) && !sameRollback(w, n) {
+		return refuse("the nodes roll back to", rollbackRoots(n), rollbackRoots(w))
 	}
 	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
 		return refuse("disruption is", allowed(n), allowed(w))
@@ -142,7 +154,19 @@ func sameInputs(old, now *Record) error {
 	return nil
 }
 
-// setFlags says the --set values, in sameInputs' words.
+// rollbackRoots formats the root hashes a rollback boots, for the errors of sameInputs.
+func rollbackRoots(in Inputs) string {
+	if len(in.RollbackImages) == 0 {
+		return short(in.RollbackTo)
+	}
+	roots := map[string]string{}
+	for a, root := range in.RollbackImages {
+		roots[a] = short(root)
+	}
+	return strings.ReplaceAll(joinPairs(roots), ",", ", ")
+}
+
+// setFlags formats the --set values for the errors of sameInputs.
 func setFlags(set Options) string {
 	var parts []string
 	for _, fl := range slices.Sorted(maps.Keys(set)) {
@@ -156,7 +180,7 @@ func setFlags(set Options) string {
 	return strings.Join(parts, ", ")
 }
 
-// allowed says whether a run allows disruption, in sameInputs' words.
+// allowed formats whether a run allows disruption, for the errors of sameInputs.
 func allowed(disruption bool) string {
 	if disruption {
 		return "allowed"
@@ -164,8 +188,8 @@ func allowed(disruption bool) string {
 	return "not allowed"
 }
 
-// untouched reports whether the run finished the node, or sent it nothing: a resume may leave it
-// out.
+// untouched reports whether the run finished the node or sent it nothing. A resume may then leave
+// it out.
 func untouched(nr *NodeRecord) bool {
 	switch nr.State {
 	case Done, FellBack:
@@ -176,11 +200,11 @@ func untouched(nr *NodeRecord) bool {
 	return false
 }
 
-// nodeImage is the image a node gets: its root hash, and its name as messages give it.
+// nodeImage is the image that a node gets, with its root hash and its name for messages.
 type nodeImage struct{ root, name string }
 
-// imagesByNode is the image each node of in gets, named with its short root hash unless its name
-// holds it, as "k8s-metal c3e8d1a0b2f4".
+// imagesByNode returns the image that each node of in gets. The name includes the short root hash,
+// for example "k8s-metal c3e8d1a0b2f4".
 func imagesByNode(in Inputs) map[string]nodeImage {
 	by := map[string]nodeImage{}
 	for name, img := range in.Images {
@@ -194,7 +218,7 @@ func imagesByNode(in Inputs) map[string]nodeImage {
 	return by
 }
 
-// short is a root hash in hex, cut to the 12 digits messages name it by.
+// short returns the first 12 digits of a root hash in hex, as used in messages.
 func short(root string) string { return root[:min(len(root), 12)] }
 
 // CheckTrial rejects an open trial unless Resume can settle it from this
@@ -217,13 +241,14 @@ func (rec *Record) Node(name string) *NodeRecord {
 	return resumedNode(rec, name)
 }
 
-// resumedNode is the record of the node in rec's plan, as planNodes picks it; nil without one.
+// resumedNode returns the node's record in rec's plan as chosen by planNodes, or nil if there is
+// none.
 func resumedNode(rec *Record, name string) *NodeRecord {
 	return planNodes(rec)[name]
 }
 
-// planNodes are the records of the nodes of rec's plan, by name: of the last stage that started
-// and takes the node, else of the first that takes it.
+// planNodes returns the records of the nodes in rec's plan, by name. If several stages have the
+// node, the record comes from the last one that started, or else from the first one.
 func planNodes(rec *Record) map[string]*NodeRecord {
 	out := map[string]*NodeRecord{}
 	for _, st := range rec.Plan {
@@ -236,16 +261,16 @@ func planNodes(rec *Record) map[string]*NodeRecord {
 	return out
 }
 
-// keepNodes has each node of rec's plan stand where old, the resumed run, left it, with the role
-// rec gives it, until reconcile settles it, so a resume that fails before then leaves the next one
-// what it needs: in a stage of old's plan, as that stage left it, and the stage keeps its state;
-// else as planNodes picks it.
+// keepNodes copies each node's state from old, the resumed run, into rec's plan. Only the role
+// comes from rec. The state stays until reconcile settles it, so that the next resume has what it
+// needs if this one fails before that. For a stage that old's plan also has, the node's state and
+// the stage's state come from that stage. Otherwise planNodes chooses the node's record.
 func keepNodes(rec, old *Record) {
 	for i := range rec.Plan {
 		st := &rec.Plan[i]
 		same := i < len(old.Plan) && old.Plan[i].Stage == st.Stage
-		// A stage that ran keeps its state; one its done skipped is looked at again, so the nodes
-		// it moved to the rest stage go there again.
+		// A stage that ran keeps its state. A stage that was skipped because it was done is checked
+		// again, so that the nodes it moved to the rest stage go there again.
 		if same && old.Plan[i].State == Succeeded && old.Plan[i].Skipped == "" {
 			st.State = Succeeded
 		}
@@ -262,14 +287,16 @@ func keepNodes(rec, old *Record) {
 				if kept.Step == "hold" && !kept.Held {
 					kept.Step = ""
 				}
+				kept.Architecture = cmp.Or(was.Architecture, nr.Architecture)
 				st.Nodes[name] = &kept
 			}
 		}
 	}
 }
 
-// runTrial is the version of the config the run delivered the node on trial: as it recorded the
-// trial, or as it sent the delivery without recording its answer; "" without one.
+// runTrial returns the version of the config that the run delivered to the node on trial, or "" if
+// there is none. It comes from the recorded trial, or from a delivery that was sent but whose
+// answer was not recorded.
 func runTrial(nr *NodeRecord) string {
 	switch {
 	case nr.Trial != nil:
@@ -280,15 +307,15 @@ func runTrial(nr *NodeRecord) string {
 	return ""
 }
 
-// rebootSent reports whether the run dispatched the node's reboot, which it may have sent: with a
-// boot ID before it, which tells whether the node took it, or answered, as its step says, which
-// tells so for a node without one.
+// rebootSent reports whether the run dispatched the node's reboot and so may have sent it. Either
+// the record has the boot ID from before the reboot, which shows whether the node took it. Or its
+// step says that the node answered, which also works for a node without a boot ID.
 func rebootSent(nr *NodeRecord) bool {
 	return nr.Expect != nil && (nr.Expect.NotBootID != "" || nr.Step == "ensure-booted") && nr.State != Done && nr.State != FellBack
 }
 
-// reconcile settles what old, the resumed run, left on its nodes, so the resume sends nothing
-// again that the run sent: the trials it left open, and the reboots it sent.
+// reconcile settles what the resumed run old left on its nodes, namely the open trials and the
+// reboots it sent. The resume then does not send them again.
 func (e *Engine) reconcile(ctx context.Context, old *Record) error {
 	nodes := planNodes(old)
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
@@ -316,9 +343,9 @@ func (e *Engine) reconcile(ctx context.Context, old *Record) error {
 	return nil
 }
 
-// settleTrial settles the trial the resumed run delivered the node, as its record nr says, which
-// st, the node's status, finds: one still open is confirmed once the delivered gates pass, and one
-// the node ended with the config before it is recorded so, and the node gets its delivery again.
+// settleTrial settles the trial in the node's record nr, given the node's status st. An open trial
+// is confirmed once the delivered gates pass. If the node went back to its previous config, this is
+// recorded and the node gets its delivery again.
 func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, st *nodev1.StatusResponse) error {
 	if nr.Step == "rollback-trial" && nr.Trial != nil {
 		return e.finishRollback(ctx, name, nr, st)
@@ -332,8 +359,8 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 	state := Done
 	switch {
 	case open:
-		// The trial is recorded before its confirmation, which records its step, so a resume after
-		// a failed confirmation still finds it.
+		// Record the trial before confirming it, because the confirmation records its own step. A
+		// resume after a failed confirmation then still finds the trial.
 		deadline := tr.GetDeadline().AsTime()
 		e.mu.Lock()
 		if r := e.nodeRecord(name); r != nil {
@@ -347,7 +374,7 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 			return err
 		}
 	case nr.Trial == nil:
-		// The node did not take the delivery, or ended its trial: the delivery sees to it again.
+		// The node did not take the delivery or has ended its trial, so deliver again.
 		state = Pending
 	case tr == nil && st.GetConfigVersion() == nr.Trial.Previous:
 		e.say("%s: config %s was rolled back by the node before the run confirmed it", name, version)
@@ -370,10 +397,10 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 	return e.save(ctx)
 }
 
-// finishRollback finishes the rollback of the trial the resumed run had started rolling back on
-// the node, as its record nr says, rather than confirm it: a trial st, the node's status, finds
-// still open is rolled back to the recorded previous config, and a node that runs it already is
-// recorded rolled back. The trial's failure stands, so the run ends with it.
+// finishRollback finishes the rollback of a trial that the resumed run had started, according to
+// the node's record nr. It does not confirm the trial. If the node's status st shows the trial as
+// still open, it is rolled back to the recorded previous config. If the node already runs that
+// config, the rollback is recorded. The run ends with the trial's failure in both cases.
 func (e *Engine) finishRollback(ctx context.Context, name string, nr *NodeRecord, st *nodev1.StatusResponse) error {
 	version, previous := nr.Trial.Version, nr.Trial.Previous
 	if nr.Expect != nil && nr.Expect.Version != "" {
@@ -391,10 +418,10 @@ func (e *Engine) finishRollback(ctx context.Context, name string, nr *NodeRecord
 	return err
 }
 
-// resumeReboot has the resume wait for the boot of the reboot the resumed run dispatched the node,
-// as its record nr says, rather than reboot it again, once st, the node's status, finds that the
-// node took it, by a boot ID other than the one before, or the run recorded the node's answer. A
-// node the run held stays held, and is released once the boot is found healthy.
+// resumeReboot makes the resume wait for the reboot in the node's record nr and not send it again.
+// This applies if the node took the reboot, which its status st shows by a new boot ID, or if the
+// run recorded the node's answer. A node that the run held stays held, and is released once the
+// boot is found healthy.
 func (e *Engine) resumeReboot(name string, nr *NodeRecord, st *nodev1.StatusResponse) error {
 	id := st.GetBoot().GetBootId()
 	if nr.Step != "ensure-booted" && (id == "" || id == nr.Expect.NotBootID) {
@@ -418,7 +445,7 @@ func (e *Engine) resumeReboot(name string, nr *NodeRecord, st *nodev1.StatusResp
 	return nil
 }
 
-// clonePlan is a copy of plan that shares nothing with it.
+// clonePlan returns a deep copy of plan.
 func clonePlan(plan []Stage) ([]Stage, error) {
 	data, err := json.Marshal(plan)
 	if err != nil {

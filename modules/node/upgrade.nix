@@ -1,8 +1,10 @@
-# What an image needs to be upgraded to and from. The image describes itself in os-release, which
-# its UKI carries signed: chalkd checks an upgrade's platform against its own, and takes the boot
-# tries from the image it installs. An image has no version: its store's root hash identifies
-# it, and chalkd numbers the UKIs it installs by generation, the highest of which systemd-boot
-# boots first. A boot the boot loader counts is blessed only once chalkd found the node healthy.
+# What an image needs to be upgraded to and from. The image describes itself in os-release, which is
+# part of the signed UKI. chalkd compares the platform of an upgrade with its own and takes the
+# number of boot tries from the image it installs.
+#
+# An image has no version and is identified by the root hash of its store. chalkd numbers the UKIs
+# it installs by generation, and systemd-boot boots the highest one first. A boot that the boot
+# loader counts is only marked good after chalkd found the node healthy.
 {
   chalkosLib,
   config,
@@ -68,21 +70,23 @@ in
           assertion = config.system.image.version == null;
           message = "chalkos orders boot entries by generation; pass revision and tag to mkImages for provenance";
         }
-        # The image ID starts the UKIs' names, <image ID>_<generation>.efi. systemd-boot lowercases
-        # only the IDs of entries without a tries counter, and takes the last "+" of a name to start
-        # the counter, so an ID in other characters would name one image's entries in two ways.
+        # UKIs are named <image ID>_<generation>.efi. systemd-boot only lowercases the IDs of
+        # entries without a tries counter, and reads the last "+" in a name as the start of the
+        # counter. With other characters, the entries of one image could therefore get two different
+        # IDs.
         {
           assertion =
             config.system.image.id != null && builtins.match "[a-z0-9._-]+" config.system.image.id != null;
           message = "system.image.id must consist of lower-case letters, digits, \".\", \"_\" and \"-\", as it names the image's boot entries";
         }
       ];
-    # boot-complete.target is pulled in on boots the boot loader counts, by
-    # systemd-bless-boot.service, which marks the boot good once the target is reached: only once
-    # the node is healthy. A counted boot that hangs before this unit starts, as at a prompt in the
-    # initrd to unlock a disk or in chalkos-config, is never decided by the check: the node stays
-    # in that boot until it is reset, and only then does the boot loader try the entry again or
-    # fall back.
+    # On boots that the boot loader counts, systemd-bless-boot.service pulls in boot-complete.target
+    # and marks the boot good when the target is reached. This unit only lets that happen if the
+    # node is healthy.
+    #
+    # A counted boot can hang before this unit starts, for example at a prompt in the initrd to
+    # unlock a disk, or in chalkos-config. The node then stays in that boot until it is reset. Only
+    # after the reset does the boot loader try the entry again or fall back.
     systemd.services.chalkos-health = {
       description = "Decide whether this boot is healthy";
       requiredBy = [ "boot-complete.target" ];
@@ -96,16 +100,17 @@ in
           lib.concatMapStrings (unit: " --ignore-unit ${lib.escapeShellArg unit}") cfg.healthIgnoreUnits
         }${lib.concatMapStrings (unit: " --require-unit ${lib.escapeShellArg unit}") cfg.healthUnits}";
         TimeoutStartSec = cfg.healthTimeout + 60;
-        # A check that ended before it decided, stopped by the timeout above or crashed, is handled
-        # as an unhealthy boot: rebooted only when that leads the boot loader on. FailureAction=reboot would also
-        # reboot a used-up entry booted for lack of another, which systemd-boot counts and boots
-        # again, in a loop.
+        # If the check was stopped by the timeout above or crashed, treat the boot as unhealthy.
+        # Reboot only if the boot loader then moves on to another try or entry. FailureAction=reboot
+        # would also reboot an entry that has no tries left and was booted because there is no
+        # other. systemd-boot would boot it again, in a loop.
         ExecStopPost = "${lib.getExe chalkd} health --stopped";
       };
     };
-    # chalkd confirms a config's trial only on a node this check would find healthy, so it ignores
-    # the same units. Its status reports a boot settled once the health timeout passed after systemd
-    # finished starting the boot, when a boot that is not healthy is likely to stay so.
+    # chalkd only confirms the trial of a config on a node that this check would find healthy, so it
+    # ignores and requires the same units. Its status reports a boot as settled once the health
+    # timeout has passed after systemd finished starting. An unhealthy boot is unlikely to recover
+    # after that.
     systemd.services.chalkd.environment = {
       CHALKD_HEALTH_TIMEOUT = toString cfg.healthTimeout;
     }
@@ -117,9 +122,9 @@ in
     };
 
     system.nixos.extraOSReleaseArgs = {
-      # systemd-boot orders the UKIs of one image ID by IMAGE_VERSION before their IDs, and by
-      # VERSION when IMAGE_VERSION is missing, as NixOS leaves it without a version. An empty one
-      # leaves the order to the generations in the UKIs' names.
+      # systemd-boot orders the UKIs of an image ID by IMAGE_VERSION before it compares their IDs.
+      # If IMAGE_VERSION is missing, as in NixOS without a version, it uses VERSION. With an empty
+      # value, the generations in the UKIs' names decide.
       IMAGE_VERSION = "";
       CHALKOS_BOOT_TRIES = toString cfg.bootTries;
     }

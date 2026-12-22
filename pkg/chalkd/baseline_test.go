@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// The baseline records the hashes of the kinds the node ran, which a retry compares with.
+// The baseline records the hashes of the kinds the node ran. A retry compares with them.
 func TestBaselineRecordsKinds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.json")
 	kinds := map[string]string{"Demo": "abc"}
@@ -24,10 +24,9 @@ func TestBaselineRecordsKinds(t *testing.T) {
 	}
 }
 
-// A failed delivery's attempt goes to the baseline before it changes anything, and a baseline
-// without attempts reads as one with none. The facts the attempt loaded once it changed the node
-// go to it later. A retry that loads the same facts leaves the attempt once; one that loads others
-// keeps both runs.
+// An attempt goes into the baseline before the delivery changes anything, and its facts are added
+// after the change. A baseline without attempts can be read too. A retry that loads the same facts
+// leaves one attempt, and a retry that loads other facts leaves both.
 func TestBaselineAddsAttempts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.json")
 	plain := `{"documents": [], "facts": {}, "outputs": {}}`
@@ -69,8 +68,8 @@ func TestBaselineAddsAttempts(t *testing.T) {
 	}
 }
 
-// The facts go to the newest attempt alone, the one the delivery added; facts for another are
-// refused and recorded nowhere.
+// Facts are stored only on the newest attempt, the one the delivery added. Facts for another
+// attempt are refused and not recorded.
 func TestBaselineSetsTheFactsOfTheNewestAttempt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.json")
 	if err := newBaseline(config.Redacted{}, nil, nil, nil, nil).write(path); err != nil {
@@ -99,8 +98,8 @@ func TestBaselineSetsTheFactsOfTheNewestAttempt(t *testing.T) {
 	}
 }
 
-// A baseline keeps the newest attempts alone, the one retried last among them, and an attempt
-// that applies what the baseline holds, as a delivery that changes a fact alone does.
+// A baseline keeps only the newest attempts, and a retried attempt counts as the newest. An attempt
+// that applies the baseline's own config is kept as well, because it may change only a fact.
 func TestBaselineKeepsTheNewestAttempts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.json")
 	kinds := map[string]string{"Demo": "abc"}
@@ -129,8 +128,8 @@ func TestBaselineKeepsTheNewestAttempts(t *testing.T) {
 	for i := range maxAttempts + 2 {
 		add(i, facts)
 	}
-	// A retry with the same facts moves the attempt to the newest; one with other facts keeps
-	// the earlier run as well.
+	// A retry with the same facts makes the attempt the newest. A retry with other facts keeps the
+	// earlier run as well.
 	add(5, facts)
 	add(6, recordedFacts{"node": {Value: "h3"}})
 	b, _, err := readBaseline(path)
@@ -147,8 +146,8 @@ func TestBaselineKeepsTheNewestAttempts(t *testing.T) {
 	}
 }
 
-// The baseline records the documents redacted and reads them back as they were recorded: their
-// secret values stay the hashes Redact gave, hashed no further.
+// The baseline records redacted documents and reads them back unchanged. Their secret values are
+// not hashed a second time.
 func TestBaselineReadsBackRedacted(t *testing.T) {
 	docs, err := config.Parse(strings.NewReader("apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: s}\nspec: {data: {token: s3cret}}\n"))
 	if err != nil {

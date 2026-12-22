@@ -13,18 +13,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
-// versionType is what imageVersion and version give: an object of major, minor and patch, whose
-// values compare by version.
+// versionType is the result type of imageVersion and version: an object with major, minor and
+// patch. Its values compare by version.
 var versionType = types.NewObjectType("chalkos.orchestration.Version", traits.ComparerType)
 
 var versionFields = map[string]*types.Type{"major": types.IntType, "minor": types.IntType, "patch": types.IntType}
 
-// library holds the descriptor's own CEL functions, beside chalkos's rules.Library: versions of
-// image references and of facts, which compare by what they denote.
+// library returns the CEL functions of the descriptor itself, in addition to rules.Library. They
+// parse the versions of image references and of facts, and compare them as versions.
 func library() cel.EnvOption {
 	v := []*cel.Type{versionType, versionType}
-	// The standard library's operators dispatch to Compare at runtime; the overloads let the
-	// check type them.
+	// At runtime the standard library's operators call Compare. These overloads only let the type
+	// check accept them.
 	compare := func(id string, op string) cel.EnvOption {
 		return cel.Function(op, cel.Overload(id, v, cel.BoolType))
 	}
@@ -75,10 +75,11 @@ type lib struct{ opts []cel.EnvOption }
 func (l lib) CompileOptions() []cel.EnvOption   { return l.opts }
 func (lib) ProgramOptions() []cel.ProgramOption { return nil }
 
-// version is a value of versionType. Its suffix, as of -rc.1, takes part in equality alone.
+// version is a value of versionType. A suffix such as -rc.1 matters only for equality, not for
+// ordering.
 type version struct{ imageref.Version }
 
-// String is the version without its leading v, as facts report it: 1.37.3.
+// String returns the version without a leading v, as facts report it: 1.37.3.
 func (v version) String() string { return v.Release() }
 
 // Compare orders versions by major, minor and patch.
@@ -120,7 +121,7 @@ func (v version) Equal(other ref.Val) ref.Val {
 func (version) Type() ref.Type { return versionType }
 func (v version) Value() any   { return v.Version }
 
-// Get reads the version's major, minor or patch, which a select of the field asks for.
+// Get returns the major, minor or patch field.
 func (v version) Get(field ref.Val) ref.Val {
 	switch field {
 	case types.String("major"):

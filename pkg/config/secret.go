@@ -3,8 +3,8 @@ package config
 // SecretValues are the values of a config's Secrets, by Secret name and key.
 type SecretValues map[string]map[string]string
 
-// Secrets returns the values of the Secrets among the documents. A value that is not a string is
-// left out: the schema of a Secret allows strings alone.
+// Secrets returns the values of the Secrets in docs. Values that are not strings are left out; the
+// schema of a Secret only allows strings.
 func (docs Documents) Secrets() SecretValues {
 	out := SecretValues{}
 	for _, d := range docs {
@@ -24,7 +24,7 @@ func (docs Documents) Secrets() SecretValues {
 	return out
 }
 
-// Lookup returns the value a secretRef names, and whether the Secrets hold it.
+// Lookup returns the value a secretRef refers to, and whether it exists.
 func (v SecretValues) Lookup(ref SecretRef) (string, bool) {
 	s, ok := v[ref.Name][ref.Key]
 	return s, ok

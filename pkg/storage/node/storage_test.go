@@ -46,14 +46,14 @@ const (
 	dataUUID   = "d506b831-fde9-4335-b2be-9710f18219a6"
 )
 
-// writeStorage records the testSection with the fallback.
+// writeStorage records the section of testSection with the given fallback.
 func writeStorage(t *testing.T, b *Storage, fallback string) {
 	t.Helper()
 	testSection(t, b, func(s *storage.Section) { s.Fallback = fallback })
 }
 
-// testSection records a section with VAR on the system disk and a volume on a disk selected by
-// its serial, as edit changes it.
+// testSection records a section with VAR on the system disk and a volume on a disk selected by its
+// serial. edit can change the section first.
 func testSection(t *testing.T, b *Storage, edit func(s *storage.Section)) {
 	t.Helper()
 	s := storage.Section{
@@ -80,7 +80,7 @@ func ranRepartOn(calls []string, dev string) bool {
 	return slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "systemd-repart") && strings.HasSuffix(c, " "+dev) })
 }
 
-// editDisk changes the disk of the name in s.
+// editDisk changes the disk called name in s.
 func editDisk(s *storage.Section, name string, edit func(d *storage.Disk)) {
 	d := s.Disks[name]
 	edit(&d)
@@ -91,7 +91,8 @@ func repartRow(file, uuid string) string {
 	return `[{"file":"` + file + `","uuid":"` + uuid + `","activity":"create"}]`
 }
 
-// firstBootRules answer like a node whose second disk is empty and whose TPM unseals VAR.
+// firstBootRules returns the tool answers of a node whose second disk is empty and whose TPM
+// unseals VAR.
 func firstBootRules(b *Storage) []tooltest.Rule {
 	return []tooltest.Rule{
 		{Prefix: "blkid -p -o export /dev/vdb", Err: &tool.Error{Command: "blkid", Code: 2}},
@@ -226,7 +227,8 @@ func TestSetUpUsesPinnedDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The second boot finds the data disk by its pinned identity without resolving the reference.
+	// On the second boot the data disk is found by its pinned identity, without resolving the
+	// reference.
 	r.Calls = nil
 	if err := b.SetUp(context.Background()); err != nil {
 		t.Fatal(err)
@@ -358,7 +360,7 @@ func TestSetUpRefusesOtherBootDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The same image boots from a disk on another port: VAR's disk is not there.
+	// The same image boots from a disk on another port, so VAR's disk is missing.
 	r.Calls = nil
 	moved := bootDisk
 	moved.Props = map[string]string{"ID_PATH": "pci-0000:00:09.0"}
@@ -400,7 +402,8 @@ func TestSetUpRefusesDiskWithData(t *testing.T) {
 
 const dataType = "4ddbee6c-635c-dcb9-bb95-26d82d7c4cff"
 
-// sfdiskTable is `sfdisk --json` output for a GPT on /dev/vdb with partitions of the types.
+// sfdiskTable returns the output of `sfdisk --json` for a GPT on /dev/vdb with partitions of the
+// given types.
 func sfdiskTable(types ...string) string {
 	parts := make([]string, len(types))
 	for i, typ := range types {
@@ -418,7 +421,7 @@ func TestSetUpChecksNewDiskIsUnused(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		rules []tooltest.Rule
-		// refusal is the status error, or empty when the disk may be partitioned.
+		// refusal is the error in the status. It is empty if the disk may be partitioned.
 		refusal string
 	}{
 		{"blkid finds nothing", nil, ""},
@@ -557,7 +560,7 @@ func TestSetUpRefusesReferenceToPinnedDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A new disk, ordered before the pinned one, references the pinned data disk by its path.
+	// A new disk whose name sorts before the pinned one refers to the pinned data disk by its path.
 	testSection(t, b, func(s *storage.Section) {
 		s.Disks["alpha"] = storage.Disk{Ref: storage.Ref{Path: "/dev/vdb"}, Seed: dataSeed, Repart: map[string]string{"10-alpha.conf": "[Partition]\nLabel=alpha\n"}}
 		s.Volumes["alpha"] = storage.Volume{Disk: "alpha", Label: "alpha", Format: "ext4", MountPoint: "/srv/alpha", Encryption: "tpm2"}
@@ -626,7 +629,7 @@ func TestSetUpRefreshesPinThatGainedIdentifiers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// udev now reports a WWN for the data disk, which it did not when the disk was pinned.
+	// udev now reports a WWN for the data disk. It did not when the disk was pinned.
 	r.Calls = nil
 	gained := dataDisk
 	gained.Props = map[string]string{"ID_PATH": "pci-0000:00:05.0", "ID_SERIAL": "chalk-data", "ID_WWN": "0x5000c500a1b2c3d4"}
@@ -654,7 +657,7 @@ func TestOpenStateChecksFileSystem(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		err  error
-		// refusal is part of the error, or empty when STATE is mounted.
+		// refusal is part of the error. It is empty if STATE is mounted.
 		refusal string
 	}{
 		{"clean", nil, ""},
@@ -692,7 +695,7 @@ func TestSetUpChecksPinnedDiskIsUnchanged(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		rules []tooltest.Rule
-		// refused is whether the disk must be left alone.
+		// refused is true if the disk must not be changed.
 		refused bool
 	}{
 		{"empty", nil, false},
@@ -702,7 +705,7 @@ func TestSetUpChecksPinnedDiskIsUnchanged(t *testing.T) {
 		{"file system", []tooltest.Rule{{Prefix: "blkid -p -o export /dev/vdb", Out: "DEVNAME=/dev/vdb\nTYPE=ext4\n"}}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// A disk without serial or WWN is pinned by its port alone.
+			// A disk without serial and WWN is pinned only by its port.
 			portOnly := dataDisk
 			portOnly.Props = map[string]string{"ID_PATH": "pci-0000:00:05.0"}
 			r := &tooltest.Runner{}
@@ -723,7 +726,7 @@ func TestSetUpChecksPinnedDiskIsUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Another disk, with a serial, now sits in the same port.
+			// Another disk, which has a serial, is now in the same port.
 			other := portOnly
 			other.Props = map[string]string{"ID_PATH": "pci-0000:00:05.0", "ID_SERIAL": "someone-else"}
 			b.Host = storagetest.NewHost(t, "vda", bootDisk, other)
@@ -761,8 +764,8 @@ func TestSetUpChecksPinnedDiskIsUnchanged(t *testing.T) {
 	}
 }
 
-// EncryptedVolumes lists VAR first and the others by name, and refuses an uncreated volume
-// unless told to leave it out.
+// EncryptedVolumes lists VAR first and the others by name. A volume that was not created is an
+// error, or is left out if skipUncreated is true.
 func TestEncryptedVolumes(t *testing.T) {
 	tpm := storage.EncryptionTPM2
 	section := storage.Section{Volumes: map[string]storage.Volume{

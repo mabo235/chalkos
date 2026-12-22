@@ -1,16 +1,16 @@
-# goRaceCheck, a check that runs Go tests with the race detector: go test -race, with cgo on,
-# which the detector needs, in the build of a Go package. chalkos's go-race check is built with
-# it, and so is a flavor's.
+# goRaceCheck runs Go tests with the race detector as a check: go test -race in the build of a Go
+# package, with cgo on because the detector needs it. chalkos and its flavors use it for their
+# go-race checks.
 let
   runTests = import ./run-tests.nix;
 in
 {
-  # A check that runs the tests of packages, go test's package patterns, with -race and -v in the
-  # build of goPackage, a buildGoModule package whose source holds those packages and their tests.
-  # The check builds with goPackage's Go toolchain and module download, and fails when a test
-  # fails, reports a data race, skips, or none passes. tools join the build's inputs and vars its
-  # environment, for tests that need programs or files. timeout is go test's, for all packages
-  # together.
+  # A check that runs the tests of packages, given as go test's package patterns, with -race and -v.
+  #
+  # goPackage is a buildGoModule package whose source has these packages. The check uses its Go
+  # toolchain and module download. It fails when a test fails, reports a data race or is skipped,
+  # and when no test passes. tools are added to the build's inputs and vars to its environment.
+  # timeout is go test's, for all packages together.
   goRaceCheck =
     {
       goPackage,

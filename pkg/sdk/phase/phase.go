@@ -1,7 +1,7 @@
-// Package phase runs the actions of a descriptor's phase that no engine run holds, such as the
-// remove phase of chalkctl node remove and the revoke phase of a revocation: each action's hook on
-// the target, on the first node its on.anyOf selects that answers, or on every node its on.each
-// selects, through HookService.
+// Package phase runs the actions of a descriptor phase outside an engine run. Examples are the
+// remove phase of chalkctl node remove and the revoke phase of a revocation. Each action calls a
+// hook through HookService. It runs on the target, on the first node of its on.anyOf that answers,
+// or on every node of its on.each.
 package phase
 
 import (
@@ -18,7 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 )
 
-// Node is a node of the cluster: its name and its desired documents, which its roles are of.
+// Node is a node of the cluster. Its desired documents determine its roles.
 type Node struct {
 	Name      string
 	Documents []config.Document
@@ -27,24 +27,25 @@ type Node struct {
 // Runner runs actions on a cluster's nodes.
 type Runner struct {
 	Compiled *orchestration.Compiled
-	// Cluster is the cluster's name; Run the run the calls name, under which chalkd keeps a write
-	// hook's result.
+	// Cluster is the cluster's name. Run is the run ID sent with each call. chalkd keeps the result
+	// of a write hook under it.
 	Cluster, Run string
-	// Nodes are the cluster's nodes, in the order an on.anyOf tries them.
+	// Nodes are the cluster's nodes, in the order in which an on.anyOf tries them.
 	Nodes []Node
-	// Call runs fn on a connection to the node; its error names the node.
+	// Call runs fn on a connection to the node. Its error includes the node's name.
 	Call func(ctx context.Context, node string, fn func(conn *client.Conn) error) error
-	// Say, when set, hears each answer.
+	// Say, when set, receives a line for each answer.
 	Say func(format string, args ...any)
-	// Steps are the OK answers of the actions run, by hook, as a bootstrap's clusterId reads
-	// them: {"facts": …, "message": …}. Actions sets it.
+	// Steps has the OK answers of the actions, by hook, as {"facts": …, "message": …}. The
+	// clusterId expression of a bootstrap reads them. Actions sets it.
 	Steps map[string]any
 }
 
-// Actions runs the steps of the phase in order, about target, empty for none, with the variables
-// of place and extra, such as entry for the revoke phase. A RETRY is asked again after its
-// delay until ctx ends; a DENIED with a reason of the step's done counts as OK; another DENIED
-// or a failed hook stops the phase.
+// Actions runs the steps of the phase in order. target is the node they are about, or empty for
+// none. extra adds variables to those of place, such as entry for the revoke phase.
+//
+// After a RETRY it asks again once the delay has passed, until ctx ends. A DENIED counts as OK if
+// its reason is in the step's done list. Any other DENIED and a failed hook stop the phase.
 func (r *Runner) Actions(ctx context.Context, phase string, place orchestration.Place, steps []orchestration.Step, target string, extra map[string]any) error {
 	vars := r.vars(target, extra)
 	for i, s := range steps {
@@ -64,8 +65,8 @@ func (r *Runner) Actions(ctx context.Context, phase string, place orchestration.
 	return nil
 }
 
-// vars are the variables of an expression about node: node and role, target, the cluster and
-// extra.
+// vars returns a function that gives the variables for an expression evaluated on a node: node,
+// role, target, cluster and those in extra.
 func (r *Runner) vars(target string, extra map[string]any) func(node string) map[string]any {
 	flavor := r.Compiled.Bundle.Descriptor.Flavor
 	nodes := map[string]map[string]any{}
@@ -92,7 +93,7 @@ func (r *Runner) vars(target string, extra map[string]any) func(node string) map
 	}
 }
 
-// step runs one step where its on says.
+// step runs one step on the nodes its on selects.
 func (r *Runner) step(ctx context.Context, step string, place orchestration.Place, s orchestration.Step, target string, vars func(string) map[string]any) error {
 	if s.On.Target {
 		return r.call(ctx, step, place, s, target, target, vars)
@@ -128,8 +129,9 @@ func (r *Runner) step(ctx context.Context, step string, place orchestration.Plac
 		if err = r.call(ctx, step, place, s, name, target, vars); err == nil {
 			return nil
 		}
-		// A node that answered is the step's node. A read passes over a node it did not reach, a
-		// write only over one its call never left for, since the node may have run it.
+		// Any answer from a node ends the step, even a refusal. An unreachable node may be skipped
+		// for a read. For a write it may be skipped only if the call was never sent, since the node
+		// may otherwise have run the hook.
 		if answered(err) || write && !client.NotSent(err) || !write && client.FromNode(err) || ctx.Err() != nil {
 			return err
 		}
@@ -137,14 +139,15 @@ func (r *Runner) step(ctx context.Context, step string, place orchestration.Plac
 	return err
 }
 
-// answered reports whether err is a hook's answer or its failure.
+// answered reports whether err is the hook's own answer or failure.
 func answered(err error) bool {
 	_, denied := errors.AsType[*hookcall.Denied](err)
 	_, failed := errors.AsType[*hookcall.Failed](err)
 	return denied || failed
 }
 
-// call calls the step's hook on the node on, about target, again after each RETRY's delay.
+// call calls the step's hook on the node on, about target. After a RETRY it waits for the delay and
+// calls again.
 func (r *Runner) call(ctx context.Context, step string, place orchestration.Place, s orchestration.Step, on, target string, vars func(string) map[string]any) error {
 	args := map[string]any{}
 	for name, e := range s.Args {

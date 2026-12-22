@@ -1,7 +1,7 @@
-// Package installstate is what an install leaves on STATE, and whether STATE holds an installed
-// node: the node's credentials and trust, its config slot and the installed marker. chalkd's
-// installer writes it onto the node's disk; chalkctl node state writes it into the directory a
-// container of the container platform mounts as /state.
+// Package installstate reads and writes the files that an install leaves on STATE: the node's
+// credentials and trust, its config slot, and the marker that says that the node is installed.
+// chalkd's installer writes them to the node's disk. chalkctl node state writes them to the
+// directory that a container of the container platform mounts as /state.
 package installstate
 
 import (
@@ -21,29 +21,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// marker is the file below STATE whose presence makes the node installed. An install writes it
-// last: until it is there, the node is not installed and the install runs again.
+// marker is the file on STATE that marks the node as installed. An install writes it last. Without
+// it the node is not installed, and the install can run again.
 const marker = "installed"
 
-// ConfigDir is STATE's directory of the config slots, one per image by its root hash.
+// ConfigDir is the directory on STATE with the config slots, one per image by its root hash.
 const ConfigDir = "config"
 
-// Dir is STATE's directory of chalkd's credentials and trust, open to root alone; the files below
-// are in it.
+// Dir is the directory on STATE with chalkd's credentials and trust. Only root can access it. The
+// files below are in it.
 const Dir = "chalkd"
 
-// NodeCertificateFile holds the node's chain and key; CAFile the certificates of the cluster CAs the
-// node trusts, a bundle, as containerd and the registry read it; TrustFile the node's cluster, its
-// node issuers and the signed lists, as TrustJSON makes it.
+// Files in Dir:
+//
+//   - NodeCertificateFile has the node's chain and key.
+//   - CAFile has the certificates of the cluster CAs that the node trusts. It is a bundle, which
+//     containerd and the registry can read too.
+//   - TrustFile has the node's cluster, its node issuers and the signed lists, in the format of
+//     TrustJSON.
 const (
 	NodeCertificateFile = "node.pem"
 	CAFile              = "ca.crt"
 	TrustFile           = "trust.json"
 )
 
-// Installed reports whether STATE, mounted at stateDir, holds the installed marker. Only a
-// marker that does not exist means not installed; any other error is returned, so callers
-// never take an unreadable STATE for an empty one.
+// Installed reports whether the STATE mounted at stateDir has the installed marker. It only returns
+// false without an error if the marker does not exist. Any other failure is an error, so that a
+// caller cannot mistake an unreadable STATE for an empty one.
 func Installed(stateDir string) (bool, error) {
 	_, err := os.Stat(filepath.Join(stateDir, marker))
 	switch {
@@ -56,28 +60,29 @@ func Installed(stateDir string) (bool, error) {
 	}
 }
 
-// MarkInstalled writes the installed marker, which holds when it was written.
+// MarkInstalled writes the installed marker. It contains the time.
 func MarkInstalled(stateDir string, now time.Time) error {
 	return atomicfile.WriteFile(filepath.Join(stateDir, marker), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o644)
 }
 
-// Files are what makes a machine a node, as STATE holds them.
+// Files are the files on STATE that make a machine a node.
 type Files struct {
-	// NodeFile is chalkd/node.pem: the node certificate, the node issuer's and the key, as
-	// NodeFile makes it.
+	// NodeFile is the content of chalkd/node.pem: the node certificate, that of the node issuer,
+	// and the key. The function NodeFile creates it.
 	NodeFile []byte
-	// CA is chalkd/ca.crt: the cluster CAs, PEM.
+	// CA is the content of chalkd/ca.crt: the cluster CAs in PEM.
 	CA []byte
-	// Trust is chalkd/trust.json, as TrustJSON makes it; empty writes none.
+	// Trust is the content of chalkd/trust.json, from TrustJSON. If it is empty, no file is
+	// written.
 	Trust []byte
-	// Fence is the fence STATE starts with; nil writes none.
+	// Fence is the initial fence for STATE. If it is nil, none is written.
 	Fence *fencefile.Record
-	// Config is the config slot of the image the node boots, with the identity.
+	// Config is the config slot, including the identity, for the image that the node boots.
 	Config slot.Stored
 }
 
-// WriteIdentity writes f to STATE at stateDir: chalkd/, which holds the node's key, open to
-// root alone, and the config slot of the image whose store has the root hash.
+// WriteIdentity writes f to the STATE at stateDir: chalkd/, which only root can access because it
+// has the node's key, and the config slot of the image with the root hash.
 func WriteIdentity(stateDir string, f Files, rootHash []byte) error {
 	chalkdDir := filepath.Join(stateDir, Dir)
 	if err := atomicfile.MkdirAll(chalkdDir, 0o700); err != nil {
@@ -91,7 +96,7 @@ func WriteIdentity(stateDir string, f Files, rootHash []byte) error {
 		data []byte
 		perm fs.FileMode
 	}
-	// One file, so the chain and the key are only ever replaced together.
+	// The chain and the key are in one file, so that they can only be replaced together.
 	files := []file{{NodeCertificateFile, f.NodeFile, 0o600}, {CAFile, f.CA, 0o644}}
 	if len(f.Trust) > 0 {
 		files = append(files, file{TrustFile, f.Trust, 0o644})
@@ -106,16 +111,18 @@ func WriteIdentity(stateDir string, f Files, rootHash []byte) error {
 			return err
 		}
 	}
-	// The identity is in the slot, so the boot applies it with the documents it came from.
+	// The identity is in the slot, so that the boot applies it together with the documents it was
+	// made from.
 	if err := slot.Write(slot.Dir(filepath.Join(stateDir, ConfigDir), rootHash), f.Config); err != nil {
 		return fmt.Errorf("store the config: %w", err)
 	}
 	return nil
 }
 
-// NodeFile is chalkd/node.pem of a node certificate followed by its node issuer's, its key and
-// the cluster CAs, all PEM: it refuses a certificate that does not chain through the node issuer
-// to the cluster CAs. The node's clock may not be set yet, so dates are not checked.
+// NodeFile returns the content of chalkd/node.pem. certificate is the node certificate followed by
+// that of its node issuer, and ca has the cluster CAs. All are PEM. It returns an error if the
+// certificate does not chain through the node issuer to the cluster CAs. The dates are not checked,
+// because the node's clock may not be set yet.
 func NodeFile(certificate, key, ca []byte) ([]byte, error) {
 	cred, err := pki.VerifyNode(string(certificate), string(key), string(ca), time.Time{})
 	if err != nil {
@@ -124,7 +131,7 @@ func NodeFile(certificate, key, ca []byte) ([]byte, error) {
 	return pki.NodeFile(cred, string(ca))
 }
 
-// Trust is trust.json's content for a trust bundle.
+// Trust returns the content of trust.json for a trust bundle.
 func Trust(b *nodev1.TrustBundle) trustlists.File {
 	return trustlists.File{
 		Cluster: b.GetCluster(), NodeIssuer: string(b.GetNodeIssuer()), Generation: b.GetGeneration(),
@@ -133,7 +140,8 @@ func Trust(b *nodev1.TrustBundle) trustlists.File {
 	}
 }
 
-// TrustJSON is TrustFile's content for a trust bundle, as chalkd writes it.
+// TrustJSON returns the encoded content of TrustFile for a trust bundle, in the format that chalkd
+// writes.
 func TrustJSON(b *nodev1.TrustBundle) ([]byte, error) {
 	data, err := json.MarshalIndent(Trust(b), "", "  ")
 	if err != nil {

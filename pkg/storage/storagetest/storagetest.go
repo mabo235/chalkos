@@ -1,5 +1,5 @@
-// Package storagetest builds the sysfs, udev database and /dev trees a storage.Host reads, for
-// tests.
+// Package storagetest builds the trees that a storage.Host reads, for tests: sysfs, the udev
+// database and /dev.
 package storagetest
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// Disk is a whole disk of a test host. It reports itself as rotational.
+// Disk is a whole disk of a test host. It is always rotational.
 type Disk struct {
 	Name, Devnum string
 	// Size is the disk's size in bytes; 0 means 16 GiB.
@@ -20,8 +20,8 @@ type Disk struct {
 	Props map[string]string
 }
 
-// NewHost builds the trees of the disks below a temporary directory and links
-// /dev/disk/chalk-boot-disk to the disk named boot.
+// NewHost builds the trees for the disks in a temporary directory. /dev/disk/chalk-boot-disk links
+// to the disk called boot.
 func NewHost(t testing.TB, boot string, disks ...Disk) storage.Host {
 	t.Helper()
 	root := t.TempDir()
@@ -55,7 +55,7 @@ func NewHost(t testing.TB, boot string, disks ...Disk) storage.Host {
 	return h
 }
 
-// write writes a file, making its directory.
+// write writes a file and creates its directory.
 func write(t testing.TB, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -13,22 +13,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// Validator is a validator as validators.json declares it.
+// Validator is a validator declared in validators.json.
 type Validator struct {
-	// Inputs are the kinds, by name, whose documents the program reads.
+	// Inputs are the names of the kinds whose documents the program reads.
 	Inputs []string `json:"inputs"`
-	// Program is a program of the image's store and its arguments, to which chalkd appends
-	// "validate" and the validator's name.
+	// Program is a program of the image's store with its arguments. chalkd appends "validate" and
+	// the validator's name.
 	Program []string `json:"program"`
 }
 
-// ReadValidators reads the validators an image declares; a missing file declares none.
+// ReadValidators reads the validators an image declares. A missing file means no validators.
 func ReadValidators(path string) (map[string]Validator, error) {
 	return jsonfile.ReadDefs(path, string(RoleValidator), func(name string, v Validator) error { return v.check(name) })
 }
 
-// check refuses a definition of the validator name chalkd could not run: one checkDefinition
-// refuses, or one that reads no kind.
+// check refuses a validator that chalkd could not run: one that checkDefinition refuses, or one
+// without input kinds.
 func (v Validator) check(name string) error {
 	if err := checkDefinition(name, v.Inputs, map[string][]string{partProgram: v.Program}); err != nil {
 		return err
@@ -39,15 +39,15 @@ func (v Validator) check(name string) error {
 	return nil
 }
 
-// Validate runs every validator of defs on in, in name order, below Root/.validating, and returns
-// the failures of those that refused the config or did not run to their end. Each gets an empty
-// $OUT it cannot write and opens no netlink socket. An error is chalkd's own.
+// Validate runs every validator of defs on in, sorted by name, below Root/.validating. It returns
+// the failures of those that refused the config or did not finish. Each validator gets an empty,
+// read-only $OUT and cannot open netlink sockets. An error means a problem of chalkd itself.
 func (r Renderer) Validate(ctx context.Context, defs map[string]Validator, in Input) ([]Failure, error) {
 	if len(defs) == 0 {
 		return nil, nil
 	}
 	dir := filepath.Join(r.Root, ".validating")
-	// What a run that chalkd did not finish left there goes first.
+	// Remove what an interrupted run left behind.
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, err
 	}
@@ -73,19 +73,20 @@ func (r Renderer) Validate(ctx context.Context, defs map[string]Validator, in In
 	return failures, nil
 }
 
-// A ValidateFunc is a validator linked into a program, which reads what a validator's program
-// reads on standard input and returns its refusals. An error is a failure of the validator itself.
+// A ValidateFunc is a validator that is linked into a program. It gets the same input that a
+// validator's program reads on standard input, and returns its refusals. An error means that the
+// validator itself failed.
 type ValidateFunc func(stdin []byte) ([]refusals.Refusal, error)
 
-// LinkedValidator is a validator a program links: its name, as an image declares the validator,
-// the kinds whose documents it reads, and its ValidateFunc.
+// LinkedValidator is a validator that is linked into a program. Name is the name under which an
+// image declares it. Inputs are the kinds whose documents it reads.
 type LinkedValidator struct {
 	Name     string
 	Inputs   []string
 	Validate ValidateFunc
 }
 
-// RunLinked runs every linked validator in-process on in, in the order given, and returns the
+// RunLinked runs the linked validators in-process on in, in the given order. It returns the
 // failures of those that refused the config or failed.
 func RunLinked(linked []LinkedValidator, in Input) []Failure {
 	var failures []Failure
@@ -97,9 +98,9 @@ func RunLinked(linked []LinkedValidator, in Input) []Failure {
 	return failures
 }
 
-// runLinked runs l on in and parses its refusals as a program's report, so a linked validator
-// refuses nothing a program could not print. Unprintable runes become spaces first, as
-// chalkos-render does, so a message that quotes one stays a refusal.
+// runLinked runs l on in and parses its refusals like a program's report, so the same limits apply
+// to both. Unprintable runes first become spaces, as in chalkos-render, so that a message quoting
+// one is still a valid refusal.
 func runLinked(l LinkedValidator, in Input) error {
 	stdin, err := in.stdin(l.Inputs)
 	if err != nil {

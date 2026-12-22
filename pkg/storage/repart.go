@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// ParsePartitions reads the JSON table `systemd-repart --json=short` prints and returns the
-// PARTUUID of each volume, by the definition file the partition was matched to.
+// ParsePartitions reads the output of `systemd-repart --json=short` and returns the PARTUUID of
+// each volume. The volume follows from the definition file that repart matched to the partition.
 func ParsePartitions(out []byte) (map[string]string, error) {
 	var rows []struct {
 		File string `json:"file"`

@@ -19,10 +19,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// builtinsDescription is the description of the page of built-ins.
+// builtinsDescription is the description of the built-ins page.
 const builtinsDescription = "The change rules, facts, validators, outputs, effects and diagnostics that chalkos's images declare"
 
-// builtinsIntro opens the page of built-ins, after its front matter.
+// builtinsIntro is the start of the built-ins page after its front matter.
 const builtinsIntro = "# Built-ins\n\n" +
 	"This page is for image authors and operators who want to know why a node refused a config,\n" +
 	"what a delivery reloads and restarts, or what `chalkctl node diag` runs. It lists the change\n" +
@@ -30,12 +30,12 @@ const builtinsIntro = "# Built-ins\n\n" +
 	"for every image. An extension declares more with the [Extension API](extension-api.md), and its\n" +
 	"validators, outputs, effects and diagnostics take names other than these.\n"
 
-// builtinsSources closes the page of built-ins.
+// builtinsSources is the end of the built-ins page.
 const builtinsSources = "\nSources: the schemas, `facts.json`, `validators.json`, `outputs.json`, `effects.json` and\n" +
 	"`diagnostics.json` that an image holds in `/etc/chalkos`, of an image without a flavor, which\n" +
 	"the node modules in `modules/node/` declare.\n"
 
-// The openings of the page's sections.
+// The introductions of the page's sections.
 const (
 	validatorsIntro = "A validator checks what several documents mean together, which no rule of one kind sees,\n" +
 		"after the change rules and before the outputs render. [Validate config with a\n" +
@@ -65,8 +65,8 @@ const (
 		"capabilities its run gets. A script of several lines follows the table.\n"
 )
 
-// builtinRule is a change rule of a kind: of the kind itself, whose field is empty, or of one of
-// its fields.
+// builtinRule is a change rule of a kind or of one of its fields. The field is empty for a rule of
+// the kind itself.
 type builtinRule struct {
 	schema.Rule
 	field string
@@ -78,9 +78,8 @@ type kindRules struct {
 	rules []builtinRule
 }
 
-// builtinImage is what an image's rules image holds of its built-ins: its kinds' rules, in the
-// order of the page of config kinds, and its facts, validators, outputs, effects and diagnostics by
-// name.
+// builtinImage has the built-ins of a rules image: the rules of its kinds, in the order of the
+// config kinds page, and the other built-ins by name.
 type builtinImage struct {
 	kinds       []kindRules
 	facts       map[string]facts.Definition
@@ -92,9 +91,9 @@ type builtinImage struct {
 	declared []schema.Kind
 }
 
-// writeBuiltins writes the built-ins page from the rules image at dir, as
-// system.build.chalkosRulesImage lays it out: that of an image without a flavor, whose built-ins
-// are every image's.
+// writeBuiltins writes the built-ins page from the rules image at dir, laid out by
+// system.build.chalkosRulesImage. The image must have no flavor, so that it has only the built-ins
+// every image has.
 func writeBuiltins(page, dir string) error {
 	img, err := readBuiltinImage(dir)
 	if err != nil {
@@ -114,8 +113,9 @@ func writeBuiltins(page, dir string) error {
 	return os.WriteFile(page, []byte(b.String()), 0o644)
 }
 
-// writePart writes the section of one sort of built-in, such as "fact", under heading: its
-// opening and a table of defs by name, which write writes, or None.
+// writePart writes the section of one sort of built-in, such as "fact". It has the heading, the
+// introduction and a table of defs, sorted by name and written by write. The section says None if
+// defs is empty.
 func writePart[T any](b *strings.Builder, sort, heading, intro string, img builtinImage, write func(b *strings.Builder, names []string, img builtinImage), defs map[string]T) {
 	fmt.Fprintf(b, "\n## %s { #%ss }\n\n%s\n", heading, sort, intro)
 	if len(defs) == 0 {
@@ -125,13 +125,12 @@ func writePart[T any](b *strings.Builder, sort, heading, intro string, img built
 	write(b, slices.Sorted(maps.Keys(defs)), img)
 }
 
-// readBuiltinImage reads the schemas, facts.json, validators.json, outputs.json, effects.json and
-// diagnostics.json of a rules image, and the change rules of its kinds as the evaluator compiles
-// them.
+// readBuiltinImage reads the built-ins of a rules image. The change rules of its kinds are as the
+// evaluator compiles them.
 func readBuiltinImage(dir string) (builtinImage, error) {
 	var img builtinImage
-	// contract.Load takes a missing file for an image that declares none, but a rules image holds
-	// all five.
+	// contract.Load treats a missing file as an empty declaration, but a rules image must have all
+	// five.
 	for _, name := range []string{contract.FactsFile, contract.ValidatorsFile, contract.OutputsFile, contract.EffectsFile, contract.DiagnosticsFile} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			return img, err
@@ -151,9 +150,9 @@ func readBuiltinImage(dir string) (builtinImage, error) {
 	return img, nil
 }
 
-// kindsRules are the rules of set by kind, in the order of the page of config kinds, each kind's
-// in the set's order: its own, then its fields' by path, each field written as on the page of
-// config kinds.
+// kindsRules returns the rules of set by kind, in the order of the config kinds page. Within a kind
+// the set's order stays: the kind's own rules, then those of its fields by path. Fields are written
+// as on the config kinds page.
 func kindsRules(set *rules.Set) []kindRules {
 	byKind := map[schema.Kind][]builtinRule{}
 	for _, p := range set.Programs {
@@ -171,13 +170,13 @@ func compareKinds(a, b schema.Kind) int {
 	return compareGroupKind(a.Group(), a.Kind, b.Group(), b.Kind)
 }
 
-// inlineLimit is the length of the longest CEL expression a table's row holds; longer ones, and
-// those of several lines, follow the table.
+// inlineLimit is the length of the longest CEL expression shown in a table row. Longer expressions,
+// and those with several lines, follow the table.
 const inlineLimit = 100
 
 func inline(expr string) bool { return len(expr) <= inlineLimit && !strings.Contains(expr, "\n") }
 
-// textBlock is s as a plain code block, fenced with more backticks than it holds in a row.
+// textBlock returns s as a plain code block. The fence is longer than any run of backticks in s.
 func textBlock(s string) string {
 	fence := "```"
 	for strings.Contains(s, fence) {
@@ -186,9 +185,8 @@ func textBlock(s string) string {
 	return fence + "text\n" + strings.TrimRight(s, "\n") + "\n" + fence + "\n"
 }
 
-// writeRules writes a table per kind of the change rules of kinds, under the anchor
-// #rules-<kind>. A kind whose name another group's kind carries takes the group in its anchor, as
-// on the page of config kinds.
+// writeRules writes a table of change rules per kind, under the anchor #rules-<kind>. If kinds of
+// several groups share a name, the anchor includes the group, as on the config kinds page.
 func writeRules(b *strings.Builder, kinds []kindRules, shared map[string]bool) {
 	if len(kinds) == 0 {
 		b.WriteString("\nNone.\n")
@@ -231,18 +229,18 @@ func writeRules(b *strings.Builder, kinds []kindRules, shared map[string]bool) {
 	}
 }
 
-// storePath is a path of the Nix store, which the page shows by its last component without the
+// storePath matches a path of the Nix store. The page shows only its last component, without the
 // hash.
 var storePath = regexp.MustCompile(`/nix/store/[0-9a-z]{32}-[^\s"']*`)
 
-// stripStore shows each store path of a command by the name of its program or file.
+// stripStore replaces each store path in a command by the name of its program or file.
 func stripStore(s string) string {
 	return storePath.ReplaceAllStringFunc(s, func(p string) string {
 		return path.Base(strings.TrimPrefix(p, "/nix/store/")[33:])
 	})
 }
 
-// stripArgv is argv with stripStore applied to each argument.
+// stripArgv applies stripStore to each argument of argv.
 func stripArgv(argv []string) []string {
 	out := make([]string, len(argv))
 	for i, arg := range argv {
@@ -256,7 +254,7 @@ var (
 	readKind = regexp.MustCompile(`\b(?:config|oldConfig)\["[^"]*"\]\.([A-Z][A-Za-z0-9]*)`)
 )
 
-// matches are the names the first group of re matches in exprs, sorted and without repeats.
+// matches returns what the first group of re matches in exprs, sorted and without duplicates.
 func matches(re *regexp.Regexp, exprs ...string) []string {
 	var names []string
 	for _, e := range exprs {
@@ -268,7 +266,8 @@ func matches(re *regexp.Regexp, exprs ...string) []string {
 	return slices.Compact(names)
 }
 
-// andList joins items as a list in a sentence: "a", "a and b", "a, b and c".
+// andList joins items as a list in a sentence, with conj before the last: "a", "a and b", "a, b and
+// c".
 func andList(items []string, conj string) string {
 	switch len(items) {
 	case 0:
@@ -287,8 +286,8 @@ func codes(items []string) []string {
 	return out
 }
 
-// writeFacts writes a section of facts, and which of the image's kinds and effects read
-// each.
+// writeFacts writes a section of facts, with the kinds and effects of the image that read each
+// fact.
 func writeFacts(b *strings.Builder, names []string, img builtinImage) {
 	b.WriteString("| Fact | Reads | Read by |\n| --- | --- | --- |\n")
 	for _, name := range names {
@@ -366,8 +365,8 @@ func writeOutputs(b *strings.Builder, names []string, img builtinImage) {
 	}
 }
 
-// writeValidators writes a section of validators, each with the kinds it reads and the command
-// chalkd runs it as: its program with validate and its name.
+// writeValidators writes a section of validators, with the kinds each one reads and the command
+// chalkd runs: its program followed by validate and the validator's name.
 func writeValidators(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.validators
 	b.WriteString("| Validator | Inputs | Command |\n| --- | --- | --- |\n")
@@ -378,8 +377,8 @@ func writeValidators(b *strings.Builder, names []string, img builtinImage) {
 	}
 }
 
-// renderer describes an output's render command: one of chalkosLib.render's renderers, or a
-// command.
+// renderer describes an output's render command, or names the chalkosLib.render helper it comes
+// from.
 func renderer(render []string) string {
 	words := stripArgv(render)
 	switch {
@@ -393,7 +392,7 @@ func renderer(render []string) string {
 	return "Command " + code(strings.Join(words, " "))
 }
 
-// writeEffects writes a section of effects, each with when it fires and what it does.
+// writeEffects writes a section of effects, with when each one fires and what it does.
 func writeEffects(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.effects
 	b.WriteString("| Effect | Fires when | Does |\n| --- | --- | --- |\n")
@@ -460,15 +459,15 @@ func writeEffects(b *strings.Builder, names []string, img builtinImage) {
 	b.WriteString(strings.Join(after, ""))
 }
 
-// writeDiagnostics writes a section of diagnostics, each with what it shows and runs, its
-// parameters, its role and the capabilities of its run.
+// writeDiagnostics writes a section of diagnostics. For each it shows what it does and runs, its
+// parameters, its role and the capabilities it runs with.
 func writeDiagnostics(b *strings.Builder, names []string, img builtinImage) {
 	defs := img.diagnostics
 	b.WriteString("| Diagnostic | Does | Parameters | Role | Capabilities |\n| --- | --- | --- | --- | --- |\n")
 	var after []string
 	for _, name := range names {
 		d := defs[name]
-		// An argument of several lines, such as a shell's script, follows the table.
+		// Arguments with several lines, such as a shell script, follow the table.
 		var args, scripts []string
 		for _, arg := range d.Command {
 			if strings.Contains(arg, "\n") {
@@ -500,8 +499,8 @@ func writeDiagnostics(b *strings.Builder, names []string, img builtinImage) {
 	b.WriteString(strings.Join(after, ""))
 }
 
-// parameterCell describes a diagnostic's parameter: its name, its type with its range, values or
-// pattern, and its default, or that a call may leave it out.
+// parameterCell describes a diagnostic's parameter: its name, its type with the range, values or
+// pattern, and its default, or that it is optional.
 func parameterCell(name string, p diagnostics.Parameter) string {
 	s := code(name) + ", " + p.Type
 	switch p.Type {

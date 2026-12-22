@@ -8,7 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// A trigger's text reads back as it was written, into a typed selector.
+// A trigger's text parses into a typed selector, and String returns the same text.
 func TestParseTrigger(t *testing.T) {
 	for _, c := range []struct {
 		text string
@@ -62,7 +62,8 @@ func TestParseTrigger(t *testing.T) {
 	}
 }
 
-// A selector matches a node's event by the fields it sets, a hook's result by its first words.
+// A selector matches a node's event by the fields that are set, and a hook's result by its first
+// words.
 func TestSelectorMatches(t *testing.T) {
 	call := simnode.Event{Kind: simnode.KindHook, Node: "db-1", Hook: "quorum", Target: "db-3", Result: "DENIED LAGGING db-3 is behind"}
 	for _, c := range []struct {

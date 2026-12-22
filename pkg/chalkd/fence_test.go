@@ -32,7 +32,7 @@ func fencedNode(t *testing.T) (*Server, *client.Conn) {
 	return s, dial(t, serve(t, s, c, c.pool), c.clients[pki.RoleAdmin])
 }
 
-// fencedCtx is a context whose calls carry the token, sent by the test executor.
+// fencedCtx returns a context whose calls have the token and come from the test executor.
 func fencedCtx(token string) context.Context {
 	f, err := client.ParseFence(token)
 	if err != nil {
@@ -42,7 +42,7 @@ func fencedCtx(token string) context.Context {
 	return client.WithFence(context.Background(), f)
 }
 
-// readStoredFence reads the node's fence file; nil without one.
+// readStoredFence reads the node's fence file, and returns nil if there is none.
 func readStoredFence(t *testing.T, s *Server) *fencefile.Record {
 	t.Helper()
 	f, err := fencefile.Read(s.Paths.StateDir)
@@ -58,8 +58,8 @@ func fence(ctx context.Context, conn *client.Conn) error {
 	return err
 }
 
-// The first token is stored, an equal one passes, an older one is refused with the reason and its
-// metadata, and a call without a token is refused once the node holds one.
+// The first token is stored, and an equal one passes. An older one is refused with the reason and
+// its metadata. A call without a token is refused once the node has a fence.
 func TestFenceAdmitsNewerTokens(t *testing.T) {
 	s, conn := fencedNode(t)
 	if err := fence(context.Background(), conn); err != nil {
@@ -95,7 +95,7 @@ func TestFenceAdmitsNewerTokens(t *testing.T) {
 	}
 }
 
-// Reads are never fenced, and the console's socket is not either.
+// Reads and calls on the console's socket are never fenced.
 func TestFenceLeavesReadsAndTheConsoleAlone(t *testing.T) {
 	s, conn := fencedNode(t)
 	if err := fence(fencedCtx("lab/43"), conn); err != nil {
@@ -108,7 +108,7 @@ func TestFenceLeavesReadsAndTheConsoleAlone(t *testing.T) {
 		t.Errorf("Status with an older token: %v", err)
 	}
 	s.ConsoleActions = true
-	// An empty rollback is refused after the authorizer, for its request.
+	// The empty rollback passes the authorizer and is refused only because of its request.
 	_, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("the console's rollback without a token: %v", err)
@@ -134,8 +134,8 @@ func TestFenceRPCAndStatus(t *testing.T) {
 	}
 }
 
-// Of calls with two tokens at once, the higher token is the one stored, its calls pass, and a
-// call with the lower one is refused unless it ran first.
+// When calls with two tokens arrive at once, the higher token is stored and its calls pass. A call
+// with the lower token is refused unless it ran first.
 func TestFenceConcurrentTokens(t *testing.T) {
 	s, conn := fencedNode(t)
 	tokens := []string{"lab/5", "lab/9", "lab/5", "lab/9", "lab/5", "lab/9"}
@@ -158,8 +158,8 @@ func TestFenceConcurrentTokens(t *testing.T) {
 	}
 }
 
-// A call admitted with a token that waits for another change while a newer token is admitted is
-// refused once it holds the lock, before it changes anything, as its admission would be then.
+// A newer token can be admitted while an admitted call waits for another change. The waiting call
+// is then refused when it gets the lock, before it changes anything.
 func TestFenceCheckedAgainOnceTheCallHoldsTheLock(t *testing.T) {
 	s, conn := fencedNode(t)
 	s.mu.Lock()
@@ -179,9 +179,9 @@ func TestFenceCheckedAgainOnceTheCallHoldsTheLock(t *testing.T) {
 	}
 }
 
-// The check of a call admitted without a token refuses it once the node accepted one, and passes
-// once the console cleared it; the check of one admitted with a token passes while the node holds
-// that token or none.
+// fenceStill refuses a call admitted without a token once the node accepted one, and passes it
+// again after the console cleared the fence. It passes a call admitted with a token while the node
+// has that token or none.
 func TestFenceStill(t *testing.T) {
 	s, _ := fencedNode(t)
 	none, err := s.admitFence("", "")
@@ -207,8 +207,8 @@ func TestFenceStill(t *testing.T) {
 	}
 }
 
-// A reboot admitted with a token that waits for a change to end is refused, and the node stays up,
-// once a newer token arrived meanwhile.
+// If a newer token arrives while a reboot waits for a change to end, the reboot is refused and the
+// node stays up.
 func TestFenceCheckedAgainBeforeAReboot(t *testing.T) {
 	s, conn := fencedNode(t)
 	s.RebootNode = func() error { t.Error("the node rebooted"); return nil }
@@ -231,9 +231,9 @@ func TestFenceCheckedAgainBeforeAReboot(t *testing.T) {
 	}
 }
 
-// An upgrade's Install activates the image it wrote through the upgrade.Node of bootDisk.installNode,
-// whose CheckStaged refuses the activation once a newer token arrived during the upload. The fake
-// install stands in for writing the image and then asks the node's own check, as Activate does.
+// An upgrade's Install must not activate its image if a newer token arrived during the upload. The
+// check is CheckStaged of the upgrade.Node from bootDisk.installNode. The fake install replaces
+// writing the image and then calls that check, as Activate does.
 func TestFenceCheckedAgainBeforeAnUpgradeActivates(t *testing.T) {
 	s, conn := fencedNode(t)
 	fakeImageSlots(t, s).install = func(ctx context.Context, _ upgrade.Header, _, _ string, _ bool, r io.Reader) (upgrade.Result, imageConfig, error) {
@@ -269,8 +269,8 @@ func TestFenceCheckedAgainBeforeAnUpgradeActivates(t *testing.T) {
 	}
 }
 
-// A fence file that cannot be read refuses every fenced call and names the file and the way out:
-// the console's action where the image allows it, a reinstall where it does not.
+// An unreadable fence file refuses every fenced call. The error has the file and the way out: the
+// console's action if the image allows it, otherwise a reinstall.
 func TestFenceRefusesWhileTheFileIsUnreadable(t *testing.T) {
 	for _, tc := range []struct {
 		actions   bool
@@ -290,8 +290,8 @@ func TestFenceRefusesWhileTheFileIsUnreadable(t *testing.T) {
 	}
 }
 
-// The console clears the fence, also one the node cannot read, and calls without a token pass
-// again; a call over the network may not clear it.
+// The console can clear the fence, even an unreadable one, and calls without a token pass again. A
+// call over the network may not clear it.
 func TestConsoleClearsTheFence(t *testing.T) {
 	for _, corrupt := range []bool{false, true} {
 		s, conn := fencedNode(t)
@@ -322,7 +322,7 @@ func TestConsoleClearsTheFence(t *testing.T) {
 	}
 }
 
-// The console may not clear the fence while the image turns its actions off.
+// The console may not clear the fence if the image turns its actions off.
 func TestConsoleClearsTheFenceOnlyWithActions(t *testing.T) {
 	s, _ := fencedNode(t)
 	_, err := serveConsole(t, s).Fence(context.Background(), &nodev1.FenceRequest{Clear: true})
@@ -331,7 +331,7 @@ func TestConsoleClearsTheFenceOnlyWithActions(t *testing.T) {
 	}
 }
 
-// A token that cannot be stored refuses the call and names the file.
+// If a token cannot be stored, the call is refused and the error has the file.
 func TestFenceRefusesWhenItCannotPersist(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only directory")
@@ -350,7 +350,7 @@ func TestFenceRefusesWhenItCannotPersist(t *testing.T) {
 	}
 }
 
-// A malformed token is the client's error.
+// A malformed token is reported as the client's error.
 func TestFenceRefusesAMalformedToken(t *testing.T) {
 	_, conn := fencedNode(t)
 	ctx := client.WithFence(context.Background(), client.Fence{Cluster: "", Generation: 3})
@@ -359,8 +359,8 @@ func TestFenceRefusesAMalformedToken(t *testing.T) {
 	}
 }
 
-// An install takes the token of the installing call into the request, which writes it to the new
-// STATE; an install without one writes none.
+// An install passes the installing call's token on in its request, which writes it to the new
+// STATE. An install without a token writes none.
 func TestInstallSeedsTheFence(t *testing.T) {
 	for _, tc := range []struct {
 		ctx  context.Context
@@ -390,7 +390,7 @@ func TestInstallSeedsTheFence(t *testing.T) {
 	}
 }
 
-// An install refuses a malformed token before it takes the install's lock or checks the config.
+// An install refuses a malformed token before it takes a lock or checks the config.
 func TestInstallRefusesAMalformedTokenFirst(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed"); return nil }
@@ -407,7 +407,8 @@ func TestInstallRefusesAMalformedTokenFirst(t *testing.T) {
 	}
 }
 
-// ctxAs is a context whose calls carry the token, sent by executor; none without one.
+// ctxAs returns a context whose calls have the token and come from executor. An empty executor is
+// not sent.
 func ctxAs(token, executor string) context.Context {
 	f, err := client.ParseFence(token)
 	if err != nil {
@@ -417,9 +418,9 @@ func ctxAs(token, executor string) context.Context {
 	return client.WithFence(context.Background(), f)
 }
 
-// A token equal to the node's passes from the executor that sent it first and is refused as stale
-// from another executor, or from a call that names none, so two executors that took the same
-// generation do not both run.
+// A token equal to the node's passes only from the executor that sent it first. From another
+// executor, or without one, it is refused as stale. Two executors that took the same generation
+// therefore cannot both run.
 func TestFenceRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
 	s, conn := fencedNode(t)
 	if err := fence(ctxAs("lab/41", "chalkctl/alice@x1#3f9a"), conn); err != nil {
@@ -444,8 +445,8 @@ func TestFenceRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
 	}
 }
 
-// The check of a call admitted with a token refuses it once another executor holds the same
-// generation, as after the console cleared the fence and that executor raised it again.
+// fenceStill refuses an admitted call if another executor now has the same generation. This can
+// happen when the console clears the fence and that executor raises it again.
 func TestFenceStillRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
 	s, _ := fencedNode(t)
 	alice, err := s.admitFence("lab/41", "chalkctl/alice@x1#3f9a")
@@ -466,8 +467,9 @@ func TestFenceStillRefusesAnEqualTokenOfAnotherExecutor(t *testing.T) {
 	}
 }
 
-// A dry run of ApplyConfig changes nothing, so it is not fenced: it passes without a token and with
-// an older one, and a newer one leaves the node's fence as it was. A delivery still needs one.
+// A dry run of ApplyConfig changes nothing, so it is not fenced. It passes without a token or with
+// an older one, and a newer one does not change the node's fence. A real delivery still needs a
+// token.
 func TestFenceSkipsADryRun(t *testing.T) {
 	s, _ := configServer(t)
 	c := newCreds(t)

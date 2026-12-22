@@ -24,8 +24,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// TestPushTrustReportsWhoGotIt pushes to a node that does not answer and one that refuses the
-// call, as a node without UpdateTrust does.
+// TestPushTrustReportsWhoGotIt pushes to a node that does not answer, and to one that refuses the
+// call, like a node without UpdateTrust.
 func TestPushTrustReportsWhoGotIt(t *testing.T) {
 	_, sim := lab(t, "n1", "n2")
 	sim.Nodes["n2"].Down = true
@@ -51,8 +51,8 @@ func TestPushTrustReportsWhoGotIt(t *testing.T) {
 	}
 }
 
-// TestPushReportLines names the connections the nodes closed, by peer, and the nodes that missed
-// the push.
+// TestPushReportLines checks the lines about the closed connections, by peer, and about the nodes
+// that missed the push.
 func TestPushReportLines(t *testing.T) {
 	r := runsetup.PushReport{Asked: 3, Pushed: []string{"n1"}, Unreachable: []string{"n3", "n2"},
 		Closed: map[string]map[string]int{"cp2": {"n1": 2}, "admin": {"n1": 1}}}
@@ -69,7 +69,7 @@ func TestPushReportLines(t *testing.T) {
 	}
 }
 
-// TestUnreachable tells a node that did not answer from one that refused.
+// TestUnreachable distinguishes a node that did not answer from one that refused.
 func TestUnreachable(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
@@ -86,7 +86,7 @@ func TestUnreachable(t *testing.T) {
 	}
 }
 
-// TestCatchUpTrust gives the bundle of the secrets, none without them.
+// TestCatchUpTrust checks that the bundle comes from the secrets, and is nil without them.
 func TestCatchUpTrust(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -98,8 +98,8 @@ func TestCatchUpTrust(t *testing.T) {
 	}
 }
 
-// TestRenewer issues a node certificate from the cluster's node issuer, none to a retired name, and
-// renews nothing without secrets.
+// TestRenewer issues a node certificate from the cluster's node issuer. A retired name gets none,
+// and without secrets nothing is renewed.
 func TestRenewer(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -126,8 +126,8 @@ func TestRenewer(t *testing.T) {
 	}
 }
 
-// RenewNode issues a node a certificate of its cluster's node issuer for its names and delivers
-// it under the caller's token; the node keeps the config it runs.
+// RenewNode issues a certificate for the node's names from its cluster's node issuer, and delivers
+// it under the caller's token. The node keeps its config.
 func TestRenewNodeDelivers(t *testing.T) {
 	ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1})
 	c, sim := lab(t, "n1")
@@ -155,8 +155,8 @@ func TestRenewNodeDelivers(t *testing.T) {
 	}
 }
 
-// instance is one machine that answers as a node, with the certificate it serves; applied is
-// set once it took a node certificate.
+// instance is a machine that answers as a node with its certificate. applied is set once it
+// accepted a node certificate.
 type instance struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	name    string
@@ -174,7 +174,7 @@ func (n *instance) ApplyConfig(_ context.Context, req *nodev1.ApplyConfigRequest
 	return &nodev1.ApplyConfigResponse{}, nil
 }
 
-// serveInstance serves an instance of node with cert and returns it and its address.
+// serveInstance serves an instance of node with cert, and returns it with its address.
 func serveInstance(t *testing.T, node string, cert pki.CertKey) (*instance, string) {
 	t.Helper()
 	pair, err := tls.X509KeyPair([]byte(cert.Certificate), []byte(cert.Key))
@@ -189,10 +189,10 @@ func serveInstance(t *testing.T, node string, cert pki.CertKey) (*instance, stri
 	return n, sdktest.ServeTLS(t, mux, &tls.Config{Certificates: []tls.Certificate{pair}})
 }
 
-// TestRenewNodeDeliversOnlyToTheNodeChecked checks that RenewNode gives the new key only to the
-// instance whose certificate passed its name's cutoff: when the name reaches another instance for
-// the delivery, one with an older certificate the cluster's trust still accepts, that instance
-// gets no key.
+// TestRenewNodeDeliversOnlyToTheNodeChecked checks that RenewNode only gives the new key to the
+// instance whose certificate passed the cutoff. Here the delivery reaches another instance under
+// the same name. Its certificate is older, but the cluster still trusts it. That instance must not
+// get the key.
 func TestRenewNodeDeliversOnlyToTheNodeChecked(t *testing.T) {
 	c, _ := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -215,7 +215,8 @@ func TestRenewNodeDeliversOnlyToTheNodeChecked(t *testing.T) {
 	}
 	checked, checkedAddr := serveInstance(t, "n1", current)
 	other, otherAddr := serveInstance(t, "n1", old)
-	// The first dial reaches the instance that passes the cutoff, every later one the other.
+	// The first dial reaches the instance that passes the cutoff. Every later one reaches the
+	// other.
 	addrs := []string{checkedAddr, otherAddr}
 	nodes := runsetup.Nodes{Dial: func(ctx context.Context, node string) (*client.Conn, error) {
 		addr := addrs[0]

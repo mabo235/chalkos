@@ -1,7 +1,7 @@
 package rotation
 
-// Rotator is a fake of the rotation machinery's part that a target's rotation plays.
+// Rotator lets tests implement the rotation of a target.
 type Rotator = rotations
 
-// WithFake has d run every target with r.
+// WithFake makes d run every target with r.
 func WithFake(d *Driver, r Rotator) { d.fake = r }

@@ -6,13 +6,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Set is a node's whole config: every document valid against the image's schemas, with schema
-// defaults filled in, and the rules of a set met.
+// Set is a node's whole config. Every document is valid against the image's schemas and has the
+// schema defaults filled in, and the documents pass the rules for a set.
 type Set struct {
 	docs Documents
-	// schemas are the image's, which renderers read annotations from.
+	// schemas are the image's. Renderers read annotations from them.
 	schemas *schema.Schemas
-	// refs are each document's references, by its ID, every one of which resolves within docs.
+	// refs maps each document's ID to its references, all of which resolve within docs.
 	refs map[ID][]Ref
 }
 
@@ -21,7 +21,7 @@ func NewSet(docs []Document, s *schema.Schemas) (*Set, error) {
 	return newSet(docs, s, true)
 }
 
-// newSet checks docs as NewSet does, and requires a SystemDisk only where requireSystemDisk is set.
+// newSet checks docs like NewSet, but requires a SystemDisk only if requireSystemDisk is set.
 func newSet(docs []Document, s *schema.Schemas, requireSystemDisk bool) (*Set, error) {
 	multiple := map[ID]bool{}
 	for _, k := range s.Kinds() {
@@ -62,16 +62,16 @@ func newSet(docs []Document, s *schema.Schemas, requireSystemDisk bool) (*Set, e
 	return set, nil
 }
 
-// Refs returns each document's references by its ID, every one resolving within the set. The map
-// is the set's own, so callers must not change it.
+// Refs returns each document's references by its ID. All of them resolve within the set. Callers
+// must not change the map, which belongs to the set.
 func (s *Set) Refs() map[ID][]Ref { return s.refs }
 
 // Documents returns the set's documents, ordered by apiVersion, kind and name.
 func (s *Set) Documents() Documents { return s.docs }
 
-// One returns the document of a kind the set holds exactly once: the image declares it as not
-// multiple, and exactly one document of it is present. Kind names are unique within an image, so
-// the kind name alone finds its apiVersion, whether the kind is built in or an extension's.
+// One returns the document of a kind that the image declares as not multiple, if the set contains
+// exactly one. Kind names are unique within an image, so the kind name is enough to find the
+// apiVersion of a built-in or extension kind.
 func (s *Set) One(kind string) (Document, bool) {
 	for _, k := range s.schemas.Kinds() {
 		if k.Kind != kind {
@@ -88,7 +88,7 @@ func (s *Set) One(kind string) (Document, bool) {
 	return Document{}, false
 }
 
-// CheckRegistries refuses a set whose Registry and Mirror documents RegistriesOf refuses.
+// CheckRegistries refuses a set whose Registry and Mirror documents are refused by RegistriesOf.
 func (s *Set) CheckRegistries() error {
 	_, err := RegistriesOf(s.docs, nil)
 	return err

@@ -24,10 +24,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// TestNodePeerOfAnotherClusterIsRefused checks the issuer binding: a node of cluster lab refuses a
-// node peer whose certificate another cluster's node issuer issued, although the same cluster CA
-// signed that node issuer, and accepts its own cluster's nodes and the cluster CA's clients as
-// before.
+// TestNodePeerOfAnotherClusterIsRefused checks the issuer binding. A node of cluster lab refuses a
+// peer whose certificate comes from another cluster's node issuer, even when the same cluster CA
+// signed that issuer. It still accepts nodes of its own cluster and clients of the cluster CA.
 func TestNodePeerOfAnotherClusterIsRefused(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -58,7 +57,7 @@ func TestNodePeerOfAnotherClusterIsRefused(t *testing.T) {
 		want connect.Code
 	}{
 		"a node of db-a": {pairOf(dbA, "cp9"), connect.CodeUnauthenticated},
-		// A node of lab gets what the node role gets.
+		// A node of lab has only the permissions of the node role.
 		"a node of lab": {pairOf(c.nodeIssuer, "cp2"), connect.CodePermissionDenied},
 		"an admin":      {c.clients[pki.RoleAdmin], 0},
 	} {
@@ -74,9 +73,9 @@ func TestNodePeerOfAnotherClusterIsRefused(t *testing.T) {
 	}
 }
 
-// TestTrustBundleIsKeptOnState checks that a trust bundle is written to STATE, ca.crt for the
-// cluster CAs and trust.json for the cluster and its node issuers, and that one naming another
-// cluster, or none of whose node issuers issued the node's certificate, is refused.
+// TestTrustBundleIsKeptOnState checks that a trust bundle is written to STATE: the cluster CAs to
+// ca.crt, the cluster and its node issuers to trust.json. A bundle is refused if it is for another
+// cluster or if none of its node issuers issued the node's certificate.
 func TestTrustBundleIsKeptOnState(t *testing.T) {
 	c := newCreds(t)
 	dir := nodeCertificateDir(t, c)
@@ -115,7 +114,7 @@ func TestTrustBundleIsKeptOnState(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 	}
-	// The new node issuer of a rotation is trusted besides the one that issued the node's
+	// During a rotation, the node trusts the new node issuer as well as the one that issued its
 	// certificate.
 	if err := n.ReplaceTrust(bundle("lab", next, c.nodeIssuer)); err != nil {
 		t.Fatal(err)
@@ -128,7 +127,7 @@ func TestTrustBundleIsKeptOnState(t *testing.T) {
 	if err != nil || again.Cluster() != "lab" || len(again.NodeIssuers()) != 2 || again.ClusterCA() != c.ca.Certificate {
 		t.Fatalf("reloaded: %v", err)
 	}
-	// A certificate of the new node issuer is now the node's.
+	// The node now has a certificate of the new node issuer.
 	renewed, _ := pki.IssueNode(next, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	if err := again.Replace(renewed.Certificate, renewed.Key, now); err != nil {
 		t.Errorf("a certificate of the accepted node issuer: %v", err)
@@ -154,16 +153,16 @@ func TestStatusReportsIssuedAt(t *testing.T) {
 	t.Error("no node certificate reported")
 }
 
-// trustTransition is a trust bundle a rotation pushes, the one the node held before it and the
-// node certificate the node serves when it arrives.
+// trustTransition is one trust push of a rotation. It has the new trust bundle, the one before it,
+// and the node certificate the node serves when the push arrives.
 type trustTransition struct {
 	name        string
 	before, now *nodev1.TrustBundle
 	node        pki.CertKey
 }
 
-// rotationTransitions are the trust pushes of a ca and a node-issuer rotation of cluster lab,
-// as the rotation driver sends them, each with the node certificate the node serves by then.
+// rotationTransitions returns the trust pushes of a ca and a node-issuer rotation of cluster lab,
+// as the rotation driver sends them.
 func rotationTransitions(t *testing.T) []trustTransition {
 	t.Helper()
 	now := time.Now()
@@ -206,7 +205,7 @@ func rotationTransitions(t *testing.T) []trustTransition {
 		step(applied, phase(s.SwitchRotation), applied, phase(s.RefreshRotation))
 		node = issue()
 		step(applied, phase(s.FinishRotation))
-		// The node issuer's finish has the nodes accept the issuing node issuer alone.
+		// At the end of the node issuer's rotation, the nodes accept only the issuing node issuer.
 		ca := s.NodeIssuer.Current.CertKey()
 		out = append(out, trustTransition{kind.Name + " finish", accept, bundle(ca.Certificate), node})
 		step(applied, phase(s.EndRotation))
@@ -214,8 +213,8 @@ func rotationTransitions(t *testing.T) []trustTransition {
 	return out
 }
 
-// writeTrustDir writes a chalkd directory with the node certificate, ca.crt of the cluster CAs of
-// clusterCAs and trust.json of the trust bundle.
+// writeTrustDir writes a chalkd directory with the node certificate, a ca.crt with the cluster CAs
+// of clusterCAs, and a trust.json of the trust bundle.
 func writeTrustDir(t *testing.T, node pki.CertKey, clusterCAs, trust *nodev1.TrustBundle) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
@@ -229,22 +228,23 @@ func writeTrustDir(t *testing.T, node pki.CertKey, clusterCAs, trust *nodev1.Tru
 	return dir
 }
 
-// A node that stopped between writing trust.json and ca.crt holds the new node issuers with the old
-// cluster CAs; in every phase of a rotation it still starts.
+// A node that stopped between writing trust.json and ca.crt has the new node issuers but the old
+// cluster CAs. It must still start, in every phase of a rotation.
 func TestTrustFileBeforeCAFileLoadsInEveryTransition(t *testing.T) {
 	for _, tr := range rotationTransitions(t) {
 		if _, err := LoadNodeCertificate(writeTrustDir(t, tr.node, tr.before, tr.now)); err != nil {
 			t.Errorf("%s: trust.json of the new bundle with ca.crt of the old: %v", tr.name, err)
 		}
-		// The other order would leave the cluster CA's finish with a node that does not start.
+		// In the other write order, a node stopped at the end of the cluster CA's rotation would
+		// not start.
 		if _, err := LoadNodeCertificate(writeTrustDir(t, tr.node, tr.now, tr.before)); tr.name == "os-ca finish" && err == nil {
 			t.Errorf("%s: ca.crt of the new bundle with trust.json of the old loads", tr.name)
 		}
 	}
 }
 
-// A write of ca.crt that fails after trust.json was written leaves a node that starts, and the
-// trust it held in memory.
+// If writing ca.crt fails after trust.json was written, the node can still start and keeps the
+// trust it has in memory.
 func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 	for _, tr := range rotationTransitions(t) {
 		dir := writeTrustDir(t, tr.node, tr.before, tr.before)
@@ -270,9 +270,9 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 	}
 }
 
-// A trust-only delivery or trust update that drops the node issuer the node's materials hold is
-// refused before anything changes: the node would go on renewing node certificates with a node
-// issuer its peers no longer accept.
+// A trust delivery or update is refused before anything changes if it drops the node issuer in the
+// node's materials. Otherwise the node would keep renewing certificates with an issuer its peers no
+// longer accept.
 func TestTrustRefusedWithoutTheHeldNodeIssuer(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	held := withNodeCertificate(t, s)
@@ -291,8 +291,8 @@ func TestTrustRefusedWithoutTheHeldNodeIssuer(t *testing.T) {
 		}
 		return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(pki.Bundle(certs...))}
 	}
-	// The node serves a certificate of the next node issuer, but its materials still hold the old
-	// one.
+	// The node serves a certificate of the next node issuer, but its materials still have the old
+	// issuer.
 	if err := s.Certificate.ReplaceTrust(bundle(next, held)); err != nil {
 		t.Fatal(err)
 	}

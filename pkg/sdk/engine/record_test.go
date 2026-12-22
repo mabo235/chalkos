@@ -12,8 +12,8 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
-// A run's record comes back from its store as it was saved, with camelCase field names, and a
-// record of a fence alone carries none of a run's fields.
+// TestRecordRoundTrip proves that a store returns a run's record as it was saved, with camelCase
+// field names. A record with only a fence has none of a run's fields.
 func TestRecordRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 12, 2, 10, 52, 2, 0, time.UTC)
@@ -71,8 +71,9 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-// EndTrial records a trial the run left open as config confirm or config rollback ended it, and
-// leaves a record of another trial alone, as of the same config from another one.
+// TestEndTrial proves that EndTrial records how config confirm or config rollback ended a trial
+// that the run left open. It does not change the record of another trial, even one of the same
+// config.
 func TestEndTrial(t *testing.T) {
 	open := func(state RunState) *Record {
 		return &Record{ID: "lab-1", State: state, Plan: []Stage{{Stage: "default", State: state, Nodes: map[string]*NodeRecord{
@@ -99,7 +100,8 @@ func TestEndTrial(t *testing.T) {
 		t.Errorf("rolled back: run %s, node %+v", rec.State, nr)
 	}
 
-	// A run stopped at its first delivery stays resumable: the node gets its delivery again.
+	// A run that stopped at its first delivery can still be resumed, and the node gets its delivery
+	// again.
 	rec = open(Stopped)
 	if !EndTrial(rec, "n1", tr, false) || rec.State != Stopped || rec.Plan[0].Nodes["n1"].State != Pending {
 		t.Errorf("a stopped run's rollback: run %s, node %+v", rec.State, rec.Plan[0].Nodes["n1"])

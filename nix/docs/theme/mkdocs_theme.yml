@@ -1,5 +1,5 @@
-# The chalkos sites' theme: Zensical's, with chalkos's logo, palette, stylesheet and the header's
-# switcher between the sites. A site's zensical.toml can set any of these again.
+# The theme of the chalkos sites: Zensical's, with chalkos's logo, palette and stylesheet, and the
+# switcher between the sites in the header. A site's zensical.toml can override any of these.
 logo: assets/logo.svg
 favicon: assets/logo.svg
 features:

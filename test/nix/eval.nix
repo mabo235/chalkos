@@ -1,5 +1,5 @@
-# Evaluation tests of chalkos.lib's image functions and the images they build; returns
-# the tests in the form of lib.runTests, which the eval check runs.
+# Evaluation tests of chalkos.lib's image functions and of the images they build. The file returns
+# them in the form that lib.runTests takes. The eval check runs them.
 {
   lib,
   pkgs,
@@ -15,8 +15,8 @@ let
     selectImages
     testsOf
     ;
-  # An image of the outside flavor acmedb with the modules given, its flavor and hooks, and a
-  # descriptor of them.
+  # acme evaluates a metal image with the given modules. acmeFlavor sets the outside flavor acmedb
+  # with its hooks, and acmeDescriptor adds an orchestration descriptor that uses them.
   acme =
     modules:
     (mkImage {
@@ -77,8 +77,8 @@ let
     worker
     installer
     ;
-  # The images most tests read, each evaluated once: the worker without modules on metal and kvm
-  # with the installer.
+  # The images that most tests read, so that each is evaluated only once: the worker without modules
+  # on metal and kvm, and the installer.
   workerImages = mkImages {
     images =
       map
@@ -92,7 +92,7 @@ let
         ];
   };
   w = workerImages.worker-metal.nixos.config;
-  # A plain image that carries a third party's flavor, acmedb, with the NixOS modules given.
+  # A metal image with a third party's flavor, acmedb, and the given NixOS modules.
   acmedb =
     modules:
     (mkImage {
@@ -102,8 +102,8 @@ let
     }).nixos.config;
 in
 {
-  # Every image carries its checker, chalkd, on its system path, where the chalkd of a node that
-  # runs another image finds it as sw/bin/chalkd.
+  # Every image has its checker, chalkd, on its system path. A node that runs another image finds it
+  # there as sw/bin/chalkd.
   testImageCarriesItsChecker = {
     expr = map (c: hasPackage "chalkd" c.environment.systemPackages) [
       w
@@ -114,9 +114,9 @@ in
       true
     ];
   };
-  # mkImages builds each image of its list by its name, each the image directory with its name,
-  # platform, flavor, OCI layout, SBOM, NixOS system and tests, a KVM image's containerDisk too,
-  # and the installer.
+  # mkImages returns the images of its list, keyed by name, and the installer. Each image is the
+  # image directory with its name, platform, flavor, OCI layout, SBOM, NixOS system and tests. A KVM
+  # image also has a containerDisk.
   testMkImagesNames = {
     expr =
       let
@@ -179,7 +179,7 @@ in
       };
     };
   };
-  # mkImages refuses two images of one name and an image named installer.
+  # mkImages refuses two images with the same name and an image named installer.
   testMkImagesRefusesDuplicateNames = {
     expr = {
       twice = fails (mkImages {
@@ -208,7 +208,7 @@ in
       installer = true;
     };
   };
-  # An image's name and platform are required names of lower-case letters, digits and dashes.
+  # An image needs a name and a platform, each of lower-case letters, digits and dashes.
   testMkImageRefusesBadNames = {
     expr = {
       name =
@@ -242,8 +242,8 @@ in
       entry = true;
     };
   };
-  # selectImages keeps the images matching every field given, without the installer, and refuses
-  # a field an image does not have; ociOf, nixosOf and testsOf map the images alone.
+  # selectImages returns the images that match every given field, without the installer. It refuses
+  # a field that images do not have. ociOf, nixosOf and testsOf also skip the installer.
   testSelectImages = {
     expr =
       let
@@ -294,7 +294,6 @@ in
       ];
     };
   };
-  # The image records its name.
   testImageNameRecorded = {
     expr =
       (mkImage {
@@ -303,8 +302,8 @@ in
       }).nixos.config.chalkos.image.name;
     expected = "node-metal";
   };
-  # Each image names itself and its platform, carries the flavor its modules set and the bootstrap
-  # CA; the installer has no name, belongs to no platform and carries no flavor.
+  # Each image records its name, its platform, the flavor set by its modules and the bootstrap CA.
+  # The installer only has the bootstrap CA.
   testMkImagesDescribesEachImage = {
     expr =
       let
@@ -351,8 +350,8 @@ in
       };
     };
   };
-  # A flavor's module writes the flavor's name to /etc/chalkos/flavor, which chalkd reads; a plain
-  # image and the installer have none.
+  # An image with a flavor has the flavor's name in /etc/chalkos/flavor, which chalkd reads. A plain
+  # image and the installer do not have the file.
   testFlavorFile = {
     expr =
       let
@@ -371,10 +370,9 @@ in
       option = "acmedb";
     };
   };
-  # An image carries one flavor at most: one with modules that set two flavors fails on the
-  # option's own merge; two modules that set one flavor are one flavor, and a null beside it is
-  # no flavor. fails sees only that the evaluation throws, not that the merge's message is what
-  # threw.
+  # An image has at most one flavor. Two modules that set different flavors fail when the option is
+  # merged. Two modules may set the same flavor, and a null next to a flavor is ignored. fails only
+  # shows that the evaluation throws, not that the merge's message is the cause.
   testFlavorsExcludeEachOther = {
     expr = {
       both = fails (acmedb [ { chalkos.flavor = "otherdb"; } ]).chalkos.flavor;
@@ -387,7 +385,7 @@ in
       withNull = "acmedb";
     };
   };
-  # An outside flavor's module sets the option as chalkos's own do.
+  # The module of an outside flavor sets chalkos.flavor in the same way as chalkos's own modules.
   testOutsideFlavor = {
     expr =
       (mkImage {
@@ -397,7 +395,7 @@ in
       }).nixos.config.environment.etc."chalkos/flavor".text;
     expected = "acmedb\n";
   };
-  # Hooks and a descriptor need a flavor, and each hook is a program.
+  # Hooks and a descriptor need a flavor.
   testHooksNeedAFlavor = {
     expr =
       fails
@@ -408,7 +406,7 @@ in
     expr = fails (acme [ { chalkos.orchestration.roles.a = flakeLib.cel "true"; } ]).environment.etc;
     expected = true;
   };
-  # A hook without a program fails: chalkd runs no hook of its own.
+  # A hook without a program fails, because chalkd has no built-in hooks to run instead.
   testHookNeedsAProgram = {
     expr =
       fails
@@ -418,7 +416,7 @@ in
         ]).environment.etc;
     expected = true;
   };
-  # A program hook takes the node role: chalkd tells it which node calls.
+  # A program hook may have the role node. chalkd tells it which node calls.
   testHooksTakeTheNodeRole = {
     expr =
       fails
@@ -433,7 +431,7 @@ in
         ]).environment.etc."chalkos/hooks.json".source;
     expected = false;
   };
-  # The certificates and trusts of services Status reports, as chalkd reads them.
+  # The file from which chalkd reads the certificates and trusts of services that Status reports.
   testStatusFiles = {
     expr =
       builtins.fromJSON
@@ -451,7 +449,8 @@ in
       trusts.ca.files = [ "/var/lib/acme/ca.crt" ];
     };
   };
-  # renewVia names the Endpoint a node renews through, as chalkd reads it.
+  # renewVia sets the Endpoint through which a node renews its certificate, in the form chalkd
+  # reads.
   testRenewVia = {
     expr =
       builtins.fromJSON
@@ -467,7 +466,7 @@ in
       };
     };
   };
-  # The delivery check is a hook of chalkos.hooks.
+  # The delivery check must be one of the hooks in chalkos.hooks.
   testDeliveryCheckIsAHook = {
     expr =
       fails
@@ -484,8 +483,9 @@ in
         ]).environment.etc."chalkos/hooks.json".source;
     expected = true;
   };
-  # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is an
-  # attribute error, which builtins.tryEval cannot catch: the test shows the attribute is missing.
+  # A step calls a hook through its attribute of chalkos.hooks, so a misspelt name is a missing
+  # attribute. builtins.tryEval cannot catch that error, so the test only shows that the attribute
+  # is missing.
   testMisspeltHookFails = {
     expr =
       let
@@ -500,8 +500,8 @@ in
       spelt = true;
     };
   };
-  # The descriptor's JSON: CEL as its expression, a Nix value as its CEL literal, a hook given
-  # where a step goes as a step, and nothing for what is left unset.
+  # The descriptor's JSON. CEL becomes its expression and a Nix value its CEL literal. A hook in
+  # place of a step becomes a step. Unset options are left out.
   testDescriptorJSON = {
     expr =
       builtins.fromJSON
@@ -541,8 +541,8 @@ in
       };
     };
   };
-  # A simulation test needs the image's descriptor, and chalkos-rules runs only the config tests:
-  # the image's own.
+  # A simulation test needs the image's descriptor. The tests' JSON, which chalkos-rules runs, only
+  # has the config tests, here those of every image.
   testSimulationNeedsADescriptor =
     let
       test.chalkos.tests.upgrade = flakeLib.simulation { scenarios = ./fixtures; };
@@ -587,7 +587,7 @@ in
         ];
       };
     };
-  # A test has a config or a simulation, one of them.
+  # A test has either a config or a simulation, not both and not neither.
   testTestTakesConfigOrSimulation =
     let
       config = ../../modules/node/examples/networkd/none.yaml;
@@ -615,8 +615,9 @@ in
         simulation = false;
       };
     };
-  # A node health hook is a hook alone or a step with arguments over the booting node. A step with
-  # a place evaluates, and the check derivation refuses it: node health hooks take no on.
+  # A node health hook is either only a hook, or a step whose arguments can refer to the booting
+  # node. Node health hooks take no on. A step with on still evaluates, and the check derivation
+  # refuses it later.
   testNodeHealthSteps = {
     expr =
       (builtins.fromJSON
@@ -653,8 +654,8 @@ in
       }
     ];
   };
-  # A rotation's JSON: each and finishAfter as CEL, its steps as a phase's steps, a hook given
-  # where a step goes as a step, and nothing for what is left unset.
+  # A rotation's JSON. each and finishAfter are CEL, and the steps have the same form as a phase's.
+  # A hook in place of a step becomes a step. Unset options are left out.
   testRotationJSON = {
     expr =
       (builtins.fromJSON
@@ -728,8 +729,8 @@ in
       tokenKey = { };
     };
   };
-  # A rotation that still pauses fails the evaluation: pauseAfter, notes and finishGate are no
-  # options.
+  # The former options for pausing a rotation, pauseAfter, notes and finishGate, fail the
+  # evaluation.
   testRotationPausesAreGone = {
     expr =
       map
@@ -755,8 +756,8 @@ in
       false
     ];
   };
-  # bootstrap and join as JSON: CEL as its expression, the waves as order's, and nothing for what
-  # is left unset.
+  # bootstrap and join as JSON. CEL becomes its expression, and join's waves have the same form as
+  # order's. Unset options are left out.
   testBootstrapJoinJSON = {
     expr =
       let
@@ -820,7 +821,7 @@ in
       };
     };
   };
-  # A disruptive gate gives its reason; a duration is written as Go reads it.
+  # A disruptive gate must give a reason.
   testDisruptiveShape = {
     expr =
       fails
@@ -839,6 +840,7 @@ in
         ]).system.build.chalkosOrchestrationSource;
     expected = true;
   };
+  # A duration must have the form that Go reads.
   testExpectDegradedShape = {
     expr =
       fails
@@ -853,11 +855,8 @@ in
         ]).system.build.chalkosOrchestrationSource;
     expected = true;
   };
-  # An operation's arguments become a JSON Schema of the flags chalkctl gives it; its steps carry
-  # CEL as their expressions and Nix values as CEL literals, and a render step its template's
-  # text.
-  # derivesFrom defaults to the materials the operation's issue steps issue from; a list given
-  # replaces it.
+  # derivesFrom defaults to the materials from which the operation's issue steps issue. A given list
+  # replaces the default.
   testOperationDerivesFrom = {
     expr = map (o: o.derivesFrom) [
       (flakeLib.operation {
@@ -889,6 +888,9 @@ in
     ];
   };
 
+  # The JSON of operations. The arguments become a JSON Schema of the flags that chalkctl offers.
+  # In the steps, CEL becomes its expression, a Nix value its CEL literal and a render step has the
+  # text of its template.
   testOperationJSON = {
     expr =
       (builtins.fromJSON
@@ -1056,7 +1058,7 @@ in
       };
     };
   };
-  # An argument of a type chalkctl makes no flag of fails the evaluation.
+  # An argument whose type chalkctl cannot turn into a flag fails the evaluation.
   testOperationArgumentType = {
     expr =
       fails
@@ -1067,7 +1069,7 @@ in
         }).args;
     expected = true;
   };
-  # The prerequisites serialized for live apply: links after networkd.
+  # effects.json has the order for live apply: links after networkd.
   testBuiltinEffectPrerequisites = {
     expr = lib.genAttrs [ "networkd" "links" ] (name: (etcJSON "effects.json" w).${name}.after or [ ]);
     expected = {
@@ -1075,7 +1077,7 @@ in
       links = [ "networkd" ];
     };
   };
-  # An image of the base alone forwards only when its modules ask for it.
+  # A plain image only forwards packets if its modules ask for it.
   testForwarding = {
     expr =
       let
@@ -1107,9 +1109,8 @@ in
       };
     };
   };
-  # An image carries its platform's modules, those every image carries and its own; the installer
-  # carries its own modules alone. In a list both define, the image's own entries come
-  # first.
+  # An image has its platform's modules, the modules for every image and its own. The installer only
+  # has its own. In a list that both define, the image's entries come before those for every image.
   testMkImagesAppliesModules = {
     expr =
       let
@@ -1139,7 +1140,7 @@ in
       {
         node = marks i.node-metal.nixos;
         installer = marks i.installer.nixos;
-        # chalkos's own metal module is among them: it sets the consoles.
+        # chalkos's own metal module is also used: it sets the consoles.
         console = lib.any (
           d: lib.hasSuffix "modules/platforms/metal.nix" d.file
         ) i.node-metal.nixos.options.chalkos.consoles.definitionsWithLocations;
@@ -1153,8 +1154,8 @@ in
       console = true;
     };
   };
-  # mkImages and mkImage refuse arguments they do not have, as an image of mkImages's list does;
-  # a platform other than metal and kvm is one of the image's modules alone.
+  # mkImages, mkImage and the entries of mkImages's list refuse unknown arguments. A platform that
+  # chalkos has no modules for is accepted. It only has the image's modules.
   testMkImagesRefuses = {
     expr = {
       unknown = fails (mkImages {
@@ -1189,9 +1190,11 @@ in
       custom = "esxi-8";
     };
   };
-  # The container platform's image is a container: it keeps the shell checks of the system, sets
-  # no kernel-wide sysctl and refuses one of the image's own. Its OCI layout is chalkbuild oci's of
-  # its image directory and its stream, and its docker-load stream is stream.
+  # The container platform's image is a container. It keeps the system's shell checks. It sets no
+  # kernel-wide sysctl and refuses one set by the image's modules.
+  #
+  # chalkbuild oci makes its OCI layout from its image directory and its stream. The stream in the
+  # image's output is for docker load.
   testContainerPlatform =
     let
       image =
@@ -1238,12 +1241,12 @@ in
         stream = true;
       };
     };
-  # osCAOf is gone: no image carries a cluster's CA.
+  # osCAOf was removed, because no image contains a cluster's CA.
   testOSCAOfIsGone = {
     expr = flakeLib ? osCAOf;
     expected = false;
   };
-  # osCA is no argument of mkImage any more.
+  # mkImage no longer has the argument osCA.
   testMkImageRefusesOSCA = {
     expr =
       fails
@@ -1254,7 +1257,7 @@ in
         }).drvPath;
     expected = true;
   };
-  # A plain image declares no materials; one that declares them names a flavor.
+  # An image that declares materials needs a flavor.
   testSecretsWithoutAFlavorFail = {
     expr =
       refuses "chalkos.secrets declares materials, but the image has no flavor; set chalkos.flavor"
@@ -1326,7 +1329,7 @@ in
         (acmedb [ { chalkos.secrets.grantTo."acmedb.service" = [ "nope" ]; } ]);
     expected = true;
   };
-  # A hook program gets the materials it names, declared ones and node, in hooks.json.
+  # hooks.json lists the materials that a hook program gets. Each must be declared or be node.
   testHookMaterials = {
     expr = {
       undeclared =
@@ -1359,7 +1362,7 @@ in
       spec = [ "node" ];
     };
   };
-  # A unit may be granted node, the node's own certificate, which no material may be called.
+  # A unit may be granted node, the node's own certificate. No declared material may have that name.
   testGrantToNode = {
     expr = {
       grant = refuses "chalkos.secrets.grantTo.acmedb.service: node is declared" (acmedb [
@@ -1374,8 +1377,8 @@ in
       material = true;
     };
   };
-  # A unit granted materials loads them as credentials from the directory chalkd writes for it, and
-  # the image's build checks that it runs something.
+  # A unit with granted materials loads them as credentials from the directory that chalkd writes
+  # for it. The image's build checks that the unit runs something.
   testGrantToAddsTheCredentials = {
     expr =
       let
@@ -1400,7 +1403,7 @@ in
       checked = true;
     };
   };
-  # The check fails the build for a granted unit that runs nothing.
+  # The build check fails if a granted unit runs nothing.
   testGrantToAUnitThatRunsNothingFails = {
     expr =
       let
@@ -1417,7 +1420,7 @@ in
       lib.hasInfix "grants materials to $unit, which runs nothing" check.buildCommand;
     expected = true;
   };
-  # A third party's declarations, as docs/build/pass-secrets.md shows them, render as declared.
+  # The third-party declarations from docs/build/pass-secrets.md appear in secrets.json as declared.
   testSecretsJSONOfAThirdParty = {
     expr = etcJSON "secrets.json" (acmedb [
       {
@@ -1505,8 +1508,7 @@ in
       ];
     };
   };
-  # An x509-ca that asks to be cross-signed says so in secrets.json; one that does not says
-  # nothing.
+  # secrets.json has crossSign only for an x509-ca that sets it.
   testSecretsJSONOfCrossSign = {
     expr =
       lib.mapAttrs (_: m: m.crossSign or null)
@@ -1530,7 +1532,7 @@ in
       replicationCA = null;
     };
   };
-  # crossSign applies to an x509-ca alone.
+  # Only an x509-ca can have crossSign.
   testCrossSignOfARandomFails = {
     expr = refuses "chalkos.secrets.materials.token: crossSign applies to an x509-ca alone" (acmedb [
       {
@@ -1542,7 +1544,7 @@ in
     ]);
     expected = true;
   };
-  # cel "…" marks a CEL expression; cel's helpers stay usable beside it.
+  # cel "…" marks a CEL expression. cel also has helpers as attributes, such as cel.specs.
   testCelIsCallable = {
     expr = {
       expression = (flakeLib.cel "node.name").__cel;
@@ -1553,8 +1555,8 @@ in
       specs = true;
     };
   };
-  # mkImage evaluates the image with the nixpkgs and the module arguments given, adds chalkosLib
-  # to those arguments and leaves nixpkgs's lib as it is.
+  # mkImage evaluates the image with the given nixpkgs and module arguments. It adds chalkosLib to
+  # the arguments and does not change nixpkgs's lib.
   testMkImageUsesItsNixpkgs = {
     expr =
       let
@@ -1585,8 +1587,8 @@ in
       chalkosLib = true;
     };
   };
-  # An image's modules get chalkosLib, without the functions that build images, and nixpkgs's lib,
-  # without a chalkos attribute.
+  # An image's modules get chalkosLib without the functions that build images. nixpkgs's lib has no
+  # chalkos attribute.
   testImageModulesGetChalkosLib = {
     expr =
       builtins.fromJSON
@@ -1608,7 +1610,7 @@ in
       mkImage = false;
     };
   };
-  # mkImage refuses a module argument of the user's named chalkosLib.
+  # mkImage refuses a module argument named chalkosLib, because that name is chalkos's own.
   testMkImageRefusesChalkosLibArgument = {
     expr =
       fails
@@ -1619,8 +1621,8 @@ in
         }).nixos.config.chalkos.image.name;
     expected = true;
   };
-  # The flake's lib holds chalkosLib's helpers besides the functions that build images, usable
-  # outside an image.
+  # The flake's lib has the functions that build images and the helpers of chalkosLib. The helpers
+  # also work outside an image.
   testFlakeLibOutsideAnImage = {
     expr = {
       images = lib.all (n: flakeLib ? ${n}) [
@@ -1663,7 +1665,7 @@ in
       {
         chalkd = services.chalkd.wantedBy;
         config = services.chalkos-config.before;
-        # chalkd opens no packet sockets, and no capability is taken away.
+        # chalkd opens no packet sockets, and its unit removes no capabilities.
         packets = lib.elem "AF_PACKET" services.chalkd.serviceConfig.RestrictAddressFamilies;
         capabilities =
           services.chalkd.serviceConfig ? CapabilityBoundingSet || services.chalkd.serviceConfig ? User;
@@ -1679,7 +1681,7 @@ in
       ];
     };
   };
-  # Nodes and the installer resolve names through DNS alone: systemd-resolved answers no LLMNR or
+  # Nodes and the installer only resolve names through DNS. systemd-resolved answers no LLMNR or
   # multicast DNS queries on their links.
   testNodesResolveNoLinkLocalNames = {
     expr =
@@ -1701,8 +1703,8 @@ in
       mdns = true;
     };
   };
-  # The bootstrap CA is an argument of mkImage, which every image and the installer carry as a
-  # file; the images have no setting of it besides chalkos.maintenance.bootstrapCA.
+  # With mkImage's argument bootstrapCA, the image contains the CA as a file. There is no option
+  # chalkos.bootstrapCA; modules use chalkos.maintenance.bootstrapCA.
   testImagesCarryBootstrapCA = {
     expr =
       let
@@ -1723,8 +1725,8 @@ in
       setting = false;
     };
   };
-  # chalkd pulls images over HTTPS with Go's crypto/x509, which reads the system trust store at
-  # /etc/ssl/certs/ca-certificates.crt, on the nodes for upgrades and on the installer for installs.
+  # chalkd pulls images over HTTPS: nodes for upgrades, the installer for installs. Go's crypto/x509
+  # reads the system trust store at /etc/ssl/certs/ca-certificates.crt.
   testImageHasTheCABundle = {
     expr =
       let
@@ -1751,7 +1753,8 @@ in
             lib.splitString "\n" c.services.chrony.extraConfig
           );
           dhcpPath = c.systemd.paths ? chalkos-chrony-dhcp;
-          # The servers DHCP announced at boot are read once networkd is up, not only on a change.
+          # Read the servers that DHCP announced at boot once networkd is up, not only after a
+          # change.
           dhcpAtBoot =
             c.systemd.services ? chalkos-chrony-dhcp
             && lib.elem "multi-user.target" c.systemd.services.chalkos-chrony-dhcp.wantedBy
@@ -1759,20 +1762,22 @@ in
           dhcpDir = lib.elem "d /run/chalkos/chrony-dhcp 0755 root root - -" c.systemd.tmpfiles.rules;
           dhcpGrant = (etcJSON "services.json" c).chalkos-chrony-dhcp.kinds;
           dhcpReadsConfig = lib.hasSuffix "/bin/chalkd chrony-dhcp /run/chalkos/chrony-dhcp/dhcp.sources" c.systemd.services.chalkos-chrony-dhcp.serviceConfig.ExecStart;
-          # Active after it ran, so chalkd's try-restart runs it again; a link's change restarts it.
+          # The unit stays active after it ran, so that chalkd's try-restart runs it again. A change
+          # of a link restarts it.
           dhcpRerunsOnChange =
             c.systemd.services.chalkos-chrony-dhcp.serviceConfig.RemainAfterExit
             && c.systemd.paths.chalkos-chrony-dhcp.pathConfig.Unit == "chalkos-chrony-dhcp-links.service"
             && lib.hasSuffix "systemctl restart chalkos-chrony-dhcp.service" c.systemd.services.chalkos-chrony-dhcp-links.serviceConfig.ExecStart;
-          # A burst of link changes, as a CNI's interfaces bring at boot, starts the units more
-          # often than systemd's default limits allow; none of the three may fail for it.
+          # Many links can change at once, for example when a CNI adds its interfaces at boot. That
+          # starts the units more often than systemd's default limits allow, and none of the three
+          # may fail because of it.
           dhcpUnlimited =
             c.systemd.paths.chalkos-chrony-dhcp.pathConfig.TriggerLimitIntervalSec == 0
             && c.systemd.services.chalkos-chrony-dhcp-links.startLimitIntervalSec == 0
             && c.systemd.services.chalkos-chrony-dhcp.startLimitIntervalSec == 0;
           chalkdHasChronyc = lib.elem c.services.chrony.package c.systemd.services.chalkd.path;
-          # chrony's effect, on its output, runs chalkd from chalkd's PATH, which leaves a chronyd
-          # that does not run.
+          # The effect chrony of the output chrony runs chalkd from chalkd's PATH. It does nothing
+          # if chronyd is not running.
           reloadSources =
             (etcJSON "effects.json" c).chrony == {
               outputs = [ "chrony" ];
@@ -1788,7 +1793,7 @@ in
               hint = null;
             }
             && hasPackage "chalkd" c.systemd.services.chalkd.path;
-          # chronyd checks the output chrony, whose examples are tests of the image.
+          # chronyd checks the output chrony. The output's examples are tests of the image.
           output = {
             check = lib.hasInfix "/bin/chalkos-render check chrony /nix/store/" c.chalkos.outputs.chrony.check;
             tests = lib.filter (lib.hasPrefix "chrony-") (lib.attrNames c.chalkos.tests);
@@ -1796,7 +1801,7 @@ in
           chalkdProtectsClock = c.systemd.services.chalkd.serviceConfig.ProtectClock;
         };
       in
-      # The units are always there; TimeSync.spec.dhcp decides at runtime.
+      # The units are always present. TimeSync.spec.dhcp takes effect at runtime.
       summary w;
     expected = {
       chrony = true;
@@ -1825,7 +1830,7 @@ in
       chalkdProtectsClock = true;
     };
   };
-  # The renewal hook of chalkd exists on the test image alone.
+  # Only the test image has chalkd's renewal hook.
   testRenewalHookOnTestImagesOnly = {
     expr =
       let
@@ -1840,7 +1845,7 @@ in
       testImage = true;
     };
   };
-  # The installer's modules reach its image.
+  # The installer's image is built with the installer's modules.
   testInstallerModules = {
     expr =
       let
@@ -1868,10 +1873,12 @@ in
       image = true;
     };
   };
-  # Booted from a CD-ROM, the installer's partitions come from the one loop device systemd's udev
-  # rules attach to it, systemd-loop@.service of systemd 261 and later: a loop device of the
-  # installer's own rules would be a second one, and the ESP would not mount when dm-verity took
-  # the store from one and its hash tree from the other.
+  # When the installer boots from a CD-ROM, systemd's udev rules attach a loop device to it with
+  # systemd-loop@.service, from systemd 261 on. The installer's partitions come from that device.
+  #
+  # The installer must not add a loop device with rules of its own. With two devices, dm-verity
+  # could take the store from one and its hash tree from the other, and the ESP would then not
+  # mount.
   testInstallerAttachesNoLoopDevice = {
     expr =
       let
@@ -1888,7 +1895,7 @@ in
       systemdLoop = true;
     };
   };
-  # Only the kvm image runs the guest agent, and only under KVM.
+  # Of metal and kvm, only the kvm image runs the guest agent, and only under KVM.
   testPlatformImages = {
     expr =
       let
@@ -1913,8 +1920,9 @@ in
       };
     };
   };
-  # What differs on arm64: the serial port's name, and the device trees that would pull the kernel
-  # package into the system. The generic installer stays free of Raspberry Pi drivers.
+  # The differences on arm64: the serial port has another name, and the device trees are off because
+  # they would add the kernel package to the system. The generic installer has no Raspberry Pi
+  # drivers.
   testArm64 =
     let
       images = mkImages {
@@ -1969,8 +1977,8 @@ in
           installerDrivers = [ ];
         };
     };
-  # The Raspberry Pi 4 and its installer both need the board's early drivers. The installer must
-  # leave its own medium alone even on a board without a TPM.
+  # The Raspberry Pi 4 and its installer both need the board's drivers in the initrd. The installer
+  # must not repartition its own medium, even on a board without a TPM.
   testRaspberryPi =
     let
       images = mkImages {
@@ -2032,11 +2040,14 @@ in
         wrongSystem = true;
       };
     };
-  # The kernel's consoles: metal, a platform of the arguments' own and the installer put the
-  # screen last, kvm has the first serial port alone, and an image or the installer may choose
-  # another order. Two plain lists conflict, and lib.mkForce overrides one. A console= of
-  # boot.kernelParams's own is refused, as are an empty list and an entry that is no device and
-  # options; an entry may have several options, as uart8250's takes them.
+  # The kernel's consoles:
+  #
+  # - metal, an unknown platform and the installer put the screen last. kvm only has the first
+  #   serial port. An image or the installer may choose another order.
+  # - Two plain lists conflict, and lib.mkForce overrides one.
+  # - A console= in boot.kernelParams, an empty list and an entry that is not a device with options
+  #   are refused.
+  # - An entry may have several options, as for uart8250.
   testConsoles = {
     expr =
       let
@@ -2052,8 +2063,8 @@ in
         ];
         consoles = c: lib.filter (lib.hasPrefix "console=") c.boot.kernelParams;
         refused = refuses "boot.kernelParams holds console= entries of its own";
-        # The worker of a platform r650 whose own module sets the consoles plainly, with the
-        # image's module given.
+        # The worker on a platform r650, whose module sets a plain list of consoles, with the given
+        # module of the image.
         onR650 =
           module:
           (mkImage {
@@ -2081,7 +2092,7 @@ in
         plain = refused w;
         empty = fails (worker [ { chalkos.consoles = [ ]; } ]).chalkos.consoles;
         notADevice = fails (worker [ { chalkos.consoles = [ "ttyS0 quiet" ]; } ]).chalkos.consoles;
-        # Two modules' plain lists conflict; lib.mkForce overrides the other's.
+        # Two plain lists conflict. lib.mkForce overrides the other one.
         twice = fails (onR650 { chalkos.consoles = serialLast; }).chalkos.consoles;
         forced = consoles (onR650 {
           chalkos.consoles = lib.mkForce serialLast;
@@ -2132,9 +2143,10 @@ in
       ];
     };
   };
-  # /dev/console is the last kernel console. While that is tty0 or tty1 and the console runs on
-  # tty1, chalkd's unit leaves /dev/console out, so its lines do not run over the console, which
-  # shows the fingerprint and the addresses. Otherwise /dev/console gets them.
+  # /dev/console is the last kernel console. If it is tty0 or tty1 and the console runs on tty1,
+  # chalkd's unit does not write to /dev/console, because its lines would run over the console. The
+  # console shows the fingerprint and the addresses instead. In all other cases chalkd's lines go to
+  # /dev/console.
   testChalkdOutput = {
     expr =
       let
@@ -2172,10 +2184,12 @@ in
       noConsole = [ "journal+console" ];
     };
   };
-  # While the last kernel console is a virtual terminal, chalkos-serial-log@ copies chalkd's lines
-  # from the journal to each serial port of the list, whether the console runs or not: ttyS*,
-  # ttyAMA* and hvc* among them; a uart8250 entry names no device file. A serial port last gets
-  # them through /dev/console, and a port without a UART starts no copy.
+  # If the last kernel console is a virtual terminal, chalkos-serial-log@ copies chalkd's lines from
+  # the journal to each serial port of the list, such as ttyS*, ttyAMA* and hvc*. It does so whether
+  # or not the console runs. A uart8250 entry has no device file, so it gets no copy.
+  #
+  # If a serial port is last, it gets the lines through /dev/console. The copy does not start on a
+  # port without a UART.
   testSerialLog = {
     expr =
       let
@@ -2258,10 +2272,11 @@ in
       noTemplate = false;
     };
   };
-  # The guest agent answers what the host asks about the node and shuts it down; it runs no
-  # commands and touches no files. It shuts the node down with systemd's commands, which it runs
-  # from /sbin, a read-only tmpfs of its own: when an image has links below /usr, /sbin leads to
-  # /usr/sbin.
+  # The guest agent answers the host's questions about the node and shuts it down. It runs no other
+  # commands and accesses no files for the host.
+  #
+  # For a shutdown it runs systemd's commands from /sbin, which is a read-only tmpfs of the unit. In
+  # an image with links below /usr, /sbin would otherwise lead to /usr/sbin.
   testGuestAgentRestricted =
     let
       config = workerImages.worker-kvm.nixos.config;
@@ -2295,8 +2310,8 @@ in
         sbinTmpfs = "/sbin:ro";
       };
     };
-  # A kvm image finds its disks at boot: the initrd loads virtio's PCI transport and its block and
-  # SCSI drivers, for the image the lab template's nodes run. A metal image leaves them out, as
+  # A kvm image finds its disks at boot, because the initrd loads virtio's PCI, block and SCSI
+  # drivers. The nodes of the lab template run this image. A metal image does not list them, because
   # real machines have no virtio disks.
   testKvmInitrdVirtio = {
     expr =
@@ -2328,10 +2343,11 @@ in
         metal = [ ];
       };
   };
-  # A platform other than metal and kvm is one of the image's modules alone. An image overrides a
-  # value its platform's modules set by priority, as module order does not: lib.mkForce for a value
-  # the platform defines plainly, lib.mkOverride below 50 for the guest agent's ExecStart, which
-  # kvm forces. Both add to a list.
+  # A platform that chalkos has no modules for only has the image's modules.
+  #
+  # An image overrides a value of its platform's modules by priority, not by module order. It uses
+  # lib.mkForce for a plain value, and lib.mkOverride below 50 for one that the platform forces,
+  # such as the guest agent's ExecStart on kvm. Lists are merged.
   testCustomPlatform = {
     expr =
       let
@@ -2373,8 +2389,8 @@ in
       agent = "image-agent";
     };
   };
-  # The installer runs chalkd in installer mode and belongs to no platform, whatever its modules
-  # say.
+  # The installer always runs chalkd in installer mode and belongs to no platform. Modules that
+  # change this fail the build.
   testInstallerEssentials =
     let
       build = modules: (installer modules).system.build.chalkosInstaller.drvPath;
@@ -2397,11 +2413,12 @@ in
     expr = w.systemd.repart.partitions."50-state".Type;
     expected = "480b7842-1236-1abb-0339-e5503b43122a";
   };
-  # An image carries the base groups of kernel modules plus what it adds; the initrd takes its
-  # modules from the same tree, and a module the image loads must be in it. The tree is the
-  # image's only one: it holds the modules of boot.extraModulePackages too, and every module of the
-  # kernel with allModules. The build check kernel-modules runs the
-  # filter and the check.
+  # An image has the base groups of kernel modules and what its modules add. This filtered tree is
+  # the image's only one. It also contains the modules of boot.extraModulePackages, and with
+  # allModules every module of the kernel.
+  #
+  # The initrd takes its modules from the same tree, and the tree must contain every module that the
+  # image loads. The build check kernel-modules runs the filter and the check.
   testKernelModules = {
     expr =
       let
@@ -2432,8 +2449,8 @@ in
           gpu
         ];
         extra = lib.elem "kvm_amd" (tree gpu).names;
-        # The image's module tree is made of the filtered tree alone, not of the kernel's or of
-        # the out-of-tree module packages.
+        # The image's module tree only consists of the filtered tree, without the kernel's own tree
+        # or the packages of out-of-tree modules.
         filtered =
           map (c: (tree c) ? directories && map toString c.system.modulesTree.paths == [ "${tree c}" ])
             [
@@ -2474,8 +2491,8 @@ in
       loadsChecked = true;
     };
   };
-  # The groups of kernel modules are declared by the modules that need them: every image carries
-  # the base firewall's. A group no module declares is refused.
+  # Each group of kernel modules is declared by the module that needs it. Every image has the group
+  # of the base firewall. An undeclared group is refused.
   testKernelModuleGroups = {
     expr = {
       groups = lib.sort lib.lessThan (lib.unique w.chalkos.kernel.moduleGroups);
@@ -2503,7 +2520,8 @@ in
       unknownTree = false;
     };
   };
-  # The tools nodes run, without what they never do: xfs_scrub.
+  # Nodes have xfsprogs without xfs_scrub, which they never run, and without the python and ICU it
+  # needs.
   testTrimmedTools = {
     expr =
       let
@@ -2515,7 +2533,7 @@ in
         icu = hasPackage "icu4c" (
           xfsprogs.buildInputs ++ xfsprogs.propagatedBuildInputs ++ xfsprogs.nativeBuildInputs
         );
-        # NixOS would generate xfs_scrub_all with a PATH alone.
+        # NixOS would otherwise generate a unit xfs_scrub_all with only a PATH.
         scrubUnit = lib.elem "xfs_scrub_all.service" w.systemd.suppressedSystemUnits;
       };
     expected = {
@@ -2525,12 +2543,12 @@ in
       scrubUnit = true;
     };
   };
-  # The node's addresses settle after network-online.target by default, and after the units of
+  # chalkos-node-addresses.target is reached after network-online.target, and after the units of
   # extensions that add addresses.
   testNodeAddressesTarget = {
     expr =
       let
-        # An extension announcing addresses, as a BGP daemon would.
+        # An extension that announces addresses, like a BGP daemon.
         announcer = {
           systemd.services.announcer = {
             before = [ "chalkos-node-addresses.target" ];
@@ -2547,7 +2565,7 @@ in
         extension =
           lib.elem "chalkos-node-addresses.target"
             config.systemd.units."announcer.service".wantedBy;
-        # The unit is ordered before the target, so a unit after the target sees its addresses.
+        # The unit is ordered before the target, so units after the target see its addresses.
         extensionBefore =
           lib.hasInfix "\nBefore=chalkos-node-addresses.target\n"
             config.systemd.units."announcer.service".text;
@@ -2559,8 +2577,8 @@ in
       extensionBefore = true;
     };
   };
-  # An image describes itself in os-release, with an empty IMAGE_VERSION. The build labels its
-  # store partitions without a version; chalkosImage relabels slot A by the root hash.
+  # An image describes itself in os-release, with an empty IMAGE_VERSION. The build labels its store
+  # partitions without a version. chalkosImage later relabels slot A by the root hash.
   testImageDescribesItself = {
     expr =
       let
@@ -2588,8 +2606,8 @@ in
       ];
     };
   };
-  # A boot the boot loader counts is blessed once the health check passes, within the image's
-  # timeout.
+  # When the boot loader counts a boot, the boot is only blessed after the health check passes
+  # within the image's timeout.
   testHealthGate = {
     expr =
       let
@@ -2610,8 +2628,8 @@ in
       bless = true;
     };
   };
-  # chalkd confirms a config's trial with the boot's health check, so it ignores the units the
-  # image's check ignores; an image that ignores none sets nothing.
+  # chalkd confirms the trial of a config with the same health check as the boot, so it must ignore
+  # the same units. If the image ignores none, the variable is not set.
   testHealthIgnoreUnitsReachChalkd = {
     expr =
       let
@@ -2634,8 +2652,8 @@ in
       none = false;
     };
   };
-  # The units an image requires reach the boot's health check and chalkd; a unit the image does not
-  # define is refused.
+  # The boot's health check and chalkd both get the units that an image requires. A unit that the
+  # image does not define is refused.
   testHealthUnits = {
     expr =
       let
@@ -2659,8 +2677,8 @@ in
       unknown = true;
     };
   };
-  # chalkd's status reports a boot settled once the image's health timeout passed after the boot
-  # started.
+  # chalkd's status reports a boot as settled once the image's health timeout has passed since the
+  # boot started, so chalkd needs the timeout.
   testHealthTimeoutReachesChalkd = {
     expr =
       let
@@ -2675,11 +2693,14 @@ in
       set = "30";
     };
   };
-  # An image has no version: chalkos orders boot entries by generation, so a node image or the
-  # installer that sets system.image.version fails to build. The os-release the UKI carries names
-  # an empty IMAGE_VERSION, without which systemd-boot would order entries by VERSION. The UKI
-  # builds as chalkos.efi and the image as chalkos.raw, whose ESP holds the UKI as the first
-  # generation.
+  # An image has no version, because chalkos orders boot entries by generation. A node image or
+  # installer that sets system.image.version fails to build.
+  #
+  # The os-release in the UKI has an empty IMAGE_VERSION. Without it, systemd-boot would order
+  # entries by VERSION.
+  #
+  # The UKI is built as chalkos.efi and the image as chalkos.raw. The image's ESP has the UKI as the
+  # first generation.
   testImageHasNoVersion = {
     expr =
       let
@@ -2695,8 +2716,8 @@ in
         node = refused (worker [ { system.image.version = "0.2.0"; } ]);
         installer = refused (installer [ { system.image.version = "0.2.0"; } ]);
         default = refused node || refused (installer [ ]);
-        # The os-release file the UKI embeds, as its text; reading the built UKI's .osrel would
-        # need the system built during evaluation.
+        # The text of the os-release file that the UKI embeds. Reading .osrel from the built UKI
+        # would require building the system during evaluation.
         osRelease = osReleaseLines node;
         installerOSRelease = osReleaseLines (installer [ ]);
         ukiOSRelease = node.boot.uki.settings.UKI.OSRelease == "@${node.system.build.etc}/etc/os-release";
@@ -2730,9 +2751,9 @@ in
       installerUKIPath = "/EFI/Linux/chalkos-installer_1.efi";
     };
   };
-  # The image ID names the UKIs' boot entries, so a node image or the installer whose ID holds
-  # other characters than lower-case letters, digits, ".", "_" and "-" fails to build: systemd-boot
-  # lowercases only uncounted entry IDs, and a "+" starts the tries counter.
+  # The image ID is part of the names of the UKIs' boot entries. It may only contain lower-case
+  # letters, digits, ".", "_" and "-", or a node image or installer fails to build. systemd-boot
+  # only lowercases the IDs of uncounted entries, and a "+" starts the tries counter.
   testImageIDShape = {
     expr =
       let
@@ -2758,9 +2779,9 @@ in
       installer = true;
     };
   };
-  # mkImages gives its revision and tag to every image and the installer, which only metadata.json
-  # reads and annotates the image's manifest with: the store, and so the root hash, is the same
-  # without them. Both default to null.
+  # mkImages passes its revision and tag to every image and the installer. They are only used in
+  # metadata.json and the annotations of the image's manifest. The store, and therefore the root
+  # hash, is the same without them. Both default to null.
   testMkImagesPassesProvenance = {
     expr =
       let
@@ -2809,7 +2830,7 @@ in
       mistyped = true;
     };
   };
-  # systemd-repart formats a vfat ESP with no less than 260 MiB, so a smaller one is refused.
+  # systemd-repart cannot format a vfat ESP smaller than 260 MiB, so a smaller size is refused.
   testESPMinimum = {
     expr = lib.genAttrs [
       "260M"
@@ -2824,7 +2845,7 @@ in
       "a lot" = false;
     };
   };
-  # systemd-repart makes a new LUKS2-encrypted ext4 partition no smaller than 64 MiB, so a smaller
+  # systemd-repart makes a new LUKS2-encrypted ext4 partition at least 64 MiB large, so a smaller
   # STATE is refused.
   testStateMinimum = {
     expr = lib.genAttrs [
@@ -2840,7 +2861,7 @@ in
       "a lot" = false;
     };
   };
-  # The ESP is mounted at /efi when used: upgrades write UKIs there, systemd-bless-boot renames
+  # The ESP is mounted at /efi on demand. Upgrades write UKIs there, systemd-bless-boot renames
   # them, and systemd-boot-random-seed.service refreshes the boot loader's seed.
   testESPMount = {
     expr =
@@ -2869,9 +2890,9 @@ in
       bless = "/efi";
     };
   };
-  # Building an image checks that it leaves room for the next: its store in a slot, its hash tree in
-  # the slot's verity partition, and on the ESP the UKIs of both slots and an upgrade's; the
-  # installer, never upgraded, holds one UKI.
+  # The build of an image checks that an upgrade has room. The store must fit in a slot and its hash
+  # tree in the slot's verity partition. The ESP must have room for three UKIs: those of both slots
+  # and that of an upgrade. The installer is never upgraded, so its ESP only needs room for one.
   testImageFitCheck = {
     expr =
       let
@@ -2904,8 +2925,9 @@ in
       };
     };
   };
-  # The UKI carries the kernel and the initrd; the store holds the modules alone. nixos-init reads
-  # the bootspec in the initrd, so it is written without them.
+  # The kernel and the initrd are in the UKI, and the store only has the kernel modules. nixos-init
+  # reads the bootspec in the initrd, so the bootspec is still written, but without the initrd and
+  # with another path for the kernel.
   testStoreLeavesOutKernelAndInitrd = {
     expr =
       let
@@ -2932,11 +2954,13 @@ in
       ];
     };
   };
-  # Images run nixos-init in place of NixOS's bash activation and link no /bin/sh or /usr/bin/env,
-  # with the debug tools too, and neither the initrd nor the system path holds a shell. The build
-  # refuses a shell's store path, but not bash-completion's, unless the debug tools or
-  # chalkos.shell.allow let one in. The NixOS firewall, which nixpkgs's bashless profile would
-  # turn off, stays on.
+  # Images run nixos-init in place of NixOS's activation script in bash. They have no /bin/sh or
+  # /usr/bin/env, even with the debug tools. The initrd has no shell, and the system path only has
+  # one with the debug tools.
+  #
+  # The build refuses the store path of a shell, but not that of bash-completion. The debug tools
+  # and chalkos.shell.allow permit shells. The NixOS firewall stays on, although nixpkgs's bashless
+  # profile would turn it off.
   testNoShell = {
     expr =
       let
@@ -3006,8 +3030,8 @@ in
         firewall = true;
       };
   };
-  # btrfs support takes a copy of btrfs-progs, which the no-shell check finds without fsck.btrfs,
-  # in the system, the initrd and chalkd's path.
+  # With btrfs support, the system, the initrd and chalkd's path have a copy of btrfs-progs without
+  # fsck.btrfs, so that it passes the no-shell check.
   testBtrfsProgs = {
     expr =
       let
@@ -3025,14 +3049,14 @@ in
       chalkd = true;
     };
   };
-  # The system path holds what the image's modules put there, such as the mount helpers util-linux
-  # looks up there, and none of NixOS's default packages. The debug tools add a shell's tools.
-  # Units name their own tools.
+  # The system path has what the image's modules add, such as the mount helpers that util-linux
+  # looks up there. It has none of NixOS's default packages. The debug tools add a shell and its
+  # tools. Units declare their own tools.
   testSystemPath = {
     expr =
       let
         names = c: map lib.getName c.environment.systemPackages;
-        # What modules add to the system path of the worker.
+        # The packages that the modules add to the worker's system path.
         added = modules: lib.sort lib.lessThan (lib.subtractLists (names w) (names (worker modules)));
         c = w;
       in
@@ -3092,12 +3116,13 @@ in
     };
   };
 
-  # A diagnostic chalkd could not run fails the image's build, with a message that names its
-  # option.
+  # A diagnostic that chalkd could not run fails the image's build. The message contains the
+  # option's name.
   testDiagnosticsRefuseWhatChalkdCannotRun =
     let
       ip = "${pkgs.iproute2}/bin/ip";
-      # The messages of the failed assertions about chalkos.diagnostics of an image with d.
+      # The messages of the failed assertions about chalkos.diagnostics in an image with the
+      # diagnostics d.
       refusals =
         d:
         lib.filter (lib.hasPrefix "chalkos.diagnostics.") (
@@ -3110,8 +3135,8 @@ in
         role = "reader";
         command = [ ip ];
       };
-      # The refusals of the diagnostic route, or in-namespace in the namespace ns-{name}, with the
-      # attributes given.
+      # route returns the refusals of a diagnostic named route with the given attributes.
+      # inNamespace does the same for one in the network namespace ns-{name}.
       route = attrs: refusals { route = plain // attrs; };
       inNamespace =
         attrs: refusals { in-namespace = plain // { networkNamespace = "ns-{name}"; } // attrs; };
@@ -3178,7 +3203,7 @@ in
           };
         };
         namespaceParameter = inNamespace { };
-        # A parameter fills a namespace's name with one character at least.
+        # A parameter adds at least one character to the namespace's name.
         namespaceLongest = inNamespace {
           networkNamespace = "${lib.strings.replicate 254 "a"}{name}";
           parameters.name = table;
@@ -3228,8 +3253,8 @@ in
         ];
       };
     };
-  # The image writes its diagnostics to /etc/chalkos/diagnostics.json and system.build, as chalkd
-  # and chalkos-rules read them, with a default and a regex as empty strings when there is none.
+  # The image writes its diagnostics to /etc/chalkos/diagnostics.json for chalkd and to system.build
+  # for chalkos-rules, with the same content. A missing default or regex is an empty string.
   testDiagnosticsReachChalkd =
     let
       c = worker [
@@ -3260,7 +3285,7 @@ in
         )
       ];
       etc = etcJSON "diagnostics.json" c;
-      # writeText keeps its text as an attribute, so no build runs during evaluation.
+      # writeText keeps its text as an attribute, so reading it needs no build during evaluation.
       build = builtins.fromJSON (
         builtins.unsafeDiscardStringContext c.system.build.chalkosDiagnostics.text
       );
@@ -3302,8 +3327,8 @@ in
         same = true;
       };
     };
-  # A diagnostic's network namespace is a name below /run/netns: the type refuses a slash, a space
-  # and a name that starts with . or -, so no value leaves the directory.
+  # A diagnostic's network namespace is a name below /run/netns. The type refuses a slash, a space
+  # and a name that starts with "." or "-", so the path cannot leave that directory.
   testDiagnosticNamespaceStaysBelowTheDirectory =
     let
       accepts =
@@ -3350,9 +3375,9 @@ in
         false
       ];
     };
-  # Every image declares the base diagnostics, the installer among them, each running a program of
-  # the store. ip is the ip-only build, which leaves iproute2's other tools and arpd's
-  # Berkeley DB out of the images.
+  # Every image and the installer have the base diagnostics, and each runs a program from the store.
+  # ip comes from a build with only ip, which keeps iproute2's other tools and arpd's Berkeley DB
+  # out of the images.
   testBaseDiagnostics =
     let
       node = etcJSON "diagnostics.json" w;
@@ -3396,10 +3421,10 @@ in
         };
       };
     };
-  # Every image and the installer run the console on tty1 in place of the getty, with its actions;
-  # an image turns the actions off, or the console with them, which brings the getty back and the
-  # kernel's own console log level. chalkd and the console learn both from their units'
-  # environments.
+  # Every image and the installer run the console with its actions on tty1 in place of the getty. An
+  # image can turn off only the actions, or the whole console. Without the console, the getty and
+  # the kernel's own console log level come back. chalkd and the console read both settings from
+  # their units' environments.
   testConsole = {
     expr =
       let
@@ -3458,9 +3483,9 @@ in
       };
     };
   };
-  # No serial port or hypervisor console gets a getty: systemd's getty generator, which starts
+  # No serial port or hypervisor console gets a getty. systemd's getty generator, which would start
   # them from the kernel's console= entries, is masked, and no image adds an instance itself.
-  # nixpkgs's template stays, without a condition of chalkos's.
+  # nixpkgs's template unit stays, without a condition from chalkos.
   testNoSerialGetty = {
     expr =
       let
@@ -3477,14 +3502,14 @@ in
       units = [ "serial-getty@.service" ];
     };
   };
-  # The nftables unit runs touch, cp, rm and nft in place of nixpkgs's three bash scripts, and
-  # keeps nixpkgs's ruleset, whose deletions are the file the unit saves.
+  # The nftables unit runs touch, cp, rm and nft in place of nixpkgs's three bash scripts. It keeps
+  # nixpkgs's ruleset file. The unit saves the deletions that this ruleset includes.
   testNftablesUnitWithoutScripts = {
     expr =
       let
         s = w.systemd.services.nftables.serviceConfig;
         commands = map toString (s.ExecStart ++ [ s.ExecStartPost ] ++ s.ExecReload ++ s.ExecStop);
-        # Each command's program by its name, without a store path's hash.
+        # The names of the programs that the commands run, without the hash of a store path.
         programs = lib.unique (
           map (
             c: lib.last (builtins.match "([a-z0-9]{32}-)?(.*)" (baseNameOf (lib.head (lib.splitString " " c))))
@@ -3506,9 +3531,9 @@ in
       rules = true;
     };
   };
-  # An image's own overlay can override chalkos's packages with overrideScope: mkImage adds the
-  # chalkos scope before the image's overlays, so an image's chalkd replaces the one on the system
-  # path, which is otherwise the scope's.
+  # An image's own overlay can override chalkos's packages with overrideScope, because mkImage adds
+  # the chalkos scope before the image's overlays. The overridden chalkd then replaces the scope's
+  # on the system path.
   testImageOverlayOverridesTheChalkosScope = {
     expr =
       let
@@ -3539,10 +3564,15 @@ in
       custom = true;
     };
   };
-  # Every image loads its IPE policy: ipe in the one lsm= the kernel reads, audit for the
-  # records chalkd reads, the policy text with the store's root hash filled in at build, and
-  # the initrd unit that loads it before switch-root. The UKI's config names no initrd, as the
-  # UKI build passes the policy's archive first and the image's initrd after it.
+  # Every image loads its IPE policy. This needs:
+  #
+  # - ipe in the single lsm= parameter that the kernel reads,
+  # - audit, for the records that chalkd reads,
+  # - the policy's text, in which the build fills in the store's root hash,
+  # - the initrd unit that loads the policy before switch-root.
+  #
+  # The UKI's config sets no initrd, because the UKI build passes the policy's archive first and the
+  # image's initrd after it.
   testModulePolicy =
     let
       version = import ../../version.nix;
@@ -3586,7 +3616,7 @@ in
         stored = true;
       };
     };
-  # An image may leave the module policy out: no ipe, no unit, nixpkgs's own UKI.
+  # An image can turn off the module policy. It then has no ipe, no unit and nixpkgs's own UKI.
   testModulePolicyOptional =
     let
       c = worker [ { chalkos.kernel.modulePolicy.enable = false; } ];
@@ -3608,9 +3638,9 @@ in
     expr = (installer [ ]).boot.initrd.systemd.services ? chalkos-module-policy;
     expected = true;
   };
-  # chalkos.usr.links puts host tools into /usr/bin and /usr/sbin of the store's file system,
-  # which is /usr on a node: a link is in the store partition and referenced by the system, so the
-  # store partition and the shell checks hold it. An image without links has none.
+  # chalkos.usr.links adds host tools to /usr/bin and /usr/sbin. On a node, /usr is the store's file
+  # system, so the links are in the store partition. The system also references them, so the store
+  # partition contains the tools and the shell checks cover them. An image without links has none.
   testUsrLinks =
     let
       store = c: c.image.repart.partitions.${c.image.repart.verityStore.partitionIds.store};
@@ -3640,8 +3670,9 @@ in
         usrIsStore = "/usr/nix/store";
       };
     };
-  # The kernel's modprobe helper, which loads the modules pods need on demand, is kmod's ELF
-  # modprobe, set by nixos-init, and no modprobe.d install or remove command makes it run a shell.
+  # The kernel's modprobe helper loads the modules that pods need on demand. nixos-init sets it to
+  # kmod's modprobe, an ELF program. No install or remove command in modprobe.d makes it run a
+  # shell.
   testModprobeWithoutShell =
     let
       binary = w.boot.bootspec.extensions."org.nixos.nixos-init.v1".modprobe_binary;

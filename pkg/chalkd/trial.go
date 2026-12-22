@@ -27,39 +27,40 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// trialFile is where STATE keeps the record of a config on trial, below its mount point.
+// trialFile is the path of the trial record in STATE, relative to its mount point.
 const trialFile = "chalkd/trial"
 
-// trialStagedSlot is where STATE keeps, below its mount point, the config slot of the staged
-// image that a trial's confirmation writes, as that image's checker passed it when the trial's
-// config was delivered. It goes with the trial's record.
+// trialStagedSlot is the path of a trial's copy of the staged image's config slot, relative to
+// STATE's mount point. The copy is made when the trial's config is delivered, after the staged
+// image's checker passed it. A confirmation writes it to the real slot. It is removed with the
+// trial's record.
 const trialStagedSlot = "chalkd/trial-staged"
 
-// trialRecord is a config on trial. What the delivery writes besides the running slot waits for
-// the confirmation, so a rollback leaves it as it was.
+// trialRecord is a config on trial. Only the running slot is written when the config is delivered.
+// Everything else waits for the confirmation, so a rollback does not have to undo it.
 type trialRecord struct {
-	// Slot is the slot the config went to, by its name below the slots' directory. Previous is the
-	// version it ran before, which it keeps as its previous config and a rollback delivers again.
+	// Slot is the name of the config's slot in the slots directory. Previous is the version the
+	// slot ran before. The slot keeps it as its previous config, and a rollback delivers it again.
 	Slot     string    `json:"slot"`
 	Version  string    `json:"version"`
 	Previous string    `json:"previous"`
 	Deadline time.Time `json:"deadline"`
-	// IgnoreUnits are left out of the trial's health check besides the image's.
+	// IgnoreUnits are left out of the trial's health check, in addition to those the image ignores.
 	IgnoreUnits []string `json:"ignoreUnits,omitempty"`
-	// Error is why the last rollback failed, at the deadline or as the delivery that finishes it,
-	// or why the slot could not be read at the deadline. Attempts counts the failures; Changed is
-	// set once one failed after it changed the node, which a retry or a rollback on request
-	// finishes.
+	// Error is why the last attempt to roll back or finish the trial failed, or why the slot could
+	// not be read at the deadline. Attempts counts the failures. Changed is set once a failed
+	// attempt has changed the node. A retry or a rollback on request then has to finish it.
 	Error    string `json:"error,omitempty"`
 	Attempts int    `json:"attempts,omitempty"`
 	Changed  bool   `json:"changed,omitempty"`
-	// Staged is the hex root hash of the staged image whose slot the confirmation writes from the
-	// copy at trialStagedSlot; Pending is set when the confirmation replaces the pending config.
+	// Staged is the hex root hash of the staged image, if a confirmation has to write its slot from
+	// the copy at trialStagedSlot. Pending is set if a confirmation has to replace the pending
+	// config.
 	Staged  string `json:"staged,omitempty"`
 	Pending bool   `json:"pending,omitempty"`
 }
 
-// readTrial reads the trial record below stateDir; open is false without one.
+// readTrial reads the trial record in stateDir. open is false if there is none.
 func readTrial(stateDir string) (r trialRecord, open bool, err error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, trialFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -80,14 +81,14 @@ func readTrial(stateDir string) (r trialRecord, open bool, err error) {
 	return r, true, nil
 }
 
-// sameTrial reports whether r and o record the same trial, with the same deadline and ignored
-// units, and with no rollback at the deadline attempted in between.
+// sameTrial reports whether r and o are the same trial, with the same deadline and ignored units,
+// and no failed rollback was recorded between them.
 func (r trialRecord) sameTrial(o trialRecord) bool {
 	return r.Slot == o.Slot && r.Version == o.Version && r.Previous == o.Previous && r.Deadline.Equal(o.Deadline) && slices.Equal(r.IgnoreUnits, o.IgnoreUnits) &&
 		r.Error == o.Error && r.Attempts == o.Attempts && r.Changed == o.Changed && r.Staged == o.Staged && r.Pending == o.Pending
 }
 
-// writeTrial writes the trial record below stateDir and syncs it, so it survives a crash once
+// writeTrial writes the trial record in stateDir and syncs it, so that it survives a crash after
 // writeTrial returns.
 func writeTrial(stateDir string, r trialRecord) error {
 	data, err := json.Marshal(r)
@@ -97,8 +98,8 @@ func writeTrial(stateDir string, r trialRecord) error {
 	return atomicfile.WriteFile(filepath.Join(stateDir, trialFile), append(data, '\n'), 0o644)
 }
 
-// removeTrialRecord removes the trial record and syncs its directory, so that after a power cut
-// no boot rolls back a config whose trial ended.
+// removeTrialRecord removes the trial record and syncs its directory. Without the sync, a boot
+// after a power cut could roll back a config whose trial had ended.
 func removeTrialRecord(stateDir string) error {
 	path := filepath.Join(stateDir, trialFile)
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -107,32 +108,33 @@ func removeTrialRecord(stateDir string) error {
 	return atomicfile.SyncDir(filepath.Dir(path))
 }
 
-// removeStagedCopy removes the copy of the staged image's slot at trialStagedSlot once the trial's
-// record is gone; a failure is logged. A copy left without a record is harmless: only a
-// confirmation reads it, while the record that names it is open, and a trial writes its own copy
-// before its record. The boot and chalkd's start remove such a copy.
+// removeStagedCopy removes the copy of the staged image's slot at trialStagedSlot after the trial's
+// record is gone. It logs a failure. A copy without a record is harmless. A confirmation only
+// writes it to a slot while a record refers to it, and a new trial writes its own copy before its
+// record. The boot and chalkd's start remove a leftover copy.
 func removeStagedCopy(stateDir string) {
 	if err := slot.Remove(filepath.Join(stateDir, trialStagedSlot)); err != nil {
 		log.Printf("remove the copy of the staged image's config slot the trial kept: %v", err)
 	}
 }
 
-// trialState is where a trial stands, as its slot shows it.
+// trialState is the state of a trial, read from its slot.
 type trialState int
 
 const (
-	// trialApplied: the slot runs the config on trial and keeps the one from before it as its
-	// previous config, which a rollback delivers again.
+	// trialApplied: the slot runs the config on trial. Its previous config is the one from before
+	// the trial, which a rollback delivers again.
 	trialApplied trialState = iota
-	// trialEnded: the slot runs the config from before the trial. The trial was never applied, as
-	// after a crash before its slot was written, or was rolled back.
+	// trialEnded: the slot runs the config from before the trial. Either the trial was rolled back,
+	// or it was never applied, for example after a crash before the slot was written.
 	trialEnded
-	// trialLost: the slot runs neither, or keeps another previous config.
+	// trialLost: the slot runs neither config, or its previous config is not the one from before
+	// the trial.
 	trialLost
 )
 
-// state reads where the trial stands from its slot below slots, and returns the slot. A previous
-// link that names the set the slot holds, as an interrupted write leaves it, is no previous config.
+// state returns the trial's slot in slots and the trial's state. An interrupted write can leave the
+// previous link pointing at the config the slot runs, which does not count as a previous config.
 func (r trialRecord) state(slots string) (string, trialState, error) {
 	dir := filepath.Join(slots, r.Slot)
 	running, err := slot.Version(dir)
@@ -152,18 +154,18 @@ func (r trialRecord) state(slots string) (string, trialState, error) {
 	return dir, trialLost, nil
 }
 
-// ConfirmConfig ends a trial once the node is healthy, and the node keeps the config. The health
-// check runs before s.mu is taken so the flavor's slow checks do not hold back a delivery or the
-// deadline; a record that changed meanwhile, as a rollback at the deadline rewrites it, is refused
-// with UNAVAILABLE so the client asks again. A trial past its deadline is confirmed only while its
-// rollback failed without changing the node.
+// ConfirmConfig ends a trial if the node is healthy, and the node keeps the config. The health
+// check includes the flavor's checks, which can be slow. It runs before s.mu is taken, so it does
+// not delay a delivery or the deadline. If the trial's record changes in the meantime, for example
+// by a failed rollback at the deadline, the request is refused with UNAVAILABLE and the client can
+// try again. After its deadline, a trial can only be confirmed if its rollback failed without
+// changing the node.
 func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
 	version := req.Version
 	if version == "" {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request names no config version to confirm")
 	}
-	// A record that cannot be read here is reported under the lock, and so is a trial that cannot
-	// be confirmed.
+	// An unreadable record, or a trial that cannot be confirmed, is reported below, under the lock.
 	checked, open, err := readTrial(s.Paths.StateDir)
 	if err == nil && open && checked.Version == version && checked.confirmable(time.Now()) && s.Healthy != nil {
 		if err := s.Healthy(ctx, checked.IgnoreUnits); err != nil {
@@ -185,9 +187,9 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 		if err != nil {
 			return nil, err
 		}
-		// A confirmation sent again, whose first answer was lost, finds the node on the config. One
-		// whose first attempt crashed after it removed the record finds the copy of the staged slot
-		// it never wrote, and says so.
+		// The client may repeat a confirmation because the first response was lost. The node then
+		// already runs the config. If the first attempt crashed after it removed the record, the
+		// copy of the staged slot was never written, and unwrittenCopy warns about it.
 		if running == version {
 			return &nodev1.ConfirmConfigResponse{Warnings: s.unwrittenCopy(version)}, nil
 		}
@@ -203,10 +205,9 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 	if d := decideTrial(trialConfirming, r, st, serr, time.Now()); d.action == trialRefuse {
 		return nil, s.refuseConfirmation(r, d)
 	}
-	// The record goes to disk first: the staged slot or the pending config is written only for a
-	// trial that no boot, deadline or rollback undoes any more. A crash after the record went
-	// leaves them as they were, which a delivery of the config again writes, as a write that
-	// fails does.
+	// Remove the record first. The staged slot and the pending config may only be written once no
+	// boot, deadline or rollback can undo the trial. After a crash or a failed write here they stay
+	// as they were, and delivering the config again writes them.
 	if err := s.closeTrial(); err != nil {
 		return nil, fmt.Errorf("end the trial: %w", err)
 	}
@@ -216,7 +217,7 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 	return &nodev1.ConfirmConfigResponse{Warnings: warnings}, nil
 }
 
-// refuseConfirmation is the error that refuses a confirmation of the trial r, as d says why.
+// refuseConfirmation returns the error for a refused confirmation of the trial r. d has the reason.
 func (s *Server) refuseConfirmation(r trialRecord, d trialDecision) error {
 	switch d.refusal {
 	case refusePastDeadline:
@@ -229,11 +230,13 @@ func (s *Server) refuseConfirmation(r trialRecord, d trialDecision) error {
 	return rpc.Errorf(connect.CodeFailedPrecondition, "the node does not run config %s on trial with config %s as its previous config", r.Version, r.Previous)
 }
 
-// writeHeldBack writes what the delivery of the confirmed trial r held back: the staged image's
-// slot from the trial's copy, which its checker passed, or the pending config. Nothing changes
-// either of them during a trial: deliveries, upgrades, activations and image rollbacks are refused.
-// A failed write leaves it as it was and is a warning; delivering the config
-// again writes it. The caller holds s.mu.
+// writeHeldBack writes what the delivery of the confirmed trial r held back. That is either the
+// staged image's slot, from the copy its checker passed, or the pending config. Neither can have
+// changed during the trial, because deliveries, upgrades, activations and image rollbacks are
+// refused.
+//
+// If a write fails, the slot or pending config stays as it was and a warning is returned.
+// Delivering the config again writes it. The caller holds s.mu.
 func (s *Server) writeHeldBack(r trialRecord) []string {
 	switch {
 	case r.Staged != "":
@@ -259,10 +262,10 @@ func (s *Server) writeHeldBack(r trialRecord) []string {
 	return nil
 }
 
-// unwrittenCopy warns, for a confirmation of version sent again, that the first one removed the
-// record and crashed before writeHeldBack: the trial's copy holds version, and the image still
-// staged and not known-good holds other config. A pending config left unreplaced goes without a
-// warning: the next upgrade checks it. The caller holds s.mu.
+// unwrittenCopy returns a warning if an earlier confirmation of version removed the record but
+// crashed before writeHeldBack. In that case the trial's copy has version, while the image that is
+// still staged has another config. A known-good image gets no warning. Neither does a pending
+// config that was not replaced, because the next upgrade checks it. The caller holds s.mu.
 func (s *Server) unwrittenCopy(version string) []string {
 	held, found, err := slot.Read(filepath.Join(s.Paths.StateDir, trialStagedSlot))
 	if err != nil {
@@ -292,21 +295,22 @@ func (s *Server) unwrittenCopy(version string) []string {
 	return []string{fmt.Sprintf("config %s is confirmed, but the confirmation that ended its trial stopped before it wrote the config slot of the image %x staged in the inactive slot, which keeps config %s; deliver the config again to write it", version, image[:6], cmp.Or(current, "none"))}
 }
 
-// writeStagedCopy's errors for a copy it drops: errNoLongerStaged for an image that is no longer
-// the one staged in the inactive slot, errStagedRuns for one that is the running image now, and
-// errKnownGood for one that is the node's known-good image now.
+// The reasons why writeStagedCopy does not write the copy. The image is no longer staged in the
+// inactive slot, it is now the running image, or it is now the node's known-good image.
 var (
 	errNoLongerStaged = errors.New("the image is no longer staged")
 	errStagedRuns     = errors.New("the staged image is the running one")
 	errKnownGood      = errors.New("the staged image is the known-good one")
 )
 
-// writeStagedCopy writes the trial's copy at trialStagedSlot to the slot of the staged image
-// (staged is its hex root hash) while that image is still staged, STATE keeps its slot, and it is
-// neither running nor the known-good image, which keeps the config it last ran; else the copy is
-// dropped and the error says why. Nothing stages another image during a trial, but a boot whose
-// rollback of the trial failed may run the staged image with the record open, or a boot not found
-// healthy leave it the known-good one. The caller holds s.mu.
+// writeStagedCopy writes the trial's copy at trialStagedSlot to the slot of the staged image.
+// staged is the image's hex root hash. The image must still be staged with a slot in STATE, and
+// must not be the running or the known-good image. A known-good image keeps the config it last ran.
+// Otherwise the copy is not written, and the error says why.
+//
+// No other image can be staged during a trial. But if the rollback of the trial fails at boot, the
+// staged image may be running while the record is still open. A boot that is not found healthy can
+// also make the staged image the known-good one. The caller holds s.mu.
 func (s *Server) writeStagedCopy(staged string) error {
 	image, err := hex.DecodeString(staged)
 	if err != nil {
@@ -346,8 +350,7 @@ func (s *Server) writeStagedCopy(staged string) error {
 	return nil
 }
 
-// endTrial closes the trial and removes the copy of the staged image's slot it kept; the caller
-// holds s.mu.
+// endTrial closes the trial and removes its copy of the staged image's slot. The caller holds s.mu.
 func (s *Server) endTrial() error {
 	if err := s.closeTrial(); err != nil {
 		return err
@@ -356,8 +359,8 @@ func (s *Server) endTrial() error {
 	return nil
 }
 
-// closeTrial removes the trial's record and then stops its deadline; the caller holds s.mu. A
-// record that cannot be removed keeps the deadline, if one is armed, so the trial is not lost.
+// closeTrial removes the trial's record and then stops its deadline. If the record cannot be
+// removed, the deadline stays armed so that the trial is not lost. The caller holds s.mu.
 func (s *Server) closeTrial() error {
 	if err := removeTrialRecord(s.Paths.StateDir); err != nil {
 		return err
@@ -366,15 +369,15 @@ func (s *Server) closeTrial() error {
 	return nil
 }
 
-// dropLostTrial ends the trial r, whose slot runs neither its config nor the one from before it,
-// which leaves nothing to confirm or roll back. The caller holds s.mu.
+// dropLostTrial ends the trial r when its slot runs neither the config on trial nor the one from
+// before it. There is nothing left to confirm or roll back. The caller holds s.mu.
 func (s *Server) dropLostTrial(r trialRecord) error {
 	log.Printf("the trial of config %s ended: its slot runs neither it nor config %s", r.Version, r.Previous)
 	return s.endTrial()
 }
 
-// trialStatus is the config on trial as Status reports it, nil without one, and why its record
-// cannot be read, which is logged and leaves the trial out.
+// trialStatus returns the config on trial for Status, or nil if there is none. If the record cannot
+// be read, it logs the error and returns it as the string.
 func (s *Server) trialStatus() (*nodev1.ConfigTrial, string) {
 	r, open, err := readTrial(s.Paths.StateDir)
 	if err != nil {
@@ -387,17 +390,17 @@ func (s *Server) trialStatus() (*nodev1.ConfigTrial, string) {
 	return &nodev1.ConfigTrial{Version: r.Version, PreviousVersion: r.Previous, Deadline: timestamppb.New(r.Deadline), Error: r.Error, IgnoreUnits: r.IgnoreUnits, RollbackChanged: r.Changed}, ""
 }
 
-// unreadableTrial refuses a request for err, which kept the trial's record from being read. The
-// record stays until RollbackConfig removes it: every trial may end in a rollback. Its reason tells
-// clients, such as chalkctl, that only a rollback helps.
+// unreadableTrial returns the refusal of a request when err prevented reading the trial's record.
+// The record stays until RollbackConfig removes it, because a rollback is always a safe way to end
+// a trial. The reason in the error tells clients such as chalkctl that only a rollback helps.
 func (s *Server) unreadableTrial(err error) error {
 	return rpc.Reasonf(connect.CodeFailedPrecondition, reason.TrialRecordUnreadable, "read the record of the config's trial: %w; other changes are refused until chalkctl config rollback %s restores the previous config, which removes the record", err, s.nodeName())
 }
 
-// lockSlots takes s.upgrading for what, a change of the image slots: it refuses the change with
-// ABORTED while another holds it, during a trial, and once the call's fencing token is stale, as
-// rpc.FenceStill says. The caller holds s.upgrading until unlock and takes s.mu only while it
-// reads or writes what s.mu guards.
+// lockSlots takes s.upgrading for what, a change of the image slots. It refuses with ABORTED if
+// s.upgrading is already held. It also refuses during a trial, or if the call's fencing token is
+// stale (see rpc.FenceStill). The caller holds s.upgrading until it calls unlock, and takes s.mu
+// only while it reads or writes what s.mu guards.
 func (s *Server) lockSlots(ctx context.Context, what string) (unlock func(), err error) {
 	if !s.upgrading.TryLock() {
 		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback, a config delivery or the rollback at a trial's deadline is running")
@@ -419,13 +422,16 @@ func (s *Server) lockSlots(ctx context.Context, what string) (unlock func(), err
 	}, nil
 }
 
-// refuseOnTrial refuses what, a change of the node, while a config is on trial, so the trial's
-// rollback restores what the node ran before it. A trial whose slot runs the config from before
-// it already, as a failed rollback or a record a crash kept leaves it, is finished first and the
-// change goes ahead. That needs s.upgrading: holdsUpgrading says the caller holds it, else it is
-// tried and the change refused with ABORTED while another holds it. A trial whose slot runs
-// neither config loses its record. The caller holds s.mu, which a trial's delivery holds while it
-// writes the record.
+// refuseOnTrial refuses what, a change of the node, while a config is on trial. The trial's
+// rollback can then restore what the node ran before.
+//
+// If the slot already runs the config from before the trial, the trial is finished first and the
+// change goes ahead. A failed rollback, or a crash that left the record, can cause this. Finishing
+// needs s.upgrading. holdsUpgrading says that the caller holds it. Otherwise refuseOnTrial tries to
+// take it, and refuses with ABORTED if it is held.
+//
+// If the slot runs neither config, the record is removed and the change goes ahead. The caller
+// holds s.mu, which a trial's delivery also holds while it writes the record.
 func (s *Server) refuseOnTrial(what string, holdsUpgrading bool) error {
 	r, open, err := readTrial(s.Paths.StateDir)
 	if err != nil {
@@ -459,16 +465,17 @@ func (s *Server) refuseOnTrial(what string, holdsUpgrading bool) error {
 		r.Version, r.Deadline.UTC().Format(time.RFC3339), name, name, what)
 }
 
-// maxTrial is the longest trial: one longer would keep the node from every other change for too
-// long.
+// maxTrial is the longest allowed trial. The node takes no other change during a trial, so it must
+// not last too long.
 const maxTrial = 24 * time.Hour
 
-// unitName is a systemd unit's name: its characters, and a suffix of a unit type.
+// unitName matches the name of a systemd unit, which ends in the suffix of a unit type.
 var unitName = regexp.MustCompile(`^[A-Za-z0-9:_.@\\-]+\.(service|socket|device|mount|automount|swap|target|path|timer|slice|scope)$`)
 
-// trialOf is how long a request's config is on trial, zero without a trial. A trial delivers
-// config to the running image alone: what a rollback leaves as it is goes without one. The units
-// its health check leaves out must be unit names, which the check compares with systemctl's.
+// trialOf returns how long a request's config is on trial, or zero if it is not. A trial may only
+// deliver config, and only to the running image, because a rollback does not undo anything else.
+// The units ignored by the health check must be valid unit names, because the check compares them
+// with systemctl's output.
 func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 	if m.Try == nil {
 		if len(m.IgnoreUnits) > 0 {
@@ -493,8 +500,9 @@ func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 	return d, nil
 }
 
-// checkTrial refuses a trial that its rollback could not undo whole: of a slot without config to
-// roll back to, of the config the slot runs, or of a config that changes the machine's storage.
+// checkTrial refuses a trial that a rollback could not fully undo. That is the case if the slot has
+// no config to roll back to, already runs the config, or if the config changes the machine's
+// storage.
 func checkTrial(found bool, running, next string, m machineChange) error {
 	switch {
 	case !found || running == "":
@@ -508,11 +516,12 @@ func checkTrial(found bool, running, next string, m machineChange) error {
 	return nil
 }
 
-// applyTrial delivers config on trial. The record goes to STATE, synced, before the delivery
-// changes anything, so neither a crash nor a boot finds the config on trial without it; then
-// settleTrial arms the deadline or ends the trial. The staged image checks the config first, but
-// its slot and the pending config are written only at the confirmation, so any rollback leaves
-// them as they were. The caller holds s.mu and s.upgrading.
+// applyTrial delivers config on trial. The record is written to STATE and synced before the
+// delivery changes anything, so a crash or a boot never finds the config on trial without its
+// record. Afterwards settleTrial arms the deadline or ends the trial.
+//
+// The staged image checks the config first. Its slot and the pending config are only written by a
+// confirmation, so a rollback does not have to restore them. The caller holds s.mu and s.upgrading.
 func (s *Server) applyTrial(ctx context.Context, r applyRequest) (*nodev1.ApplyConfigResponse, error) {
 	d, err := s.planDelivery(ctx, r)
 	if err != nil {
@@ -531,8 +540,8 @@ func (s *Server) applyTrial(ctx context.Context, r applyRequest) (*nodev1.ApplyC
 		s.refused(d.fx)
 		return nil, err
 	}
-	// The trial lasts from the record on: the staged image's check, which mounts its store and
-	// runs its checker and renderers, takes none of its time.
+	// The trial starts here, after the staged image's check. That check mounts the image's store
+	// and runs its checker and renderers, which must not use up the trial's time.
 	rec.Deadline = time.Now().Add(r.try)
 	if err := writeTrial(s.Paths.StateDir, rec); err != nil {
 		s.refused(d.fx)
@@ -559,8 +568,8 @@ func (s *Server) applyTrial(ctx context.Context, r applyRequest) (*nodev1.ApplyC
 	return nil, err
 }
 
-// checkSecondTrial refuses a trial whose config makes the staged image's config change the
-// machine's storage, which a rollback cannot undo.
+// checkSecondTrial refuses a trial if the staged image's config would change the machine's storage.
+// A rollback cannot undo that.
 func checkSecondTrial(w secondWrite) error {
 	if len(w.slot.machine.changes) > 0 {
 		c := w.slot.machine.changes[0]
@@ -569,9 +578,9 @@ func checkSecondTrial(w secondWrite) error {
 	return nil
 }
 
-// holdBack records in rec, a trial's record yet to be written, what the trial's confirmation
-// writes of w: for the staged image, the slot its checker passed goes to the copy at
-// trialStagedSlot first. The caller holds s.mu.
+// holdBack records in rec which part of w the trial's confirmation has to write. For a staged
+// image, it first saves the slot its checker passed to the copy at trialStagedSlot. rec has not
+// been written to disk yet. The caller holds s.mu.
 func (s *Server) holdBack(rec *trialRecord, w secondWrite) error {
 	switch {
 	case w.image != nil:
@@ -589,10 +598,14 @@ func (s *Server) holdBack(rec *trialRecord, w secondWrite) error {
 	return nil
 }
 
-// settleTrial settles the trial r once ev, its delivery's end or chalkd's start, and returns what
-// decideTrial decided. It arms the deadline while the slot runs the config on trial or cannot be
-// read, finishes the trial while the slot runs the config from before it, and else drops the
-// record, which the deadline tries again when that fails. The caller holds s.mu and s.upgrading.
+// settleTrial settles the trial r after the event ev, which is the end of its delivery or chalkd's
+// start. It returns the decision of decideTrial:
+//
+//   - If the slot runs the config on trial or cannot be read, it arms the deadline.
+//   - If the slot runs the config from before the trial, it finishes the trial.
+//   - Otherwise it removes the record. If that fails, the deadline tries again.
+//
+// The caller holds s.mu and s.upgrading.
 func (s *Server) settleTrial(r trialRecord, ev trialEvent) (trialDecision, error) {
 	_, st, err := r.state(s.Loader.Slots)
 	d := decideTrial(ev, r, st, err, time.Now())
@@ -606,7 +619,7 @@ func (s *Server) settleTrial(r trialRecord, ev trialEvent) (trialDecision, error
 		return d, s.finishTrial(r)
 	case trialDrop:
 		if err := s.dropLostTrial(r); err != nil {
-			// The deadline finds the trial lost again and removes the record then.
+			// At the deadline the trial is found lost again, and the record is removed then.
 			log.Printf("remove the record of the config's trial: %v; trying again in %v", err, s.trial.retry())
 			s.armTrial(r, s.trial.retry())
 		}
@@ -614,30 +627,29 @@ func (s *Server) settleTrial(r trialRecord, ev trialEvent) (trialDecision, error
 	return d, nil
 }
 
-// trialRollbackTimeout is the longest a rollback at a trial's deadline, or the delivery that
-// finishes a trial's rollback, may take; one that takes longer failed, and is tried again.
+// trialRollbackTimeout limits a rollback at a trial's deadline, and the delivery that finishes a
+// trial. An attempt that takes longer counts as failed and is repeated.
 const trialRollbackTimeout = 5 * time.Minute
 
-// trialDeadline rolls the config on trial back at its deadline. s.mu guards it.
+// trialDeadline rolls back the config on trial at its deadline. s.mu guards it.
 type trialDeadline struct {
-	// timer fires at the deadline; nil without a trial.
+	// timer fires at the deadline. It is nil without a trial.
 	timer *time.Timer
-	// armed counts the deadlines armed, so a deadline that fires knows whether it is the one
-	// armed last.
+	// armed counts the armed deadlines. A deadline that fires uses it to check that it is still the
+	// latest one.
 	armed uint64
-	// retryAfter is the time before a rollback at the deadline that failed is tried again; zero
-	// is a minute. Tests set it.
+	// retryAfter is the wait before a failed rollback at the deadline is repeated. Zero means one
+	// minute. Tests set it.
 	retryAfter time.Duration
-	// timeout is the time a rollback at the deadline may take; zero is trialRollbackTimeout.
-	// Tests set it.
+	// timeout limits a rollback at the deadline. Zero means trialRollbackTimeout. Tests set it.
 	timeout time.Duration
-	// ctx is the context the rollbacks of trials derive theirs from, which ends when chalkd
-	// stops; nil is context.Background. ResumeTrial sets it.
+	// ctx is the parent context of all trial rollbacks. It ends when chalkd stops. ResumeTrial sets
+	// it, and nil means context.Background.
 	ctx context.Context
 }
 
-// arm stops the deadline armed before and has fire called after the time given, at once when it
-// is not positive, with the count of armed deadlines as of this one.
+// arm stops the previous deadline and calls fire after the given time, or at once if that is not
+// positive. fire gets the number of deadlines armed so far, including this one.
 func (d *trialDeadline) arm(after time.Duration, fire func(armed uint64)) {
 	if d.timer != nil {
 		d.timer.Stop()
@@ -647,7 +659,8 @@ func (d *trialDeadline) arm(after time.Duration, fire func(armed uint64)) {
 	d.timer = time.AfterFunc(after, func() { fire(armed) })
 }
 
-// stop stops the deadline. One that fired already and waits for the locks finds it was stopped.
+// stop stops the deadline. If it has already fired and is waiting for the locks, it will find that
+// it was stopped.
 func (d *trialDeadline) stop() {
 	if d.timer != nil {
 		d.timer.Stop()
@@ -656,13 +669,13 @@ func (d *trialDeadline) stop() {
 	d.armed++
 }
 
-// current reports whether the deadline with the count armed is the one armed last, and chalkd has
-// not stopped since.
+// current reports whether armed is the number of the latest deadline and chalkd has not stopped
+// since.
 func (d *trialDeadline) current(armed uint64) bool {
 	return armed == d.armed && (d.ctx == nil || d.ctx.Err() == nil)
 }
 
-// retry is the time before a rollback at a trial's deadline that failed is tried again.
+// retry returns the wait before a failed rollback at a trial's deadline is repeated.
 func (d *trialDeadline) retry() time.Duration {
 	if d.retryAfter > 0 {
 		return d.retryAfter
@@ -670,9 +683,9 @@ func (d *trialDeadline) retry() time.Duration {
 	return time.Minute
 }
 
-// rollbackContext is the context of a rollback at a trial's deadline or the delivery that
-// finishes one: they outlive every request, so it is a context of their own, with their timeout,
-// which ends once chalkd stops as well.
+// rollbackContext returns the context for a rollback at a trial's deadline, or for the delivery
+// that finishes a trial. Neither belongs to a request, so the context has its own timeout and also
+// ends when chalkd stops.
 func (d *trialDeadline) rollbackContext() (context.Context, context.CancelFunc) {
 	timeout := d.timeout
 	if timeout <= 0 {
@@ -685,10 +698,11 @@ func (d *trialDeadline) rollbackContext() (context.Context, context.CancelFunc) 
 	return context.WithTimeout(parent, timeout)
 }
 
-// finishTrial ends a trial whose slot runs the config from before it again. It delivers that
-// config again first, so the effects, which compare with the baseline a failed delivery left, take
-// what it left undone, such as a restart; only then does the record go. A failed delivery or
-// removal keeps the trial open for the deadline to retry. The caller holds s.mu and s.upgrading.
+// finishTrial ends a trial whose slot already runs the config from before it. It first delivers
+// that config again, which catches up on anything a failed delivery left undone, such as a restart.
+// The effects find this out by comparing with the baseline that delivery left. Only then is the
+// record removed. If the delivery or the removal fails, the trial stays open and the deadline tries
+// again. The caller holds s.mu and s.upgrading.
 func (s *Server) finishTrial(r trialRecord) error {
 	log.Printf("the node runs config %s from before the trial of config %s; delivering it again to end the trial", r.Previous, r.Version)
 	ctx, cancel := s.trial.rollbackContext()
@@ -706,9 +720,9 @@ func (s *Server) finishTrial(r trialRecord) error {
 	return nil
 }
 
-// keepTrial keeps the trial r open after err failed its rollback at the deadline, or the delivery
-// that finishes it: the record takes the failure, counts the attempt and whether it changed the
-// node, and the deadline is armed again for the retry. The caller holds s.mu.
+// keepTrial keeps the trial r open after its rollback at the deadline, or the delivery that
+// finishes it, failed with err. It records the error, the number of attempts and whether the node
+// was changed, and arms the deadline for the next attempt. The caller holds s.mu.
 func (s *Server) keepTrial(r trialRecord, err error, changed bool) {
 	log.Printf("the rollback of config %s failed: %v; trying again in %v", r.Version, err, s.trial.retry())
 	r.Error, r.Attempts, r.Changed = err.Error(), r.Attempts+1, r.Changed || changed
@@ -718,28 +732,34 @@ func (s *Server) keepTrial(r trialRecord, err error, changed bool) {
 	s.armTrial(r, s.trial.retry())
 }
 
-// armTrial has the trial expire after the time given, at once when it is not positive; the
-// caller holds s.mu. The record's deadline is wall-clock time, which outlives chalkd, while the
-// timer counts on the monotonic clock from now: a step of the system's clock after the deadline
-// was armed moves the timer no more, and chalkd's next start arms it from the recorded deadline.
+// armTrial makes the trial expire after the given time, or at once if that is not positive. The
+// caller holds s.mu.
+//
+// The deadline in the record is wall-clock time, so it still applies after chalkd restarts. The
+// timer uses the monotonic clock, so a later change of the system clock does not move it. When
+// chalkd starts again, it arms the timer from the recorded deadline.
 func (s *Server) armTrial(r trialRecord, after time.Duration) {
 	s.trial.arm(after, func(armed uint64) { s.expireTrial(r.Version, r.Deadline, armed) })
 }
 
-// expireTrial rolls the trial of version back at its deadline through rollbackConfig. It takes
-// s.upgrading before s.mu; handlers that hold s.mu only TryLock s.upgrading, so the two cannot
-// deadlock. A deadline armed after this one's (armed) or stopped, and a trial confirmed, rolled
-// back or replaced meanwhile, leave it nothing to do. A slot that runs the config from before the
-// trial finishes it and one that runs neither loses the record. A rollback that fails or outlasts
-// trialRollbackTimeout keeps the trial open and is retried.
+// expireTrial handles the deadline of the trial of version, and rolls the config back through
+// rollbackConfig. It does nothing if this deadline (armed) was stopped or replaced by a later one,
+// or if the trial was confirmed, rolled back or replaced in the meantime.
+//
+// If the slot already runs the config from before the trial, it finishes the trial. If the slot
+// runs neither config, it removes the record. If the rollback fails or exceeds
+// trialRollbackTimeout, the trial stays open and the rollback is repeated.
+//
+// It takes s.upgrading before s.mu. Handlers that hold s.mu only use TryLock on s.upgrading, so
+// there is no deadlock.
 func (s *Server) expireTrial(version string, deadline time.Time, armed uint64) {
 	s.upgrading.Lock()
 	defer s.upgrading.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.upgradingBy.hold("the rollback at a trial's deadline")()
-	// A deadline that fires once chalkd stopped leaves the trial to the next start, so its record
-	// takes no failure the stop caused.
+	// If chalkd has stopped, the next start handles the trial. The stop must not be recorded as a
+	// failed rollback.
 	if !s.trial.current(armed) {
 		return
 	}
@@ -758,7 +778,7 @@ func (s *Server) expireTrial(version string, deadline time.Time, armed uint64) {
 		s.keepTrial(r, fmt.Errorf("read the config of the trial's slot: %w", d.err), false)
 		return
 	case trialFinish:
-		// A failure is logged, and the retry is armed.
+		// finishTrial logs a failure and arms the retry.
 		_ = s.finishTrial(r)
 		return
 	case trialDrop:
@@ -774,24 +794,28 @@ func (s *Server) expireTrial(version string, deadline time.Time, armed uint64) {
 		}
 		err = s.endTrial()
 	}
-	// The deadline that fired is armed no longer, so a record that stays is tried again.
+	// This deadline has fired, so arm a new one if the record could not be removed.
 	if err != nil {
 		log.Printf("remove the record of the config's trial: %v; trying again in %v", err, s.trial.retry())
 		s.armTrial(r, s.trial.retry())
 	}
 }
 
-// ResumeTrial settles a trial recorded before chalkd started, so one past its deadline rolls back
-// at once. A record that cannot be read stays, and every change is refused until RollbackConfig
-// removes it; without a record, a leftover copy of the staged image's slot goes. ctx ends, with
-// chalkd, the rollbacks of trials from then on; a stop before it took the locks leaves the trial
-// to the next start. chalkd calls it in normal mode once it serves, so the node stays reachable.
-// Until it ends, upgrades and image rollbacks are refused with ABORTED and requests that take
-// s.mu wait; Status does not.
+// ResumeTrial settles a trial that was recorded before chalkd started. A trial past its deadline is
+// rolled back at once. If the record cannot be read, it stays, and every change is refused until
+// RollbackConfig removes it. If there is no record, a leftover copy of the staged image's slot is
+// removed.
+//
+// ctx ends when chalkd stops, and from now on it also ends the rollbacks of trials. If it ends
+// before ResumeTrial has the locks, the next start handles the trial.
+//
+// chalkd calls ResumeTrial in normal mode after it starts serving, so that the node stays
+// reachable. Until it returns, upgrades and image rollbacks are refused with ABORTED, and requests
+// that need s.mu wait. Status does not wait.
 func (s *Server) ResumeTrial(ctx context.Context) {
-	// chalkd serves before it calls ResumeTrial, so an upgrade or an image rollback may take
-	// s.upgrading first. It refuses itself on the record, or finishes a trial that ended under a
-	// context that does not end with chalkd, since s.trial.ctx is not set yet.
+	// chalkd is already serving, so an upgrade or an image rollback may take s.upgrading first. It
+	// is then either refused because of the record, or finishes a trial that has ended. In the
+	// second case its context does not end when chalkd stops, because s.trial.ctx is not set yet.
 	s.upgrading.Lock()
 	defer s.upgrading.Unlock()
 	s.mu.Lock()
@@ -811,17 +835,20 @@ func (s *Server) ResumeTrial(ctx context.Context) {
 		return
 	}
 	log.Printf("config %s is on trial until %s", r.Version, r.Deadline.UTC().Format(time.RFC3339))
-	// A failure is logged, and the retry is armed.
+	// settleTrial logs a failure and arms the retry.
 	_, _ = s.settleTrial(r, trialStarted)
 }
 
-// RestoreTrialAtBoot rolls an open trial back before chalkos-config applies the slot, swapping
-// the slot's config and its previous one: every boot ends a trial, so a reset undoes a config that
-// cut the node off. A trial that was never applied or was rolled back leaves the slot as it is, and
-// the record goes. If the slot cannot be read or restored, the record stays with the boot's time
-// as its deadline, and chalkd rolls back at once as it starts. A record that cannot be read stays,
-// and the node takes no change until RollbackConfig removes it; without a record, a leftover copy
-// of the staged image's slot goes.
+// RestoreTrialAtBoot rolls back an open trial before chalkos-config applies the slot, by swapping
+// the slot's config with its previous one. Every boot ends a trial, so resetting the machine undoes
+// a config that cut the node off.
+//
+// If the trial was never applied or already rolled back, the slot stays as it is and the record is
+// removed. If the slot cannot be read or restored, the record stays and its deadline is set to the
+// time of the boot, so that chalkd rolls back as soon as it starts.
+//
+// If the record cannot be read, it stays, and the node takes no change until RollbackConfig removes
+// it. If there is no record, a leftover copy of the staged image's slot is removed.
 func RestoreTrialAtBoot(stateDir, slots string) error {
 	r, open, err := readTrial(stateDir)
 	if err != nil {
@@ -851,9 +878,9 @@ func RestoreTrialAtBoot(stateDir, slots string) error {
 	return nil
 }
 
-// expireAtBoot records the boot's time as the deadline of the trial r, which the boot could not
-// end for err, so chalkd rolls it back at once as it starts. It returns err, joined with the
-// failure to write the record.
+// expireAtBoot sets the deadline of the trial r to now, because the boot could not end the trial.
+// chalkd then rolls it back as soon as it starts. It returns err, the reason the boot failed to end
+// it, joined with any error from writing the record.
 func expireAtBoot(stateDir string, r trialRecord, err error) error {
 	r.Deadline = time.Now()
 	if werr := writeTrial(stateDir, r); werr != nil {

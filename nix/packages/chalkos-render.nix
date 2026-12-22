@@ -1,20 +1,20 @@
-# chalkos-render renders chalkosLib.render.template and .documents and the built-in output
-# networkd, checks the files of outputs, and runs chalkosLib.validate.jq's validators. Every image
-# carries it, so it is stripped and takes the standard library and these packages alone.
+# chalkos-render renders chalkosLib.render.template and .documents and the built-in output networkd.
+# It also checks the files of outputs and runs the validators of chalkosLib.validate.jq. It is part
+# of every image, so it is stripped and only uses the standard library and these packages.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkos-render";
   paths = [
     ../../cmd/chalkos-render
     ../../pkg/jsonfile
-    # The built-in output networkd, and the helpers of renderers in Go.
+    # The built-in output networkd, and helpers for renderers in Go.
     ../../pkg/outputs/networkd
     ../../pkg/outputs/render
-    # Writes the networkd kinds' schemas, whose names it reads.
+    # Writes the schemas of the networkd kinds. The renderer needs its names.
     ../../pkg/networkdschema
-    # The values Nix and Go share, which the refusals read.
+    # Values shared by Nix and Go, used by the refusals.
     ../../pkg/constants
-    # The format of the refusals chalkd reads.
+    # The format of the refusals that chalkd reads.
     ../../pkg/refusals
   ];
   ldflags = [

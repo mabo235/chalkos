@@ -25,11 +25,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 )
 
-// hookRun is the run every call of chalkctl node hook belongs to; its step names the call.
+// hookRun is the run ID of every call that chalkctl node hook makes. The call's step identifies the
+// call.
 const hookRun = "chalkctl-node-hook"
 
-// hookLogWait bounds how long node hook waits, after the answer, for the call's last journal line,
-// which a replayed result never logs.
+// hookLogWait limits how long node hook waits for the call's last journal line after the answer. A
+// replayed result never logs that line.
 const hookLogWait = 5 * time.Second
 
 type nodeHookFlags struct {
@@ -46,7 +47,7 @@ func (a *app) nodeHookCommand() *cobra.Command {
 		Long:    nodeHookLong,
 		Example: nodeHookExample,
 		Args:    cli.ExactArgs(2),
-		// The node checks the role each hook declares.
+		// The node checks the role that each hook declares.
 		Annotations: flavor.Meta{Credentials: flavor.Reader}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeHook(ctx, f, pos[0], pos[1]) })
 	fs := cmd.Flags()
@@ -57,9 +58,9 @@ func (a *app) nodeHookCommand() *cobra.Command {
 	return cmd
 }
 
-// nodeHook runs the hook on the node through HookService.Run and prints its journal lines and
-// its answer. A write hook takes a fence first, as any command that changes a node does, and so
-// does a staged hook, which the node admits fenced alone.
+// nodeHook runs the hook on the node through HookService.Run and prints its journal lines and its
+// answer. It takes a fence before a write hook, like any command that changes a node. It also takes
+// one before a staged hook, because the node accepts staged calls only with a fence.
 func (a *app) nodeHook(ctx context.Context, f nodeHookFlags, name, hookName string) error {
 	args, err := hookArgs(f.args)
 	if err != nil {
@@ -113,15 +114,15 @@ func (a *app) nodeHook(ctx context.Context, f nodeHookFlags, name, hookName stri
 		case <-logs:
 		case <-time.After(hookLogWait):
 		}
-		// The lines end before the answer is printed.
+		// Stop the journal lines before printing the answer.
 		stopLogs()
 		<-logs
 		return a.printHookAnswer(name, hookName, answer, err)
 	})
 }
 
-// hookArgs are the --arg values as the hook's arguments: JSON where a value parses as JSON, else
-// the string.
+// hookArgs converts the --arg values to the hook's arguments. A value that parses as JSON is passed
+// as JSON, any other as a string.
 func hookArgs(args []string) (*structpb.Struct, error) {
 	m := map[string]any{}
 	for _, a := range args {
@@ -138,10 +139,11 @@ func hookArgs(args []string) (*structpb.Struct, error) {
 	return structpb.NewStruct(m)
 }
 
-// followHook prints the journal lines of the call as "  HH:MM:SS <message>" until the line chalkd
-// ends every call with, or until ctx ends, and then closes the channel it returns. The stream opens
-// in the background: chalkd answers Logs only once the call has a line, which needs the call made,
-// and journalctl starts at the boot's first line, so no line of the call is missed.
+// followHook prints the journal lines of the call as "  HH:MM:SS <message>". It stops at the line
+// with which chalkd ends every call, or when ctx ends, and then closes the returned channel.
+//
+// The stream opens in the background, because chalkd answers Logs only once the call has written a
+// line. No line is missed, because journalctl starts at the first line of the boot.
 func (a *app) followHook(ctx context.Context, conn *client.Conn, hookName, callID string) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -165,7 +167,7 @@ func (a *app) followHook(ctx context.Context, conn *client.Conn, hookName, callI
 	return done
 }
 
-// journalLine is the time of a line of journalctl's short-iso output, as HH:MM:SS, and its
+// journalLine splits a line of journalctl's short-iso output into the time, as HH:MM:SS, and the
 // message.
 func journalLine(line string) (string, string) {
 	stamp, rest, _ := strings.Cut(line, " ")
@@ -179,9 +181,9 @@ func journalLine(line string) (string, string) {
 	return clock, rest
 }
 
-// printHookAnswer prints the node, the hook, its result and its message, with the retry's delay
-// or the denial's reason, then an OK answer's facts as indented JSON. A failed hook's error
-// carries its last log lines.
+// printHookAnswer prints the node, the hook, its result and its message. It adds the delay of a
+// retry or the reason of a denial, and the facts of an OK answer as indented JSON. The error of a
+// failed hook contains its last log lines.
 func (a *app) printHookAnswer(name, hookName string, answer *hookcall.Answer, err error) error {
 	var line string
 	denied, isDenied := errors.AsType[*hookcall.Denied](err)

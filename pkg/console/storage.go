@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// storage is the Storage tab: the disks, and the volumes with their encryption and use; in
-// maintenance mode and on the installer, the disks as chalkctl disks lists them.
+// storage is the Storage tab. It shows the disks, and the volumes with their encryption and use. In
+// maintenance mode and on the installer it shows the disks like chalkctl disks.
 type storage struct {
 	node NodeMsg
 	pane Pane
@@ -51,7 +51,7 @@ func (s *storage) View(width, height int) string {
 		return s.pane.View(b.String(), width, height)
 	}
 	if disks.Value != nil {
-		// The partitions and the WWN do not fit 80 columns; chalkctl disks lists them.
+		// The partitions and the WWN do not fit into 80 columns. chalkctl disks shows them.
 		t := statusview.Table(&b)
 		fmt.Fprintln(t, "DISK\tSIZE\tTYPE\tMODEL\tSERIAL\tUSE")
 		for _, d := range disks.Value.Disks {
@@ -78,8 +78,8 @@ func (s *storage) View(width, height int) string {
 	return s.pane.View(b.String(), width, height)
 }
 
-// volumeUse is how much of a mounted volume is used, such as 1.2G of 9.8G (12%), or else the
-// volume's state.
+// volumeUse says how much of a mounted volume is used, such as 1.2G of 9.8G (12%). For other
+// volumes it returns the state.
 func volumeUse(v *nodev1.VolumeStatus) string {
 	if v.SizeBytes == 0 {
 		return statusview.VolumeState(v)

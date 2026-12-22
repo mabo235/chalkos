@@ -7,8 +7,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// CheckDescribed fails the test for each command of the tree of root, but a hidden one, that
-// lacks a short or long description or examples, which its help and its reference page show.
+// CheckDescribed fails the test for each command in the tree of root that has no short or long
+// description or no examples. The help and the reference pages show them. Hidden commands are
+// skipped.
 func CheckDescribed(t testing.TB, root *cobra.Command) {
 	t.Helper()
 	var walk func(cmd *cobra.Command)

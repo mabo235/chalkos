@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// The schema is the facts schema of a hook that answers a Status: what a status hook in any
-// language declares.
+// The schema is the facts schema of a hook that returns a Status. A status hook in any language
+// declares it.
 func TestSchema(t *testing.T) {
 	data, err := json.Marshal(display.Schema().AsMap())
 	if err != nil {
@@ -38,7 +38,7 @@ func TestSchema(t *testing.T) {
 	}
 }
 
-// Decode reads a status hook's facts, refusing fields the schema lacks.
+// Decode reads a status hook's facts and refuses fields that are not in the schema.
 func TestDecode(t *testing.T) {
 	facts, err := structpb.NewStruct(map[string]any{"blocks": []any{
 		map[string]any{"line": "peers:", "table": map[string]any{"columns": []any{"PEER"}, "rows": []any{[]any{"n2"}}}, "problem": true},
@@ -60,7 +60,7 @@ func TestDecode(t *testing.T) {
 	}
 }
 
-// HooksOf reads the status hooks an orchestration.json names, and none of a descriptor without.
+// HooksOf returns the status hooks in an orchestration.json, and none if the descriptor has none.
 func TestHooksOf(t *testing.T) {
 	h, err := display.HooksOf([]byte(`{"apiVersion":"x","flavor":"chalktest","status":{"hook":"status","admin":"status-admin","columns":[]}}`))
 	if err != nil || h != (display.Hooks{Hook: "status", Admin: "status-admin"}) {

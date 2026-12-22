@@ -1,6 +1,6 @@
-// Package runner runs hook programs as transient systemd units, one process per call, and turns
-// what a program writes to standard error into journal entries of its call, line by line as it
-// comes.
+// Package runner runs hook programs as transient systemd units, with one process per call. Each
+// line that a program writes to standard error becomes a journal entry of its call as soon as it
+// arrives.
 package runner
 
 import (
@@ -12,25 +12,25 @@ import (
 	"unicode/utf8"
 )
 
-// MaxLine is the longest log line re-emitted, in bytes; a longer one is cut.
+// MaxLine is the maximum length of a logged line in bytes. A longer line is cut.
 const MaxLine = 4096
 
-// maxPending is how much of a line Lines reads, in bytes: a JSON line up to it is decoded whole
-// before its message and fields are cut.
+// maxPending is how many bytes of a line Lines reads. A JSON line up to this length is decoded as a
+// whole before its message and fields are cut.
 const maxPending = 64 << 10
 
-// TailLines is how many of a call's last lines RunResponse.log_tail holds.
+// TailLines is the number of a call's last lines in RunResponse.log_tail.
 const TailLines = 20
 
-// Line is a log line of a hook: its syslog priority, message and fields.
+// Line is a log line of a hook with its syslog priority, message and fields.
 type Line struct {
 	Priority int
 	Message  string
 	Fields   map[string]string
 }
 
-// Cut is s as valid UTF-8, invalid bytes turned into U+FFFD, cut at MaxLine bytes, never inside
-// a character, and ending in " [cut]" when it is longer.
+// Cut returns s as valid UTF-8, with invalid bytes replaced by U+FFFD. If it is longer than MaxLine
+// bytes, it is cut there, never inside a character, and " [cut]" is added.
 func Cut(s string) string {
 	s = strings.ToValidUTF8(s, "\uFFFD")
 	if len(s) <= MaxLine {
@@ -43,13 +43,15 @@ func Cut(s string) string {
 	return s[:i] + " [cut]"
 }
 
-// Lines is an io.Writer that splits what a hook or a command fact's program writes into lines as
-// they come, parses each and hands it to Emit. Close emits a last line without a newline.
+// Lines is an io.Writer that splits the output of a hook or a command fact's program into lines. It
+// parses each line and passes it to Emit as soon as it is complete. Close emits a last line without
+// a newline.
 type Lines struct {
 	Emit func(Line)
 
 	mu sync.Mutex
-	// pending is the line so far, kept a byte past maxPending, so Cut sees that it is longer.
+	// pending is the incomplete line. It can be one byte longer than maxPending, so that Cut can
+	// see that the line is too long.
 	pending []byte
 }
 
@@ -69,7 +71,7 @@ func (l *Lines) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Close emits what is left without a newline.
+// Close emits the rest of the output if it does not end with a newline.
 func (l *Lines) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -85,9 +87,9 @@ func (l *Lines) flush() {
 	l.Emit(line)
 }
 
-// parseLine reads a line into its priority, message and fields, each cut at MaxLine. A line slog's
-// JSON handler wrote gets the priority of its level, its msg as the message and its other
-// attributes as journal fields; any other line is a message of priority 6 (info).
+// parseLine parses a line into its priority, message and fields, each cut at MaxLine. For a line
+// from slog's JSON handler, the level gives the priority, msg is the message and the other
+// attributes become journal fields. Any other line is a message with priority 6 (info).
 func parseLine(s string) Line {
 	var v any
 	dec := json.NewDecoder(strings.NewReader(s))
@@ -125,7 +127,7 @@ func parseLine(s string) Line {
 	return line
 }
 
-// encode is v as compact JSON, without escaping HTML.
+// encode returns v as compact JSON without HTML escaping.
 func encode(v any) string {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -134,16 +136,17 @@ func encode(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// reservedFields are journal fields a hook's attribute must not set, and reservedPrefixes the
-// prefixes of such fields: the journal's own and chalkd's call fields.
+// reservedFields are journal fields that a hook's attributes must not set, and reservedPrefixes are
+// prefixes of such fields. They belong to the journal or are chalkd's fields for the call.
 var (
 	reservedFields   = []string{"MESSAGE", "MESSAGE_ID", "PRIORITY", "ERRNO", "DOCUMENTATION", "TID", "UNIT", "USER_UNIT", "INVOCATION_ID", "USER_INVOCATION_ID"}
 	reservedPrefixes = []string{"SYSLOG_", "CODE_", "CHALKOS_", "OBJECT_", "COREDUMP_"}
 )
 
-// fieldName is an attribute's name as a journal field: upper case, characters other than A-Z, 0-9
-// and _ replaced by _, and X before a leading _ or digit, which the journal refuses or keeps for
-// itself. A name the journal or chalkd sets itself takes the prefix X_, so a hook cannot forge it.
+// fieldName converts an attribute's name to a journal field. It is in upper case, with _ for all
+// characters except A-Z, 0-9 and _. A leading _ or digit gets the prefix X, because the journal
+// refuses such names or reserves them. A name that the journal or chalkd uses gets the prefix X_,
+// so that a hook cannot forge it.
 func fieldName(k string) string {
 	b := []byte(strings.ToUpper(k))
 	for i, c := range b {

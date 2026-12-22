@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// TestPushAndRead pushes an image directory's layout and reads it back by tag: pinned to the
-// manifest's digest, with its header, contract and metadata.
+// TestPushAndRead pushes the layout of an image directory and reads it back by tag. The result is
+// pinned to the manifest's digest and has the header, contract and metadata.
 func TestPushAndRead(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -62,8 +62,7 @@ func TestPushAndRead(t *testing.T) {
 }
 
 // TestReadRefuses refuses a reference without a tag, a container image, an index, an unknown
-// repository, and an image whose contract's metadata.json names another root hash than its
-// header.
+// repository, and an image whose contract's metadata.json has another root hash than its header.
 func TestReadRefuses(t *testing.T) {
 	ctx := context.Background()
 	host := ocitest.Registry(t)
@@ -93,7 +92,7 @@ func TestReadRefuses(t *testing.T) {
 		host + "/other/ctr":        "no image reference with a registry and a tag or digest",
 		host + "/other/ctr:v1":     "it is no chalkos image",
 		host + "/other/plain:v1":   "it is no chalkos image: its manifest names no chalkos artifact type or dev.chalkos.image.format annotation",
-		host + "/other/idx:v1":     "not an image manifest",
+		host + "/other/idx:v1":     "its index holds no image for an architecture chalkos supports",
 		host + "/other/none:v1":    "NAME_UNKNOWN",
 		host + "/chalkos/other:v1": `the contract layer's metadata.json names the root hash "abab`,
 	} {
@@ -116,8 +115,8 @@ func TestReadRefusesASwappedManifest(t *testing.T) {
 }
 
 // TestReadThroughMirrors reads an image's contract by tag from the first mirror that serves it,
-// after one that answers 404, below the API root the endpoint names, and reports it under the
-// reference's own repository.
+// after one that answers 404. The image is below the API root in the endpoint, and is reported
+// under the repository in the reference.
 func TestReadThroughMirrors(t *testing.T) {
 	host := ocitest.Registry(t)
 	c := ocitest.Contract()
@@ -138,8 +137,8 @@ func TestReadThroughMirrors(t *testing.T) {
 	}
 }
 
-// TestReadNamesTheSourcesPassedOver fails at the last source and names each mirror before it,
-// and fails at once at an image a source serves but that is no chalkos image.
+// TestReadNamesTheSourcesPassedOver checks that the error of the last source lists each mirror that
+// was skipped. If a source serves something that is not a chalkos image, Read fails at once.
 func TestReadNamesTheSourcesPassedOver(t *testing.T) {
 	empty, other := ocitest.Registry(t), ocitest.Registry(t)
 	ctr, _ := random.Image(64, 1)

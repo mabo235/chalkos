@@ -1,5 +1,5 @@
-# Test-only Secure Boot keys, from test/fixtures/secrets/secureboot, plus an OVMF variable store
-# with them enrolled. Never use these keys outside chalklab tests: they are public.
+# Test-only Secure Boot keys from test/fixtures/secrets/secureboot, and an OVMF variable store with
+# these keys enrolled. Never use the keys outside chalklab tests: they are public.
 { pkgs }:
 pkgs.runCommand "chalkos-test-secureboot"
   {
@@ -11,7 +11,8 @@ pkgs.runCommand "chalkos-test-secureboot"
     cp $keys/{PK,KEK,db}.{key,crt} $out/
 
     owner=5f0e5ea2-6c1b-4e8e-9d33-1c1f2b0d7a11
-    # The owner of the entries chalkctl secureboot enroll writes, as secureboot new keeps it.
+    # The owner of the entries that chalkctl secureboot enroll writes, in the same file as chalkctl
+    # secureboot new writes it to.
     echo $owner > $out/owner.txt
     virt-fw-vars \
       --input ${pkgs.OVMFFull.fd}/FV/OVMF_VARS.fd \

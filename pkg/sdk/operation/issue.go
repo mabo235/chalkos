@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// issued is an issue step's leaf: its certificate and key, and the certificate of the CA that
-// issued it, each PEM. It is a credential.
+// issued is the leaf of an issue step: its certificate, its key and the certificate of the CA that
+// issued it, all PEM. It is a credential.
 type issued struct{ cert, key, ca string }
 
 func (i issued) vars() any {
@@ -26,8 +26,8 @@ func (i issued) vars() any {
 func (i issued) text() string { return i.cert + i.key }
 func (i issued) data() any    { return i.vars() }
 
-// issue issues the step's leaf from its x509-ca material of the cluster, as IssuerOf chooses it
-// during a rotation.
+// issue issues the step's leaf from the cluster's x509-ca material. During a rotation, IssuerOf
+// chooses the CA.
 func (x *run) issue(s orchestration.OpStep) (stepValue, error) {
 	is := s.Issue
 	ca, err := x.Secrets.IssuerOf(is.From)
@@ -81,7 +81,7 @@ func (x *run) issue(s orchestration.OpStep) (stepValue, error) {
 	return issued{cert: ck.Certificate, key: ck.Key, ca: ca.Certificate}, nil
 }
 
-// evalString evaluates an expression that gives a string.
+// evalString evaluates an expression whose result is a string.
 func (x *run) evalString(expr string) (string, error) {
 	v, err := x.eval(expr)
 	if err != nil {
@@ -94,17 +94,18 @@ func (x *run) evalString(expr string) (string, error) {
 	return s, nil
 }
 
-// digest is a value's SHA-256 as the trail shows it, its first 12 hex digits.
+// digest returns a value's SHA-256 as the trail shows it, shortened to 12 hex digits.
 func digest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return "sha256:" + hex.EncodeToString(sum[:])[:12] + "…"
 }
 
-// materialVars are the public parts of the cluster's managed materials, materials.<name>: an
-// x509-ca's cert and trust, and a signing key's publicKey, all PEM. trust holds the certificates
-// clustersecrets.PublicValues trusts: during a rotation the new one besides the current, from
-// when it issues, so a file rendered then trusts servers through the switch and goes stale only
-// when the accept phase is applied and at the finish.
+// materialVars returns the public parts of the cluster's managed materials, as materials.<name>. An
+// x509-ca has cert and trust, a signing key has publicKey, all PEM.
+//
+// trust has the certificates that clustersecrets.PublicValues trusts. During a rotation it includes
+// the new certificate from the moment that one issues. A file rendered then keeps working through
+// the switch. It goes stale only when the accept phase is applied and at the finish.
 func materialVars(s clustersecrets.Secrets) map[string]any {
 	out := map[string]any{}
 	for name, m := range s.Materials {
@@ -133,7 +134,8 @@ func materialVars(s clustersecrets.Secrets) map[string]any {
 	return out
 }
 
-// publicKey is the PEM public key of a PEM PKCS#8 private key, empty for one it cannot read.
+// publicKey returns the PEM public key of a PEM PKCS#8 private key, or "" if it cannot read the
+// key.
 func publicKey(private string) string {
 	block, _ := pem.Decode([]byte(private))
 	if block == nil {

@@ -9,13 +9,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// pendingSince is when the lab's nodes stored their pending config.
+// pendingSince is the time when the lab's nodes stored their pending config.
 var pendingSince = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 
-// config apply --staged on a node without a staged image has it hold the cluster files' config
-// pending, compared with the running config and sent without a fallback secret; status shows it,
-// another --staged replaces it, a delivery to the running image replaces it too, as its dry run
-// says first, and config discard drops it, needing no cluster files.
+// config apply --staged on a node without a staged image makes the node keep the config as pending.
+// chalkctl compares it with the running config and sends no fallback secret. status shows the
+// pending config. It is replaced by another --staged or by a delivery to the running image, whose
+// dry run announces that. config discard removes it and needs no cluster files.
 func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
@@ -30,7 +30,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	if out := l.ta.stdout.String(); out != "w1: config 3 added, 0 removed, 0 changed\nw1 holds config "+want+" pending, unchecked; the next upgrade checks it against its image\n" {
 		t.Errorf("stdout = %q", out)
 	}
-	// The diff of a second delivery compares with the pending config.
+	// A second delivery is compared with the pending config.
 	if err := l.applyConfig("w1", "--staged"); err != nil || !strings.HasPrefix(l.ta.stdout.String(), "w1: config unchanged\n") {
 		t.Errorf("a second delivery = %v, stdout %q", err, l.ta.stdout)
 	}
@@ -67,8 +67,8 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	}
 }
 
-// config apply --staged --dry-run on a node without a staged image says the config would be held
-// pending and keeps nothing.
+// On a node without a staged image, config apply --staged --dry-run says that the config would be
+// kept as pending. The node keeps nothing.
 func TestApplyConfigStagedDryRunHoldsNothing(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
@@ -84,9 +84,9 @@ func TestApplyConfigStagedDryRunHoldsNothing(t *testing.T) {
 	}
 }
 
-// An upgrade says, once it staged the image, what it did with a node's pending config: an
-// operator's, which carries no config, gave it to the image; an admin's replaced it with the
-// cluster files'.
+// After staging the image, an upgrade says what it did with a node's pending config. An operator's
+// upgrade carries no config, so the pending config goes to the image. An admin's upgrade replaces
+// it with the config of the cluster files.
 func TestUpgradeNamesThePendingConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -116,8 +116,8 @@ func TestUpgradeNamesThePendingConfig(t *testing.T) {
 	}
 }
 
-// An upgrade after which the node still holds its pending config says it keeps it, as for the
-// known-good image a rollback left with the config it last ran.
+// If the node still has its pending config after an upgrade, the upgrade says so. This happens for
+// the known-good image left by a rollback, which boots with the config it last ran.
 func TestUpgradeNotesAPendingConfigKept(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")

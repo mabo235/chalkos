@@ -1,6 +1,6 @@
-# The documentation site, built with Zensical from zensical.toml and docs/, and the reference
-# pages generated from the code. The flake's source holds tracked files alone, so
-# docs/superpowers, which git ignores, never reaches the site.
+# The documentation site, built with Zensical from zensical.toml and docs/, and the reference pages
+# generated from the code. The flake's source only has tracked files, so docs/superpowers, which git
+# ignores, is not on the site.
 {
   pkgs,
   self,
@@ -8,7 +8,7 @@
 }:
 let
   inherit (pkgs) lib;
-  # The files of the examples that the pages include as snippets, by their directories.
+  # The example files that the pages include as snippets, by directory.
   snippets = {
     "pkg/sdk" = [ "example_test.go" ];
     "pkg/sdk/sim/testdata" = [ "blocked.yaml" ];
@@ -33,7 +33,7 @@ let
       ++ lib.concatLists (lib.mapAttrsToList (dir: map (path: ../../. + "/${dir}/${path}")) snippets)
     );
   };
-  # The Go files of cmd/ and pkg/, whose directories the page of packages and programs lists.
+  # The Go files of cmd/ and pkg/. The page of packages and programs must list their directories.
   goSources = lib.fileset.toSource {
     root = ../../.;
     fileset = lib.fileset.unions (
@@ -43,8 +43,7 @@ let
       ]
     );
   };
-  # The index pages, whose regions of cards docgen fills from the front matter of the pages they
-  # name.
+  # The index pages. docgen fills their regions of cards from the front matter of the listed pages.
   indexPages = [
     "get-started/index.md"
     "operate/index.md"
@@ -55,7 +54,7 @@ let
     "contribute/internals/index.md"
   ];
 
-  # The pages and files docgen writes, as they lie in the repository.
+  # The pages and files that docgen writes, by their paths in the repository.
   generatedPaths = [
     "docs/reference/cli"
     "docs/reference/kinds.md"
@@ -69,8 +68,8 @@ let
   ]
   ++ map (page: "docs/${page}") indexPages;
 
-  # The pages that title the links of command help to the site: every page but the generated
-  # command pages, which would otherwise feed their own generation.
+  # The pages that provide the titles for links from the command help. The generated command pages
+  # are left out, because they would otherwise be an input of their own generation.
   helpLinkPages = lib.fileset.toSource {
     root = ../../docs;
     fileset = lib.fileset.difference ../../docs ../../docs/reference/cli;
@@ -78,7 +77,7 @@ let
 
   inherit (pkgs.chalkos) docgen;
 
-  # Declarations link to the repository rather than to the store path of the flake's source.
+  # Makes declarations link to the repository instead of the flake's source in the store.
   root = toString ../../.;
   repository = "https://github.com/chalkos-dev/chalkos/blob/main";
   linkDeclarations =
@@ -89,7 +88,7 @@ let
         d:
         let
           relative = lib.removePrefix "${root}/" (toString d);
-          # A module imported as a directory is its default.nix.
+          # A module imported as a directory is declared in its default.nix.
           path = if lib.pathIsDirectory d then "${relative}/default.nix" else relative;
         in
         {
@@ -100,8 +99,8 @@ let
     };
   declaredIn = dir: opt: lib.all (d: lib.hasPrefix "${root}/${dir}/" (toString d)) opt.declarations;
 
-  # The arguments of chalkos.lib.mkImages, from the modules that check them, which the file
-  # declares as attributes, so their options are declared in it.
+  # The arguments of chalkos.lib.mkImages, from the modules that check them. The file has the
+  # modules as attributes, so set the file as the place where the options are declared.
   arguments = lib.evalModules {
     modules = [
       {
@@ -124,12 +123,13 @@ let
       transformOptions = linkDeclarations;
     }).optionsJSON;
 
-  # The documentation is generated and checked against the images of nix/testing/fixtures.nix: one
-  # without a flavor, whose options, kinds and built-ins the reference lists, and one with the
-  # examples' extensions, whose documents the pages show as an extension's. An image's own options
-  # are those the node modules declare.
+  # The documentation is generated from and checked against the images in nix/testing/fixtures.nix.
+  # The reference lists the options, kinds and built-ins of the one without a flavor. The other has
+  # the examples' extensions, whose documents appear on the pages. An image's own options are those
+  # that the node modules declare.
   imageSystem = fixtures.plain-metal.nixos;
-  # The schemas of chalkctl's cluster files and chalklab's lab file, which they are built with.
+  # The schemas of chalkctl's cluster files and chalklab's lab file, which are built into the two
+  # programs.
   fleetSchemas = ../../pkg/fleet/schemas;
   fleetKinds = [
     "fleet.chalkos.dev_v1alpha1_Cluster.json"
@@ -138,18 +138,17 @@ let
     "fleet.chalkos.dev_v1alpha1_MachineConfig.json"
   ];
   labSchema = ../../pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json;
-  # The schemas the pages' config documents are checked against: the kinds of the image with the
-  # Rack and Hardware extensions, cluster files and the lab file.
+  # The schemas for checking the config documents on the pages: the kinds of the image with the Rack
+  # and Hardware extensions, cluster files and the lab file.
   snippetSchemas = pkgs.runCommand "chalkos-docs-schemas" { } ''
     mkdir $out
     ln -s ${fixtures.examples-metal.nixos.config.system.build.chalkosSchemas}/*.json $out/
     ${lib.concatMapStrings (f: "ln -s ${fleetSchemas}/${f} $out/${f}\n") fleetKinds}
     ln -s ${labSchema} $out/chalklab.chalkos.dev_v1alpha1_Lab.json
   '';
-  # The schemas of the image's kinds, which the page of config kinds lists.
+  # The schemas for the config kinds page.
   kindSchemas = imageSystem.config.system.build.chalkosSchemas;
-  # The schemas, facts, validators, outputs, effects and diagnostics of an image, which the page of
-  # built-ins lists.
+  # The schemas, facts, validators, outputs, effects and diagnostics for the built-ins page.
   builtinsImage =
     name: system:
     pkgs.linkFarm "chalkos-docs-builtins-${name}" {
@@ -162,7 +161,7 @@ let
     };
   imageOptions =
     (pkgs.nixosOptionsDoc {
-      # chalkos's options, and the grant of a unit, which the node modules add to systemd's.
+      # chalkos's own options, and the grant that the node modules add to systemd's units.
       options = {
         inherit (imageSystem.options) chalkos;
         systemd.services = imageSystem.options.systemd.services;
@@ -175,24 +174,24 @@ let
         };
     }).optionsJSON;
 
-  # The openings of the options pages, and the end of the extension API's, which docgen options
-  # writes the options between.
+  # The start of each options page and the end of the extension API page. docgen writes the options
+  # in between.
   optionsTemplates = ./templates;
 
 in
 rec {
   inherit docgen;
 
-  # The site, built strictly with the theme the flavors' sites share.
+  # The site, built strictly with the theme that the flavors' sites share.
   site = self.lib.docs.mkSite {
     inherit pkgs src;
     name = "chalkos-docs";
   };
 
-  # The generated pages of docs/reference and zensical.toml with their navigation, laid out as
-  # in the repository: a page per command of chalkctl, chalklab and chalkbuild, the config kinds,
-  # the arguments of mkImages, the image options, the extension API, the built-ins, the node API,
-  # and the glossary's terms as abbreviations, which every page appends.
+  # The generated pages of docs/reference, laid out as in the repository, and zensical.toml with
+  # their navigation. The pages cover the commands of chalkctl, chalklab, chalkbuild and chalkcfg,
+  # the config kinds, the arguments of mkImages, the image options, the extension API, the built-ins
+  # and the node API. The glossary's terms become abbreviations, which are appended to every page.
   reference =
     pkgs.runCommand "chalkos-docs-reference"
       {
@@ -230,10 +229,14 @@ rec {
         docgen abbr ${../../docs/reference/glossary.md} $out/docs/includes/abbreviations.md
       '';
 
-  # The site builds strictly; the chalkctl, chalklab, chalkbuild and chalkcfg commands its pages
-  # show exist; the config documents they show are valid against an image's, the cluster files' and
-  # the lab file's schemas; the Nix files they show parse; and the page of packages and programs
-  # has a row for each directory of Go code.
+  # Checks that:
+  #
+  # - the site builds strictly,
+  # - the chalkctl, chalklab, chalkbuild and chalkcfg commands on its pages exist,
+  # - the config documents on the pages are valid against the schemas of an image, the cluster files
+  #   and the lab file,
+  # - the Nix files on the pages parse,
+  # - the page of packages and programs has a row for each directory of Go code.
   check =
     pkgs.runCommand "chalkos-docs-check"
       {
@@ -249,7 +252,7 @@ rec {
         docgen nix docs $TMPDIR/nix
         docgen packages docs/contribute/packages.md ${goSources}
         status=0
-        # A fragment parses as an expression, or within braces as the attributes of a module.
+        # A fragment must parse as an expression or, inside braces, as the attributes of a module.
         for f in $TMPDIR/nix/*.nix; do
           [ -e "$f" ] || continue
           case "$f" in
@@ -288,7 +291,7 @@ rec {
         echo "chalkos-docgen: run it in the repository's root, where zensical.toml is" >&2
         exit 1
       fi
-      # The command pages go first, so a command that no longer exists leaves no page.
+      # Remove the command pages first, so that a deleted command leaves no page behind.
       rm -rf docs/reference/cli
       for path in ${lib.escapeShellArgs generatedPaths}; do
         mkdir -p "$(dirname "$path")"
@@ -297,9 +300,9 @@ rec {
     '';
   };
 
-  # Serves the working tree's docs while they are edited. Zensical has no way to exclude a
-  # directory, so it serves a copy without docs/superpowers, which is kept in sync every second,
-  # with the theme at chalkos-theme, where mkSite places it.
+  # Serves the docs of the working tree while they are edited. Zensical cannot exclude a directory,
+  # so this serves a copy without docs/superpowers and updates it every second. The theme is at
+  # chalkos-theme, as in mkSite.
   serve = pkgs.writeShellApplication {
     name = "chalkos-docs-serve";
     runtimeInputs = [
@@ -313,7 +316,7 @@ rec {
       fi
       work=$(mktemp -d)
       syncer=
-      # The copying loop ends before its copy is removed.
+      # Stop the copying loop before its copy is removed.
       trap 'if [ -n "$syncer" ]; then kill "$syncer" 2>/dev/null || true; wait "$syncer" 2>/dev/null || true; fi; rm -rf "$work"' EXIT
       copy() {
         rsync -a --delete --exclude /superpowers/ docs/ "$work/docs/"

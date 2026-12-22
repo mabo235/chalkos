@@ -10,22 +10,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// fileSource reads the config files that cluster files name in files, from the file system, their
-// paths relative to the file that names them. Its messages name paths relative to dir where they
-// are below it. Its methods only read it, so nodes are built side by side.
+// fileSource reads the config files listed in files from the file system. Paths are relative to the
+// file that contains them. Messages show paths relative to dir if they are below it. Its methods do
+// not change it, so nodes can be built concurrently.
 type fileSource struct {
 	dir string
 }
 
-// Resolve resolves a path or glob against the directory of the file from. The directory joins it
-// escaped, so that a directory such as lab[1] stays a literal part of the glob; a glob written
-// absolute stays as written.
+// Resolve resolves a path or glob against the directory of the file from. The directory is escaped
+// first, so that glob characters in its name, such as in lab[1], are taken literally. An absolute
+// glob is returned as written.
 func (f fileSource) Resolve(from, pattern string) string {
 	return absolute(escapeGlob(filepath.Dir(from)), pattern)
 }
 
-// Expand lists the files of paths and globs. A glob skips the directories it matches; a path that
-// names a directory alone is refused.
+// Expand returns the files that paths and globs match. A glob skips directories; a path to a
+// directory is refused.
 func (f fileSource) Expand(patterns []string) ([]string, error) {
 	var files []string
 	seen := map[string]bool{}
@@ -36,7 +36,7 @@ func (f fileSource) Expand(patterns []string) ([]string, error) {
 		}
 		var named, dirs []string
 		for _, m := range matches {
-			// A glob matches a link whose target is gone as well.
+			// A glob also matches a dangling link.
 			info, err := os.Stat(m)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", rel(f.dir, p), err)
@@ -63,7 +63,7 @@ func (f fileSource) Expand(patterns []string) ([]string, error) {
 	return files, nil
 }
 
-// Read parses the config file at name. It refuses a cluster file, which starts with the guard.
+// Read parses the config file name. It refuses a file with a guard, because that is a cluster file.
 func (f fileSource) Read(name string) ([]config.Document, error) {
 	data, err := os.ReadFile(name)
 	if err != nil {
@@ -79,7 +79,7 @@ func (f fileSource) Read(name string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// rel is a path or glob as messages name it: relative to dir where it is below it.
+// rel returns a path or glob for messages, relative to dir if it is below it.
 func rel(dir, p string) string {
 	for _, d := range []string{dir, escapeGlob(dir)} {
 		if r, err := filepath.Rel(d, p); err == nil && !strings.HasPrefix(r, "..") {

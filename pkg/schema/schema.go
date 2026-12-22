@@ -1,7 +1,8 @@
 // Package schema reads the config contract of a chalkos image: metadata.json and a schemas
-// directory with one JSON Schema per kind. A running node has only /etc/chalkos/schemas, since
-// metadata's rootHash is computed over the image itself, so each schema names its own kind in
-// "x-chalkos-kind".
+// directory with one JSON Schema per kind.
+//
+// A running node has only /etc/chalkos/schemas. It has no metadata.json, because that contains the
+// root hash of the image itself. Each schema therefore describes its own kind in "x-chalkos-kind".
 package schema
 
 import (
@@ -19,31 +20,32 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
-// metadataVersion is the version of metadata.json this package reads.
+// metadataVersion is the version of metadata.json that this package reads.
 const metadataVersion = 0
 
-// Metadata is an image directory's metadata.json.
+// Metadata is the metadata.json of an image directory.
 type Metadata struct {
 	SchemaVersion int    `json:"schemaVersion"`
 	ID            string `json:"id"`
-	// Revision and Tag are the git revision and tag the image was built from, as mkImage was
-	// given them; empty when it was not. They say where the image came from and decide nothing.
+	// Revision and Tag are the git revision and tag given to mkImage. They are empty if none were
+	// given. They are only informational.
 	Revision string `json:"revision"`
 	Tag      string `json:"tag"`
-	// Name is the image's name, as its os-release names it in CHALKOS_IMAGE.
+	// Name is the image's name, the same as CHALKOS_IMAGE in its os-release.
 	Name string `json:"name"`
 	// Platform is the platform the image is built for, such as metal or kvm.
 	Platform string `json:"platform"`
-	// Flavor is the flavor the image carries, as chalkos.flavor names it; empty for a plain image.
+	// Flavor is the image's flavor from chalkos.flavor. It is empty for a plain image.
 	Flavor string `json:"flavor,omitempty"`
-	// RootHash is the store's dm-verity root hash, in hex; it identifies the image's content.
+	// RootHash is the dm-verity root hash of the store in hex. It identifies the image's content.
 	RootHash string `json:"rootHash"`
-	// BootstrapCA is the bootstrap CA certificates the image carries, in PEM, from which chalkd
-	// in maintenance mode accepts client certificates; empty when the image accepts any client
+	// BootstrapCA has the image's bootstrap CA certificates in PEM. In maintenance mode chalkd
+	// accepts client certificates from these CAs. If it is empty, the image accepts any client
 	// until it is installed.
 	BootstrapCA string `json:"bootstrapCA,omitempty"`
-	// Annotations are the annotations of the image's OCI manifest, such as its git revision and
-	// tag and its flavor's version, as chalkos.imageDirectory.annotations names them.
+	// Annotations are the annotations of the image's OCI manifest, from
+	// chalkos.imageDirectory.annotations. Examples are the git revision and tag and the flavor's
+	// version.
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
@@ -51,34 +53,35 @@ type Metadata struct {
 type Kind struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
-	// Multiple tells whether a node's config may hold more than one document of the kind.
+	// Multiple is true if a node's config may have more than one document of the kind.
 	Multiple bool `json:"multiple"`
-	// Withheld tells whether the node keeps the kind's documents from the world-readable config:
-	// only the units granted the kind get them, as credentials, and no renderer or validator reads
-	// them. An effect fires on their changes. A flavor declares it for a kind whose documents carry
-	// secrets of their own, and every kind that embeds objects is withheld.
+	// Withheld is true if the node keeps the kind's documents out of the world-readable config.
+	// Only units granted the kind get them, as credentials. Renderers and validators do not get
+	// them, but effects can react to their changes. A flavor sets this for a kind whose documents
+	// contain secrets. It is required for every kind that embeds objects.
 	Withheld bool `json:"withheld,omitempty"`
 }
 
-// rootHash is a store's dm-verity root hash as metadata.json and an image's header write it.
+// rootHash matches the dm-verity root hash of a store as written in metadata.json and in an image's
+// header.
 var rootHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// IsRootHash tells whether s is a store's dm-verity root hash as metadata.json writes it: 64
-// lower-case hex digits.
+// IsRootHash reports whether s is a dm-verity root hash as written in metadata.json: 64 lower-case
+// hex digits.
 func IsRootHash(s string) bool { return rootHash.MatchString(s) }
 
-// Schemas is the compiled schema of every kind in a set of schema files. It is built from each
-// file's "x-chalkos-kind" alone, so it needs no metadata.json.
+// Schemas has the compiled schema of every kind in a set of schema files. It reads the kinds from
+// "x-chalkos-kind" in each file and does not need metadata.json.
 type Schemas struct {
-	// kinds is in the order of the files' names.
+	// kinds is in the order of the file names.
 	kinds   []Kind
 	schemas map[Kind]*jsonschema.Schema
-	// files are the schema files by name, as they were read.
+	// files has the content of the schema files by name.
 	files map[string][]byte
 }
 
-// LoadSchemas compiles every *.json file in dir, naming each by its path in errors. Directories
-// are skipped; a link is followed.
+// LoadSchemas compiles every *.json file in dir. It skips directories and follows links. Errors
+// include the path of the file.
 func LoadSchemas(dir string) (*Schemas, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -98,20 +101,21 @@ func LoadSchemas(dir string) (*Schemas, error) {
 	return compile(files, dir)
 }
 
-// compile compiles the schema files, by name, and builds the kind list from each file's
-// "x-chalkos-kind". A file must be named by FileName for its own kind and no two may declare the
-// same kind. Errors name a file by its path below dir, or by its name alone when dir is empty.
+// compile compiles schema files, given by name, and builds the list of kinds from their
+// "x-chalkos-kind". Each file must have the name that FileName returns for its kind, and each kind
+// may appear once. Errors include the path of the file below dir, or only its name if dir is empty.
 func compile(files map[string][]byte, dir string) (*Schemas, error) {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.UseLoader(noLoader{})
-	// Draft 2020-12 takes "format" as an annotation; the kinds' schemas assert theirs.
+	// In draft 2020-12 "format" is only an annotation by default. The kinds' schemas need it to be
+	// checked.
 	c.AssertFormat()
 	for _, f := range formats {
 		c.RegisterFormat(f)
 	}
-	// Draft 2020-12 compiles a vocabulary only where a metaschema lists it, which the kinds'
-	// schemas, of the standard metaschema, do not.
+	// In draft 2020-12 a vocabulary is only used if the metaschema lists it. The kinds' schemas use
+	// the standard metaschema, which does not list this one.
 	roots := map[uintptr]bool{}
 	c.RegisterVocabulary(vocabulary(roots))
 	c.AssertVocabs()
@@ -144,21 +148,22 @@ func compile(files map[string][]byte, dir string) (*Schemas, error) {
 	return ss, nil
 }
 
-// Group is the group of k's apiVersion.
+// Group returns the group in k's apiVersion.
 func (k Kind) Group() string {
 	group, _, _ := strings.Cut(k.APIVersion, "/")
 	return group
 }
 
-// FileName is the name a schema of k must have, as lib/kinds/schema.nix also builds it.
+// FileName returns the required file name for the schema of k. lib/kinds/schema.nix builds the same
+// name.
 func FileName(k Kind) string {
 	group, version, _ := strings.Cut(k.APIVersion, "/")
 	return group + "_" + version + "_" + k.Kind + ".json"
 }
 
-// KindsInDir returns the kinds the names of the schema files in dir give, as FileName builds the
-// names, in the order of the names. It reads no file, so a kind has its apiVersion and kind
-// alone, and it skips directories and the names FileName builds for no kind.
+// KindsInDir returns the kinds of the schema files in dir, in the order of the file names. It reads
+// only the names, which must have the form of FileName. The returned kinds therefore have only
+// APIVersion and Kind. Directories and other names are skipped.
 func KindsInDir(dir string) ([]Kind, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -176,8 +181,8 @@ func KindsInDir(dir string) ([]Kind, error) {
 	return kinds, nil
 }
 
-// decodeDoc decodes the JSON document of the file at path with jsonschema.UnmarshalJSON, which
-// keeps numbers exact.
+// decodeDoc decodes the JSON document from the file at path. It uses jsonschema.UnmarshalJSON,
+// which keeps numbers exact.
 func decodeDoc(data []byte, path string) (any, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {
@@ -186,8 +191,8 @@ func decodeDoc(data []byte, path string) (any, error) {
 	return doc, nil
 }
 
-// kindOf reads a schema document's "x-chalkos-kind" object, every schema's own record of the
-// kind it validates, and the rules of the kind it declares, refusing keys it does not have.
+// kindOf reads "x-chalkos-kind" from a schema document. It returns the kind and the rules declared
+// there, and refuses unknown keys.
 func kindOf(doc any, path string) (Kind, []Rule, error) {
 	m, ok := doc.(map[string]any)
 	if !ok {
@@ -207,15 +212,16 @@ func kindOf(doc any, path string) (Kind, []Rule, error) {
 	if err := takesOf(d.Rules); err != nil {
 		return Kind{}, nil, fmt.Errorf("%s: %s: rules: %w", path, kindKeyword, err)
 	}
-	// A service that read the kind's documents from the world-readable config would read the
-	// Secrets an embedded object may be.
+	// An embedded object may be a Secret, which services must not find in the world-readable
+	// config.
 	if !d.Withheld && embedsObjects(m) {
 		return Kind{}, nil, fmt.Errorf("%s: the spec embeds objects, which may hold Secrets, so %s sets withheld", path, kindKeyword)
 	}
 	return Kind{APIVersion: d.Group + "/" + d.Version, Kind: d.Kind, Multiple: d.Multiple, Withheld: d.Withheld}, d.Rules, nil
 }
 
-// embedsObjects reports whether a schema, a JSON value, marks an embedded object anywhere.
+// embedsObjects reports whether a schema, given as a JSON value, marks an embedded object at any
+// level.
 func embedsObjects(v any) bool {
 	switch v := v.(type) {
 	case map[string]any:
@@ -242,11 +248,10 @@ func (s *Schemas) Kinds() []Kind {
 	return append([]Kind(nil), s.kinds...)
 }
 
-// Files are the schema files the schemas were compiled from, by name, as a request carries them.
-// The caller must not change them.
+// Files returns the schema files by name, as LoadFiles takes them. The caller must not change them.
 func (s *Schemas) Files() map[string][]byte { return s.files }
 
-// Kind is the kind of that apiVersion and name, and whether the schemas declare it.
+// Kind returns the kind with this apiVersion and name, and whether the schemas declare it.
 func (s *Schemas) Kind(apiVersion, kind string) (Kind, bool) {
 	i := slices.IndexFunc(s.kinds, func(k Kind) bool { return k.APIVersion == apiVersion && k.Kind == kind })
 	if i < 0 {
@@ -255,14 +260,14 @@ func (s *Schemas) Kind(apiVersion, kind string) (Kind, bool) {
 	return s.kinds[i], true
 }
 
-// Withheld tells whether the schemas declare the kind of that apiVersion and name withheld from
-// the node's services. A kind they do not declare is not withheld.
+// Withheld reports whether the schemas declare the kind with this apiVersion and name as withheld
+// from the node's services. It is false for a kind they do not declare.
 func (s *Schemas) Withheld(apiVersion, kind string) bool {
 	k, _ := s.Kind(apiVersion, kind)
 	return k.Withheld
 }
 
-// Validate checks a document against the schema of its apiVersion and kind. The document is
+// Validate checks a document against the schema of its apiVersion and kind. The document must be
 // decoded with jsonschema.UnmarshalJSON, which keeps numbers exact.
 func (s *Schemas) Validate(doc map[string]any) error {
 	apiVersion, _ := doc["apiVersion"].(string)
@@ -281,8 +286,8 @@ func (s *Schemas) Validate(doc map[string]any) error {
 	return nil
 }
 
-// ReadMetadata reads an image directory's metadata.json alone, refusing a version this package
-// does not read.
+// ReadMetadata reads the metadata.json of an image directory. It refuses a version that this
+// package does not read.
 func ReadMetadata(dir string) (Metadata, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
 	if err != nil {
@@ -295,8 +300,8 @@ func ReadMetadata(dir string) (Metadata, error) {
 	return md, nil
 }
 
-// ParseMetadata checks the version before decoding fields whose types may
-// change in future versions. Version zero must be explicit, even on old images.
+// ParseMetadata checks the version before it decodes the other fields, because their types may
+// change in future versions. The version must be present, even if it is zero.
 func ParseMetadata(data []byte) (Metadata, error) {
 	var header struct {
 		Version json.RawMessage `json:"schemaVersion"`
@@ -321,11 +326,11 @@ func ParseMetadata(data []byte) (Metadata, error) {
 	return md, nil
 }
 
-// compileSchema compiles a decoded schema document under a URL built from its file name alone:
-// jsonschema would otherwise treat the path as a URL and misread one containing '%', '#' or '?'.
+// compileSchema compiles a decoded schema document. Its URL contains only the file name, because
+// jsonschema would misread a path with '%', '#' or '?' in it.
 func compileSchema(c *jsonschema.Compiler, doc any, path, name string) (s *jsonschema.Schema, err error) {
-	// The library panics on some schemas, such as a multipleOf too small for math/big; a schema
-	// is data, which must not crash chalkd or chalkctl.
+	// The library panics on some schemas, such as one with a multipleOf too small for math/big. A
+	// bad schema must not crash chalkd or chalkctl.
 	defer func() {
 		if r := recover(); r != nil {
 			s, err = nil, fmt.Errorf("%s: the schema does not compile: %v", path, r)
@@ -342,23 +347,23 @@ func compileSchema(c *jsonschema.Compiler, doc any, path, name string) (s *jsons
 	return s, nil
 }
 
-// noLoader fetches no schema: a schema may refer to itself, the image's other schemas and the
-// JSON Schema metaschemas, which the compiler holds, but never to a file or a URL, which the
-// compiler would otherwise read.
+// noLoader refuses to load any schema. A schema may refer to itself, to the image's other schemas
+// and to the JSON Schema metaschemas, which the compiler already has. Without noLoader the compiler
+// would also read files.
 type noLoader struct{}
 
 func (noLoader) Load(url string) (any, error) {
 	return nil, fmt.Errorf("a schema may refer only to the image's schemas, not to %s", url)
 }
 
-// The lookup key ignores Multiple, which the schema does not depend on.
+// Multiple is left out of the key, because the schema does not depend on it.
 func key(apiVersion, kind string) Kind {
 	return Kind{APIVersion: apiVersion, Kind: kind}
 }
 
-// explain renders a schema validation error as its leaf causes alone, one per line, dropping the
-// "jsonschema validation failed with ..." header the library puts on every error, and the
-// allOf/anyOf/$ref nodes that group the causes without saying anything of their own.
+// explain returns only the leaf causes of a schema validation error, one per line. It drops the
+// header "jsonschema validation failed with ..." and the allOf, anyOf and $ref nodes, which only
+// group the causes.
 func explain(err error, docKind, name string) string {
 	verr, ok := err.(*jsonschema.ValidationError)
 	if !ok {
@@ -368,14 +373,14 @@ func explain(err error, docKind, name string) string {
 	for _, leaf := range leafCauses(verr) {
 		lines = append(lines, "- "+leafText(leaf, docKind, name))
 	}
-	// The causes come in the order the library walks maps in, which varies from run to run.
+	// The library walks maps in random order, so the causes come in a different order on each run.
 	slices.Sort(lines)
 	return strings.Join(lines, "\n")
 }
 
-// leafText is what explain says of a failed assertion of the docKind document by name. The kinds
-// module refuses the names that references to a kind reserve with a not on metadata.name, of which
-// the library says only that 'not' failed.
+// leafText returns the text explain shows for one failed assertion in the document of kind docKind
+// called name. If a name is reserved, the kinds module refuses it with a "not" on metadata.name.
+// The library would only say that 'not' failed, so leafText explains it.
 func leafText(e *jsonschema.ValidationError, docKind, name string) string {
 	if _, ok := e.ErrorKind.(*kind.Not); ok && slices.Equal(e.InstanceLocation, []string{"metadata", "name"}) {
 		return fmt.Sprintf("at '/metadata/name': the name %q is reserved: fields that reference a %s use it for something other than a document", name, docKind)
@@ -383,8 +388,8 @@ func leafText(e *jsonschema.ValidationError, docKind, name string) string {
 	return e.Error()
 }
 
-// leafCauses walks e's causes down to the assertions that failed. In an anyOf it drops the
-// branches that fail only on JSON type when another fails for a more specific reason.
+// leafCauses returns the assertions that failed, from anywhere below e. In an anyOf it drops the
+// branches that fail only on the JSON type if another branch fails for a more specific reason.
 func leafCauses(e *jsonschema.ValidationError) []*jsonschema.ValidationError {
 	if len(e.Causes) == 0 {
 		return []*jsonschema.ValidationError{e}
@@ -402,9 +407,8 @@ func leafCauses(e *jsonschema.ValidationError) []*jsonschema.ValidationError {
 	return leaves
 }
 
-// dropTypeMismatches returns the branches of an anyOf that are not a bare "wrong JSON type"
-// failure, or nil when that is none of the branches or all of them, telling the caller to keep
-// every branch as it is.
+// dropTypeMismatches returns the branches of an anyOf that fail for more than a wrong JSON type. It
+// returns nil if that is none or all of them, and the caller then keeps every branch.
 func dropTypeMismatches(causes []*jsonschema.ValidationError) []*jsonschema.ValidationError {
 	var kept []*jsonschema.ValidationError
 	for _, c := range causes {
@@ -419,9 +423,9 @@ func dropTypeMismatches(causes []*jsonschema.ValidationError) []*jsonschema.Vali
 	return kept
 }
 
-// isBareTypeMismatch reports whether e says only that the instance has the wrong JSON type. A
-// schema reached through $ref, as networkd's section definitions are, wraps that same verdict in
-// a kind.Reference, so the check follows a single-cause chain of those too.
+// isBareTypeMismatch reports whether e says only that the instance has the wrong JSON type. If the
+// schema is reached through $ref, as for networkd's sections, that error is wrapped in a
+// kind.Reference. The check therefore also follows such chains with a single cause.
 func isBareTypeMismatch(e *jsonschema.ValidationError) bool {
 	if _, ok := e.ErrorKind.(*kind.Type); ok {
 		return len(e.Causes) == 0

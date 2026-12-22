@@ -19,9 +19,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// pushTestImage pushes an image whose contract is that of the image directory dir, as
-// writeImageDir writes it with a repart definition added, to a registry of the test's, and
-// returns its reference by tag and by digest.
+// pushTestImage pushes an image to a registry of the test and returns its reference by tag and by
+// digest. The image has the contract of the directory dir, written by writeImageDir, plus a repart
+// definition.
 func pushTestImage(t *testing.T, dir string) (ref, pinned string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "repart.d", "00-esp.conf"), "[Partition]\nType=esp\n")
@@ -37,9 +37,9 @@ func pushTestImage(t *testing.T, dir string) (ref, pinned string) {
 	return ref, ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: md.RootHash, Architecture: "x86-64", Platform: md.Platform}, c), ref)
 }
 
-// useOCIImage makes the test name the image test-metal by ref instead of its directory,
-// which it removes, so that whatever chalkctl reads of the image comes from the registry. The
-// cluster's file registry.yaml holds the Registry that allows plain HTTP to ref's host.
+// useOCIImage changes the image test-metal in the cluster files from its directory to ref. It
+// removes the directory, so everything chalkctl reads about the image must come from the registry.
+// The cluster's file registry.yaml contains a Registry that allows plain HTTP to ref's host.
 func useOCIImage(t *testing.T, ta *testApp, ref string) {
 	t.Helper()
 	docs := strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1)
@@ -51,13 +51,13 @@ func useOCIImage(t *testing.T, ta *testApp, ref string) {
 	}
 }
 
-// insecureRegistry is a Registry that allows plain HTTP to host, a registry of ocitest.
+// insecureRegistry returns a Registry that allows plain HTTP to host, a registry of ocitest.
 func insecureRegistry(host string) string {
 	return fmt.Sprintf("apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: %q, insecure: true}\n", host)
 }
 
-// TestValidateOCIImage checks each node's config against the schemas of the contract layer of
-// its image in a registry, as against an image directory's.
+// TestValidateOCIImage proves that the config of a node with an image in a registry is checked
+// against the schemas in the image's contract layer.
 func TestValidateOCIImage(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
@@ -71,10 +71,11 @@ func TestValidateOCIImage(t *testing.T) {
 	}
 }
 
-// TestInstallPullsTheImageFromTheRegistry has an installer pull the node's image in a registry:
-// chalkctl sends the header the artifact gives, the boot loader included, and the reference by
-// digest. It sends no chunks, schemas or repart definitions; the installer takes those from the
-// contract layer and authenticates with the Registry of the node's config.
+// TestInstallPullsTheImageFromTheRegistry proves that the installer pulls a node's image from a
+// registry itself. chalkctl sends only the artifact's header, including the boot loader, and the
+// reference by digest. It sends no chunks, schemas or repart definitions, because the installer
+// takes them from the contract layer. The installer authenticates with the Registry in the node's
+// config.
 func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 	ta := newTestApp(t)
 	ref, pinned := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
@@ -103,8 +104,8 @@ func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 	}
 }
 
-// TestOCIImageContractAndStatus reads the contract config apply checks a node's config against,
-// and the root hash status compares a node's store with, from the node's image in a registry.
+// TestOCIImageContractAndStatus proves that an image in a registry provides the contract for the
+// config check of config apply, and the root hash that status compares with the node's store.
 func TestOCIImageContractAndStatus(t *testing.T) {
 	ta := newTestApp(t)
 	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))

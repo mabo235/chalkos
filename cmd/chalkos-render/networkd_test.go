@@ -12,11 +12,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// networkFixture holds the schemas of networkd's Network and NetDev kinds, as an image generates
-// them, with some of their sections.
+// networkFixture is the directory with schemas of networkd's Network and NetDev kinds, as an image
+// generates them but with only some of their sections.
 const networkFixture = "../../pkg/schema/schematest/fixtures/networkd"
 
-// networkdDoc is a networkd document of kind called name, with spec in JSON, its numbers exact.
+// networkdDoc returns a networkd document with spec given as JSON, whose numbers stay exact.
 func networkdDoc(t testing.TB, kind, name, spec string) any {
 	t.Helper()
 	var s any
@@ -26,15 +26,15 @@ func networkdDoc(t testing.TB, kind, name, spec string) any {
 	return map[string]any{"apiVersion": config.NetworkdAPI, "kind": kind, "metadata": map[string]any{"name": name}, "spec": s}
 }
 
-// networkd renders the documents of input, by kind, with the schemas of dir and returns the unit
-// files by name.
+// networkd renders the documents, given by kind, with the schemas in dir and returns the unit files
+// by name.
 func networkd(t *testing.T, dir string, documents map[string][]any) (map[string]string, error) {
 	t.Helper()
 	return unitFiles(t, []string{"networkd", dir}, documents)
 }
 
-// unitFiles renders the documents of input, by kind, with the command line args and returns the
-// files by name.
+// unitFiles renders the documents, given by kind, with the command line args and returns the files
+// by name.
 func unitFiles(t *testing.T, args []string, documents map[string][]any) (map[string]string, error) {
 	t.Helper()
 	out, err := render(t, args, inputOf(t, documents))
@@ -97,7 +97,7 @@ func TestNetworkdBoolsAsNixOSRendersThem(t *testing.T) {
 	}
 }
 
-// Without documents the output holds no unit, so the image's own units apply.
+// Without documents the output has no units, so the image's own units apply.
 func TestNetworkdWithoutDocuments(t *testing.T) {
 	units, err := networkd(t, filepath.Join(t.TempDir(), "none"), map[string][]any{"Link": {}, "NetDev": {}, "Network": {}})
 	if err != nil || len(units) != 0 {
@@ -105,9 +105,9 @@ func TestNetworkdWithoutDocuments(t *testing.T) {
 	}
 }
 
-// A document that bypassed the schemas renders no value that spans lines and no section or key the
-// schema does not annotate; each is an internal error. A kind whose schema the image lacks is the
-// image's fault, and its error names the schema.
+// The renderer refuses documents that bypassed the schemas: a value that spans lines, or a section
+// or key that the schema does not annotate, is an internal error. If the image lacks a kind's
+// schema, the error names the schema.
 func TestNetworkdRefusesWhatTheSchemasRefuse(t *testing.T) {
 	const checked = "; chalkd checks the config against the schemas, the rules and the validators before it renders"
 	for name, c := range map[string]struct {
@@ -131,8 +131,8 @@ func TestNetworkdRefusesWhatTheSchemasRefuse(t *testing.T) {
 	}
 }
 
-// networkdSchema is the schema of a networkd kind whose spec holds the sections given, each by
-// its YAML name with its keys by YAML name, annotated as the image's schemas annotate them.
+// networkdSchema returns the schema of a networkd kind with the given sections, annotated like the
+// image's schemas. sections maps each section's YAML name to its keys by YAML name.
 func networkdSchema(kind string, sections map[string]map[string]string) map[string]any {
 	specProps := map[string]any{}
 	defs := map[string]any{}
@@ -157,8 +157,8 @@ func networkdSchema(kind string, sections map[string]map[string]string) map[stri
 	}
 }
 
-// NetDev and Link documents render as .netdev and .link units, as NixOS writes
-// systemd.network.netdevs and links, with numbers as written.
+// NetDev and Link documents render as .netdev and .link units, in the format of NixOS's
+// systemd.network.netdevs and links. Numbers stay as written.
 func TestNetworkdNetDevAndLinkUnits(t *testing.T) {
 	dir := t.TempDir()
 	for kind, sections := range map[string]map[string]map[string]string{

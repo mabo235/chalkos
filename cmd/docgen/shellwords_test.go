@@ -18,9 +18,10 @@ func TestWords(t *testing.T) {
 	}
 }
 
-// A line's simple commands end at operators and at the comment, leave out redirections and
-// their targets but keep placeholders, and include the commands of substitutions, bare or
-// within double quotes, each in place of the substitution.
+// Simple commands end at operators and at the comment. They have no redirections or redirection
+// targets, but keep placeholders. The commands of substitutions are listed too, bare or within
+// double quotes. In the outer command, $(…) replaces a bare substitution, while a quoted one
+// stays part of its word.
 func TestCommands(t *testing.T) {
 	for line, want := range map[string][][]string{
 		`a b | c d && e # f`:                   {{"a", "b"}, {"c", "d"}, {"e"}},

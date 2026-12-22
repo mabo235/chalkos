@@ -8,7 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// TestAddToScheme registers every kind and its list under fleet.chalkos.dev/v1alpha1.
+// TestAddToScheme checks that every kind and its list are registered under
+// fleet.chalkos.dev/v1alpha1.
 func TestAddToScheme(t *testing.T) {
 	s := runtime.NewScheme()
 	if err := v1alpha1.AddToScheme(s); err != nil {

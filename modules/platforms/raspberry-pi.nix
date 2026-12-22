@@ -1,5 +1,5 @@
-# Drivers for the Raspberry Pi 4 Model B (experimental), whose UEFI firmware describes the board
-# with ACPI tables. The board's installer uses this module too.
+# Drivers for the Raspberry Pi 4 Model B (experimental). Its UEFI firmware describes the board with
+# ACPI tables. The board's installer uses this module too.
 { pkgs, ... }:
 let
   drivers = [
@@ -34,7 +34,7 @@ in
       message = "Raspberry Pi images require system = \"aarch64-linux\"";
     }
   ];
-  # Include the drivers in the filtered module tree before the initrd takes its subset.
+  # The initrd takes its modules from the filtered module tree, so the tree needs the drivers too.
   chalkos.kernel.extraModules = drivers;
   boot.initrd.availableKernelModules = drivers;
 }

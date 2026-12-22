@@ -1,6 +1,7 @@
-// Package rules compiles the change rules an image's schemas declare, CEL expressions on kinds
-// and on fields, and evaluates them against a node's config, the config it replaces and the
-// node's facts. chalkd evaluates every rule; chalkctl those that read no facts.
+// Package rules compiles the change rules that an image's schemas declare. They are CEL expressions
+// on kinds and on fields. The package evaluates them against a node's config, the config it
+// replaces and the node's facts. chalkd evaluates every rule, chalkctl only those that read no
+// facts.
 package rules
 
 import (
@@ -11,8 +12,9 @@ import (
 	"cel.dev/cel-go/ext"
 )
 
-// newEnv is the environment rules compile in: BaseEnvOptions, node of nodeType, and the variables
-// given, all of type dyn. A rule's environment adds self, oldSelf or documents with SchemaTypes.
+// newEnv returns the environment in which rules compile. It has BaseEnvOptions, node of nodeType,
+// and the given variables of type dyn. A rule's environment also gets self and oldSelf or documents
+// and oldDocuments, with types from SchemaTypes.
 func newEnv(variables ...string) (*cel.Env, error) {
 	provider, err := newNodeProvider()
 	if err != nil {
@@ -25,10 +27,15 @@ func newEnv(variables ...string) (*cel.Env, error) {
 	return cel.NewCustomEnv(opts...)
 }
 
-// BaseEnvOptions are the options every environment of chalkos's CEL starts from: CEL's standard
-// library without bytes(string), the lists, sets, strings and bindings extensions, chalkos's
-// Library, its adapter of JSON values, ordering across int, uint and double, and cost model 0.
-// Its types come from the environment's own provider.
+// BaseEnvOptions returns the options for every CEL environment of chalkos:
+//   - CEL's standard library without bytes(string)
+//   - the lists, sets, strings and bindings extensions
+//   - chalkos's Library
+//   - chalkos's adapter for JSON values
+//   - comparisons between int, uint and double
+//   - cost model 0
+//
+// The types come from the environment's own provider.
 func BaseEnvOptions() []cel.EnvOption {
 	std := env.NewLibrarySubset().AddExcludedFunctions(
 		env.NewFunction("bytes", &env.Overload{ID: overloads.StringToBytes}))
@@ -41,15 +48,15 @@ func BaseEnvOptions() []cel.EnvOption {
 		Library(),
 		cel.CustomTypeAdapter(adapter{}),
 		cel.CrossTypeNumericComparisons(true),
-		// cel-go 0.33 made cost model 1 the default, which estimates nested bindings and
-		// comprehensions over config far higher; model 0 keeps the estimates the rules were
-		// written against.
+		// cel-go 0.33 made cost model 1 the default. It estimates nested bindings and
+		// comprehensions over config much higher. The rules were written against the estimates of
+		// model 0.
 		cel.CostModelVersion(0),
 	}
 }
 
-// nodeType is the type of node, as nodeOf gives it: a check refuses a field other than its name
-// and its static addresses.
+// nodeType is the type of node, whose value comes from nodeOf. It has only name and the static
+// addresses, and reading any other field fails the check.
 var nodeType = types.NewObjectType("chalkos.Node")
 
 var nodeFields = map[string]*types.Type{
@@ -57,8 +64,8 @@ var nodeFields = map[string]*types.Type{
 	"addresses": types.NewListType(types.StringType),
 }
 
-// nodeProvider declares nodeType beside the types of its Provider. As with SchemaTypes, the value
-// stays a map, which evaluation selects from by key.
+// nodeProvider adds nodeType to the types of its Provider. As with SchemaTypes, the value stays a
+// map, and evaluation selects from it by key.
 type nodeProvider struct{ types.Provider }
 
 func newNodeProvider() (nodeProvider, error) {

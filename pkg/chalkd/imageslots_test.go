@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// fakeSlots stand in for the boot disk's image slots. Each call goes to the function set for it,
-// or else to the boot disk's slots, as a Server without fakeSlots has them.
+// fakeSlots replaces the boot disk's image slots. Each call uses the function set for it, or else
+// the boot disk's slots.
 type fakeSlots struct {
 	t          *testing.T
 	disk       bootDisk
@@ -22,7 +22,7 @@ type fakeSlots struct {
 	activateIn func(ctx context.Context, rootHash []byte) (upgrade.Result, error)
 }
 
-// fakeImageSlots are s's fakeSlots, which it is given unless it has them already.
+// fakeImageSlots returns the fakeSlots of s, and sets them first if needed.
 func fakeImageSlots(t *testing.T, s *Server) *fakeSlots {
 	if f, ok := s.slots.(*fakeSlots); ok {
 		return f
@@ -32,7 +32,7 @@ func fakeImageSlots(t *testing.T, s *Server) *fakeSlots {
 	return f
 }
 
-// installs has each install read the whole image and answer res and err.
+// installs makes each install read the whole image and return res and err.
 func (f *fakeSlots) installs(res upgrade.Result, err error) {
 	f.install = func(_ context.Context, _ upgrade.Header, _, _ string, _ bool, r io.Reader) (upgrade.Result, imageConfig, error) {
 		if _, rerr := io.Copy(io.Discard, r); rerr != nil {
@@ -42,7 +42,7 @@ func (f *fakeSlots) installs(res upgrade.Result, err error) {
 	}
 }
 
-// forbidChanges fails the test on an install, an activation or a re-activation.
+// forbidChanges makes any install, activation or reactivation fail the test.
 func (f *fakeSlots) forbidChanges() {
 	f.install = func(_ context.Context, h upgrade.Header, _, _ string, _ bool, _ io.Reader) (upgrade.Result, imageConfig, error) {
 		f.t.Errorf("installed the image %x", h.RootHash)

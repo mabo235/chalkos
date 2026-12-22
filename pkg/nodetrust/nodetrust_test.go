@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// cluster is a cluster CA, the node issuer of cluster lab and one of cluster other.
+// cluster has a cluster CA and the node issuers of two clusters, lab and other.
 type cluster struct {
 	clusterCA, lab, other pki.CertKey
 }
@@ -48,8 +48,8 @@ func (c cluster) node(t *testing.T, ca pki.CertKey, name string) pki.CertKey {
 	return ck
 }
 
-// revocations is the revocation list of version 1 that refuses name's certificates issued before
-// now, signed by the cluster CA.
+// revocations returns a revocation list of version 1, signed by the cluster CA. It refuses the
+// certificates of name that were issued before now.
 func (c cluster) revocations(t *testing.T, name string) *trustlists.SignedList {
 	t.Helper()
 	data, err := json.Marshal(trustlists.Revocations{Version: 1, Entries: []trustlists.Revocation{{Name: name, IssuedBefore: time.Now().Add(2 * time.Hour)}}})
@@ -63,8 +63,8 @@ func (c cluster) revocations(t *testing.T, name string) *trustlists.SignedList {
 	return &trustlists.SignedList{Version: 1, List: data, Signature: sig}
 }
 
-// publish writes the public trust of a node of lab, which holds the certificate given, to a new
-// directory, and the node's credentials to another.
+// publish writes the public trust of a lab node with the given certificate to a new directory, and
+// the node's credentials to another.
 func (c cluster) publish(t *testing.T, cert pki.CertKey, revocations *trustlists.SignedList) (dir, creds string) {
 	t.Helper()
 	dir, creds = t.TempDir(), t.TempDir()
@@ -131,8 +131,8 @@ func TestVerifyNode(t *testing.T) {
 	}
 }
 
-// Two nodes of lab talk through the TLS configurations; a node of another cluster is refused, and
-// a revocation written to the public trust takes effect at the next handshake.
+// Two nodes of lab can talk through the TLS configurations, and a node of another cluster is
+// refused. A revocation written to the public trust takes effect at the next handshake.
 func TestTLSConfigs(t *testing.T) {
 	c := newCluster(t)
 	serverDir, serverCreds := c.publish(t, c.node(t, c.lab, "n1"), nil)
@@ -185,8 +185,8 @@ func TestTLSConfigs(t *testing.T) {
 	}
 }
 
-// Write keeps the cluster CAs in cluster-ca.pem and the node issuers in trust.json's nodeIssuer,
-// the names flavors read.
+// Write puts the cluster CAs in cluster-ca.pem and the node issuers in the nodeIssuer field of
+// trust.json. Flavors read both by these names.
 func TestWriteNamesTheClusterCA(t *testing.T) {
 	c := newCluster(t)
 	dir, _ := c.publish(t, c.node(t, c.lab, "n1"), nil)

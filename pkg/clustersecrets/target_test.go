@@ -54,7 +54,7 @@ func TestTargetMaterials(t *testing.T) {
 		{name: "tokenKey", want: []string{"tokenKey"}},
 		{name: "node-issuer"},
 		{name: "client", err: "client is a leaf, issued per node; rotate cas, the group of ca, which issues it"},
-		// ca is the cluster CA, though a material of the declarations has the name.
+		// ca always means the cluster CA, even if a declared material has the same name.
 		{name: "ca"},
 		{name: "proxyCA", err: "proxyCA rotates with its group cas; rotate lab/cas"},
 		{name: "", err: "no target of cluster lab named"},

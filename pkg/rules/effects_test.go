@@ -18,7 +18,7 @@ func effect(t *testing.T, when string) *EffectRule {
 	return e
 }
 
-// dueUnits evaluates the effects and names the unit and action of each that is due.
+// dueUnits evaluates the effects and returns the Where of each effect that is due.
 func dueUnits(effects []*EffectRule, in EffectInput) ([]string, []error) {
 	due, errs := Due(effects, in)
 	var out []string
@@ -28,8 +28,8 @@ func dueUnits(effects []*EffectRule, in EffectInput) ([]string, []error) {
 	return out, errs
 }
 
-// An effect sees the config before and after the delivery with its
-// Secrets hashed, and the facts before and after it.
+// An effect can read the config and the facts from before and after the delivery. Secrets are
+// hashed.
 func TestEffectVariables(t *testing.T) {
 	secret := func(value string) config.Document {
 		return config.FromObject(map[string]any{
@@ -66,7 +66,7 @@ func TestEffectVariables(t *testing.T) {
 	}
 }
 
-// An effect sees the node's name as node.name.
+// An effect reads the node's name as node.name.
 func TestEffectNodeName(t *testing.T) {
 	e := effect(t, `node.name == "n1"`)
 	for node, due := range map[string]bool{"n1": true, "n2": false, "": false} {
@@ -76,7 +76,7 @@ func TestEffectNodeName(t *testing.T) {
 	}
 }
 
-// An effect sees the static addresses of the config the node runs as node.addresses.
+// An effect reads the static addresses of the config the node runs as node.addresses.
 func TestEffectNodeAddresses(t *testing.T) {
 	e := effect(t, `node.addresses == ["10.0.0.11", "fd00::11", "10.0.1.5"]`)
 	if got, errs := dueUnits([]*EffectRule{e}, EffectInput{Documents: config.Redact(networks(t))}); len(errs) > 0 || len(got) != 1 {
@@ -90,8 +90,8 @@ func TestEffectNodeAddresses(t *testing.T) {
 	}
 }
 
-// An effect loads a fact when it reads it, from the facts after the delivery or from those before
-// it, so one whose first operand of || holds loads none.
+// An effect loads a fact only when it reads it, from the facts after or before the delivery. If the
+// first operand of || is true, the facts in the second are not loaded.
 func TestEffectLoadsFactsLazily(t *testing.T) {
 	e := effect(t, `node.name == "n1" || facts.share != oldFacts.share`)
 	if !slices.Equal(e.Facts, []string{"share"}) {
@@ -112,8 +112,8 @@ func TestEffectLoadsFactsLazily(t *testing.T) {
 	}
 }
 
-// An effect that cannot be evaluated is due, and says why without the values it read: a unit
-// restarts once more than it needed to rather than run on config it has not read.
+// An effect that cannot be evaluated is due, because an unnecessary restart is better than an
+// outdated config. The error does not contain the values the rule read.
 func TestEffectThatFailsIsDue(t *testing.T) {
 	effects := []*EffectRule{
 		effect(t, `config["t.example.org/v1"].Demo.a.spec.missing == "s3cret"`),
@@ -167,9 +167,9 @@ func TestCompileEffectErrors(t *testing.T) {
 	}
 }
 
-// An effect compares the config with an old one read back as a delivery that failed part way
-// recorded it, redacted, as with the old config redacted from its values: reading it back hides
-// nothing again.
+// A delivery that failed part way records the old config redacted. An effect must see that record,
+// read back, exactly like the old config redacted from its values. Reading it back must not hash
+// the values a second time.
 func TestEffectOldReadBack(t *testing.T) {
 	secret := config.FromObject(map[string]any{
 		"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret",

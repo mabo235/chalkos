@@ -24,12 +24,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// fenceNode keeps a fence as chalkd does: Fence raises it to the call's token and refuses an older
-// one, or an equal one of another executor, with STALE_FENCE; Status reports it, or fails with
-// statusErr, and names a section it could not read in sectionErrs. Fence fails with fenceErr when
-// set: on its first fenceErrCalls calls when that is above zero, else on every call. A Fence call
-// that succeeds stores takeOver afterwards when set, as another executor that raised the node
-// meanwhile. fenceCalls counts the Fence calls.
+// fenceNode keeps a fence as chalkd does. Fence raises it to the call's token. It refuses an older
+// token, or an equal one from another executor, with STALE_FENCE. The fields change this behaviour:
+//
+//   - statusErr fails Status, and sectionErrs lists sections that Status could not read.
+//   - fenceErr fails Fence, on its first fenceErrCalls calls, or on every call if that is zero.
+//   - takeOver is stored after a successful Fence call, as if another executor had raised the node
+//     meanwhile.
+//   - fenceCalls counts the Fence calls.
 type fenceNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	mu            sync.Mutex
@@ -40,11 +42,11 @@ type fenceNode struct {
 	fenceErrCalls int
 	takeOver      *nodev1.Fence
 	fenceCalls    int
-	// trust is the trust generation Status reports; none when zero. A Fence call that succeeds
-	// moves it to trustAfterFence when set, as a trust update that lands meanwhile.
+	// trust is the trust generation that Status reports, or none if zero. A successful Fence call
+	// changes it to trustAfterFence if that is set, as if a trust update had arrived meanwhile.
 	trust, trustAfterFence uint64
-	// UpdateTrust takes a bundle's generation as trust, or fails with trustErr; updates are the
-	// fences its calls carried, in turn.
+	// UpdateTrust stores the bundle's generation in trust, or fails with trustErr. updates lists
+	// the fences its calls carried, in order.
 	trustErr error
 	updates  []string
 }
@@ -105,8 +107,8 @@ func (n *fenceNode) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.
 	return resp, nil
 }
 
-// fenceNodes are fake nodes by name, served on Unix sockets; a name in down has a socket nothing
-// serves.
+// fenceNodes are fake nodes by name, served on Unix sockets. Nothing serves the socket of a name in
+// down.
 type fenceNodes struct {
 	nodes map[string]*fenceNode
 	paths map[string]string
@@ -165,7 +167,8 @@ func (n *fenceNodes) raise(t *testing.T, name, cluster string, generation uint64
 	}
 }
 
-// testCluster is a cluster of the names, without documents; partial when it lacks cluster files.
+// testCluster is a cluster with these node names and no documents. partial means that it has no
+// cluster files.
 type testCluster struct {
 	names   []string
 	partial bool
@@ -176,9 +179,9 @@ func (c testCluster) Partial() bool                               { return c.par
 func (c testCluster) NodeNames() []string                         { return c.names }
 func (c testCluster) Documents(string) ([]config.Document, error) { return nil, nil }
 
-// Take takes one above the record's and every fence it reads, raises it on the nodes of raise,
-// saves it as the record's fence, names the nodes whose fence the record did not know, and leaves
-// unreachable nodes out.
+// TestTake proves that Take uses a generation one above the record's fence and every fence it
+// reads. It raises the nodes in raise to it, saves it as the record's fence and reports the nodes
+// whose fence was newer than the record's. Unreachable nodes are left out.
 func TestTake(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"cp1", "w1", "w2"}, "w2")
@@ -211,8 +214,7 @@ func TestTake(t *testing.T) {
 	if rec, _, _ := store.Load(ctx); rec.Fence != (RecordFence{Cluster: "lab", Generation: 6, Executor: "chalkctl/bob@y2"}) {
 		t.Errorf("the record's fence %+v", rec.Fence)
 	}
-	// A node that did not answer the read is not dialled again to raise it; one that did is read,
-	// raised and read back.
+	// w2 did not answer the read, so it is not dialled again. w1 is read, raised and read back.
 	if counted.calls["w2"] != 1 || counted.calls["w1"] != 3 {
 		t.Errorf("calls %v", counted.calls)
 	}
@@ -245,7 +247,7 @@ func TestTakeRequiresConfirmation(t *testing.T) {
 	}
 }
 
-// countingNodes counts the calls of each node.
+// countingNodes counts the calls to each node.
 type countingNodes struct {
 	*fenceNodes
 	mu    sync.Mutex
@@ -259,8 +261,8 @@ func (c *countingNodes) Call(ctx context.Context, name string, fn func(conn *cli
 	return c.fenceNodes.Call(ctx, name, fn)
 }
 
-// A one-off raises nothing itself; without a record or a name, the cluster is the one the fences
-// carry, else default.
+// TestTakeOneOff proves that a one-off command raises no node itself. Without a record or a given
+// name, the cluster is the one in the nodes' fences, or else "default".
 func TestTakeOneOff(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -277,11 +279,12 @@ func TestTakeOneOff(t *testing.T) {
 	}
 }
 
-// A node that holds a newer fence by the time Take raises it stops the command.
+// TestTakeFindsANewerFence proves that Take fails if a node has a newer fence by the time Take
+// raises it.
 func TestTakeFindsANewerFence(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
-	// The read sees no fence; the node takes lab/50 before the raise, as another run would.
+	// The read finds no fence. The node takes lab/50 before the raise, as if from another run.
 	raced := &racingNodes{fenceNodes: n, t: t}
 	_, _, err := Take(ctx, &MemoryStore{}, raced, TakeRequest{Cluster: "lab", Read: []string{"n1"}, Raise: []string{"n1"}})
 	if !client.IsReason(err, reason.StaleFence) {
@@ -292,8 +295,8 @@ func TestTakeFindsANewerFence(t *testing.T) {
 	}
 }
 
-// NewestFence finds the newest fence of the cluster the nodes hold, past nodes without one, nodes
-// of another cluster's fence and nodes that do not answer.
+// TestNewestFence proves that NewestFence finds the cluster's newest fence. It skips nodes without
+// a fence, nodes with another cluster's fence and nodes that do not answer.
 func TestNewestFence(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2", "n3", "n4"})
@@ -309,7 +312,7 @@ func TestNewestFence(t *testing.T) {
 	}
 }
 
-// racingNodes raises n1 to lab/50 before the first fenced call it passes on.
+// racingNodes raises n1 to lab/50 just before it passes on the first call with a fence.
 type racingNodes struct {
 	*fenceNodes
 	t     *testing.T
@@ -324,8 +327,8 @@ func (r *racingNodes) Call(ctx context.Context, name string, fn func(conn *clien
 	return r.fenceNodes.Call(ctx, name, fn)
 }
 
-// Seed carries the record's fence as it is, with the executor that took it, else the one given;
-// nothing without a record.
+// TestSeed proves that Seed carries the record's fence unchanged, with the executor in it, or the
+// given one if it has none. Without a record it adds nothing.
 func TestSeed(t *testing.T) {
 	ctx := context.Background()
 	if Seed(ctx, nil, "x") != ctx {
@@ -341,14 +344,14 @@ func TestSeed(t *testing.T) {
 	}
 }
 
-// Two executors that read the same fences take the same generation: the first to raise the nodes
-// proceeds, and the other stops with STALE_FENCE, as a takeover. The same executor raising its
-// own generation again proceeds.
+// TestTakeRacingExecutors covers two executors that take the same generation because they read the
+// same fences. The first one to raise the nodes continues, and the other stops with STALE_FENCE. An
+// executor that raises its own generation again continues.
 func TestTakeRacingExecutors(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2"})
 	all := []string{"n1", "n2"}
-	// Neither reads the nodes, so both take lab/1 as if they read them at once.
+	// Neither executor reads the nodes, so both take lab/1, as if they had read at the same time.
 	take := func(executor string) error {
 		_, _, err := Take(ctx, &MemoryStore{}, n, TakeRequest{Cluster: "lab", Executor: executor, Raise: all})
 		return err
@@ -370,7 +373,8 @@ func TestTakeRacingExecutors(t *testing.T) {
 	}
 }
 
-// A node at the last generation leaves no token to take, and Take says so before it saves one.
+// TestTakeRefusesTheLastGeneration proves that Take fails, before it saves a token, if a node
+// already has the last possible generation.
 func TestTakeRefusesTheLastGeneration(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -385,8 +389,8 @@ func TestTakeRefusesTheLastGeneration(t *testing.T) {
 	}
 }
 
-// A node whose fence cannot be read for another reason than not answering is named in
-// Taken.Unread, and is not raised, as one that does not answer.
+// TestTakeNamesNodesItCouldNotRead proves that a node that answers but whose fence cannot be read
+// appears in Taken.Unread and is not raised.
 func TestTakeNamesNodesItCouldNotRead(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2", "n3"}, "n3")
@@ -404,8 +408,8 @@ func TestTakeNamesNodesItCouldNotRead(t *testing.T) {
 	}
 }
 
-// A node that reports its fence section unreadable is named in Taken.Unread with why, and is not
-// raised.
+// TestTakeNamesNodesWhoseFenceSectionFailed proves that a node that reports its fence section as
+// unreadable appears in Taken.Unread with the reason and is not raised.
 func TestTakeNamesNodesWhoseFenceSectionFailed(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2"})
@@ -426,8 +430,9 @@ func TestTakeNamesNodesWhoseFenceSectionFailed(t *testing.T) {
 	}
 }
 
-// A node that answers but fails to take the fence fails Take, as it would keep admitting the
-// previous executor; a node that does not answer is still left out.
+// TestTakeFailsWhenANodeCannotTakeTheFence proves that Take fails if a node answers but cannot take
+// the fence, because it would still accept the previous executor. A node that does not answer is
+// left out.
 func TestTakeFailsWhenANodeCannotTakeTheFence(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2", "n3"}, "n3")
@@ -442,7 +447,7 @@ func TestTakeFailsWhenANodeCannotTakeTheFence(t *testing.T) {
 	}
 }
 
-// fenceCalls is the number of Fence calls each node got, by name.
+// fenceCalls returns the number of Fence calls that each node got.
 func (n *fenceNodes) fenceCalls() map[string]int {
 	calls := map[string]int{}
 	for name, node := range n.nodes {
@@ -453,8 +458,9 @@ func (n *fenceNodes) fenceCalls() map[string]int {
 	return calls
 }
 
-// A node whose fence another cluster took is refused before any node is raised: the fleet's
-// addresses may reach another cluster's nodes, or the node moved without a reinstall.
+// TestTakeRefusesANodeOfAnotherCluster proves that a node with another cluster's fence is refused
+// before any node is raised. The addresses may reach another cluster's nodes, or the node moved
+// without a reinstall.
 func TestTakeRefusesANodeOfAnotherCluster(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1", "n2"})
@@ -475,7 +481,8 @@ func TestTakeRefusesANodeOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// Without a cluster, as for partial clusters, Take takes the newest fence's cluster.
+// TestTakeWithoutAClusterTakesTheNewestFencesCluster proves that Take uses the cluster of the
+// newest fence if none is given, as with a partial cluster.
 func TestTakeWithoutAClusterTakesTheNewestFencesCluster(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -486,8 +493,8 @@ func TestTakeWithoutAClusterTakesTheNewestFencesCluster(t *testing.T) {
 	}
 }
 
-// A Fence call that timed out may or may not have reached the node; Take reads the fence back
-// and raises a node that still holds an older one again.
+// TestTakeRaisesAgainAFenceThatTimedOut covers a Fence call that timed out and may not have reached
+// the node. Take reads the fence back and raises the node again if it still has an older one.
 func TestTakeRaisesAgainAFenceThatTimedOut(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -507,7 +514,8 @@ func TestTakeRaisesAgainAFenceThatTimedOut(t *testing.T) {
 	}
 }
 
-// A node that still holds an older fence after the second raise fails Take.
+// TestTakeFailsWhenAFenceDoesNotHold proves that Take fails if a node still has an older fence
+// after the second raise.
 func TestTakeFailsWhenAFenceDoesNotHold(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -520,8 +528,8 @@ func TestTakeFailsWhenAFenceDoesNotHold(t *testing.T) {
 	}
 }
 
-// A node that held no fence and whose Fence call timed out answers Status without one: Take raises
-// it again rather than taking it as raised.
+// TestTakeRaisesAgainAnUnfencedNodeWhoseFenceTimedOut proves that Take raises a node again if its
+// Fence call timed out and it still reports no fence.
 func TestTakeRaisesAgainAnUnfencedNodeWhoseFenceTimedOut(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -539,7 +547,8 @@ func TestTakeRaisesAgainAnUnfencedNodeWhoseFenceTimedOut(t *testing.T) {
 	}
 }
 
-// An unfenced node that still holds no fence after the second raise fails Take.
+// TestTakeFailsWhenAnUnfencedNodeTakesNoFence proves that Take fails if a node still has no fence
+// after the second raise.
 func TestTakeFailsWhenAnUnfencedNodeTakesNoFence(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -551,8 +560,9 @@ func TestTakeFailsWhenAnUnfencedNodeTakesNoFence(t *testing.T) {
 	}
 }
 
-// A node that holds a newer fence when Take reads it back was taken over by another executor:
-// Take stops as fenced, naming the newer token.
+// TestTakeStopsForANewerFenceSeenOnConfirming proves that Take stops as fenced if a node has a
+// newer fence when it is read back. Another executor took over, and the error names the newer
+// token.
 func TestTakeStopsForANewerFenceSeenOnConfirming(t *testing.T) {
 	ctx := context.Background()
 	n := serveFenceNodes(t, []string{"n1"})
@@ -566,8 +576,9 @@ func TestTakeStopsForANewerFenceSeenOnConfirming(t *testing.T) {
 	}
 }
 
-// TestTakeRefusesAStaleStore refuses a command whose secrets file holds an older trust generation
-// than a node, before it saves or raises anything, and takes the token with an equal or newer one.
+// TestTakeRefusesAStaleStore proves that a command is refused if its secrets file has an older
+// trust generation than a node. This happens before anything is saved or raised. An equal or newer
+// generation is accepted.
 func TestTakeRefusesAStaleStore(t *testing.T) {
 	ctx := context.Background()
 	all := []string{"node1", "node2", "node3"}
@@ -598,8 +609,8 @@ func TestTakeRefusesAStaleStore(t *testing.T) {
 	}
 }
 
-// TestTakeRefusesAStaleStoreOfAnUnreadableFence takes the trust generation of a node whose
-// Status can't read its fence: the generation is reported apart from the fence.
+// TestTakeRefusesAStaleStoreOfAnUnreadableFence proves that the trust generation of a node counts
+// even if its fence cannot be read, because the status reports them separately.
 func TestTakeRefusesAStaleStoreOfAnUnreadableFence(t *testing.T) {
 	n := serveFenceNodes(t, []string{"node1"})
 	n.nodes["node1"].trust = 8
@@ -610,8 +621,8 @@ func TestTakeRefusesAStaleStoreOfAnUnreadableFence(t *testing.T) {
 	}
 }
 
-// TestTakeRefusesNewerTrustOnTheReadBack refuses a command whose nodes report a newer trust
-// generation when Take reads their fences back than when it first read them.
+// TestTakeRefusesNewerTrustOnTheReadBack proves that Take fails if a node reports a newer trust
+// generation when its fence is read back than when it was first read.
 func TestTakeRefusesNewerTrustOnTheReadBack(t *testing.T) {
 	all := []string{"node1", "node2"}
 	n := serveFenceNodes(t, all)
@@ -627,9 +638,9 @@ func TestTakeRefusesNewerTrustOnTheReadBack(t *testing.T) {
 	}
 }
 
-// TestTakeGivesTrustToNodesBehind gives the request's trust bundle, under the token, to each node
-// of Read that reports an older trust generation, as one that missed a revocation's push, and
-// names them; a node that holds the generation gets nothing.
+// TestTakeGivesTrustToNodesBehind proves that each node of Read with an older trust generation gets
+// the request's trust bundle under the token, for example because it missed a revocation. The
+// result lists these nodes. A node that already has the generation gets nothing.
 func TestTakeGivesTrustToNodesBehind(t *testing.T) {
 	all := []string{"node1", "node2", "node3"}
 	n := serveFenceNodes(t, all, "node3")
@@ -650,8 +661,8 @@ func TestTakeGivesTrustToNodesBehind(t *testing.T) {
 	}
 }
 
-// TestTakeFailsOnARefusedTrustBundle fails Take when a node behind refuses the bundle: it may go
-// on refusing it with every delivery.
+// TestTakeFailsOnARefusedTrustBundle proves that Take fails if a node refuses the bundle, because
+// it might refuse it again with every delivery.
 func TestTakeFailsOnARefusedTrustBundle(t *testing.T) {
 	n := serveFenceNodes(t, []string{"node1"})
 	n.nodes["node1"].trust = 7
@@ -662,8 +673,8 @@ func TestTakeFailsOnARefusedTrustBundle(t *testing.T) {
 	}
 }
 
-// TestTakeWithoutAGeneration checks nothing without the store's trust generation, as with a client
-// file, which has no store.
+// TestTakeWithoutAGeneration proves that nothing is checked without a trust generation, as with a
+// client file, which has no store.
 func TestTakeWithoutAGeneration(t *testing.T) {
 	n := serveFenceNodes(t, []string{"node1"})
 	n.nodes["node1"].trust = 8

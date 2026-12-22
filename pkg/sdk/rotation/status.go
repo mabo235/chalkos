@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Trusts checks that a node's status reports the entry of name with exactly the fingerprints
-// want and, when issuing is given, that value as the one that issues.
+// Trusts checks that the entry name in a node's status has exactly the fingerprints in want. If
+// issuing is set, it must also be the fingerprint that issues.
 func Trusts(st *nodev1.StatusResponse, name string, want []string, issuing string) error {
 	for _, t := range st.Trust {
 		if t.Name != name {
@@ -27,7 +27,7 @@ func Trusts(st *nodev1.StatusResponse, name string, want []string, issuing strin
 	return fmt.Errorf("reports no %s", name)
 }
 
-// sameFingerprints reports whether a and b hold the same fingerprints, in any order.
+// sameFingerprints reports whether a and b contain the same fingerprints, in any order.
 func sameFingerprints(a, b []string) bool {
 	a, b = slices.Clone(a), slices.Clone(b)
 	slices.Sort(a)
@@ -35,14 +35,17 @@ func sameFingerprints(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// UnitsRestarted checks that the node's status lists none of units as pending: units granted
-// materials that failed, or did not start again since their files last changed, and so may still
-// use the values before. A delivery of materials restarts them. Check it after a delivery of
-// materials, with the units granted the materials it waits for: a node that holds them confirms
-// nothing while such a unit runs with the old ones. Nil units, as when the caller cannot tell
-// which units are granted those materials, waits for every pending unit. A node that could not tell which units are
-// pending, whose status carries an error of its materials section, confirms nothing either. Its
-// error for pending units is a *PendingUnitsError.
+// UnitsRestarted checks that none of units is pending in the node's status. A unit is pending if it
+// failed, or has not restarted since the files of its granted materials changed. It may then still
+// use the old values. A delivery of materials restarts such units.
+//
+// Call it after a delivery of materials, with the units that are granted those materials. A node
+// that already holds the new materials does not count while such a unit still runs with the old
+// ones. With nil units, for example when the caller does not know the granted units, it checks
+// every pending unit.
+//
+// It also fails if the status has an error for the materials section, because the node then cannot
+// tell which units are pending. The error for pending units is a *PendingUnitsError.
 func UnitsRestarted(name string, st *nodev1.StatusResponse, units []string) error {
 	for _, e := range st.GetErrors() {
 		if e.GetSection() == "materials" {
@@ -61,7 +64,7 @@ func UnitsRestarted(name string, st *nodev1.StatusResponse, units []string) erro
 	return nil
 }
 
-// PendingUnitsError is the error of a node whose status lists pending units.
+// PendingUnitsError is returned for a node whose status lists pending units.
 type PendingUnitsError struct {
 	Node  string
 	Units []string
@@ -71,7 +74,7 @@ func (e *PendingUnitsError) Error() string {
 	return fmt.Sprintf("%s failed or did not restart with the delivered materials; check with chalkctl logs %s --unit=%s, see chalkctl status %s", strings.Join(e.Units, ", "), e.Node, e.Units[0], e.Node)
 }
 
-// CertificateOf returns the status of the node's certificate of the name.
+// CertificateOf returns the status of the node's certificate with this name.
 func CertificateOf(st *nodev1.StatusResponse, name string) *nodev1.CertificateStatus {
 	for _, c := range st.Certificates {
 		if c.Name == name {
@@ -81,8 +84,8 @@ func CertificateOf(st *nodev1.StatusResponse, name string) *nodev1.CertificateSt
 	return nil
 }
 
-// IssuedBy checks that the node's certificate of the name was issued by the CA of the
-// fingerprint.
+// IssuedBy checks that the CA with the fingerprint issuer issued the node's certificate with this
+// name.
 func IssuedBy(st *nodev1.StatusResponse, name, issuer string) error {
 	c := CertificateOf(st, name)
 	switch {
@@ -94,7 +97,7 @@ func IssuedBy(st *nodev1.StatusResponse, name, issuer string) error {
 	return nil
 }
 
-// FingerprintOf is the fingerprint of a PEM certificate.
+// FingerprintOf returns the fingerprint of a PEM certificate.
 func FingerprintOf(certificate string) (string, error) {
 	cert, err := pki.ParseCertificate([]byte(certificate))
 	if err != nil {

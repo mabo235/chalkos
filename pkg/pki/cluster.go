@@ -10,13 +10,15 @@ import (
 	"unicode"
 )
 
-// clusterCAPrefix starts the common name of every cluster CA; the cluster and the month follow.
+// clusterCAPrefix starts the common name of every cluster CA. The cluster and the month follow.
 const clusterCAPrefix = "chalkos cluster CA "
 
-// NewClusterCA creates a cluster's root CA: self-signed ECDSA P-256, valid for ten years, that
-// issues client certificates and the cluster's node issuer. Its path length of 2 lets a node be
-// verified through the cross certificate of its successor (CrossSign) as well. Its subject names
-// the cluster and the month it was made, so a log line or a refusal tells clusters' CAs apart.
+// NewClusterCA creates a cluster's root CA. It is self-signed ECDSA P-256 and valid for ten years.
+// It issues client certificates and the cluster's node issuer.
+//
+// Its path length is 2, so a node can also be verified through the cross certificate of the CA's
+// successor (see CrossSign). The subject includes the cluster and the month of creation, so that
+// log lines and refusals tell CAs apart.
 func NewClusterCA(cluster string, now time.Time) (CertKey, error) {
 	commonName, err := clusterSubject(clusterCAPrefix, cluster, now)
 	if err != nil {
@@ -25,8 +27,8 @@ func NewClusterCA(cluster string, now time.Time) (CertKey, error) {
 	return newRootCA(commonName, 2, now)
 }
 
-// PathTooShortError is CrossSign's refusal of an old CA whose path length allows fewer CAs below
-// it than a chain through the cross certificate needs.
+// PathTooShortError is returned by CrossSign if the path length of the old CA is too short for a
+// chain through the cross certificate.
 type PathTooShortError struct {
 	CA            string
 	PathLen, Need int
@@ -36,11 +38,13 @@ func (e *PathTooShortError) Error() string {
 	return fmt.Sprintf("the CA %s has a path length of %d, too short for a chain through a cross certificate, which needs %d", e.CA, e.PathLen, e.Need)
 }
 
-// CrossSign is the cross certificate of next, a new CA, signed by old, the one it replaces:
-// next's subject and key under old. A holder that serves it after its chain verifies for a client
-// that trusts old alone. below is how many CAs such a chain has under old, the cross certificate
-// included: two for a cluster CA, whose node certificates come from a node issuer, one for a
-// material CA that issues leaves. It refuses an old CA whose path length allows fewer, with a
+// CrossSign returns a cross certificate for next, a new CA, signed by old, the CA it replaces. It
+// has the subject and key of next. A server that sends it after its own chain can then be verified
+// by clients that trust only old.
+//
+// below is the number of CAs in such a chain under old, including the cross certificate. It is two
+// for a cluster CA, because a node issuer issues the node certificates, and one for a material CA
+// that issues leaves. If the path length of old allows fewer, CrossSign returns a
 // *PathTooShortError.
 func CrossSign(old CertKey, next string, below int, now time.Time) (string, error) {
 	oldCert, _, err := old.Parse()
@@ -72,8 +76,8 @@ func CrossSign(old CertKey, next string, below int, now time.Time) (string, erro
 	return EncodeCertificate(der), nil
 }
 
-// CheckCrossSigned checks that cross is ca's cross certificate signed by signer: ca's subject and
-// key, a CA, and signer's signature.
+// CheckCrossSigned checks that cross is a cross certificate for ca signed by signer. It must be a
+// CA certificate with ca's subject and key.
 func CheckCrossSigned(cross, ca, signer *x509.Certificate) error {
 	switch {
 	case !bytes.Equal(cross.RawSubject, ca.RawSubject) || !bytes.Equal(cross.RawSubjectPublicKeyInfo, ca.RawSubjectPublicKeyInfo):
@@ -86,13 +90,14 @@ func CheckCrossSigned(cross, ca, signer *x509.Certificate) error {
 	return nil
 }
 
-// ClusterCACluster is the cluster a cluster CA's subject names; empty for another subject.
+// ClusterCACluster returns the cluster in the subject of a cluster CA. It is empty for any other
+// subject.
 func ClusterCACluster(cert *x509.Certificate) string {
 	return subjectCluster(clusterCAPrefix, cert)
 }
 
-// clusterSubject is the common name of a CA of the cluster: the prefix, the cluster and the month
-// of now.
+// clusterSubject returns the common name of a CA of the cluster: the prefix, the cluster and the
+// month of now.
 func clusterSubject(prefix, cluster string, now time.Time) (string, error) {
 	if cluster == "" || strings.ContainsFunc(cluster, unicode.IsSpace) {
 		return "", fmt.Errorf("names its cluster, a name without spaces; got %q", cluster)
@@ -100,8 +105,8 @@ func clusterSubject(prefix, cluster string, now time.Time) (string, error) {
 	return prefix + cluster + " " + now.UTC().Format("2006-01"), nil
 }
 
-// subjectCluster is the cluster a common name made by clusterSubject with the prefix names; empty
-// for another subject.
+// subjectCluster returns the cluster from a common name made by clusterSubject with this prefix. It
+// is empty for any other subject.
 func subjectCluster(prefix string, cert *x509.Certificate) string {
 	rest, ok := strings.CutPrefix(cert.Subject.CommonName, prefix)
 	if !ok {

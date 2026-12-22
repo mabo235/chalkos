@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestReceiveLargerThanAChunk receives a part one byte larger than what is read at once.
+// TestReceiveLargerThanAChunk checks a part that is one byte larger than a chunk.
 func TestReceiveLargerThanAChunk(t *testing.T) {
 	data := bytes.Repeat([]byte{7}, chunk+1)
 	sum := sha256.Sum256(data)
@@ -19,8 +19,8 @@ func TestReceiveLargerThanAChunk(t *testing.T) {
 	}
 }
 
-// TestReceive copies exactly the part's size, leaves the rest of the stream unread, and refuses a
-// part cut short, a part of another SHA-256, a failed write and a negative size.
+// TestReceive checks that exactly the part's size is copied and the rest of the stream is not read.
+// A part that is cut short or has another SHA-256, a failed write, and a negative size are refused.
 func TestReceive(t *testing.T) {
 	sum := sha256.Sum256([]byte("store"))
 	p := Part{Size: 5, SHA256: sum[:]}

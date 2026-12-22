@@ -15,14 +15,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// WriteRuntime writes the config for the node's services: the documents as
-// runDir/config/<group>/<Kind>/<name>.json, readable by all, without Secrets and withheld kinds;
-// replacing the directory removes what an earlier write left. Each granted unit's secret values go
-// to runDir/credentials/<unit>/<secret>.<key>, readable by root alone, which the unit loads with
-// LoadCredential=secret:<dir>. Every granted unit gets its directory, even empty, because systemd
-// refuses to start a unit whose credential path is missing. A unit granted a withheld kind gets
-// its documents whole as runDir/documents/<unit>/<Kind>.<name>.json, readable by root alone,
-// which it loads with LoadCredential=document:<dir>.
+// WriteRuntime writes the config for the node's services below runDir. units maps each granted unit
+// to its kinds.
+//
+//   - config/<group>/<Kind>/<name>.json contains the documents, readable by all. Secrets and
+//     withheld kinds are left out. The directory is replaced as a whole, which removes files from
+//     an earlier write.
+//   - credentials/<unit>/<secret>.<key> contains the secret values of a granted unit, readable only
+//     by root. The unit loads them with LoadCredential=secret:<dir>. Every granted unit gets its
+//     directory, even an empty one, because systemd refuses to start a unit whose credential path
+//     is missing.
+//   - documents/<unit>/<Kind>.<name>.json contains the complete documents of the withheld kinds a
+//     unit is granted, readable only by root. The unit loads them with
+//     LoadCredential=document:<dir>.
 func WriteRuntime(runDir string, docs []config.Document, schemas *schema.Schemas, units map[string][]string) error {
 	creds, err := credentials(docs, schemas, units)
 	if err != nil {
@@ -63,9 +68,9 @@ func WriteRuntime(runDir string, docs []config.Document, schemas *schema.Schemas
 	return nil
 }
 
-// withheldDocuments returns, by unit, the files of the documents of the withheld kinds it is
-// granted, <Kind>.<name>.json each; a unit granted a withheld kind of which the config holds no
-// document gets none, and a unit granted no withheld kind is left out.
+// withheldDocuments returns, by unit, the files with the documents of the withheld kinds it is
+// granted, each named <Kind>.<name>.json. A unit that is granted a withheld kind without documents
+// gets an empty entry. A unit that is granted no withheld kind has no entry.
 func withheldDocuments(docs []config.Document, schemas *schema.Schemas, units map[string][]string) (map[string]map[string][]byte, error) {
 	if schemas == nil {
 		return nil, nil
@@ -95,8 +100,8 @@ func withheldDocuments(docs []config.Document, schemas *schema.Schemas, units ma
 	return out, nil
 }
 
-// ReadRuntime returns the documents WriteRuntime wrote below runDir/config, ordered by apiVersion,
-// kind and name; none when there are none.
+// ReadRuntime returns the documents that WriteRuntime wrote below runDir/config, ordered by
+// apiVersion, kind and name. It returns none if there are none.
 func ReadRuntime(runDir string) ([]config.Document, error) {
 	root, err := filepath.EvalSymlinks(filepath.Join(runDir, "config"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -108,7 +113,8 @@ func ReadRuntime(runDir string) ([]config.Document, error) {
 	return readDocuments(root)
 }
 
-// credentials returns, by unit, the files of the values its kinds' secretRefs name.
+// credentials returns, by unit, the files with the values that the secretRefs of its kinds refer
+// to.
 func credentials(docs []config.Document, schemas *schema.Schemas, units map[string][]string) (map[string]map[string][]byte, error) {
 	secrets := config.Documents(docs).Secrets()
 	out := map[string]map[string][]byte{}
@@ -141,9 +147,9 @@ func credentials(docs []config.Document, schemas *schema.Schemas, units map[stri
 	return out, nil
 }
 
-// syncFiles makes dir hold exactly files, each readable by root alone. A unit reads its
-// credentials when it starts, after the restart that follows this, so files are replaced one by
-// one rather than as a set.
+// syncFiles makes dir contain exactly files, each readable only by root. The files are replaced one
+// by one, not as a set. That is safe because a unit reads its credentials when it starts, and it is
+// restarted after this.
 func syncFiles(dir string, files map[string][]byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -170,9 +176,9 @@ func syncFiles(dir string, files map[string][]byte) error {
 	return nil
 }
 
-// CredentialSecrets reads secret values from dir, a unit's $CREDENTIALS_DIRECTORY. A reference
-// that could not name a credential file, such as one holding /, holds no value, so no reference
-// reads a file outside dir.
+// CredentialSecrets reads secret values from dir, a unit's $CREDENTIALS_DIRECTORY. A reference that
+// is not a valid credential file name, for example because it contains /, has no value. A reference
+// can therefore never read a file outside dir.
 func CredentialSecrets(dir string) func(config.SecretRef) (string, bool) {
 	return func(ref config.SecretRef) (string, bool) {
 		if dir == "" || config.CheckCredential(ref) != nil {

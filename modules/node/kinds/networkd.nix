@@ -1,8 +1,9 @@
-# networkd's Network, NetDev and Link: config kinds whose schemas are generated from the tables of
-# the systemd the image runs, so they accept exactly the sections and keys its networkd does, and
-# the output that renders their documents as networkd units. They have no get function: their
-# schemas exist only once systemd's tables are built, and a section of theirs may be an object or
-# a list, so a path through them cannot be checked during evaluation.
+# The config kinds Network, NetDev and Link of networkd, and the output that renders their documents
+# as networkd units. The schemas are generated from the tables of the image's systemd, so they
+# accept exactly the sections and keys its networkd reads.
+#
+# These kinds have no get function. Their schemas only exist once systemd's tables are built, and a
+# section may be an object or a list, so a path cannot be checked during evaluation.
 {
   chalkosLib,
   config,
@@ -13,7 +14,7 @@
 let
   inherit (chalkosLib.internal) schema api;
 
-  # What a document of each kind is, which its schema carries.
+  # The description of each kind, which goes into its schema.
   descriptions = {
     Link = "A systemd .link file, which udev applies to the network devices it matches, such as to name them or set their offloads.";
     NetDev = "A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge.";
@@ -67,12 +68,13 @@ in
   system.build.chalkosNetworkdSchemas = schemas;
   system.build.chalkosNetworkdKinds = map networkdKind api.networkdKinds;
 
-  # The node's networkd documents as units in /run/systemd/network, which take precedence over the
-  # image's own and which chalkos-config alone writes, before networkd starts. The renderer reads
-  # each key's networkd name from the image's schemas. networkd has no offline validator, so the
-  # output has no check: the schemas accept exactly the sections and keys the image's networkd
-  # does, and the tests render examples/networkd. A flavor may render the output with a renderer of
-  # its own, which writes the units of more kinds beside these.
+  # Renders the node's networkd documents as units in /run/systemd/network, where they take
+  # precedence over the image's own units. Only chalkos-config writes there, before networkd starts.
+  # The renderer reads networkd's name of each key from the image's schemas.
+  #
+  # networkd has no offline validator, so the output has no check. The schemas only accept sections
+  # and keys that the image's networkd reads, and the tests render examples/networkd. A flavor may
+  # set its own renderer, which also writes the units of other kinds.
   chalkos.outputs.networkd = {
     inputs = api.networkdKinds;
     render = lib.mkDefault "${lib.getExe pkgs.chalkos.chalkos-render} networkd ${schemas}";
@@ -80,20 +82,21 @@ in
     replace = true;
   };
   chalkos.tests = chalkosLib.exampleTests "networkd" ../examples/networkd;
-  # networkd reloads on systemctl reload as on networkctl reload. Its reload reads the .netdev and
-  # .network units alone.
+  # systemctl reload does the same as networkctl reload. It only reads the .netdev and .network
+  # units.
   chalkos.effects.networkd = {
     outputs = [ "networkd" ];
     reload = [ "systemd-networkd.service" ];
   };
 
-  # udev applies a .link unit to a device only while it handles the device's add event, and
-  # systemd-udev-trigger replays those events before chalkos-config renders the Link documents.
-  # This unit replays them once the units are there and before networkd starts. It runs on a node
-  # with Link documents alone, and replays the events of the devices with a bus parent alone,
-  # the physical ports: each add event also has systemd-sysctl apply the sysctl.d settings of the
-  # device again, which would undo what networkd and a CNI set on virtual devices. networkd
-  # creates the virtual devices after this unit, and udev applies their Link documents then.
+  # udev applies a .link unit only while it handles a device's add event. At boot,
+  # systemd-udev-trigger replays those events before chalkos-config has rendered the Link documents.
+  # This unit replays them again, before networkd starts, and only on a node with Link documents.
+  #
+  # It only replays the events of devices with a bus parent, the physical ports. Each add event also
+  # makes systemd-sysctl apply the device's sysctl.d settings again, which would undo what networkd
+  # and a CNI set on virtual devices. networkd creates the virtual devices after this unit, and udev
+  # applies their Link documents at that point.
   systemd.services.chalkos-links = {
     description = "Apply the node's Link documents to its network devices";
     wantedBy = [ "sysinit.target" ];
@@ -114,17 +117,19 @@ in
     serviceConfig = chalkosLib.sandbox.noExec // {
       Type = "oneshot";
       RemainAfterExit = true;
-      # udev settles within seconds; a unit that hangs fails instead of holding up the boot.
+      # udev settles within seconds. If the unit hangs, let it fail instead of blocking the boot.
       TimeoutStartSec = "30s";
-      # udevadm comes from the unit's default PATH, which holds systemd's tools.
+      # udevadm is on the unit's default PATH, which has systemd's tools.
       ExecStart = "${lib.getExe pkgs.chalkos.chalkd} apply-links";
     };
   };
-  # A delivery that changes the Link documents runs the unit again, after networkd's reload.
-  # The kernel renames a device that is up, and udev renames a device again on an add event, so
-  # a new name takes effect at once; networkd matches the device to the units of its new name
-  # when udev has handled the event. start runs the unit also on a node whose first Link
-  # document the delivery brings, where it did not run at boot.
+  # A delivery that changes the Link documents runs the unit again, after networkd's reload. A new
+  # name takes effect at once, because udev renames a device again on an add event and the kernel
+  # can rename a device that is up. When udev has handled the event, networkd matches the device to
+  # the units for its new name.
+  #
+  # start also covers a node that gets its first Link document with this delivery, where the unit
+  # did not run at boot.
   chalkos.effects.links = {
     kinds = [ "Link" ];
     after = [ "networkd" ];

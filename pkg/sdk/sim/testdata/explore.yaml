@@ -1,6 +1,6 @@
-# An exploration of the acmedb upgrade against the flavor's model: each seed injects hook retries
-# and denials, failed and hanging boots, nodes down, lost answers, health flaps and crashes with a
-# resume, and the invariants must hold.
+# An exploration of the acmedb upgrade with the flavor's model. The seeds inject hook retries and
+# denials, failed and hanging boots, nodes that go down, lost answers, health flaps, and crashes
+# with a resume. No invariant may break.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: explore-upgrade

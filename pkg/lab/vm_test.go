@@ -101,7 +101,7 @@ func TestQemuArgs(t *testing.T) {
 	if !hasPair(bare, "-serial", "none") || hasPair(bare, "-serial", "chardev:console") {
 		t.Errorf("a VM without a serial port has args %q", bare)
 	}
-	// The console's log stays defined, so the log a test follows exists.
+	// The console's log is still configured, so the file exists for a test that follows it.
 	if !hasPair(bare, "-chardev", "file,id=console,append=on,path="+c.ConsolePath()) {
 		t.Errorf("the console's chardev is gone: %q", bare)
 	}
@@ -126,13 +126,13 @@ func TestKeyChords(t *testing.T) {
 	}
 }
 
-// TestStopProcess kills a process that runs with the directory on its command line once the
-// timeout passed without it exiting, and leaves a process of another directory alone.
+// TestStopProcess checks that a process with the directory on its command line is killed if it does
+// not exit before the timeout. A process of another directory is not killed.
 func TestStopProcess(t *testing.T) {
 	dir := t.TempDir()
 	start := func(arg string) *exec.Cmd {
 		t.Helper()
-		// The shell waits for input that does not come, with arg on its command line.
+		// The shell has arg on its command line and waits for input that never comes.
 		cmd := exec.Command("/bin/sh", "-c", "read line", arg)
 		if _, err := cmd.StdinPipe(); err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestStopProcess(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		// The command line reads empty until the new program is set up.
+		// The command line is empty until the new program is set up.
 		testwait.Eventually(t, "the shell to run", func() bool { return namesDir(cmd.Process.Pid, arg) })
 		return cmd
 	}

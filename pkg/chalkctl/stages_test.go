@@ -12,8 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// The config of a stage of a run's plan whose config is merge patches is the documents the node
-// runs with the patches merged in, checked against the node's image like the cluster files'.
+// A stage of a run's plan can give its config as merge patches. The patches are applied to the
+// documents the node runs, and the result is checked against the node's image like the cluster
+// files' config.
 func TestStageDeliveryPatchesTheRunningDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{"hostname": "old"}`))

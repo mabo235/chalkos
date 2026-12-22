@@ -20,8 +20,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot/secureboottest"
 )
 
-// TestSecurebootNew writes the keys named after their directory and prints how to sign images
-// with them, and refuses a directory that holds files.
+// TestSecurebootNew checks that the keys are named after their directory and that the output
+// explains how to sign images with them. A directory that contains files is refused.
 func TestSecurebootNew(t *testing.T) {
 	ta := newTestApp(t)
 	dir := filepath.Join(t.TempDir(), "lab-keys")
@@ -41,26 +41,28 @@ func TestSecurebootNew(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"secureboot", "new", dir, "--name", "other"}); err == nil || !strings.Contains(err.Error(), "is not empty") {
 		t.Errorf("secureboot new over keys = %v", err)
 	}
-	// secureboot is a group, which runs nothing itself.
+	// secureboot is only a command group and cannot be run itself.
 	if err := ta.run(context.Background(), []string{"secureboot", dir}); err == nil {
 		t.Error("secureboot ran with an argument")
 	}
 }
 
-// enrolledNode is a node enrollNode serves.
+// enrolledNode is a node served by enrollNode.
 type enrolledNode struct {
 	addr string
-	// written are the updates written, by variable, as firmware stores them.
+	// written maps each EFI variable to the update written to it, as firmware stores it.
 	written map[string]secureboot.ParsedUpdate
-	// rebooted receives the fingerprint of the certificate the node presents once it rebooted.
+	// rebooted receives the fingerprint of the certificate the node presents after its reboot.
 	rebooted chan string
 }
 
-// enrollNode serves a node in maintenance mode whose firmware is in Setup Mode. Its reboot sets
-// SecureBoot to secureBootAfter and has it present a new certificate, as chalkd does when it
-// boots in maintenance mode. The node reboots as its next request after the enrolment comes in and
-// drops that request; with early, it answers one more request first, and SecureBoot is on as soon
-// as PK is written, as some firmware reports it. Its TPM event log is eventLog, none for nil.
+// enrollNode serves a node in maintenance mode whose firmware is in Setup Mode. After the
+// enrolment, the next request makes the node reboot and is dropped. The reboot sets SecureBoot to
+// secureBootAfter. It also gives the node a new certificate, like chalkd in maintenance mode.
+//
+// With early set, the node answers one more request before it reboots, and SecureBoot is on as soon
+// as PK is written. Some firmware behaves this way. eventLog is the node's TPM event log, or nil
+// for none.
 func enrollNode(t *testing.T, ta *testApp, secureBootAfter byte, early bool, eventLog []byte) *enrolledNode {
 	t.Helper()
 	n := &enrolledNode{written: map[string]secureboot.ParsedUpdate{}, rebooted: make(chan string, 1)}
@@ -131,8 +133,8 @@ func enrollNode(t *testing.T, ta *testApp, secureBootAfter byte, early bool, eve
 	return n
 }
 
-// TestSecurebootEnroll sends db signed by KEK, KEK by PK and PK by itself, Microsoft's certificates
-// only with --microsoft, and waits for Secure Boot.
+// TestSecurebootEnroll checks that db is signed by KEK, KEK by PK, and PK by itself. Microsoft's
+// certificates are included only with --microsoft. The command waits for Secure Boot.
 func TestSecurebootEnroll(t *testing.T) {
 	keys := testKeys(t)
 	k, err := secureboot.LoadKeys(keys)
@@ -186,8 +188,8 @@ func TestSecurebootEnroll(t *testing.T) {
 	}
 }
 
-// TestSecurebootEnrollRefusals prints the node's refusal of firmware that is not in Setup Mode,
-// and stops waiting for a node that does not boot with Secure Boot on.
+// TestSecurebootEnrollRefusals checks that chalkctl prints the node's refusal if the firmware is
+// not in Setup Mode. It also checks that the wait ends if the node boots without Secure Boot.
 func TestSecurebootEnrollRefusals(t *testing.T) {
 	keys := testKeys(t)
 
@@ -217,8 +219,8 @@ func TestSecurebootEnrollRefusals(t *testing.T) {
 	}
 }
 
-// TestSecurebootEnrollWaitsForTheReboot waits for a new boot, not only Secure Boot on, since some
-// firmware reports it once PK is written.
+// TestSecurebootEnrollWaitsForTheReboot checks that chalkctl waits for a new boot and not only for
+// Secure Boot to be on. Some firmware reports it as on as soon as PK is written.
 func TestSecurebootEnrollWaitsForTheReboot(t *testing.T) {
 	keys := testKeys(t)
 	ta := newTestApp(t)
@@ -237,8 +239,8 @@ func TestSecurebootEnrollWaitsForTheReboot(t *testing.T) {
 	}
 }
 
-// TestSecurebootEnrollOptionROMs adds the digests of the option ROMs the node lists with
-// --option-roms, and those of --db-hash, to db once each, and prints the option ROMs.
+// TestSecurebootEnrollOptionROMs checks that --option-roms adds the digests of the node's option
+// ROMs to db and prints the ROMs. Digests from --db-hash are added too, and none is added twice.
 func TestSecurebootEnrollOptionROMs(t *testing.T) {
 	keys := testKeys(t)
 	gpu, nic, other := sha256.Sum256([]byte("gpu")), sha256.Sum256([]byte("nic")), sha256.Sum256([]byte("other"))
@@ -264,8 +266,8 @@ func TestSecurebootEnrollOptionROMs(t *testing.T) {
 	}
 }
 
-// TestSecurebootEnrollRefusesOptionROMs prints the node's refusal of keys that would block its
-// option ROMs and refuses a malformed --db-hash.
+// TestSecurebootEnrollRefusesOptionROMs checks that chalkctl prints the node's refusal of keys that
+// would block its option ROMs. A malformed --db-hash is refused too.
 func TestSecurebootEnrollRefusesOptionROMs(t *testing.T) {
 	keys := testKeys(t)
 	gpu := sha256.Sum256([]byte("gpu"))
@@ -294,7 +296,7 @@ func TestSecurebootEnrollRefusesOptionROMs(t *testing.T) {
 	}
 }
 
-// testKeys creates Secure Boot keys in a new directory and returns it.
+// testKeys creates Secure Boot keys in a new directory and returns its path.
 func testKeys(t *testing.T) string {
 	t.Helper()
 	keys := filepath.Join(t.TempDir(), "keys")

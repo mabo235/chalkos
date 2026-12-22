@@ -1,9 +1,10 @@
-# Diagnostics: read-only commands of the image's store that chalkd runs for a client of the node
-# API, each as a transient unit with a sandbox of its own, which chalkctl node diag lists and runs.
-# Every image has the base's (base/diagnostics.nix); flavors and extensions declare more. The image
-# writes them to /etc/chalkos/diagnostics.json, which changes only with the image. The build
-# refuses a declaration chalkd could not run: here what the module system knows, in chalkos-rules
-# what chalkd checks as it reads the file.
+# Diagnostics: read-only commands from the image's store that chalkd runs for clients of the node
+# API, each in a transient unit with its own sandbox. chalkctl node diag lists and runs them. Every
+# image has those of base/diagnostics.nix; flavors and extensions declare more.
+#
+# The image writes them to /etc/chalkos/diagnostics.json. The build refuses a declaration that
+# chalkd could not run. This module checks what the module system knows, and chalkos-rules checks
+# what chalkd checks when it reads the file.
 {
   config,
   lib,
@@ -12,23 +13,24 @@
 }:
 let
   inherit (lib) mkOption types;
-  # The form of a diagnostic's name and a parameter's, and a parameter's place in an argument.
+  # The pattern of the names of diagnostics and parameters, and that of a parameter's placeholder in
+  # an argument.
   nameForm = "[a-z][a-z0-9-]*";
   placeholder = "[{](${nameForm})[}]";
-  # The longest name of a diagnostic, which the unit names of its runs hold.
+  # The longest name of a diagnostic. The names of its transient units contain it.
   maxName = 64;
-  # The form of a group a diagnostic's process belongs to.
+  # The pattern of a group for a diagnostic's process.
   groupForm = "[a-z_][a-z0-9_-]*";
-  # The form of a diagnostic's network namespace: a name below /run/netns of letters, digits, _, .
-  # and -, and placeholders, that starts with neither . nor -, so it never leaves the directory.
+  # The pattern of a diagnostic's network namespace, a name below /run/netns that may contain
+  # placeholders. It cannot start with . or -, so it never leaves the directory.
   namespaceForm = "([A-Za-z0-9_]|${placeholder})([A-Za-z0-9_.-]|${placeholder})*";
-  # The longest name of a file below /run/netns, which a filled network namespace takes.
+  # The longest file name below /run/netns, after placeholders are filled in.
   maxNamespace = 255;
-  # The network namespace ns with each parameter filled by one character, as chalkd checks its
-  # length.
+  # The network namespace ns with every placeholder replaced by one character. chalkd checks the
+  # length in the same way.
   filled =
     ns: lib.concatMapStrings (m: if lib.isList m then "x" else m) (builtins.split placeholder ns);
-  # A timeout in seconds, of the form the option takes.
+  # A timeout in the option's format as seconds.
   seconds =
     t:
     let
@@ -169,11 +171,11 @@ let
     };
   };
 
-  # The parameters an argument names.
+  # The parameters used in an argument.
   placeholders =
     arg: lib.concatMap (m: if lib.isList m then m else [ ]) (builtins.split placeholder arg);
 
-  # The build's refusals of a diagnostic, as messages that name its options.
+  # The problems of a diagnostic, as messages that name its options.
   problems =
     name: d:
     let
@@ -224,7 +226,7 @@ let
       lib.filter (g: !(config.users.groups ? ${g})) d.groups
     );
 
-  # A diagnostic as chalkd reads it.
+  # A diagnostic in the format chalkd reads.
   diagnosticJSON = _: d: {
     inherit (d)
       description

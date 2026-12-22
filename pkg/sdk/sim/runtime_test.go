@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// at is the virtual time since the start of the nth event of events that sel selects, and the
-// event; it fails t when there is none.
+// at returns the nth of the events that sel selects, and its virtual time since the start. It fails
+// t if there is none.
 func at(t *testing.T, events []simnode.Event, sel string) (time.Duration, simnode.Event) {
 	t.Helper()
 	tr, err := ParseTrigger(sel)
@@ -31,8 +31,8 @@ func at(t *testing.T, events []simnode.Event, sel string) (time.Duration, simnod
 	return 0, simnode.Event{}
 }
 
-// Each trigger fires at its event or time: a run starts at a time and another after a run's
-// event, answers hold in their windows, a fault ends after its time, and health is degraded for a
+// Each trigger fires at its time or event. One run starts at a time, another after an event of a
+// run. Answers apply in their windows, and a fault ends after its time. Health is degraded for a
 // while after a boot, which pauses the run.
 func TestTriggers(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "triggers.yaml"))
@@ -78,8 +78,8 @@ func mustAt(t *testing.T, events []simnode.Event, sel string) time.Duration {
 	return d
 }
 
-// A trigger that never fires is a problem of the simulation, and its run never starts; the
-// simulation ends once nothing else is due.
+// A trigger that never fires is a problem of the simulation, and its run never starts. The
+// simulation still ends once nothing else is due.
 func TestTriggerNeverFires(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "triggers.yaml"))
 	if err != nil {
@@ -95,8 +95,8 @@ func TestTriggerNeverFires(t *testing.T) {
 	}
 }
 
-// A trigger of one cluster's event acts on another cluster at the same instant, and a cluster
-// runs one run after another.
+// An event in one cluster can trigger an action on another cluster at the same instant. A cluster
+// can have several runs, one after the other.
 func TestTriggersAcrossClusters(t *testing.T) {
 	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil

@@ -1,4 +1,4 @@
-# NixOS modules every image is built from.
+# The NixOS modules that every image is built from.
 {
   imports = [
     ./settings.nix

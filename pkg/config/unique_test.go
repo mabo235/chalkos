@@ -11,12 +11,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// poolSchema is an extension kind as the kinds module writes it, with a uniqueness declaration of
-// each shape: an integer with a hint and two nullable numbers across the kind; list items across the
-// kind; list items within the list, normalised as addresses, ranges and lower case; a registry
-// host across the kind; list items keyed by one field and by a tuple with nullable members, two
-// declarations on one list; a list within list items, and a field of list items across the kind;
-// a nullable object keyed by its fields; and a kind-level tuple of spec fields on the spec itself.
+// poolSchema is an extension kind in the form the kinds module writes, with every form of
+// uniqueness declaration:
+//
+//   - across the kind: an integer with a hint, two nullable numbers, list items, a registry host,
+//     and a field of list items;
+//   - within a list: items normalised as addresses, ranges and lower case, and a list within list
+//     items;
+//   - two declarations on one list: items keyed by one field, and by a tuple with nullable members;
+//   - a nullable object keyed by its fields;
+//   - a tuple of spec fields for the whole kind, declared on the spec itself.
 const poolSchema = `{
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"title": "Pool", "type": "object",
@@ -73,8 +77,9 @@ func poolSchemas(t *testing.T) *schema.Schemas {
 	return s
 }
 
-// poolOf is a Pool document with the spec given in YAML flow style; table defaults to a number
-// of its own per first letter, and from to the name, so that only the fields a test gives repeat.
+// poolOf returns a Pool document. spec is in YAML flow style. By default, table is a number that
+// depends on the first letter of the name, and from is the name, so that only the fields set by a
+// test repeat.
 func poolOf(name, spec string) string {
 	if !strings.Contains(spec, "table:") {
 		spec = "table: " + strconv.Itoa(int(name[0])) + ", " + spec
@@ -85,8 +90,8 @@ func poolOf(name, spec string) string {
 	return "---\napiVersion: pool.example.org/v1\nkind: Pool\nmetadata: {name: " + name + "}\nspec: {" + spec + "}\n"
 }
 
-// uniqueErr is checkUnique's error for the documents of yaml, as NewSet hands them on: defaults
-// filled in and in the set's order.
+// uniqueErr returns the error from checkUnique for the documents in yaml. As in NewSet, defaults
+// are filled in and the documents are in the set's order.
 func uniqueErr(t *testing.T, yaml string) error {
 	t.Helper()
 	s := poolSchemas(t)
@@ -165,8 +170,9 @@ func TestCheckUnique(t *testing.T) {
 	}
 }
 
-// A declaration of a scope or normaliser chalkd does not know fails the schema's load, so a value
-// it was meant to check never passes unchecked and no delivery is refused for the image's fault.
+// If a declaration has a scope or normaliser that chalkd does not know, loading the schema fails.
+// Otherwise the value would never be checked, or deliveries would be refused because of a fault in
+// the image.
 func TestUnknownDeclarationFailsTheSchema(t *testing.T) {
 	for _, bad := range []string{
 		`{"across": "node"}`,
@@ -182,15 +188,15 @@ func TestUnknownDeclarationFailsTheSchema(t *testing.T) {
 	}
 }
 
-// Every normaliser a declaration may name has an implementation.
+// Every normaliser that a declaration may name is implemented.
 func TestNormalisers(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(normalisers)); !slices.Equal(got, schema.Normalisers) {
 		t.Errorf("normalisers = %v, want %v", got, schema.Normalisers)
 	}
 }
 
-// NewSet runs the uniqueness check after the reference check, on the documents with their
-// defaults, so chalkctl validate, apply and the image's self-check all refuse a repeat.
+// NewSet checks uniqueness after references, on the documents with their defaults. chalkctl
+// validate, apply and the image's self-check therefore all refuse a repeated value.
 func TestNewSetRefusesARepeatedValue(t *testing.T) {
 	files := schematest.Files(t, schematest.Builtin)
 	files["pool.example.org_v1_Pool.json"] = []byte(poolSchema)

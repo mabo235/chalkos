@@ -30,11 +30,10 @@ type testFile struct {
 	Tests map[string]testCase `json:"tests"`
 }
 
-// testCase is a test as chalkos.tests declares it: the config, and the config before it for a
-// test of a change; the node's name and facts, as they are and as they were before; and what the
-// test expects: the files of the outputs named, by output; the refusals, always checked, none
-// when null, as for a config the test expects accepted; and the names of the effects due, left
-// unchecked when null.
+// testCase is a test as chalkos.tests declares it. Before and OldFacts are the config and the facts
+// before a change. Outputs are the directories of the expected files, by output. Refusals are
+// always checked: null expects the config to be accepted. Effects are the names of the effects due,
+// and are not checked when null.
 type testCase struct {
 	Config   string             `json:"config"`
 	Before   string             `json:"before"`
@@ -46,28 +45,29 @@ type testCase struct {
 	Effects  *[]string          `json:"effects"`
 }
 
-// givenFacts are a test's facts, which a rule reads as facts.<name>; one it does not give is null.
+// givenFacts are a test's facts, which a rule reads as facts.<name>. A fact the test does not set
+// is null.
 type givenFacts map[string]any
 
 func (f givenFacts) Fact(name string) (any, error) { return f[name], nil }
 
-// factsOf gives the facts f to every rule of a check.
+// factsOf returns a function that gives the facts f to every rule of a check.
 func factsOf(f map[string]any) func(_, _ config.Redacted) rules.Facts {
 	return func(_, _ config.Redacted) rules.Facts { return givenFacts(f) }
 }
 
-// storeHash matches a store path's hash, which a test's golden files hold as eeee…, so they stay
+// storeHash matches the hash of a store path. Golden files have eeee… in its place, so they stay
 // the same when a dependency changes.
 var storeHash = regexp.MustCompile(`/nix/store/[0-9a-df-np-sv-z]{32}-`)
 
 const normalisedStore = "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-"
 
-// reservedNames are the files of OUT itself, which no test's directory may be.
+// reservedNames are files the runner itself writes to OUT, so no test may have one of these names.
 var reservedNames = []string{"summary.txt", "failures", "goldens.tsv"}
 
-// runTests runs the tests of the file testsPath against image and writes what each got below out,
-// as usage describes. A failing test is no error: an error is an image or a file of tests the
-// runner cannot read.
+// runTests runs the tests of the file testsPath against image and writes the results below out, as
+// usage describes. A failing test is not an error. It returns an error only if it cannot read the
+// image or the tests, or cannot write the results.
 func runTests(image, testsPath, out string) error {
 	c, err := contract.Load(image)
 	if err != nil {
@@ -103,7 +103,7 @@ func runTests(image, testsPath, out string) error {
 		return err
 	}
 	defer os.RemoveAll(root)
-	// The build runs the programs as they are, and leaves the files' owner.
+	// The build runs the programs without a sandbox and does not change the files' owner.
 	render := outputs.Renderer{Root: root, Run: outputs.Direct{}, KeepOwner: true}
 	r := tester{
 		img: check.Image{
@@ -147,22 +147,23 @@ func runTests(image, testsPath, out string) error {
 	return nil
 }
 
-// tester runs tests against an image: img checks their configs, and facts are the facts it
-// declares, which a test's facts name.
+// tester runs tests against the image img. facts are the facts the image declares; a test may only
+// set these.
 type tester struct {
 	img   check.Image
 	facts map[string]facts.Definition
 }
 
-// testResult is what a test got wrong: its problems, in the order the summary lists them, and
-// the outputs whose files differ from their golden files; and the warnings of its check.
+// testResult is the result of a test: its problems in the order the summary lists them, the outputs
+// that differ from their golden files, and the warnings of the check.
 type testResult struct {
 	problems []string
 	goldens  []string
 	warnings []string
 }
 
-// run runs tc and writes what it got below dir. An error is one of writing dir.
+// run runs tc and writes the results below dir. It returns an error only if it cannot process the
+// result files.
 func (t tester) run(ctx context.Context, dir string, tc testCase) (testResult, error) {
 	var r testResult
 	for _, given := range []struct {
@@ -210,7 +211,7 @@ func (t tester) run(ctx context.Context, dir string, tc testCase) (testResult, e
 		effects = append(effects, e.Name)
 	}
 	slices.Sort(effects)
-	// A warning is one line of the summary and of the warnings file.
+	// The summary and the warnings file have one line per warning.
 	for _, w := range res.Warnings {
 		r.warnings = append(r.warnings, strings.ReplaceAll(w, "\n", " "))
 	}
@@ -238,7 +239,8 @@ func (t tester) run(ctx context.Context, dir string, tc testCase) (testResult, e
 			}
 			switch {
 			case irregular != "":
-				// Taking the rendered files would not mend it, so goldens.tsv does not list it.
+				// Copying the rendered files over the golden ones would not fix this, so
+				// goldens.tsv does not list the output.
 				r.problems = append(r.problems, fmt.Sprintf("output %s: its golden files hold %s, which is no regular file", o, irregular))
 			case !same:
 				r.problems = append(r.problems, fmt.Sprintf("output %s differs from its golden files", o))
@@ -259,9 +261,9 @@ func (t tester) run(ctx context.Context, dir string, tc testCase) (testResult, e
 	return r, nil
 }
 
-// before checks the config before tc's change, with the facts as they were, and returns what the
-// effects compare tc's config with, and the documents before as delivered; or the problem of a
-// before that is refused, or whose check failed.
+// before checks the config from before tc's change with the old facts. It returns the comparison
+// for the effects and the old documents as delivered. The string is the problem if that config is
+// refused or its check failed.
 func (t tester) before(ctx context.Context, tc testCase) (check.Comparison, config.Redacted, string) {
 	fail := func(problem string) (check.Comparison, config.Redacted, string) {
 		return check.Comparison{}, config.Redacted{}, problem
@@ -288,9 +290,8 @@ func (t tester) before(ctx context.Context, tc testCase) (check.Comparison, conf
 	}, before, ""
 }
 
-// check is check.Run without the translation into the node's identity, which chalkctl validate
-// checks, so a test holds the documents it is about alone: it checks in.Delivered as a set with
-// Image.CheckRedacted and runs check.RunTranslated.
+// check does the same as check.Run but skips the translation into the node's identity, which
+// chalkctl validate checks. A test's config therefore only needs the documents the test is about.
 func (t tester) check(ctx context.Context, in check.Input) (check.Result, error) {
 	docs, err := t.img.CheckRedacted(in.Delivered)
 	if err != nil {
@@ -299,8 +300,8 @@ func (t tester) check(ctx context.Context, in check.Input) (check.Result, error)
 	return check.RunTranslated(ctx, t.img, in, docs)
 }
 
-// readConfig reads the documents of the YAML or JSON file at path, redacted, as a delivery gives
-// them to a node.
+// readConfig reads the documents of the YAML or JSON file at path and redacts them, as a delivery
+// to a node does.
 func readConfig(path string) (config.Redacted, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -314,9 +315,9 @@ func readConfig(path string) (config.Redacted, error) {
 	return config.Redact(docs), nil
 }
 
-// refusalsOf are the refusals of err, an error of tester.check, in the order chalkctl prints them,
-// each once: none for no error, and for a failure without refusals, a refusal of its message
-// alone. An error that is no *check.Refusal is returned.
+// refusalsOf returns the refusals in err, an error of tester.check, without duplicates and in the
+// order chalkctl prints them. A failure without refusals becomes a refusal with only its message.
+// An error that is not a *check.Refusal is returned as it is.
 func refusalsOf(err error) ([]refusals.Refusal, error) {
 	got := []refusals.Refusal{}
 	if err == nil {
@@ -339,8 +340,8 @@ func refusalsOf(err error) ([]refusals.Refusal, error) {
 			add(f.Refusal)
 		}
 	case (r.Stage == check.StageValidators || r.Stage == check.StageOutputs) && len(r.Failed) > 0:
-		// outputs.Message reports the refusals first, then each other failure. What a program
-		// wrote to standard error is in the log of the run.
+		// List the refusals first and then the other failures, in the same order as
+		// outputs.Message. The programs' standard error is in the log of the run.
 		for _, f := range r.Failed {
 			add(f.Refusals...)
 		}
@@ -355,8 +356,8 @@ func refusalsOf(err error) ([]refusals.Refusal, error) {
 	return got, nil
 }
 
-// copyNormalised copies the files below from, which a renderer wrote and so are regular, to to,
-// each with mode 0644 and with each store path's hash replaced as storeHash says.
+// copyNormalised copies the files below from to to, with mode 0644 and each store path's hash
+// replaced; see storeHash. A renderer wrote the files, so all of them are regular.
 func copyNormalised(from, to string) error {
 	return filepath.WalkDir(from, func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -375,10 +376,10 @@ func copyNormalised(from, to string) error {
 	})
 }
 
-// sameFiles tells whether the directories golden and got hold the same files, by relative path,
-// with the same content; a missing directory holds none. A directory that holds anything but
-// directories and regular files, such as a link, differs from every directory: irregular is the
-// first such file of golden, by relative path.
+// sameFiles reports whether golden and got have the same files, by relative path, with the same
+// content. A missing directory counts as empty. If either contains anything but directories and
+// regular files, such as a link, they differ. irregular is the relative path of the first such file
+// in golden.
 func sameFiles(golden, got string) (same bool, irregular string, err error) {
 	fa, irregular, err := filesOf(golden)
 	if err != nil || irregular != "" {
@@ -391,8 +392,8 @@ func sameFiles(golden, got string) (same bool, irregular string, err error) {
 	return other == "" && maps.EqualFunc(fa, fb, bytes.Equal), "", nil
 }
 
-// filesOf are the contents of the regular files below dir, by relative path, and the first file
-// below dir, in lexical order, that is neither a directory nor a regular file; empty for none.
+// filesOf returns the contents of the regular files below dir by relative path. The string is the
+// first file in lexical order that is neither a directory nor a regular file, or empty.
 func filesOf(dir string) (map[string][]byte, string, error) {
 	files := map[string][]byte{}
 	irregular := ""
@@ -424,11 +425,11 @@ func writeJSON(path string, v any) error {
 	return os.WriteFile(path, []byte(compact(v)+"\n"), 0o644)
 }
 
-// compact is v as compact JSON.
+// compact returns v as compact JSON.
 func compact(v any) string {
 	data, err := json.Marshal(v)
 	if err != nil {
-		// Refusals and effect names are strings alone.
+		// Refusals and effect names only contain strings, so this cannot fail.
 		panic(err)
 	}
 	return string(data)

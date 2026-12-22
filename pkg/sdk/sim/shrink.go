@@ -15,9 +15,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// invariantOf is the invariant a problem names, as "invariant progress" of a built-in one's
-// "invariant progress: ..." and of a model's "invariant quorum of cluster lab broke ...", or the
-// problem itself.
+// invariantOf returns the invariant that a problem is about. For "invariant progress: ..." it is
+// "invariant progress", and for "invariant quorum of cluster lab broke ..." it is "invariant
+// quorum". For any other problem, it returns the problem itself.
 func invariantOf(problem string) string {
 	rest, ok := strings.CutPrefix(problem, "invariant ")
 	if !ok {
@@ -32,11 +32,13 @@ func invariantOf(problem string) string {
 	return "invariant " + rest[:end]
 }
 
-// Shrink makes the failing seed of an exploration small: it reruns the seed with fewer of the
-// faults that fired, by delta debugging over their decisions, then with fewer nodes in the
-// clusters' groups, and keeps each step that still breaks the invariant that broke first. It
-// gives the shrunk scenario, an exploration of that seed alone whose explore.only names the
-// faults that may fire, and the problems of its run; false when the seed does not fail.
+// Shrink reduces a failing seed of an exploration to a small scenario. It reruns the seed with
+// fewer of the faults that fired (delta debugging), and then with fewer nodes in the groups. It
+// keeps each step in which the invariant that broke first still breaks.
+//
+// Shrink returns the smaller scenario and the problems of its run. The scenario is an exploration
+// of only this seed, whose explore.only lists the faults that may fire. If the seed does not fail,
+// the last result is false.
 func Shrink(t *testing.T, sc Scenario, seed uint64) (Scenario, []string, bool) {
 	t.Helper()
 	spec := ExploreSpec{}
@@ -77,7 +79,7 @@ func Shrink(t *testing.T, sc Scenario, seed uint64) (Scenario, []string, bool) {
 	return sc, problems, true
 }
 
-// shrunkGroup is sc with group j of cluster i of count nodes.
+// shrunkGroup returns sc with count nodes in group j of cluster i.
 func shrunkGroup(sc Scenario, i, j, count int) Scenario {
 	sc.Clusters = slices.Clone(sc.Clusters)
 	sc.Clusters[i].Nodes = slices.Clone(sc.Clusters[i].Nodes)
@@ -87,8 +89,9 @@ func shrunkGroup(sc Scenario, i, j, count int) Scenario {
 	return sc
 }
 
-// ddmin is the smallest subset of keys, by delta debugging, that fails keeps: it removes chunks
-// of keys while the rest still fails, halving the chunks until single keys.
+// ddmin reduces keys to a small subset for which fails is still true, by delta debugging. It
+// removes chunks of keys as long as the rest still fails, and halves the chunks down to single
+// keys.
 func ddmin(keys []string, fails func([]string) bool) []string {
 	n := 2
 	for len(keys) >= 2 {
@@ -114,7 +117,7 @@ func ddmin(keys []string, fails func([]string) bool) []string {
 	return keys
 }
 
-// WriteScenario writes sc to path as YAML, its paths relative to path's directory.
+// WriteScenario writes sc to path as YAML, with its paths relative to path's directory.
 func WriteScenario(path string, sc Scenario) error {
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -158,21 +161,25 @@ func WriteScenario(path string, sc Scenario) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// savedStep reports whether e is a run's save that changed where a node stands.
+// savedStep reports whether e is a save of a run that changed the state or step of a node.
 func savedStep(e simnode.Event) bool {
 	return e.Kind == KindRun && strings.HasPrefix(e.Detail, "saved ")
 }
 
-// ResumeAfter are the waits after a crash a sweep resumes after.
+// ResumeAfter lists the waits between a crash and the resume for CrashSweep.
 func ResumeAfter(d ...time.Duration) []time.Duration { return d }
 
-// CrashSweep runs the scenario clean, then once per side effect of the clean run, per save of a
-// node's step and per wait of resumeAfter, [0s, 10m] when empty: the executor crashes right after
-// the node took the side effect, or right after its store kept the step, before it sends what the
-// step dispatched; its run is resumed, as "<run>~resume", after the wait. Each sweep run is a
-// subtest, which fails with the invariants that broke, and which check, when set, checks too.
-// A missing record, a replacement or a resume that never recorded a new attempt fails
-// the sweep. Script intentional takeovers separately with Simulate.
+// CrashSweep checks that a run can be resumed after a crash at any point. It first runs the
+// scenario without a crash. It then runs it again for each side effect and each saved step of a
+// node, and for each wait in resumeAfter, which defaults to [0s, 10m].
+//
+// In each of these runs, the executor crashes right after the node took the side effect, or right
+// after the store saved the step and before the step's call is sent. The run is resumed after the
+// wait, as "<run>~resume".
+//
+// Each run is a subtest. It fails if an invariant broke. check, when set, can check more. The sweep
+// also fails if the record is missing or was replaced, or if the resume did not record a new
+// attempt. To test an intentional takeover, script it separately with Simulate.
 func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check func(t *testing.T, r *Result)) {
 	t.Helper()
 	if len(resumeAfter) == 0 {
@@ -189,8 +196,8 @@ func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check fu
 	}
 	for _, c := range clean.clusters {
 		events := clean.history[c]
-		// running is the run each executor last recorded an event of, a save among them: the run
-		// a side effect or a save of the executor is of, as an executor's runs never overlap.
+		// running is the last run for which each executor recorded an event. The runs of an
+		// executor never overlap, so its side effects and saves belong to this run.
 		running := map[string]string{}
 		for i, e := range events {
 			if e.Kind == KindRun && e.Run != "" {
@@ -242,8 +249,9 @@ func sweepCrash(t *testing.T, sc Scenario, r Run, sel Selector, wait time.Durati
 	return simulateWith(t, s, simOptions{sweep: &resume})
 }
 
-// Use each executor's own saves. A no-op resume can return another executor's
-// completed record, even one with the same ID and a new resume attempt.
+// resumeProblem compares the records that the crashed executor and its resume saved themselves. A
+// resume that did nothing could otherwise return another executor's completed record, even with the
+// same ID and a new resume attempt.
 func resumeProblem(run, resume string, before, after *engine.Record) string {
 	switch {
 	case before == nil || before.ID == "":

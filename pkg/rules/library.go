@@ -18,22 +18,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// The types of chalkos's own functions. They are opaque: rules compare them, convert them to
-// strings and call their member functions.
+// The types of chalkos's own functions. They are opaque: rules can only compare them, convert them
+// to strings and call their member functions.
 var (
 	cidrType = types.NewOpaqueType("cidr")
 	ipType   = types.NewOpaqueType("ip")
 )
 
-// Library holds chalkos's own CEL functions: addresses and address ranges, which compare by what
-// they denote rather than how they are spelt, sizes, port ranges, DNS names and record data.
+// Library provides chalkos's own CEL functions for addresses, address ranges, sizes, port ranges,
+// DNS names and record data. Addresses and ranges compare by value, not by spelling.
 func Library() cel.EnvOption {
 	return cel.Lib(celLib{})
 }
 
 type celLib struct{}
 
-// The errors of chalkos's functions. They hold no value, so a refusal shows them whole.
+// The errors of chalkos's functions. They must not contain values, because a refusal shows the
+// whole text.
 const (
 	errNotCIDR       = "cidr: the argument is not an address range"
 	errNotIP         = "ip: the argument is not an address"
@@ -43,12 +44,12 @@ const (
 	errNotPortRange  = "portRange: the argument is not a port or a range of ports from 1 to 65535, the first no higher than the last"
 )
 
-// portRangeType is what portRange() yields: a map of first and last, both ints.
+// portRangeType is the result type of portRange(): a map with the ints first and last.
 var portRangeType = cel.MapType(cel.StringType, cel.IntType)
 
-// The overloads whose cost grows with the length of a string they read, by the index of that
-// argument: they scan it once, at the cost per character CEL's own string functions take. Every
-// other function of the library costs one step.
+// stringScans lists the overloads whose cost grows with the length of a string, with the index of
+// that argument. They scan the string once, at the same cost per character as CEL's own string
+// functions. All other functions of the library cost one step.
 var stringScans = map[string]int{
 	"chalkos_string_is_dns_name":           0,
 	"chalkos_string_string_is_record_data": 1,
@@ -130,8 +131,8 @@ func (celLib) CompileOptions() []cel.EnvOption {
 				cel.UnaryBinding(func(c ref.Val) ref.Val { return types.String(c.(cidr).String()) })),
 			cel.Overload("chalkos_ip_to_string", []*cel.Type{ipType}, cel.StringType,
 				cel.UnaryBinding(func(a ref.Val) ref.Val { return types.String(a.(ip).String()) }))),
-		// The standard library's bytes(string), which converts to CEL's bytes type, is left out
-		// of the environment, so the name reads sizes.
+		// The environment leaves out the standard library's bytes(string), which converts to CEL's
+		// bytes type. chalkos uses the name for sizes.
 		cel.Function("bytes",
 			cel.Overload("chalkos_size_to_bytes", []*cel.Type{cel.StringType}, cel.IntType,
 				cel.UnaryBinding(func(v ref.Val) ref.Val {
@@ -151,9 +152,9 @@ func (celLib) CompileOptions() []cel.EnvOption {
 	}
 }
 
-// stringScanCosts estimates the overloads of stringScans at one step and a tenth of a step per
-// character of the string they scan, as CEL estimates contains() and the other string functions
-// that read a string whole.
+// stringScanCosts estimates the cost of the overloads in stringScans: one step, plus a tenth of a
+// step per character of the scanned string. CEL uses the same estimate for contains() and other
+// functions that read a whole string.
 func stringScanCosts() cel.EnvOption {
 	var opts []cost.Option
 	for id, arg := range stringScans {
@@ -172,7 +173,7 @@ func stringScanCosts() cel.EnvOption {
 	return cel.CostEstimatorOptions(opts...)
 }
 
-// portRangeOf is the first and last port of s, as portRange() yields them.
+// portRangeOf returns the first and last port of s as the result of portRange().
 func portRangeOf(s string) ref.Val {
 	first, last, ok := schema.PortRange(s)
 	if !ok {
@@ -181,7 +182,7 @@ func portRangeOf(s string) ref.Val {
 	return types.NewStringInterfaceMap(types.DefaultTypeAdapter, map[string]any{"first": first, "last": last})
 }
 
-// size is s in bytes, if it is a size bytes() reads: one of ParseSize below 2^63.
+// size returns s in bytes. It returns false if ParseSize refuses s or the size is 2^63 or more.
 func size(s string) (int64, bool) {
 	n, err := storage.ParseSize(s)
 	if err != nil || n > math.MaxInt64 {
@@ -190,8 +191,9 @@ func size(s string) (int64, bool) {
 	return int64(n), true
 }
 
-// ProgramOptions count the overloads of stringScans at runtime as their estimate does, on the
-// string they meet. cel.Lib gives them to every program of an environment with Library.
+// ProgramOptions counts the runtime cost of the overloads in stringScans in the same way as their
+// estimate, but with the actual string. cel.Lib applies it to every program of an environment with
+// Library.
 func (celLib) ProgramOptions() []cel.ProgramOption {
 	var opts []cost.TrackerOption
 	for id, arg := range stringScans {
@@ -206,11 +208,12 @@ func (celLib) ProgramOptions() []cel.ProgramOption {
 	return []cel.ProgramOption{cel.CostTrackerOptions(opts...)}
 }
 
-// cidr is an address range, its address masked, so that spellings of one range, such as
-// fd00:0::/108 and fd00::/108, or 10.244.1.0/16 and 10.244.0.0/16, are equal.
+// cidr is an address range with a masked address. Different spellings of one range are therefore
+// equal, such as fd00:0::/108 and fd00::/108, or 10.244.1.0/16 and 10.244.0.0/16.
 type cidr struct{ netip.Prefix }
 
-// nth is the address n places after the range's first, which must lie in the range.
+// nth returns the address n places after the first of the range. It is an error if the address is
+// outside the range.
 func (c cidr) nth(n int64) ref.Val {
 	if n < 0 {
 		return types.NewErr("%s", errNegativeIndex)
@@ -227,7 +230,8 @@ func (c cidr) nth(n int64) ref.Val {
 	return ip{a}
 }
 
-// last is the range's last address: all of its host bits set, IPv4's broadcast address.
+// last returns the last address of the range, with all host bits set. For IPv4 this is the
+// broadcast address.
 func (c cidr) last() ref.Val {
 	b := c.Addr().AsSlice()
 	for i := c.Bits(); i < len(b)*8; i++ {
@@ -264,7 +268,7 @@ func (c cidr) Equal(other ref.Val) ref.Val {
 func (c cidr) Type() ref.Type { return cidrType }
 func (c cidr) Value() any     { return c.Prefix }
 
-// ip is an address, which compares as the address it denotes.
+// ip is an address. It compares by value, not by spelling.
 type ip struct{ netip.Addr }
 
 func (a ip) ConvertToNative(typeDesc reflect.Type) (any, error) {

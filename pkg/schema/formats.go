@@ -12,9 +12,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
-// formats are the "format" values the kinds' schemas assert beyond JSON Schema's own. Each accepts
-// a subset of what the rules' CEL functions and the renderers read (ip refuses zones), so a value
-// the schema accepts parses everywhere. The image references are those imageref.Parse reads.
+// formats are the "format" values that the kinds' schemas use in addition to those of JSON Schema.
+// Each accepts only values that the rules' CEL functions and the renderers can parse, so a valid
+// value works everywhere. For example, ip refuses zones. Image references are what imageref.Parse
+// reads.
 var formats = []*jsonschema.Format{
 	{Name: "ip", Validate: validateIP},
 	{Name: "cidr", Validate: validateCIDR},
@@ -23,7 +24,7 @@ var formats = []*jsonschema.Format{
 	{Name: "versioned-image-reference", Validate: validateVersionedImageReference},
 }
 
-// The errors of the formats, which follow "'<value>' is not valid <format>: ".
+// The errors of the formats. They follow "'<value>' is not valid <format>: ".
 var (
 	errNotIP        = errors.New("an address is an IPv4 address of four numbers from 0 to 255 without leading zeros, or an IPv6 address without a zone")
 	errNotCIDR      = errors.New("an address range is an address, a slash and a prefix length of at most 32 for IPv4 or 128 for IPv6")
@@ -33,7 +34,7 @@ var (
 	errNotVersioned = errors.New("this image names its version in its tag, as registry.example/app:v1.2.3, optionally followed by @sha256:<digest>; a reference by digest alone or with another tag has no version")
 )
 
-// validateImageReference accepts the references imageref.Parse reads.
+// validateImageReference accepts references that imageref.Parse can read.
 func validateImageReference(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -45,8 +46,8 @@ func validateImageReference(v any) error {
 	return nil
 }
 
-// notImage is the error of a value imageref.Parse refuses: what Parse found wrong, and what a
-// reference names.
+// notImage returns the error for a value that imageref.Parse refused. It has the problem Parse
+// found and explains what a reference looks like.
 func notImage(err error) error {
 	if cause := errors.Unwrap(err); cause != nil {
 		err = cause
@@ -54,8 +55,8 @@ func notImage(err error) error {
 	return fmt.Errorf("%w; %w", err, errNotImage)
 }
 
-// validateVersionedImageReference accepts the references imageref.Parse reads whose tag is a
-// version.
+// validateVersionedImageReference accepts references that imageref.Parse can read and whose tag is
+// a version.
 func validateVersionedImageReference(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -71,8 +72,8 @@ func validateVersionedImageReference(v any) error {
 	return nil
 }
 
-// validateIP accepts the addresses netip.ParseAddr reads, without a zone. It accepts any value
-// that is no string, which "type" checks.
+// validateIP accepts addresses that netip.ParseAddr can read and that have no zone. It ignores
+// values that are not strings, because "type" checks those.
 func validateIP(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -84,7 +85,7 @@ func validateIP(v any) error {
 	return nil
 }
 
-// validateCIDR accepts the address ranges netip.ParsePrefix reads.
+// validateCIDR accepts address ranges that netip.ParsePrefix can read.
 func validateCIDR(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -96,7 +97,7 @@ func validateCIDR(v any) error {
 	return nil
 }
 
-// validatePortRange accepts a range of ports "<first>-<last>" that PortRange reads.
+// validatePortRange accepts a port range "<first>-<last>" that PortRange can read.
 func validatePortRange(v any) error {
 	s, ok := v.(string)
 	if !ok {
@@ -111,9 +112,9 @@ func validatePortRange(v any) error {
 	return nil
 }
 
-// PortRange is the first and last port of s: a port, or a range "<first>-<last>", each a number
-// from 1 to 65535 in decimal without a sign or leading zeros, and the first no higher than the
-// last. A port alone is a range of one port.
+// PortRange returns the first and last port of s, which is a port or a range "<first>-<last>". A
+// single port is a range of one. Ports are decimal numbers from 1 to 65535 without a sign or
+// leading zeros. The first must not be higher than the last.
 func PortRange(s string) (first, last int, ok bool) {
 	a, b, isRange := strings.Cut(s, "-")
 	if !isRange {
@@ -127,7 +128,7 @@ func PortRange(s string) (first, last int, ok bool) {
 	return first, last, true
 }
 
-// port is s as a port: a number from 1 to 65535 written as strconv writes it.
+// port parses s as a port: a number from 1 to 65535 in the format of strconv.Itoa.
 func port(s string) (int, bool) {
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != s {
@@ -136,7 +137,8 @@ func port(s string) (int, bool) {
 	return n, true
 }
 
-// FormatNames are the values of "format" the kinds' schemas assert besides JSON Schema's own.
+// FormatNames returns the "format" values that the kinds' schemas use in addition to those of JSON
+// Schema.
 func FormatNames() []string {
 	names := make([]string, len(formats))
 	for i, f := range formats {

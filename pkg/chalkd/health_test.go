@@ -33,11 +33,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// bootUnits is what systemctl lists of the units multi-user.target and sysinit.target pull in.
+// bootUnits is systemctl's list of the units that multi-user.target and sysinit.target pull in.
 const bootUnits = "multi-user.target\n  chalkd.service\n  broken.service\n  timers.target\n  cleanup.timer\nsysinit.target\n  systemd-journald.service\n"
 
-// chalkdServing stands for chalkd: a TLS server that completes handshakes with the node's
-// certificate, whose file it returns with its address.
+// chalkdServing starts a TLS server in place of chalkd, which completes handshakes with the node's
+// certificate. It returns the address and the certificate's file.
 func chalkdServing(t *testing.T) (addr, cert string) {
 	t.Helper()
 	self, err := pki.SelfSigned("n1", time.Now())
@@ -80,7 +80,7 @@ func TestHealthOfAPlainImage(t *testing.T) {
 		{"another server than chalkd", other, []tooltest.Rule{units}, nil, "does not present the node's certificate"},
 		{"config not applied", addr, []tooltest.Rule{{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}, units}, nil, "the config was not applied"},
 		{"a failed unit of the boot", addr, []tooltest.Rule{units, failed("broken.service", "cleanup.service")}, nil, "units failed: broken.service"},
-		// A job a timer or a socket started is not part of the boot.
+		// A job started by a timer or socket is not part of the boot.
 		{"a failed timer job", addr, []tooltest.Rule{units, failed("cleanup.service")}, nil, ""},
 		{"a failed unit ignored", addr, []tooltest.Rule{units, failed("broken.service")}, []string{"broken.service"}, ""},
 		{"the boot's units unknown", addr, []tooltest.Rule{{Prefix: "systemctl list-dependencies", Err: errors.New("exit status 1")}, failed("broken.service")}, nil, "the units of the boot"},
@@ -103,7 +103,7 @@ func checkHealth(t *testing.T, h *Health, want string) {
 	}
 }
 
-// espWith is a health check of a node whose ESP holds the UKIs; see writeESP.
+// espWith returns a health check of a node with the given UKIs on its ESP, see writeESP.
 func espWith(t *testing.T, booted string, files ...string) *Health {
 	t.Helper()
 	root := t.TempDir()
@@ -113,10 +113,10 @@ func espWith(t *testing.T, booted string, files ...string) *Health {
 	return h
 }
 
-// writeESP writes UKIs to an ESP, chalkos_<generation>.efi with or without a tries counter or
-// staged as .staged-chalkos_<generation>.efi, each booting the store whose root hash repeats the
-// generation's digit in ASCII, 0x32 for generation 2, and marks the named one as the entry the
-// node booted from that store.
+// writeESP writes UKIs to an ESP. The files are called chalkos_<generation>.efi, with or without a
+// tries counter, or .staged-chalkos_<generation>.efi. The root hash of a UKI's store repeats the
+// generation's ASCII digit, such as 0x32 for generation 2. The entry booted is marked as the one
+// the node booted.
 func writeESP(t *testing.T, esp, efivars, cmdline, booted string, files ...string) {
 	t.Helper()
 	hash := func(file string) string {
@@ -136,12 +136,12 @@ func writeESP(t *testing.T, esp, efivars, cmdline, booted string, files ...strin
 // journalRule is the journal of a boot that never became healthy.
 var journalRule = tooltest.Rule{Prefix: "journalctl --boot --no-pager --output=short-iso --lines=30 --unit=chalkd.service --unit=chalkos-health.service", Out: "chalkd[1]: not healthy yet: chalkd does not serve\n"}
 
-// failedHeader is the first line of a record of a failed boot of generation 2, as writeESP builds
-// it.
+// failedHeader is the first line of the record of a failed boot of generation 2, with the root hash
+// from writeESP.
 var failedHeader = "usrhash=" + strings.Repeat("32", 32) + " generation=2"
 
-// TestHealthWaitReboots waits for a boot that never becomes healthy, records its journal on VAR,
-// and reboots only while the boot loader counts it and has somewhere to go.
+// TestHealthWaitReboots checks a boot that never becomes healthy. Its journal is recorded on VAR.
+// The node reboots only while the boot loader counts the boot and there is another try or image.
 func TestHealthWaitReboots(t *testing.T) {
 	_, cert := chalkdServing(t)
 	for _, tc := range []struct {
@@ -173,8 +173,8 @@ func TestHealthWaitReboots(t *testing.T) {
 	}
 }
 
-// TestHealthWaitHealthy finds a boot healthy without rebooting, and forgets the record of a
-// failed boot once a boot the loader counts was found healthy: that image boots for good now.
+// TestHealthWaitHealthy checks that a healthy boot causes no reboot. If the boot was counted, the
+// record of an earlier failed boot is removed, because the node keeps this image.
 func TestHealthWaitHealthy(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	for _, tc := range []struct {
@@ -199,15 +199,15 @@ func TestHealthWaitHealthy(t *testing.T) {
 	}
 }
 
-// TestHealthWaitEndsAtTheDeadline gives up once the timeout passed, also while a check hangs:
-// systemd's own timeout must not stop the health check before it decided.
+// TestHealthWaitEndsAtTheDeadline checks that Wait gives up at the timeout, even while a check
+// hangs. It must decide before systemd's own timeout stops it.
 func TestHealthWaitEndsAtTheDeadline(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	// A server that accepts connections and never answers a handshake.
+	// This server accepts connections but never answers a handshake.
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -240,8 +240,8 @@ func TestHealthWaitEndsAtTheDeadline(t *testing.T) {
 	}
 }
 
-// TestHealthStopped reboots a counted boot whose health check ended before it decided, stopped by
-// systemd or crashed, as Wait would have, and nothing after a check that decided.
+// TestHealthStopped covers a health check that systemd stopped or that crashed before it decided. A
+// counted boot is then rebooted, as Wait would do. Nothing happens after a check that decided.
 func TestHealthStopped(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -272,7 +272,7 @@ func TestHealthStopped(t *testing.T) {
 }
 
 // TestHealthPresentsTheNodeCertificate checks that the health check completes chalkd's handshake
-// with the node's certificate, so chalkd has no refusal to log every few seconds.
+// with the node's certificate, so chalkd does not log a refusal every few seconds.
 func TestHealthPresentsTheNodeCertificate(t *testing.T) {
 	self, err := pki.SelfSigned("n1", time.Now())
 	if err != nil {
@@ -303,8 +303,8 @@ func TestHealthPresentsTheNodeCertificate(t *testing.T) {
 	}
 }
 
-// A trial's health check leaves out its own units besides the image's, and leaves the image's
-// check as it was.
+// A trial's health check ignores its own units as well as the image's. The image's check does not
+// change.
 func TestHealthCheckIgnoring(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	units := tooltest.Rule{Prefix: "systemctl list-dependencies --all --plain --no-legend --no-pager multi-user.target sysinit.target", Out: bootUnits}
@@ -321,15 +321,15 @@ func TestHealthCheckIgnoring(t *testing.T) {
 	}
 }
 
-// bootArgs are the arguments of the node health hook of nodeHealth.
+// bootArgs are the arguments of nodeHealth's node health hook.
 type bootArgs struct {
 	Node string `json:"node"`
 }
 
-// nodeHealth is the health check of node n1 of the hook tests' image, serving at addr with the
-// certificate cert, whose descriptor names the node health hook local-ready, of the timeout given.
-// local-ready answers each look with the next of answers, RunResponses in JSON, and with the last
-// once they ran out.
+// nodeHealth returns the health check of node n1 with the hook tests' image. chalkd serves at addr
+// with the certificate cert. The image's descriptor has the node health hook local-ready with the
+// given timeout. Each call of local-ready returns the next of answers, which are RunResponses in
+// JSON, and repeats the last one.
 func nodeHealth(t *testing.T, addr, cert string, timeout time.Duration, answers ...string) (*Health, *fixtureRunner, *fakeJournal) {
 	t.Helper()
 	s, r, j, b := nodeHookServer(t, timeout, answers...)
@@ -340,7 +340,7 @@ func nodeHealth(t *testing.T, addr, cert string, timeout time.Duration, answers 
 	return h, r, j
 }
 
-// nodeHookServer is the server of nodeHealth and the bundle of its image.
+// nodeHookServer returns the server for nodeHealth and the bundle of its image.
 func nodeHookServer(t *testing.T, timeout time.Duration, answers ...string) (*Server, *fixtureRunner, *fakeJournal, *orchestration.Bundle) {
 	t.Helper()
 	s, r, j := hookServer(t)
@@ -361,7 +361,7 @@ func nodeHookServer(t *testing.T, timeout time.Duration, answers ...string) (*Se
 	return s, r, j, b
 }
 
-// programRequest is the request a hook program read.
+// programRequest returns the request that a hook program read.
 func programRequest(t *testing.T, p runner.Program) *hookv1.ProgramRequest {
 	t.Helper()
 	var req hookv1.ProgramRequest
@@ -371,7 +371,8 @@ func programRequest(t *testing.T, p runner.Program) *hookv1.ProgramRequest {
 	return &req
 }
 
-// A node health hook runs on the booting node after the other checks, for a run of the boot.
+// A node health hook runs on the booting node after the other checks. Its run ID belongs to the
+// boot.
 func TestHealthNodeHookOK(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK", "message": "ready"}`)
@@ -387,14 +388,14 @@ func TestHealthNodeHookOK(t *testing.T) {
 		run.Args.AsMap()["node"] != "n1" || req.Self != "n1" {
 		t.Errorf("request %v", req)
 	}
-	// A boot whose common checks fail does not ask the hook.
+	// The hook is not called when the boot's common checks fail.
 	h.Run = &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl is-active chalkos-config.service", Err: errors.New("inactive")}}}
 	if err := h.Check(context.Background()); err == nil || len(r.programs()) != 1 {
 		t.Errorf("a boot without its config: %v after %d calls", err, len(r.programs()))
 	}
 }
 
-// A hook's RETRY keeps the check waiting for the delay it asks.
+// When a hook answers RETRY, the check waits for the delay the hook asks for.
 func TestHealthNodeHookRetry(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	retry := `{"result": "RESULT_RETRY", "retryAfter": "5s", "message": "replaying the WAL"}`
@@ -411,7 +412,7 @@ func TestHealthNodeHookRetry(t *testing.T) {
 	})
 }
 
-// A hook's DENIED fails the boot at once, and the record of the failed boot says why.
+// When a hook answers DENIED, the boot fails at once, and its record has the reason.
 func TestHealthNodeHookDenied(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute,
@@ -432,7 +433,7 @@ func TestHealthNodeHookDenied(t *testing.T) {
 	}
 }
 
-// A hook has what is left of the boot's health deadline, at most its own timeout.
+// A hook gets the time left until the boot's health deadline, but at most its own timeout.
 func TestHealthNodeHookTimeout(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	for _, tc := range []struct {
@@ -464,8 +465,8 @@ func TestNodeNameOf(t *testing.T) {
 	}
 }
 
-// blockingHook has r's program wait until release closes or its call's context ends, and answer
-// OK then.
+// blockingHook makes r's program wait until release is closed or its call's context ends, and then
+// answer OK.
 func blockingHook(r *fixtureRunner, release <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -479,8 +480,8 @@ func blockingHook(r *fixtureRunner, release <-chan struct{}) {
 	}
 }
 
-// Status's checks share one run of the node health hooks and reuse its answer for a while, without
-// logging it; the boot's health check and a trial's confirmation always ask the hooks again.
+// Status's checks share one run of the node health hooks, reuse its answer for a while and do not
+// log it. The boot's health check and a trial's confirmation always call the hooks again.
 func TestHealthNodeHookRecent(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	h, r, j := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
@@ -524,8 +525,8 @@ func TestHealthNodeHookRecent(t *testing.T) {
 	})
 }
 
-// A status check whose caller gives up ends the shared run for it alone: a caller that waited for
-// that run starts its own, whose answer the next check reuses.
+// If the caller that started a shared run gives up, only that caller gets an error. A caller that
+// waited for the run starts a new one, and the next check reuses its answer.
 func TestHealthNodeHookRecentCanceled(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	h, r, _ := nodeHealth(t, addr, cert, time.Minute, `{"result": "RESULT_OK"}`)
@@ -559,9 +560,9 @@ func TestHealthNodeHookRecentCanceled(t *testing.T) {
 	})
 }
 
-// The boot's health check sets the node health hooks up in its checks: a node certificate written
-// late is waited for, and a bundle that does not load leaves each check unhealthy with the error,
-// trying again, until the wait's deadline records the boot.
+// The boot's health check sets up the node health hooks as part of its checks. It waits for a node
+// certificate that is written late. If the bundle does not load, each check is unhealthy with the
+// error and tries again, until the boot is recorded at the deadline.
 func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	data, err := os.ReadFile(cert)
@@ -608,8 +609,8 @@ func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
 		if loads != 2 {
 			t.Errorf("%d loads, want one per check", loads)
 		}
-		// The wait ends at its deadline with the boot recorded; its last check, which the deadline
-		// may cut short in chalkd's handshake, gives the record's line.
+		// The wait ends at its deadline and records the boot. The record's line comes from the last
+		// check, which the deadline may interrupt during chalkd's handshake.
 		h.Interval = 10 * time.Millisecond
 		if err := h.Wait(context.Background(), 50*time.Millisecond); err == nil || !strings.HasPrefix(err.Error(), "the node did not become healthy within 50ms: ") {
 			t.Errorf("wait = %v", err)
@@ -621,8 +622,8 @@ func TestHealthNodeHooksSetUpInTheChecks(t *testing.T) {
 	})
 }
 
-// The units the image requires must be active: one that is starting keeps the boot from being
-// healthy and says what it waits for, as must one that is inactive or failed.
+// The units the image requires must be active. The boot is not healthy while one is starting,
+// inactive or failed. For a starting unit, the error says what it waits for.
 func TestHealthRequiredUnits(t *testing.T) {
 	addr, cert := chalkdServing(t)
 	units := tooltest.Rule{Prefix: "systemctl list-dependencies --all --plain --no-legend --no-pager multi-user.target sysinit.target", Out: bootUnits}

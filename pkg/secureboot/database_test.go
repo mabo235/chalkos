@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// signatureList encodes an EFI signature list of entries of the type.
+// signatureList encodes entries of the given type as an EFI signature list.
 func signatureList(typ [16]byte, entries ...[]byte) []byte {
 	size := 16 + len(entries[0])
 	b := make([]byte, 28)

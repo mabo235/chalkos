@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// execute runs args as the chalkctl program does and returns its exit status.
+// execute runs args like the chalkctl program and returns the exit status.
 func (a *app) execute(ctx context.Context, args ...string) int {
 	a.args = args
 	root := newCommand(a)
@@ -27,7 +27,7 @@ func TestExecuteUsageErrors(t *testing.T) {
 	ta := newTestApp(t)
 	for _, args := range [][]string{
 		nil, {"bogus"},
-		// chalkctl's own argument checks and flag constraints.
+		// Errors of chalkctl's own argument checks and flag constraints.
 		{"node", "diag", "n1", "ping", "=1"}, {"node", "diag", "n1", "ping", "count=1", "count=2"},
 		{"gen", "secrets"}, {"client", "new", "--name", "ada", "--out", "ada.json", "--certs-dir", "certs"},
 		{"upgrade", "--max-unavailable", "0"}, {"rotate", "lab/ca", "--timeout", "0s"},
@@ -47,7 +47,7 @@ func TestExecuteUsageErrors(t *testing.T) {
 	}
 }
 
-// A flag error on the root, or a flag before a subcommand's name, is a usage error.
+// A flag error on the root command, or a flag before a subcommand's name, is a usage error.
 func TestExecuteFlagUsageErrors(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -85,7 +85,7 @@ func TestExecuteErrors(t *testing.T) {
 	}
 }
 
-// Shell completion comes from cobra's completion command.
+// Shell completion is provided by cobra's completion command.
 func TestCompletion(t *testing.T) {
 	ta := newTestApp(t)
 	if err := ta.run(context.Background(), []string{"completion", "bash"}); err != nil {
@@ -102,7 +102,7 @@ func TestExecuteFlags(t *testing.T) {
 	if want := "chalkctl: usage: unknown flag: --bogus\nUsage:\n  chalkctl install <node> [flags]\n"; !strings.HasPrefix(ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want it to start with %q", ta.stderr.String(), want)
 	}
-	// Single-dash long flags are shorthands to pflag.
+	// pflag parses a long flag with a single dash as shorthands.
 	ta = newTestApp(t)
 	if got := ta.execute(context.Background(), "install", "n1", "-insecure"); got != 2 {
 		t.Errorf("-insecure exits with %d, want 2", got)
@@ -116,8 +116,8 @@ func TestExecuteFlags(t *testing.T) {
 	}
 }
 
-// The help names the value of --address [NODE=]ADDR, or NODE=ADDR for rotate, which takes no bare
-// ADDR, and says which node a bare ADDR reaches.
+// The help shows the value of --address as [NODE=]ADDR, or as NODE=ADDR for rotate, which accepts
+// no bare ADDR. It also says which node a bare ADDR reaches.
 func TestAddressValueName(t *testing.T) {
 	single := "address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated"
 	several := "address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated"
@@ -147,12 +147,12 @@ func TestAddressValueName(t *testing.T) {
 	}
 }
 
-// Every command is described for its help and the reference pages.
+// Every command has the descriptions needed for its help and the reference pages.
 func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(&app{}))
 }
 
-// An image without the contract its manifest pins gets a hint at what to push.
+// If an image lacks the contract that its manifest pins, the error has a hint about what to push.
 func TestHintAtTheContract(t *testing.T) {
 	if h := hint(fmt.Errorf("the image lab of node n1: %w", ociimage.ErrNoReferrer)); !strings.Contains(h, "chalkbuild push") {
 		t.Errorf("hint = %q", h)

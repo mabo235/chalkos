@@ -22,7 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// said records what run setup says, notes and warnings marked.
+// said records what run setup reports, with notes and warnings marked.
 type said struct {
 	mu    sync.Mutex
 	lines []string
@@ -39,7 +39,7 @@ func (s *said) output() runsetup.Output {
 	return runsetup.Output{Say: add(""), Note: add("note: "), Warn: add("warning: ")}
 }
 
-// lab is the cluster lab of the nodes named, each simulated.
+// lab returns the cluster lab with the named nodes, all simulated.
 func lab(t *testing.T, nodes ...string) (*deliver.Cluster, *simnode.Cluster) {
 	t.Helper()
 	var sims []*simnode.Node
@@ -49,8 +49,8 @@ func lab(t *testing.T, nodes ...string) (*deliver.Cluster, *simnode.Cluster) {
 	return delivertest.Cluster(t, nodes...), simnode.New("lab", nil, nil, sims...)
 }
 
-// TestReportSaysWhatTakeFound checks the lines of a token: fences it could not read, fences
-// another executor raised, and the nodes it gave the trust bundle.
+// TestReportSaysWhatTakeFound checks the lines about unreadable fences, about fences that another
+// executor raised, and about the nodes that were sent the trust bundle.
 func TestReportSaysWhatTakeFound(t *testing.T) {
 	var o said
 	accepted := timestamppb.New(time.Date(2026, 12, 7, 10, 4, 31, 0, time.UTC))
@@ -73,7 +73,8 @@ func TestReportSaysWhatTakeFound(t *testing.T) {
 	}
 }
 
-// TestTakeRequest carries the secrets' trust generation and name, none without secrets.
+// TestTakeRequest checks that the request has the trust generation and the name of the secrets, and
+// neither without secrets.
 func TestTakeRequest(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -86,8 +87,8 @@ func TestTakeRequest(t *testing.T) {
 	}
 }
 
-// TestFenceTakesTheNextToken takes a token over the cluster's nodes in a store and returns the
-// context that carries it.
+// TestFenceTakesTheNextToken takes a token over the cluster's nodes in a store and checks that the
+// returned context has it.
 func TestFenceTakesTheNextToken(t *testing.T) {
 	c, sim := lab(t, "n1")
 	var o said
@@ -107,8 +108,8 @@ func TestFenceTakesTheNextToken(t *testing.T) {
 	}
 }
 
-// TestRunPendingClearsWhatSucceeds runs a pending revocation, which an image without a revoke
-// phase completes at once, clears it, and warns when clearing fails.
+// TestRunPendingClearsWhatSucceeds runs a pending revocation and checks that it is cleared. The
+// image has no revoke phase, so it succeeds at once. A failure to clear it gives a warning.
 func TestRunPendingClearsWhatSucceeds(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -129,7 +130,7 @@ func TestRunPendingClearsWhatSucceeds(t *testing.T) {
 	}
 }
 
-// TestOutputIsOptional runs setup that has something to say without any Output callback.
+// TestOutputIsOptional checks that a report without any Output callback does not fail.
 func TestOutputIsOptional(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())

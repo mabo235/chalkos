@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// The tools run with exactly these command lines.
+// The tools must run with exactly these command lines.
 func TestToolsCommandLines(t *testing.T) {
 	ctx := context.Background()
 	r := &tooltest.Runner{}
@@ -93,7 +93,7 @@ func TestRelease(t *testing.T) {
 		t.Error("STATE is still held")
 	}
 
-	// Nothing left: nothing runs.
+	// Everything is released already, so no command runs.
 	r.ResetCalls()
 	if err := hostops.Release(ctx, f, "STATE", "/state", "state", f.DetachLUKS); err != nil || len(r.Calls) != 0 {
 		t.Errorf("Release = %v, ran %q", err, r.Calls)
@@ -106,8 +106,8 @@ func TestRelease(t *testing.T) {
 	}
 }
 
-// An unmount that fails is no error when the file system is gone from the mount table since it
-// was read, whatever umount said; one still mounted is.
+// A failed unmount is not an error if the file system has since disappeared from the mount table,
+// whatever umount printed. It is an error if the file system is still mounted.
 func TestReleaseAFailedUnmount(t *testing.T) {
 	ctx := context.Background()
 	mountInfo := filepath.Join(t.TempDir(), "mountinfo")
@@ -161,7 +161,7 @@ func TestContent(t *testing.T) {
 		if want := []string{"udevadm settle --timeout=30", "blkid -p -o value -s TYPE /dev/vda6"}; !slices.Equal(r.Calls, want) {
 			t.Errorf("%s: ran %q", c.name, r.Calls)
 		}
-		// Type takes finding nothing for an error.
+		// For Type it is an error if blkid finds nothing.
 		if _, err := hostops.Type(ctx, r, "/dev/vda6"); (err != nil) != (c.want == "") {
 			t.Errorf("%s: Type = %v", c.name, err)
 		}
@@ -188,8 +188,8 @@ func TestMountPointsUnescape(t *testing.T) {
 	}
 }
 
-// The fake refuses what the host refuses out of order: mounting a volume that is not open, and
-// closing one that is still mounted.
+// Like the host, the fake refuses to mount a volume that is not open and to close one that is still
+// mounted.
 func TestFakeKeepsTheOrder(t *testing.T) {
 	ctx := context.Background()
 	f := hostopstest.New(&tooltest.Runner{})

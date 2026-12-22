@@ -12,8 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Expiry is when the CA a rotation target replaces expires, and from when its rotation is due:
-// RenewAt, two thirds into its lifetime, as pki.RenewAt has it. A group's is its earliest CA's.
+// Expiry says when the CA of a rotation target expires. Its rotation is due from RenewAt, two
+// thirds into the CA's lifetime, as pki.RenewAt computes it. For a group, the CA that expires first
+// counts.
 type Expiry struct {
 	Target   clustersecrets.Target
 	NotAfter time.Time
@@ -23,11 +24,11 @@ type Expiry struct {
 // Due reports whether the rotation is due at now.
 func (e Expiry) Due(now time.Time) bool { return !now.Before(e.RenewAt) }
 
-// Expiries are when the CAs that issue for the cluster of the secrets expire, from the secrets
-// and the declarations d of the cluster's images alone: the cluster CA, the node issuer, then
-// each target of x509-ca materials, a group once at its earliest CA, in target order. Each is the
-// CA presently issuing, not a certificate accepted besides it during a rotation, which never
-// outlives the rotation that replaces it.
+// Expiries returns when the cluster's issuing CAs expire. It uses only the secrets and d, the
+// declarations of the cluster's images. The cluster CA comes first, then the node issuer, then the
+// targets of x509-ca materials in order of their names. A group appears once, with the CA that
+// expires first. During a rotation only the CA that currently issues counts. The other accepted
+// certificate never outlives the rotation.
 func Expiries(s clustersecrets.Secrets, d *materials.Declarations) ([]Expiry, error) {
 	cluster := s.Cluster
 	var list []Expiry

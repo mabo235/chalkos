@@ -25,12 +25,13 @@ type Writer struct {
 	Disk string
 	// OpenPartition opens a partition of the disk.
 	OpenPartition func(p gpt.Partition, write bool) (PartitionFile, error)
-	// TableLock, when set, is held while the disk's partition table is read or changed.
+	// TableLock, if set, is locked while the disk's partition table is read or changed.
 	TableLock sync.Locker
-	// LockWait is how long a read or change of the partition table waits for the disk's lock
-	// while another program holds it; 30 seconds when zero.
+	// LockWait is how long a read or change of the partition table waits while another program has
+	// the disk's lock. Zero means 30 seconds.
 	LockWait time.Duration
-	// Change, when set, is called before each change to the disk; its error stops the write there.
+	// Change, if set, is called before each change to the disk. If it returns an error, the write
+	// stops there.
 	Change func(what string) error
 }
 
@@ -41,7 +42,7 @@ func (w *Writer) change(what string) error {
 	return w.Change(what)
 }
 
-// lockTable takes the partition table's lock, when there is one, and returns its release.
+// lockTable locks TableLock, if it is set, and returns the function that unlocks it.
 func (w *Writer) lockTable() func() {
 	if w.TableLock == nil {
 		return func() {}
@@ -50,12 +51,12 @@ func (w *Writer) lockTable() func() {
 	return w.TableLock.Unlock
 }
 
-// sfdisk runs sfdisk on the disk with its lock, waiting LockWait for it at most.
+// sfdisk returns an Sfdisk for the disk that waits at most LockWait for the disk's lock.
 func (w *Writer) sfdisk() gpt.Sfdisk {
 	return gpt.Sfdisk{Run: w.Run, Disk: w.Disk, LockWait: w.LockWait}
 }
 
-// ReadTable reads the disk's GPT with sfdisk, under the partition table's lock.
+// ReadTable reads the disk's GPT with sfdisk while TableLock is locked.
 func (w *Writer) ReadTable(ctx context.Context) ([]gpt.Partition, error) {
 	unlock := w.lockTable()
 	defer unlock()
@@ -66,7 +67,8 @@ func (w *Writer) readTable(ctx context.Context) ([]gpt.Partition, error) {
 	return w.sfdisk().ReadTable(ctx)
 }
 
-// Retire gives the slot's partitions random UUIDs and the label _empty, so nothing boots it.
+// Retire gives the slot's partitions random UUIDs and the label _empty, so that nothing boots from
+// it.
 func (w *Writer) Retire(ctx context.Context, slot Slot) error {
 	if err := w.setSlot(ctx, slot, gpt.NewUUID(), EmptyLabel, gpt.NewUUID(), EmptyLabel); err != nil {
 		return err
@@ -75,10 +77,10 @@ func (w *Writer) Retire(ctx context.Context, slot Slot) error {
 	return nil
 }
 
-// Write writes the store and its hash tree that the stream holds into the slot and checks them
-// against the root hash, as read back from the disk. A slot that holds them already is left as
-// it is, and the stream's copies are skipped. It reports whether it wrote the slot. The caller
-// checks that the image fits the slot.
+// Write writes the store and hash tree from the stream into the slot. It then reads them back from
+// the disk and checks them against the root hash. If the slot already has them, it is not changed
+// and the stream's copies are skipped. The result says whether the slot was written. The caller
+// must check that the image fits the slot.
 func (w *Writer) Write(h Image, slot Slot, stream io.Reader) (bool, error) {
 	if w.Holds(slot, h) {
 		log.Printf("the slot of partitions %d and %d holds the store %x already", slot.Verity.Number, slot.Data.Number, h.RootHash)
@@ -109,8 +111,8 @@ func (w *Writer) Write(h Image, slot Slot, stream io.Reader) (bool, error) {
 	return true, nil
 }
 
-// Holds reports whether the slot's partitions hold the image's store and hash tree, whatever
-// their UUIDs and labels. Only a hash tree with the image's root hash is read in full.
+// Holds reports whether the slot's partitions contain the image's store and hash tree, whatever
+// their UUIDs and labels. It reads them in full only if the hash tree has the image's root hash.
 func (w *Writer) Holds(slot Slot, h Image) bool {
 	hash, err := w.OpenPartition(slot.Verity, false)
 	if err != nil {
@@ -139,8 +141,7 @@ func (w *Writer) verify(slot Slot, root []byte) (verity.Superblock, error) {
 	return verity.Verify(data, hash, root)
 }
 
-// copyInto writes the part that the stream holds to the start of the partition and checks its
-// SHA-256.
+// copyInto writes a part from the stream to the start of the partition and checks its SHA-256.
 func (w *Writer) copyInto(p gpt.Partition, stream io.Reader, part imagepart.Part, what string) error {
 	f, err := w.OpenPartition(p, true)
 	if errors.Is(err, syscall.EBUSY) {
@@ -159,16 +160,18 @@ func (w *Writer) copyInto(p gpt.Partition, stream io.Reader, part imagepart.Part
 	return f.Close()
 }
 
-// Activate gives the slot the partition UUIDs systemd derives from the image's root hash, so a
-// UKI booting the image finds its store there, and the labels naming the store by its root hash.
+// Activate gives the slot the partition UUIDs that systemd derives from the image's root hash, so
+// that a UKI of the image finds its store there. It also sets the labels with the LabelID of the
+// root hash.
 func (w *Writer) Activate(ctx context.Context, slot Slot, h Image) error {
 	dataUUID, verityUUID := PartitionUUIDs(h.RootHash)
 	id := LabelID(h.RootHash)
 	return w.setSlot(ctx, slot, verityUUID, "store-verity_"+id, dataUUID, "store_"+id)
 }
 
-// setSlot gives the slot's verity and data partitions UUIDs and labels. It reads the partition
-// table again under its lock, and refuses partitions that moved since the slot was found.
+// setSlot sets the UUIDs and labels of the slot's verity and data partitions. It reads the
+// partition table again while TableLock is locked, and refuses partitions that changed since the
+// slot was found.
 func (w *Writer) setSlot(ctx context.Context, slot Slot, verityUUID, verityLabel, dataUUID, dataLabel string) error {
 	unlock := w.lockTable()
 	defer unlock()
@@ -198,7 +201,7 @@ func (w *Writer) setSlot(ctx context.Context, slot Slot, verityUUID, verityLabel
 	return nil
 }
 
-// setPartition gives a partition of the disk a UUID and a label, unless it has them.
+// setPartition sets the UUID and label of a partition if they differ.
 func (w *Writer) setPartition(ctx context.Context, p gpt.Partition, uuid, label string) error {
 	if p.UUID != uuid {
 		if err := w.change(fmt.Sprintf("set the UUID of partition %d", p.Number)); err != nil {
@@ -219,9 +222,9 @@ func (w *Writer) setPartition(ctx context.Context, p gpt.Partition, uuid, label 
 	return nil
 }
 
-// WriteActive writes the image's store into the slot and activates it, unless the slot holds it
-// already, active and labelled for it: then the stream's copies are skipped. The slot is retired
-// first, so a slot written in part never carries the UUIDs a UKI finds its store by.
+// WriteActive writes the image's store into the slot and activates it. If the slot already has the
+// store and is active and labelled for it, the stream's copies are skipped. Otherwise the slot is
+// retired first, so that a partly written slot never has the UUIDs by which a UKI finds its store.
 func (w *Writer) WriteActive(ctx context.Context, slot Slot, h Image, stream io.Reader) error {
 	if slot.Holds(h.RootHash) && slot.Label() == LabelID(h.RootHash) && w.Holds(slot, h) {
 		log.Printf("the slot of partitions %d and %d holds the store %x already", slot.Verity.Number, slot.Data.Number, h.RootHash)
@@ -239,15 +242,15 @@ func (w *Writer) WriteActive(ctx context.Context, slot Slot, h Image, stream io.
 	return w.Activate(ctx, slot, h)
 }
 
-// Skipper is a stream that passes over bytes without reading them, as a pull passes over the
-// layers of parts a slot holds already without fetching them.
+// Skipper is a stream that can skip bytes without reading them. During a pull, for example, layers
+// with parts that a slot already has are not fetched.
 type Skipper interface {
 	Skip(n int64) error
 }
 
-// Skip consumes the store and hash tree the stream holds for a slot that holds them already,
-// passing over them when the stream is a Skipper, since Holds verified the slot's copies against
-// the root hash, and checking their SHA-256 otherwise.
+// Skip consumes the store and hash tree in the stream if the slot already has them. If the stream
+// is a Skipper, it skips them unread, because Holds has verified the slot's copies against the root
+// hash. Otherwise it reads them and checks their SHA-256.
 func Skip(h Image, stream io.Reader) error {
 	if s, ok := stream.(Skipper); ok {
 		if err := s.Skip(h.Store.Size + h.Verity.Size); err != nil {

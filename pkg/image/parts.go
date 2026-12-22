@@ -9,20 +9,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Parts are what a node installs of a disk image: its store and hash tree, and copies of its UKI
-// and, when asked for, its boot loader, with what the UKI says of the image.
+// Parts are the parts of a disk image that a node installs: the store, the hash tree, and copies of
+// the UKI and, if requested, the boot loader. They also have the information about the image from
+// the UKI.
 type Parts struct {
 	Binaries
 	Store Store
-	// Info is what the UKI says of the image.
+	// Info is the information about the image from its UKI.
 	Info uki.Image
 	raw  *os.File
 	dir  string
 }
 
-// OpenParts opens the raw image whose partitions parts lists and copies its UKI and, with
-// bootLoader, its boot loader into a temporary directory, which Close removes. It refuses an image
-// whose hash tree has another root hash than repart reported, or whose UKI boots another store.
+// OpenParts opens the raw image with the partitions parts. It copies the UKI and, with bootLoader,
+// the boot loader into a temporary directory, which Close removes. It refuses an image whose hash
+// tree has a different root hash than repart reported, or whose UKI boots another store.
 func OpenParts(raw string, parts []Partition, bootLoader bool) (_ *Parts, err error) {
 	esp, err := FindPartition(parts, "esp")
 	if err != nil {

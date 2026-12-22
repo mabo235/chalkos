@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// doc is a config document from its JSON.
+// doc parses a config document from its JSON.
 func doc(t *testing.T, s string) v1alpha1.ConfigDocument {
 	t.Helper()
 	var d v1alpha1.ConfigDocument
@@ -51,8 +51,8 @@ func TestConfigDocumentKeepsItsFields(t *testing.T) {
 	equalJSON(t, out, in)
 }
 
-// TestConfigDocumentWithoutMetadata encodes no metadata for a document that has none, so that
-// the API server's validation names it as missing.
+// TestConfigDocumentWithoutMetadata checks that a document without metadata is encoded without it,
+// so that the API server's validation reports it as missing.
 func TestConfigDocumentWithoutMetadata(t *testing.T) {
 	in := `{"apiVersion":"chalkos.dev/v1alpha1","kind":"Node"}`
 	d := doc(t, in)
@@ -66,7 +66,7 @@ func TestConfigDocumentWithoutMetadata(t *testing.T) {
 	equalJSON(t, out, in)
 }
 
-// TestConfigDocumentRefusesAKindNotAString keeps encoding/json's error.
+// TestConfigDocumentRefusesAKindNotAString checks that encoding/json's error is returned.
 func TestConfigDocumentRefusesAKindNotAString(t *testing.T) {
 	var d v1alpha1.ConfigDocument
 	if err := json.Unmarshal([]byte(`{"apiVersion":"v","kind":1}`), &d); err == nil {
@@ -74,7 +74,8 @@ func TestConfigDocumentRefusesAKindNotAString(t *testing.T) {
 	}
 }
 
-// TestDeepCopyCopiesTemplateFields leaves the original's fields alone when the copy changes.
+// TestDeepCopyCopiesTemplateFields checks that changing the copy does not change the original's
+// fields.
 func TestDeepCopyCopiesTemplateFields(t *testing.T) {
 	p := &v1alpha1.MachinePool{Spec: v1alpha1.MachinePoolSpec{NodeTemplate: []v1alpha1.ConfigDocument{
 		doc(t, `{"apiVersion":"v","kind":"Node","metadata":{"name":"n"},"spec":{"a":1}}`),

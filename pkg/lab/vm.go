@@ -21,35 +21,36 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// VMConfig describes one QEMU virtual machine with UEFI firmware and an optional software TPM.
+// VMConfig describes a QEMU virtual machine with UEFI firmware and an optional software TPM.
 type VMConfig struct {
 	Name         string
 	Dir          string // holds firmware variables, TPM state, sockets, and the console log
 	FirmwareCode string // read-only OVMF code image; Secure Boot builds require SMM
 	FirmwareVars string // OVMF variable store template, copied into Dir on first start
-	// CDROM is an ISO image attached as a CD-ROM drive that boots before the disks.
+	// CDROM is an ISO image for a CD-ROM drive, which boots before the disks.
 	CDROM    string
 	Disks    []VMDisk // attached as virtio-blk devices in boot order
 	MemoryMB int
 	CPUs     int
 	TPM      bool
-	// Forwards adds a user-mode NIC whose host ports on 127.0.0.1 reach guest ports; the guest
-	// gets its address from QEMU's DHCP server. Without forwards the VM has no NIC.
+	// Forwards adds a user-mode NIC and forwards host ports on 127.0.0.1 to guest ports. The guest
+	// gets its address from QEMU's DHCP server. The VM has no user-mode NIC if both Forwards and
+	// GuestForwards are empty.
 	Forwards []Forward
-	// GuestForwards connect addresses the guest reaches through the user-mode NIC to host
-	// addresses; socat carries each connection. They add the user-mode NIC too.
+	// GuestForwards connects addresses that the guest reaches through the user-mode NIC to host
+	// addresses. Each connection goes through socat. GuestForwards adds the user-mode NIC too.
 	GuestForwards []GuestForward
-	// Switch attaches a second NIC with the address MAC to the vde switch whose sockets are in
-	// this directory, for traffic between VMs.
+	// Switch attaches a second NIC with the address MAC to the vde switch with its sockets in this
+	// directory, for traffic between VMs.
 	Switch string
 	MAC    string
-	// GuestAgent adds the channel the QEMU guest agent answers on, at GuestAgentSocket.
+	// GuestAgent adds the channel for the QEMU guest agent, at GuestAgentSocket.
 	GuestAgent bool
-	// NoSerialPort leaves the VM without a serial port, as many machines are; the console's log
-	// then gets nothing.
+	// NoSerialPort creates the VM without a serial port, like many real machines. The console's log
+	// then stays empty.
 	NoSerialPort bool
-	// Credentials are systemd credentials the VM gets through SMBIOS, by name. A value holds no
-	// comma.
+	// Credentials are systemd credentials by name, which the VM gets through SMBIOS. A value must
+	// not contain a comma.
 	Credentials map[string]string
 }
 
@@ -59,19 +60,20 @@ type GuestForward struct {
 	Host  string `json:"host"`
 }
 
-// Forward makes the TCP port Guest of the VM reachable at the port Host on the host's 127.0.0.1.
+// Forward makes the VM's TCP port Guest reachable at port Host on the host's 127.0.0.1.
 type Forward struct {
 	Host  int `json:"host"`
 	Guest int `json:"guest"`
 }
 
-// String is the forward as chalklab status shows it, such as 5000=127.0.0.1:15005.
+// String returns the forward in the form that chalklab status shows, such as 5000=127.0.0.1:15005.
 func (f Forward) String() string { return fmt.Sprintf("%d=127.0.0.1:%d", f.Guest, f.Host) }
 
 // VMDisk is a qcow2 image attached to a VM.
 type VMDisk struct {
 	Path string
-	// Serial is reported by the virtio-blk device; empty reports none.
+	// Serial is the serial number of the virtio-blk device. If it is empty, the device reports
+	// none.
 	Serial string
 }
 
@@ -80,10 +82,12 @@ func (c VMConfig) qmpPath() string  { return filepath.Join(c.Dir, "qmp.sock") }
 func (c VMConfig) pidPath() string  { return filepath.Join(c.Dir, "qemu.pid") }
 func (c VMConfig) tpmDir() string   { return filepath.Join(c.Dir, "tpm") }
 
-// ConsolePath is the file QEMU appends the VM's serial console to, across restarts.
+// ConsolePath returns the file to which QEMU appends the output of the VM's serial console. It is
+// kept across restarts.
 func (c VMConfig) ConsolePath() string { return filepath.Join(c.Dir, "console.log") }
 
-// GuestAgentSocket is where the host reaches the QEMU guest agent of a VM with GuestAgent.
+// GuestAgentSocket returns the socket on which the host reaches the QEMU guest agent of a VM with
+// GuestAgent set.
 func (c VMConfig) GuestAgentSocket() string { return filepath.Join(c.Dir, "qga.sock") }
 
 func (c VMConfig) qemuArgs(tpmSocket string) []string {
@@ -102,7 +106,8 @@ func (c VMConfig) qemuArgs(tpmSocket string) []string {
 		"-drive", "if=pflash,format=raw,unit=1,file=" + c.varsPath(),
 		"-display", "none",
 		"-monitor", "none",
-		// QEMU writes the console itself, so it outlives whoever started the VM.
+		// QEMU writes the console log itself, so logging continues after the process that started
+		// the VM exits.
 		"-chardev", "file,id=console,append=on,path=" + c.ConsolePath(),
 		"-serial", serial,
 		"-qmp", "unix:" + c.qmpPath() + ",server=on,wait=off",
@@ -158,14 +163,14 @@ func (c VMConfig) qemuArgs(tpmSocket string) []string {
 	return args
 }
 
-// VM is a running QEMU process together with its TPM emulator: one this process started, or one
-// it attached to.
+// VM is a running QEMU process with its TPM emulator. This process either started it or attached to
+// it.
 type VM struct {
 	Config  VMConfig
 	Console *Console
 	QMP     *QMP
 
-	// cmd and tpm are set on a VM this process started; pid on one it attached to.
+	// cmd and tpm are set if this process started the VM, and pid is set if it attached to it.
 	cmd      *exec.Cmd
 	tpm      *swtpm
 	pid      int
@@ -175,9 +180,9 @@ type VM struct {
 	stopOnce sync.Once
 }
 
-// StartVM starts QEMU and connects to its QMP socket. Firmware variables and TPM state already
-// present in c.Dir are reused, so stopping and starting a VM behaves like a power cycle. The
-// console shows only what the VM writes from now on.
+// StartVM starts QEMU and connects to its QMP socket. It reuses firmware variables and TPM state in
+// c.Dir, so stopping and starting a VM is like a power cycle. The console only shows what the VM
+// writes from now on.
 func StartVM(ctx context.Context, c VMConfig) (*VM, error) {
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return nil, err
@@ -220,7 +225,7 @@ func StartVM(ctx context.Context, c VMConfig) (*VM, error) {
 		return nil, err
 	}
 	vm.log = log
-	// What QEMU writes from here on is this start's; the log keeps the earlier starts' too.
+	// The log also has the output of earlier starts. The output of this start begins here.
 	var logStart int64
 	if info, err := log.Stat(); err == nil {
 		logStart = info.Size()
@@ -262,8 +267,8 @@ func StartVM(ctx context.Context, c VMConfig) (*VM, error) {
 	return vm, nil
 }
 
-// AttachVM reaches a VM that runs already, as another process started it: its QMP socket and its
-// console, read from the start of the log.
+// AttachVM connects to a VM that another process started: to its QMP socket and to its console,
+// which it reads from the start of the log.
 func AttachVM(ctx context.Context, c VMConfig) (*VM, error) {
 	pid, ok := runningPID(c.pidPath(), c.Dir)
 	if !ok {
@@ -281,13 +286,14 @@ func AttachVM(ctx context.Context, c VMConfig) (*VM, error) {
 	return vm, nil
 }
 
-// Reset is a hard reset, like pressing the machine's reset button. TPM state is kept.
+// Reset does a hard reset, like pressing the machine's reset button. The TPM state is kept.
 func (vm *VM) Reset() error {
 	_, err := vm.QMP.Execute("system_reset", nil)
 	return err
 }
 
-// SetLink connects or disconnects the VM's NIC on the switch, like pulling its cable.
+// SetLink connects or disconnects the VM's NIC on the switch, like plugging in or pulling its
+// cable.
 func (vm *VM) SetLink(up bool) error {
 	_, err := vm.QMP.Execute("set_link", map[string]any{"name": "switch", "up": up})
 	return err
@@ -301,7 +307,7 @@ func (vm *VM) Stop() {
 			vm.QMP.Execute("quit", nil)
 			vm.QMP.Close()
 		case vm.cmd != nil:
-			// QEMU quits on SIGTERM too, as without a QMP connection.
+			// Without a QMP connection, stop QEMU with SIGTERM.
 			vm.cmd.Process.Signal(syscall.SIGTERM)
 		case vm.pid != 0:
 			syscall.Kill(vm.pid, syscall.SIGTERM)
@@ -322,8 +328,8 @@ func (vm *VM) Stop() {
 	})
 }
 
-// Detach lets go of the VM without stopping it: QEMU and its TPM emulator keep running, and
-// AttachVM reaches them again.
+// Detach closes the connections to the VM without stopping it. QEMU and its TPM emulator keep
+// running, and AttachVM can connect to them again.
 func (vm *VM) Detach() {
 	vm.stopOnce.Do(func() {
 		if vm.QMP != nil {
@@ -350,9 +356,8 @@ func (vm *VM) cleanup() {
 	}
 }
 
-// runningPID reads the PID a process wrote to a file and reports whether it runs still: a
-// process whose command line names dir, so a PID used again by another process is not taken for
-// it.
+// runningPID reads a PID from a file and reports whether that process is still running. The process
+// must have dir on its command line, because another process may have got the same PID since.
 func runningPID(pidFile, dir string) (int, bool) {
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -368,8 +373,8 @@ func runningPID(pidFile, dir string) (int, bool) {
 	return pid, true
 }
 
-// namesDir reports whether the process runs with dir, or a path in it, among its arguments, so
-// a directory whose name begins the same, such as that of another lab, does not count.
+// namesDir reports whether the process has dir, or a path in it, among its arguments. A directory
+// whose name only starts the same, such as that of another lab, does not count.
 func namesDir(pid int, dir string) bool {
 	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
 	if err != nil {
@@ -383,17 +388,17 @@ func namesDir(pid int, dir string) bool {
 	return false
 }
 
-// stopProcess ends the process that runs with dir on its command line: it waits for it to exit
-// on its own until timeout, then kills it.
+// stopProcess waits until the process with dir on its command line exits, and kills it after
+// timeout.
 func stopProcess(pid int, dir string, timeout time.Duration) {
-	// The pidfd refers to the process even once its PID is used again, and polls readable once it
-	// exited. Opening it fails when no process has the PID.
+	// The pidfd refers to this process even if its PID is used again later. It polls as readable
+	// once the process has exited. Opening it fails if no process has the PID.
 	fd, err := unix.PidfdOpen(pid, 0)
 	if err != nil {
 		return
 	}
 	defer unix.Close(fd)
-	// Checked after the pidfd is open, so a PID used again by then is not taken for the process.
+	// Check this after opening the pidfd, in case another process already got the PID before that.
 	if !namesDir(pid, dir) {
 		return
 	}
@@ -409,7 +414,7 @@ func stopProcess(pid int, dir string, timeout time.Duration) {
 	}
 }
 
-// Screen is what the VM's display shows now, as QEMU's screendump writes it into the VM's
+// Screen returns the current content of the VM's display. QEMU's screendump writes it to the VM's
 // directory.
 func (vm *VM) Screen() (*Screen, error) {
 	path := filepath.Join(vm.Config.Dir, "screen.ppm")
@@ -424,14 +429,15 @@ func (vm *VM) Screen() (*Screen, error) {
 	return ReadPPM(f)
 }
 
-// otherKeys are QEMU's key codes of the characters Type types besides letters and digits, on a
-// US keyboard layout.
+// otherKeys has QEMU's key codes for the characters other than letters and digits that Type
+// supports, on a US keyboard layout.
 var otherKeys = map[rune][]string{
 	'-': {"minus"}, '_': {"shift", "minus"}, ' ': {"spc"}, '\n': {"ret"}, '.': {"dot"},
 	',': {"comma"}, '/': {"slash"}, '=': {"equal"}, ':': {"shift", "semicolon"},
 }
 
-// keyChords are the keys that type text, a chord of keys pressed together per character.
+// keyChords returns the keys that type text. Each character is a chord of keys that are pressed
+// together.
 func keyChords(text string) ([][]string, error) {
 	var chords [][]string
 	for _, r := range text {
@@ -449,8 +455,8 @@ func keyChords(text string) ([][]string, error) {
 	return chords, nil
 }
 
-// Type types text on the VM's keyboard. QEMU queues each chord's presses and releases in order,
-// so a character typed twice in a row arrives twice.
+// Type types text on the VM's keyboard. QEMU queues the presses and releases of each chord in
+// order, so a character that is typed twice in a row arrives twice.
 func (vm *VM) Type(text string) error {
 	chords, err := keyChords(text)
 	if err != nil {
@@ -468,7 +474,7 @@ func (vm *VM) Type(text string) error {
 	return nil
 }
 
-// FreePort returns a TCP port on 127.0.0.1 that is free now, for a forward.
+// FreePort returns a TCP port on 127.0.0.1 for a forward. The port is free at the time of the call.
 func FreePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

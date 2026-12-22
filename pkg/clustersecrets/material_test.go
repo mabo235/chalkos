@@ -91,8 +91,8 @@ func TestValueStringRedacts(t *testing.T) {
 	}
 }
 
-// A CA of a material that asks to be cross-signed can have one CA below it, the cross
-// certificate; another issues leaves alone.
+// If a material asks for cross-signing, its CA can have one CA below it, the cross certificate.
+// Other CAs can only issue leaves.
 func TestGeneratedPathLength(t *testing.T) {
 	for _, crossSign := range []bool{false, true} {
 		v, err := GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "k"}, Algorithm: "ecdsa-p256", Lifetime: "1y", CrossSign: crossSign}, time.Now())

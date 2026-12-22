@@ -25,7 +25,7 @@ func ref(name string) []v1.ConfigRef { return []v1.ConfigRef{{Name: name}} }
 
 func meta(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "fleet"} }
 
-// owned is a Machine that the pool created from an entry of its machines.
+// owned returns a Machine that the pool created from an entry in its machines.
 func owned(name, pool string) v1.Machine {
 	yes := true
 	m := v1.Machine{ObjectMeta: meta(name), Spec: v1.MachineSpec{ClusterRef: v1.LocalRef{Name: "c"}, PoolRef: v1.LocalRef{Name: pool}}}
@@ -33,7 +33,7 @@ func owned(name, pool string) v1.Machine {
 	return m
 }
 
-// configDoc is a config document of its JSON.
+// configDoc returns the config document with the given JSON.
 func configDoc(text string) v1.ConfigDocument {
 	var d v1.ConfigDocument
 	if err := d.UnmarshalJSON([]byte(text)); err != nil {
@@ -42,21 +42,21 @@ func configDoc(text string) v1.ConfigDocument {
 	return d
 }
 
-// secret is a MachineConfig of one Secret of the name.
+// secret returns a MachineConfig that holds one Secret of the same name.
 func secret(name string) v1.MachineConfig {
 	return v1.MachineConfig{ObjectMeta: meta(name), Spec: v1.MachineConfigSpec{Documents: []v1.ConfigDocument{
 		configDoc(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "metadata": {"name": "` + name + `"}, "spec": {"data": {"k": "v"}}}`),
 	}}}
 }
 
-// objects are the cluster c with the pool p: n1 inline, which p owns a Machine of,
-// and n2 a Machine of its own.
+// objects returns the cluster c with the pool p. n1 is inline, with a Machine that p owns, and n2
+// is a standalone Machine.
 func objects() Objects {
 	stop := true
 	n2 := v1.Machine{ObjectMeta: meta("n2"), Spec: v1.MachineSpec{
 		ClusterRef:      v1.LocalRef{Name: "c"},
 		PoolRef:         v1.LocalRef{Name: "p"},
-		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Configs: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true},
+		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Configs: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true, Architecture: "arm64"},
 	}}
 	return Objects{
 		Cluster: v1.Cluster{ObjectMeta: meta("c"), Spec: v1.ClusterSpec{
@@ -85,8 +85,8 @@ func parse(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// TestDocuments converts the objects to the cluster documents chalkctl reads: no paused, no Machine
-// that a pool owns, and the MachineConfigs the cluster names.
+// TestDocuments converts the objects to the cluster documents chalkctl reads. They include the
+// MachineConfigs the cluster names, but not the field paused and not Machines owned by a pool.
 func TestDocuments(t *testing.T) {
 	got, err := objects().Documents()
 	if err != nil {
@@ -120,6 +120,7 @@ spec:
   address: 10.0.0.2
   configs: [{name: e}]
   facts: {disk: /dev/vda, slots: 2}
+  architecture: arm64
   locked: true
 `)
 	var from []string
@@ -149,8 +150,8 @@ func TestDocumentsWithANodeTemplate(t *testing.T) {
 	}
 }
 
-// TestBuild builds the cluster: each node gets the documents of its cluster's, its pool's and its
-// own MachineConfigs.
+// TestBuild builds the cluster. Each node gets the documents from the MachineConfigs of its
+// cluster, its pool and itself.
 func TestBuild(t *testing.T) {
 	c, err := objects().Build(t.Context(), fleet.Options{})
 	if err != nil {
@@ -180,8 +181,9 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-// A pool's Machine being deleted, which the pool no longer lists, stays a node of its cluster
-// until its finalizer goes; one the pool still lists comes from the pool's entry as before.
+// A pool's Machine that is being deleted and no longer listed by the pool stays a node of its
+// cluster until its finalizer is removed. If the pool still lists it, it comes from the pool's
+// entry as before.
 func TestAMachineBeingRemovedStaysANode(t *testing.T) {
 	o := objects()
 	now := metav1.Now()
@@ -196,7 +198,7 @@ func TestAMachineBeingRemovedStaysANode(t *testing.T) {
 	if got := c.NodeNames(); !slices.Equal(got, []string{"n1", "n2", "n3"}) {
 		t.Fatalf("NodeNames = %v, want n3 too", got)
 	}
-	// n1, which the pool lists, being deleted too, is declared once, by the pool.
+	// n1 is being deleted too, but the pool still lists it, so it is declared once, by the pool.
 	o.Machines[0].DeletionTimestamp = &now
 	if _, err := o.Build(t.Context(), fleet.Options{}); err != nil {
 		t.Fatalf("a listed Machine being deleted: %v", err)
@@ -204,7 +206,7 @@ func TestAMachineBeingRemovedStaysANode(t *testing.T) {
 }
 
 // A Machine being deleted whose pool is gone too is left out, so the rest of the cluster still
-// builds; without its pool there is no node to remove it from.
+// builds.
 func TestAMachineOfAGonePoolIsLeftOut(t *testing.T) {
 	o := objects()
 	now := metav1.Now()
@@ -242,7 +244,7 @@ func TestBuildTakesOptions(t *testing.T) {
 	}
 }
 
-// TestErrors gives the errors of objects that make no cluster.
+// TestErrors checks the errors for objects that do not form a valid cluster.
 func TestErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*Objects)
@@ -282,8 +284,8 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// A MachineConfig the cluster does not name is no document of it: another cluster's, even one
-// that would not build, does not stop it.
+// MachineConfigs the cluster does not name are left out, so an invalid one of another cluster does
+// not stop the build.
 func TestDocumentsLeaveOutOtherMachineConfigs(t *testing.T) {
 	o := objects()
 	other := secret("other")
@@ -294,7 +296,7 @@ func TestDocumentsLeaveOutOtherMachineConfigs(t *testing.T) {
 	}
 }
 
-// fakeClient is a client of the objects.
+// fakeClient returns a client that serves the objects.
 func fakeClient(t *testing.T, objs ...client.Object) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -304,7 +306,7 @@ func fakeClient(t *testing.T, objs ...client.Object) client.WithWatch {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
-// clientObjects are the objects as a client holds them.
+// clientObjects returns the objects as a list for a client.
 func clientObjects(o Objects) []client.Object {
 	objs := []client.Object{&o.Cluster}
 	for i := range o.MachinePools {
@@ -319,8 +321,8 @@ func clientObjects(o Objects) []client.Object {
 	return objs
 }
 
-// TestBuildFromAClient reads the objects of one Cluster through a client: the Cluster of the name
-// in the namespace, not one of another namespace.
+// TestBuildFromAClient reads one Cluster's objects through a client. It takes the Cluster from the
+// given namespace, not one with the same name elsewhere.
 func TestBuildFromAClient(t *testing.T) {
 	other := v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "other"}}
 	c := fakeClient(t, append(clientObjects(objects()), &other)...)
@@ -339,9 +341,9 @@ func TestBuildFromAClient(t *testing.T) {
 	}
 }
 
-// Build builds one Cluster from the objects of the namespace that name it: another Cluster that
-// does not build, here for an image its pool names but it lacks, does not stop it, and Machines
-// of the other Cluster stay out.
+// Build only uses the objects that name its Cluster. Another Cluster in the namespace that does not
+// build, here because its pool names an image it lacks, does not stop it, and that Cluster's
+// Machines are left out.
 func TestBuildBuildsOneCluster(t *testing.T) {
 	ctx := t.Context()
 	c := fakeClient(t,
@@ -367,8 +369,8 @@ func TestBuildBuildsOneCluster(t *testing.T) {
 	}
 }
 
-// TestListNamesTheKind names the kind it could not list, such as one whose CRD is missing or
-// that RBAC does not let it read, and keeps the error.
+// TestListNamesTheKind checks that the error names the kind that could not be listed, for example
+// because its CRD is missing or RBAC forbids it, and wraps the original error.
 func TestListNamesTheKind(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := v1.AddToScheme(scheme); err != nil {
@@ -390,8 +392,8 @@ func TestListNamesTheKind(t *testing.T) {
 	}
 }
 
-// TestFingerprintIsTheControllers leaves a machine's fingerprint out of the documents chalkctl
-// reads, of an inline machine and of a Machine of its own, so the cluster builds.
+// TestFingerprintIsTheControllers checks that a machine's fingerprint is left out of the documents
+// chalkctl reads, for inline and standalone machines, so that the cluster builds.
 func TestFingerprintIsTheControllers(t *testing.T) {
 	o := objects()
 	o.MachinePools[0].Spec.Machines["n1"] = v1.MachineSettings{Address: "10.0.0.1", Configs: ref("d"), Fingerprint: "sha256:ab"}
@@ -412,7 +414,7 @@ func TestFingerprintIsTheControllers(t *testing.T) {
 	}
 }
 
-// endpoint is an Endpoint object of the cluster c with the document name api.
+// endpoint returns an Endpoint object of the given cluster with the document name api.
 func endpoint(name, cluster, address string) v1.Endpoint {
 	return v1.Endpoint{ObjectMeta: meta(name), Spec: v1.EndpointSpec{
 		ClusterRef: v1.LocalRef{Name: cluster}, Name: "api",
@@ -420,7 +422,8 @@ func endpoint(name, cluster, address string) v1.Endpoint {
 	}}
 }
 
-// An Endpoint object is a document of every node of its cluster, ahead of the cluster's configs.
+// An Endpoint object becomes a document of every node in its cluster, ahead of the cluster's
+// configs.
 func TestEndpointObjectsAreDocuments(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
@@ -448,7 +451,8 @@ func TestEndpointObjectsAreDocuments(t *testing.T) {
 	}
 }
 
-// An Endpoint document of the same name in the cluster's files is refused, naming both sources.
+// An Endpoint object is refused if the cluster's files hold an Endpoint document of the same name.
+// The error names both sources.
 func TestEndpointObjectAndDocumentOfOneName(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
@@ -464,7 +468,7 @@ func TestEndpointObjectAndDocumentOfOneName(t *testing.T) {
 	}
 }
 
-// List takes the Endpoints whose clusterRef names the cluster, and no other.
+// List returns only the Endpoints whose clusterRef names the cluster.
 func TestListTakesTheClustersEndpoints(t *testing.T) {
 	o := objects()
 	mine, theirs := endpoint("c-api", "c", "172.18.255.10"), endpoint("d-api", "d", "172.18.255.11")

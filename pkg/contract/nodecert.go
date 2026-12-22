@@ -12,34 +12,36 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// NodeCertificateFile is how the image's nodes renew their node certificates.
+// NodeCertificateFile says how the image's nodes renew their node certificates.
 const NodeCertificateFile = "node-certificate.json"
 
-// NodeCertificate is how an image's nodes renew their node certificates, besides from a node issuer
-// they hold.
+// NodeCertificate says how an image's nodes renew their node certificates if they do not have a
+// node issuer themselves.
 type NodeCertificate struct {
-	// RenewVia names the node to renew through; nil for none.
+	// RenewVia is the node through which to renew, or nil.
 	RenewVia *RenewVia `json:"renewVia,omitempty"`
 }
 
-// RenewVia is the Endpoint through whose chalkd a node renews its certificate.
+// RenewVia is an Endpoint. A node renews its certificate through the chalkd behind it.
 type RenewVia struct {
-	// EndpointExpr is CEL over the config the node runs and the node: the Endpoint's name.
+	// EndpointExpr is a CEL expression for the Endpoint's name. It can use the node and the config
+	// it runs.
 	EndpointExpr string `json:"endpoint"`
-	// Port names the Endpoint's port of chalkd; chalkd's own port when the Endpoint has none of
-	// the name.
+	// Port is the name of the Endpoint's port for chalkd. If the Endpoint has no such port,
+	// chalkd's default port is used.
 	Port string `json:"port"`
 
 	rule *rules.StringRule
 }
 
-// Endpoint is the name of the Endpoint the node called node, running docs, renews through.
+// Endpoint returns the name of the Endpoint through which the node renews. docs is the config it
+// runs.
 func (r *RenewVia) Endpoint(docs config.Redacted, node string) (string, error) {
 	return r.rule.String(docs, node)
 }
 
-// readNodeCertificate reads file, refusing unknown fields and compiling its expression; the zero
-// NodeCertificate without the file.
+// readNodeCertificate reads file and compiles its expression. It refuses unknown fields. If the
+// file is missing, it returns the zero NodeCertificate.
 func readNodeCertificate(file string) (NodeCertificate, error) {
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {

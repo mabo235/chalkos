@@ -14,9 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// TestGeneration reads an entry's generation from its ID, with or without the tries counter the
-// name had, in either case; a name of another image, or one that gives no canonical decimal,
-// gives none.
+// TestGeneration checks that the generation is read from an entry's ID, in upper or lower case,
+// whether or not the name had a tries counter. Names of another image and names without a canonical
+// number have no generation.
 func TestGeneration(t *testing.T) {
 	for file, want := range map[string]uint64{
 		"chalkos_1.efi":                    1,
@@ -42,8 +42,8 @@ func TestGeneration(t *testing.T) {
 	}
 }
 
-// TestNextGeneration numbers an upgrade's entry one above the highest generation any name gives
-// the image, whatever the UKI holds, and leaves out names that give none.
+// TestNextGeneration checks that an upgrade's entry gets a generation one above the highest in any
+// of the image's names, whatever the UKI contains. Names without a generation are ignored.
 func TestNextGeneration(t *testing.T) {
 	entry := func(file, imageID string) Entry {
 		id, _, _ := parseEntryName(file)
@@ -77,9 +77,9 @@ func TestNextGeneration(t *testing.T) {
 	}
 }
 
-// TestStagedEntry finds the entry that boots next: the image's highest generation, not the
-// booted entry, not bad and not of the booted store, counted or not, as a rollback from a boot not
-// found healthy leaves it.
+// TestStagedEntry checks which entry boots next: the image's highest generation, unless it is the
+// booted entry, is bad or boots the booted store. It may have no tries counter, as after a rollback
+// from a boot that was not found healthy.
 func TestStagedEntry(t *testing.T) {
 	entry := func(file string, generation uint64, left int) Entry {
 		id, _, _ := parseEntryName(file)
@@ -98,13 +98,14 @@ func TestStagedEntry(t *testing.T) {
 		{"the booted entry the highest", []Entry{entry("chalkos_1.efi", 1, -1), booted}, ""},
 		{"an uncounted entry above the booted one", []Entry{booted, entry("chalkos_3.efi", 3, -1)}, "chalkos_3.efi"},
 		{"another image's above", []Entry{booted, {File: "rescue_9+3.efi", ID: "rescue_9.efi", ImageID: "rescue", Generation: 9, TriesLeft: 3}}, ""},
-		// systemd-boot boots an entry whose name is higher first, whatever its UKI holds.
+		// systemd-boot boots the entry with the highest name first, whatever its UKI contains.
 		{"an unreadable UKI above", []Entry{booted, entry("chalkos_3+3.efi", 3, 3), {File: "chalkos_4.efi", ID: "chalkos_4.efi", TriesLeft: -1}}, ""},
 		{"a generation past a uint64 above", []Entry{booted, entry("chalkos_3+3.efi", 3, 3), {File: "chalkos_99999999999999999999.efi", ID: "chalkos_99999999999999999999.efi", TriesLeft: -1}}, ""},
-		// systemd-boot orders entries of one generation by no rule chalkd relies on.
+		// chalkd must not rely on how systemd-boot orders two entries of the same generation.
 		{"two names of the highest generation", []Entry{booted, entry("chalkos_06+3.efi", 0, 3), entry("chalkos_6+3.efi", 6, 3)}, ""},
 		{"a lower generation twice", []Entry{booted, entry("chalkos_02+3.efi", 0, 3), entry("chalkos_3+3.efi", 3, 3)}, "chalkos_3+3.efi"},
-		// The running image boots next again, as after the boot menu picked an entry below.
+		// The running image boots next again. This happens after a lower entry was picked in the
+		// boot menu.
 		{"an entry of the booted store above", []Entry{booted, {File: "chalkos_3.efi", ID: "chalkos_3.efi", ImageID: "chalkos", Generation: 3, TriesLeft: -1, RootHash: booted.RootHash}}, ""},
 	} {
 		got, ok := StagedEntry(tc.entries, "chalkos", booted)
@@ -114,8 +115,8 @@ func TestStagedEntry(t *testing.T) {
 	}
 }
 
-// TestTriesCounter reads the tries counter of a name as systemd-boot does, which takes a count
-// past an int32 for no counter, and the whole name for the entry's ID.
+// TestTriesCounter checks that the tries counter is read like systemd-boot does it. If a number
+// does not fit an int32, there is no counter and the whole name is the entry's ID.
 func TestTriesCounter(t *testing.T) {
 	for _, tc := range []struct {
 		file, id   string
@@ -139,13 +140,13 @@ func TestTriesCounter(t *testing.T) {
 	}
 }
 
-// testUKI is a UKI of the image chalkos that boots the store with the root hash.
+// testUKI returns a UKI of the image chalkos that boots the store with the given root hash.
 func testUKI(root []byte) []byte {
 	return ukitest.UKI(map[string]string{"IMAGE_ID": "chalkos", "IMAGE_VERSION": "", "CHALKOS_PLATFORM": "metal", "CHALKOS_BOOT_TRIES": "3"}, fmt.Sprintf("init=/nix/store/x/init usrhash=%x", root))
 }
 
-// writeUKIs writes the files by name to /EFI/Linux of a new ESP and returns the ESP and that
-// directory.
+// writeUKIs writes the files to /EFI/Linux of a new ESP and returns the paths of the ESP and of
+// that directory.
 func writeUKIs(t *testing.T, files map[string][]byte) (esp, dir string) {
 	t.Helper()
 	esp = t.TempDir()
@@ -161,8 +162,8 @@ func writeUKIs(t *testing.T, files map[string][]byte) (esp, dir string) {
 	return esp, dir
 }
 
-// TestEntriesWhileBlessed lists the UKIs again when one is renamed while they are read, as
-// systemd-bless-boot renames the booted one once the boot was found healthy.
+// TestEntriesWhileBlessed checks that the UKIs are listed again if one is renamed while they are
+// read. systemd-bless-boot does this to the booted UKI after its boot was found healthy.
 func TestEntriesWhileBlessed(t *testing.T) {
 	root := bytes.Repeat([]byte{0xb}, 32)
 	ukiData := testUKI(root)
@@ -182,8 +183,8 @@ func TestEntriesWhileBlessed(t *testing.T) {
 	}
 }
 
-// TestEntriesReadErrors lists a file that reads but is no UKI as one that cannot be read, and
-// fails on a UKI that does not open or read: which store it boots is then unknown.
+// TestEntriesReadErrors checks that a file that is not a UKI is listed as not readable. A UKI that
+// cannot be opened or read is an error, because it is then unknown which store it boots.
 func TestEntriesReadErrors(t *testing.T) {
 	root := bytes.Repeat([]byte{0xb}, 32)
 	ukiData := testUKI(root)
@@ -198,7 +199,7 @@ func TestEntriesReadErrors(t *testing.T) {
 		want error
 	}{
 		{"open", func(string) (*os.File, error) { return nil, syscall.EACCES }, syscall.EACCES},
-		// Reading a directory fails as a read of a broken file system does.
+		// Reading a directory fails, like reading from a broken file system.
 		{"read", func(string) (*os.File, error) { return os.Open(dir) }, syscall.EISDIR},
 	} {
 		if list, err := entries(esp, tc.open); !errors.Is(err, tc.want) || !strings.Contains(err.Error(), "chalkos_1.efi on the ESP") {

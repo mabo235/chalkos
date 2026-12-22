@@ -12,14 +12,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// SlotConfig asks a node for the documents of a slot, the running image's or with staged the
-// staged image's; none when the node holds none for the image.
+// SlotConfig asks a node for the documents of the running image's slot, or of the staged image's
+// slot when staged is set. It returns none when the node has none for that image.
 func SlotConfig(ctx context.Context, conn *client.Conn, staged bool) (config.Redacted, error) {
 	return GetConfig(ctx, conn, &nodev1.GetConfigRequest{Staged: staged})
 }
 
-// GetConfig asks a node for the documents the request names, which it serves redacted; none when
-// the node holds none.
+// GetConfig asks a node for the documents that req selects. The node serves them redacted. It
+// returns none when the node has none.
 func GetConfig(ctx context.Context, conn *client.Conn, req *nodev1.GetConfigRequest) (config.Redacted, error) {
 	resp, err := conn.GetConfig(ctx, req)
 	if connect.CodeOf(err) == connect.CodeNotFound {

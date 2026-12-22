@@ -1,8 +1,7 @@
 {#-
-  The sites of the chalkos family, in the order the header lists them. site_name is the site's
-  site_name in its zensical.toml, which marks the site being read; label is what the header shows,
-  and title what a pointer's hover and a screen reader give.
-  A new site is one more entry here.
+  The chalkos sites, in the order of the header. site_name must match the site's zensical.toml, and
+  marks the current site. label is the text in the header, and title the text for hovering and for
+  screen readers. To add a site, add an entry.
 -#}
 {% set sites = [
   {"site_name": "chalkos", "label": "chalkos", "title": "chalkos docs", "url": "https://chalkos.dev/"},

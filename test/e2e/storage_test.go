@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 )
 
-// TestStorageVolumes boots the test image with a second disk, installs it in place and checks
-// each volume of its layout, then resets the VM and checks every volume unlocks and mounts again
+// TestStorageVolumes boots the test image with a second disk, installs it in place and checks each
+// volume of its layout. It then resets the VM and checks that every volume unlocks and mounts again
 // with its data.
 func TestStorageVolumes(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
@@ -23,7 +23,7 @@ func TestStorageVolumes(t *testing.T) {
 	installInPlace(t, n, "chalklab-storage")
 	first := readFacts(t, vm, 5*time.Minute)
 	assertFacts(t, first, map[string]string{
-		// var.size limits VAR, which stays encrypted with TPM2.
+		// var.size limits VAR, which is still encrypted with TPM2.
 		"var_fstype": "ext4",
 		"var_tpm2":   "1",
 		"var_size":   "2147483648",
@@ -40,12 +40,12 @@ func TestStorageVolumes(t *testing.T) {
 		"plain_disk":   "vda",
 		"plain_size":   "268435456",
 		"plain_boots":  "1",
-		// A raw block device: unlocked, not mounted.
+		// A raw block device, which is unlocked but not mounted.
 		"raw_tpm2":    "1",
 		"raw_block":   "1",
 		"raw_mounted": "0",
-		// No writable file system lets a file run as a program, take set-user-ID effect or open
-		// as a device; /dev holds the devices.
+		// All writable file systems are noexec, nosuid and nodev, except /dev, which has the
+		// devices.
 		"root_flags":   "nodev,noexec,nosuid",
 		"run_flags":    "nodev,noexec,nosuid",
 		"devshm_flags": "nodev,noexec,nosuid",

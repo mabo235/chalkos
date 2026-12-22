@@ -24,6 +24,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 type infoHandler struct {
@@ -44,8 +45,8 @@ func serve(t *testing.T, cert pki.CertKey) (*infoHandler, string) {
 	return serveCerts(t, cert)
 }
 
-// serveCerts is serve that presents the certificates in turn, one a handshake, the last again
-// once they run out.
+// serveCerts is like serve but presents the certificates in turn, one per handshake. It repeats the
+// last one when they run out.
 func serveCerts(t *testing.T, certs ...pki.CertKey) (*infoHandler, string) {
 	t.Helper()
 	h := &infoHandler{}
@@ -68,8 +69,9 @@ func serveCerts(t *testing.T, certs ...pki.CertKey) (*infoHandler, string) {
 		pairs = append(pairs, pair)
 	}
 	srv.EnableHTTP2 = true
-	// httptest fills in a certificate of its own where none is set, which a client that names no
-	// server would get before GetCertificate; each handshake's config sets one.
+	// Set the certificate in each handshake's config. httptest fills in its own certificate where
+	// none is set, and a client without a server name would get that before GetCertificate is
+	// called.
 	srv.TLS = &tls.Config{Certificates: pairs[:1], GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 		n := int(h.handshakes.Add(1))
 		return &tls.Config{Certificates: pairs[min(n, len(pairs))-1:][:1], ClientAuth: tls.RequestClientCert, NextProtos: []string{"h2", "http/1.1"}}, nil
@@ -165,8 +167,8 @@ func TestCAVerifiesNodeName(t *testing.T) {
 	otherCert, _ := pki.ParseCertificate([]byte(otherCA.Certificate))
 	otherPool := x509.NewCertPool()
 	otherPool.AddCert(otherCert)
-	// A node of the CA under another name fails for its name, and a node of another CA for its
-	// issuer, whichever name it has.
+	// A node of the CA with another name fails because of its name. A node of another CA fails
+	// because of its issuer, whatever its name.
 	if _, ok := errors.AsType[x509.HostnameError](info(wrong)); !ok {
 		t.Errorf("another node's certificate: %v, want a hostname error", info(wrong))
 	}
@@ -179,9 +181,9 @@ func TestCAVerifiesNodeName(t *testing.T) {
 	}
 }
 
-// A pinned client sends nothing to a node whose handshake presents another certificate, though
-// the CA verifies it for the node's name, as when a call connects anew and reaches another
-// instance; the node that presents the pinned certificate gets the call.
+// A pinned client sends nothing to a node that presents another certificate, even if the CA
+// verifies it for the node's name. This happens when a call opens a new connection and reaches
+// another instance. The node with the pinned certificate still gets the call.
 func TestPinPeer(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("lab", now)
@@ -235,9 +237,9 @@ func TestPinPeer(t *testing.T) {
 	}
 }
 
-// A node that presents a chain the CA verifies but cannot sign with its key, as anyone who replays
-// a node's public chain, fails the handshake, and PeerCertificates forgets the chain it kept from
-// the handshake before.
+// A node that replays another node's public chain cannot sign with its key, so the handshake fails
+// although the CA verifies the chain. PeerCertificates then also drops the chain from the previous
+// handshake.
 func TestPeerCertificatesNeedTheKey(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("lab", now)
@@ -272,6 +274,12 @@ func TestPeerCertificatesNeedTheKey(t *testing.T) {
 		}
 		return &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}, nil
 	}}
+	var closed atomic.Bool
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed.Store(true)
+		}
+	}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
@@ -286,7 +294,12 @@ func TestPeerCertificatesNeedTheKey(t *testing.T) {
 	if len(c.PeerCertificates()) == 0 {
 		t.Fatal("no chain kept from the genuine node")
 	}
-	c.transport.CloseIdleConnections()
+	// The connection may not be idle yet when the call returns, and the next call would then use it
+	// again without a handshake.
+	testwait.Eventually(t, "the first connection is closed", func() bool {
+		c.transport.CloseIdleConnections()
+		return closed.Load()
+	})
 	if err := info(c); err == nil || !strings.Contains(err.Error(), "invalid signature") {
 		t.Fatalf("the node without the key: %v, want its signature refused", err)
 	}
@@ -322,7 +335,7 @@ func TestDialRefusesAnAddressWithoutAHost(t *testing.T) {
 	}
 }
 
-// A malformed address is refused as not valid, not as one without a host.
+// A malformed address gets an error that says so, and not the error for a missing host.
 func TestDialRefusesAMalformedAddress(t *testing.T) {
 	c, err := Dial("node.example:abc", Options{Verify: ByFingerprint(strings.Repeat("0", 64))})
 	if err == nil || c != nil || !strings.Contains(err.Error(), "is not valid") {
@@ -364,8 +377,8 @@ func TestNodeOfCluster(t *testing.T) {
 		t.Errorf("a node of the cluster was refused: %v", err)
 	}
 
-	// A node of another cluster has a certificate of a cluster CA of the same name, through its own
-	// node issuer.
+	// The node of the other cluster has a certificate from a cluster CA with the same name, through
+	// its own node issuer.
 	_, otherAddr := serve(t, other)
 	if c, err = Dial(otherAddr, Options{Verify: verify}); err != nil {
 		t.Fatal(err)
@@ -381,7 +394,7 @@ func TestNodeOfCluster(t *testing.T) {
 		t.Errorf("err = %v, want the cluster's refusal", err)
 	}
 
-	// A server certificate the cluster CA issued itself is no node's.
+	// A server certificate issued directly by the cluster CA is not a node's certificate.
 	leaf, _ := pki.IssueLeaf(ca, pki.Leaf{CommonName: "cp1", Server: true}, now)
 	_, rootAddr := serve(t, leaf)
 	if c, err = Dial(rootAddr, Options{Verify: verify}); err != nil {
@@ -428,7 +441,7 @@ func TestByCAIgnoringValidityAcceptsAnExpiredNode(t *testing.T) {
 	}
 }
 
-// A connection whose dial completes after Close is closed at once: nothing outlives Close.
+// A connection whose dial completes after Close is closed at once.
 func TestCloseEndsALateConnection(t *testing.T) {
 	self, _ := pki.SelfSigned("chalkd", time.Now())
 	h, addr := serve(t, self)
@@ -474,9 +487,9 @@ type failing struct{ err error }
 
 func (f failing) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
 
-// A request that failed by a TLS alert or a connection the node closed may hide that the node
-// refused the client's certificate, so the client connects again to read the alert; any other
-// failure keeps its error and connects no second time.
+// A TLS alert or a closed connection may hide that the node refused the client's certificate, so
+// the client connects again to read the alert. After any other failure it keeps the error and does
+// not connect again.
 func TestUntrustedProbesOnlyAlertShapedFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -511,12 +524,12 @@ func TestUntrustedProbesOnlyAlertShapedFailures(t *testing.T) {
 	}
 }
 
-// RefusesCertificate counts the node's unknown certificate authority alert alone: a bad
-// certificate alert refuses a certificate of an issuer the node knows.
+// RefusesCertificate is only true for the alert "unknown certificate authority". A "bad
+// certificate" alert is about a certificate whose issuer the node knows.
 func TestRefusesCertificateForAnUnknownIssuerAlone(t *testing.T) {
 	cert := &tls.Certificate{}
 	alert := func(msg string) error { return &net.OpError{Op: "remote error", Err: errors.New(msg)} }
-	// Nothing listens on port 1, so the second connection finds no alert to read.
+	// Nothing listens on port 1, so a second connection cannot read an alert.
 	if !RefusesCertificate(context.Background(), alert("tls: unknown certificate authority"), "127.0.0.1:1", cert) {
 		t.Error("an unknown certificate authority alert is not a refusal")
 	}
@@ -525,8 +538,8 @@ func TestRefusesCertificateForAnUnknownIssuerAlone(t *testing.T) {
 	}
 }
 
-// TestAlertShapedConnNotEstablished covers the node's alert closing the connection before the
-// first request takes a stream: http2 then returns a sentinel error that wraps nothing.
+// TestAlertShapedConnNotEstablished covers an alert that closes the connection before the first
+// request gets a stream. http2 then returns an error that wraps nothing.
 func TestAlertShapedConnNotEstablished(t *testing.T) {
 	err := fmt.Errorf("unavailable: %w", errors.New("http2: client conn could not be established"))
 	if !alertShaped(err) {
@@ -537,9 +550,9 @@ func TestAlertShapedConnNotEstablished(t *testing.T) {
 	}
 }
 
-// A node that resets the connection under a call, as one that refuses the client's certificate
-// after TLS 1.3's handshake may, fails the call as unavailable: connect alone would code it
-// canceled, which the caller did not do.
+// If the node resets the connection during a call, the call fails as unavailable. A node may do
+// this when it refuses the client's certificate after TLS 1.3's handshake. connect alone would
+// report canceled, although the caller cancelled nothing.
 func TestResetConnectionIsUnavailable(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -552,7 +565,7 @@ func TestResetConnectionIsUnavailable(t *testing.T) {
 			if err != nil {
 				return
 			}
-			// Reading the ClientHello first makes the close a reset rather than an end of file.
+			// Reading the ClientHello first makes the close a reset and not an end of file.
 			conn.Read(make([]byte, 1))
 			conn.(*net.TCPConn).SetLinger(0)
 			conn.Close()
@@ -568,7 +581,8 @@ func TestResetConnectionIsUnavailable(t *testing.T) {
 	}
 }
 
-// unavailable recodes a broken connection alone, and only while the call's context is live.
+// unavailable only changes the code of a broken connection, and only while the call's context is
+// live.
 func TestUnavailable(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()

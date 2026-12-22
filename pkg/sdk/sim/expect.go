@@ -16,64 +16,66 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// Expectation states one fact about a simulation's history, records or trails, in a scenario's
-// expect list or from Go through the constructors Called, NotCalled, Order, Waves, Rebooted,
-// NotRebooted, Released, RunEnds, Record, Trail and Within. Exactly one of its fields is set.
+// Expectation is one fact that must be true of a simulation's history, records or trails. Exactly
+// one of its fields is set. In a scenario it is an entry of the expect list. In Go, use the
+// constructors, such as Called, Order, RunEnds and Trail.
 type Expectation struct {
-	// Called holds when the hook calls it selects happened, Times of them when Times is set;
-	// NotCalled when none did.
+	// Called requires matching hook calls: exactly Times of them if Times is set, otherwise at
+	// least one. NotCalled requires that there are none.
 	Called    *CallExpectation `yaml:"called,omitempty" json:"called,omitempty"`
 	NotCalled *CallExpectation `yaml:"notCalled,omitempty" json:"notCalled,omitempty"`
-	// Order holds when events its selectors select happened in this order, other events between
-	// them.
+	// Order requires that events matching these selectors happened in this order. Other events may
+	// come between them.
 	Order []Trigger `yaml:"order,omitempty" json:"order,omitempty"`
-	// Waves holds when a run planned these waves for a stage.
+	// Waves requires that a run planned these waves for a stage.
 	Waves *WavesExpectation `yaml:"waves,omitempty" json:"waves,omitempty"`
-	// Rebooted holds when exactly these nodes rebooted, in any order; NotRebooted when none of
-	// these did.
+	// Rebooted requires that exactly these nodes rebooted, in any order. NotRebooted requires that
+	// none of these nodes did.
 	Rebooted    []string `yaml:"rebooted,omitempty" json:"rebooted,omitempty"`
 	NotRebooted []string `yaml:"notRebooted,omitempty" json:"notRebooted,omitempty"`
-	// Released holds when exactly these nodes were held by a run and their holds ended.
+	// Released requires that exactly these nodes were held by a run and then released.
 	Released []string `yaml:"released,omitempty" json:"released,omitempty"`
-	// Run holds when a run ended so.
+	// Run says how a run must end.
 	Run *RunExpectation `yaml:"run,omitempty" json:"run,omitempty"`
-	// Record holds when a field of a run's final record is a value.
+	// Record gives the value that a field of a run's final record must have.
 	Record *RecordExpectation `yaml:"record,omitempty" json:"record,omitempty"`
-	// Trail holds when a run's trail has these lines in this order, each matched as a prefix.
+	// Trail lists the beginnings of lines that a run's trail must have in this order.
 	Trail *TrailExpectation `yaml:"trail,omitempty" json:"trail,omitempty"`
-	// Within holds when a run reached its final state within a duration of its start.
+	// Within is the longest time that a run may take from its start to its final state.
 	Within *WithinExpectation `yaml:"within,omitempty" json:"within,omitempty"`
-	// State holds when a CEL expression over a cluster's model state is true.
+	// State is a CEL expression that must be true for a cluster's model state.
 	State *StateExpectation `yaml:"state,omitempty" json:"state,omitempty"`
 
-	// err is a constructor's error, which Expect reports.
+	// err is the error of a constructor. Expect reports it.
 	err error
 }
 
-// CallExpectation selects hook calls: of Hook, on On, for Target, with Args among their
-// arguments, whose answer begins with Result's words, and Before or After an event. A call a
-// node answered again from a write hook's recorded result is not a call of the hook.
+// CallExpectation selects calls of the hook Hook. The other fields narrow the selection: the node
+// it runs on, the target, some of the arguments, the first words of the answer, and an event before
+// or after the call. If a node repeats the recorded result of a write hook, that does not count as
+// a call.
 type CallExpectation struct {
 	Hook   string         `yaml:"hook" json:"hook"`
 	On     string         `yaml:"on,omitempty" json:"on,omitempty"`
 	Target string         `yaml:"target,omitempty" json:"target,omitempty"`
 	Args   map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
 	Result string         `yaml:"result,omitempty" json:"result,omitempty"`
-	// Times is how many calls there were; at least one when zero.
+	// Times is the exact number of calls. Zero means at least one.
 	Times  int     `yaml:"times,omitempty" json:"times,omitempty"`
 	Before Trigger `yaml:"before,omitempty" json:"before,omitzero"`
 	After  Trigger `yaml:"after,omitempty" json:"after,omitzero"`
 }
 
-// WavesExpectation is the waves Run planned for Stage, its first stage when empty.
+// WavesExpectation is the list of waves that Run must have planned for Stage. An empty Stage means
+// the first one.
 type WavesExpectation struct {
 	Run   string     `yaml:"run" json:"run"`
 	Stage string     `yaml:"stage,omitempty" json:"stage,omitempty"`
 	Is    [][]string `yaml:"is" json:"is"`
 }
 
-// RunExpectation is how the run Name ended: its State, its Reason when set, whether it was
-// Resumed when set, and what it left Open when set.
+// RunExpectation says how the run Name must end: its State and, if they are set, its Reason,
+// whether it was Resumed, and what it left Open.
 type RunExpectation struct {
 	Name    string          `yaml:"name" json:"name"`
 	State   engine.RunState `yaml:"state" json:"state"`
@@ -82,55 +84,57 @@ type RunExpectation struct {
 	Open    []string        `yaml:"open,omitempty" json:"open,omitempty"`
 }
 
-// RecordExpectation is a field of Run's final record, by its JSON path, as
-// "plan[0].nodes.db-2.state" or "health.reason", and the value it Is.
+// RecordExpectation says that a field of Run's final record must be Is. Path is its JSON path, such
+// as "plan[0].nodes.db-2.state" or "health.reason".
 type RecordExpectation struct {
 	Run  string `yaml:"run" json:"run"`
 	Path string `yaml:"path" json:"path"`
 	Is   any    `yaml:"is" json:"is"`
 }
 
-// TrailExpectation is lines Run's trail Has in this order, each the beginning of a line.
+// TrailExpectation lists the lines that Run's trail must have in this order. Each entry of Has is
+// the beginning of a line.
 type TrailExpectation struct {
 	Run string   `yaml:"run" json:"run"`
 	Has []string `yaml:"has" json:"has"`
 }
 
-// WithinExpectation is how long Run takes from its start to its final state at most.
+// WithinExpectation is the longest time that Run may take from its start to its final state.
 type WithinExpectation struct {
 	Run  string        `yaml:"run" json:"run"`
 	Ends time.Duration `yaml:"ends" json:"ends"`
 }
 
-// StateExpectation is a CEL expression over Cluster's model state, its cluster and nodes (their
-// state and name, without the built-ins) and now: at the end, or At the event a trigger selects,
-// after its reactions.
+// StateExpectation is a CEL expression over the model state of Cluster. It can use cluster, nodes
+// and now. A node has its state and its name, but not the other built-ins. The expression is
+// checked at the end, or right after the event that At selects and the model's reactions to it.
 type StateExpectation struct {
 	Cluster string  `yaml:"cluster" json:"cluster"`
 	Expr    string  `yaml:"expr" json:"expr"`
 	At      Trigger `yaml:"at,omitempty" json:"at,omitzero"`
 }
 
-// State expects expr to hold over cluster's model state at the end.
+// State expects expr to be true for the cluster's model state at the end.
 func State(cluster, expr string) Expectation {
 	return Expectation{State: &StateExpectation{Cluster: cluster, Expr: expr}}
 }
 
-// StateAt expects expr to hold over cluster's model state at the trigger, as "reboot db-2".
+// StateAt expects expr to be true for the cluster's model state at the trigger, such as "reboot
+// db-2".
 func StateAt(trigger, cluster, expr string) Expectation {
 	t, err := ParseTrigger(trigger)
 	return cmpErr(Expectation{State: &StateExpectation{Cluster: cluster, Expr: expr, At: t}}, err)
 }
 
-// Called expects calls of hook; On, For, Args, Result, Times, Before and After narrow it.
+// Called expects calls of hook. Narrow it with On, For, Args, Result, Times, Before and After.
 func Called(hook string) Expectation { return Expectation{Called: &CallExpectation{Hook: hook}} }
 
-// NotCalled expects no call of hook; On, For, Args, Result, Before and After narrow it.
+// NotCalled expects no call of hook. Narrow it with On, For, Args, Result, Before and After.
 func NotCalled(hook string) Expectation {
 	return Expectation{NotCalled: &CallExpectation{Hook: hook}}
 }
 
-// call is the expectation's CallExpectation, copied, for a narrowing method to change.
+// call applies change to a copy of the expectation's CallExpectation.
 func (e Expectation) call(change func(c *CallExpectation)) Expectation {
 	switch {
 	case e.Called != nil:
@@ -157,12 +161,13 @@ func (e Expectation) For(target string) Expectation {
 	return e.call(func(c *CallExpectation) { c.Target = target })
 }
 
-// Args narrows Called or NotCalled to calls with these arguments, among others.
+// Args narrows Called or NotCalled to calls that have these arguments. Other arguments do not
+// matter.
 func (e Expectation) Args(args map[string]any) Expectation {
 	return e.call(func(c *CallExpectation) { c.Args = args })
 }
 
-// Result narrows Called or NotCalled to calls whose answer begins with result's words.
+// Result narrows Called or NotCalled to calls whose answer begins with the words of result.
 func (e Expectation) Result(result string) Expectation {
 	return e.call(func(c *CallExpectation) { c.Result = result })
 }
@@ -172,7 +177,7 @@ func (e Expectation) Times(n int) Expectation {
 	return e.call(func(c *CallExpectation) { c.Times = n })
 }
 
-// Before narrows Called or NotCalled to calls before the trigger, as "reboot db-2".
+// Before narrows Called or NotCalled to calls before the trigger, such as "reboot db-2".
 func (e Expectation) Before(trigger string) Expectation {
 	t, err := ParseTrigger(trigger)
 	e = e.call(func(c *CallExpectation) { c.Before = t })
@@ -193,7 +198,8 @@ func cmpErr(e Expectation, err error) Expectation {
 	return e
 }
 
-// Order expects events of the selectors in this order, as "reboot db-1", "reboot db-3".
+// Order expects events that match the selectors, in this order, such as "reboot db-1", "reboot
+// db-3".
 func Order(selectors ...string) Expectation {
 	e := Expectation{}
 	for _, s := range selectors {
@@ -207,12 +213,12 @@ func Order(selectors ...string) Expectation {
 	return e
 }
 
-// Waves expects the waves run planned for its first stage; Stage names another.
+// Waves expects run to have planned these waves for its first stage. Use Stage for another stage.
 func Waves(run string, waves [][]string) Expectation {
 	return Expectation{Waves: &WavesExpectation{Run: run, Is: waves}}
 }
 
-// Stage narrows Waves to the run's stage.
+// Stage selects the run's stage for Waves.
 func (e Expectation) Stage(stage string) Expectation {
 	if e.Waves == nil {
 		return cmpErr(e, fmt.Errorf("%s: only Waves takes a stage", e))
@@ -223,13 +229,13 @@ func (e Expectation) Stage(stage string) Expectation {
 	return e
 }
 
-// Rebooted expects exactly these nodes rebooted.
+// Rebooted expects that exactly these nodes rebooted.
 func Rebooted(nodes ...string) Expectation { return Expectation{Rebooted: nonNil(nodes)} }
 
-// NotRebooted expects none of these nodes rebooted.
+// NotRebooted expects that none of these nodes rebooted.
 func NotRebooted(nodes ...string) Expectation { return Expectation{NotRebooted: nonNil(nodes)} }
 
-// Released expects exactly these nodes held and released.
+// Released expects that exactly these nodes were held and released.
 func Released(nodes ...string) Expectation { return Expectation{Released: nonNil(nodes)} }
 
 func nonNil(s []string) []string {
@@ -239,12 +245,12 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// RunEnds expects run to end in state; Reason and Resumed narrow it.
+// RunEnds expects run to end in state. Narrow it with Reason and Resumed.
 func RunEnds(run string, state engine.RunState) Expectation {
 	return Expectation{Run: &RunExpectation{Name: run, State: state}}
 }
 
-// Reason narrows RunEnds to the record's reason.
+// Reason makes RunEnds also check the record's reason.
 func (e Expectation) Reason(reason string) Expectation {
 	if e.Run == nil {
 		return cmpErr(e, fmt.Errorf("%s: only RunEnds takes a reason", e))
@@ -255,7 +261,7 @@ func (e Expectation) Reason(reason string) Expectation {
 	return e
 }
 
-// Resumed narrows RunEnds to a run that was resumed, or with false one that was not.
+// Resumed makes RunEnds also check whether the run was resumed.
 func (e Expectation) Resumed(resumed bool) Expectation {
 	if e.Run == nil {
 		return cmpErr(e, fmt.Errorf("%s: only RunEnds takes resumed", e))
@@ -271,17 +277,17 @@ func Record(run, path string, value any) Expectation {
 	return Expectation{Record: &RecordExpectation{Run: run, Path: path, Is: value}}
 }
 
-// Trail expects run's trail to have lines that begin so, in this order.
+// Trail expects lines that begin like this in run's trail, in this order.
 func Trail(run string, lines ...string) Expectation {
 	return Expectation{Trail: &TrailExpectation{Run: run, Has: nonNil(lines)}}
 }
 
-// Within expects run to end within d of its start.
+// Within expects run to end within d after its start.
 func Within(run string, d time.Duration) Expectation {
 	return Expectation{Within: &WithinExpectation{Run: run, Ends: d}}
 }
 
-// String describes the expectation as a failure names it.
+// String describes the expectation in failure messages.
 func (e Expectation) String() string {
 	call := func(c *CallExpectation) string {
 		s := c.Hook
@@ -346,7 +352,7 @@ func (e Expectation) String() string {
 	return "an empty expectation"
 }
 
-// set counts the expectation's fields that are set.
+// set returns the number of fields of the expectation that are set.
 func (e Expectation) set() int {
 	n := 0
 	for _, ok := range []bool{e.Called != nil, e.NotCalled != nil, e.Order != nil, e.Waves != nil, e.Rebooted != nil,
@@ -358,7 +364,7 @@ func (e Expectation) set() int {
 	return n
 }
 
-// expectation checks x against the scenario.
+// expectation checks that x is complete and only uses names that the scenario has.
 func (w *world) expectation(e *errs, path string, x Expectation) {
 	if x.err != nil {
 		e.add(path, "%v", x.err)
@@ -431,8 +437,8 @@ func (w *world) expectation(e *errs, path string, x Expectation) {
 	}
 }
 
-// Expect checks each expectation against the result and reports each that does not hold as an
-// error of t, with what the simulation had instead.
+// Expect checks each expectation against the result. It reports each one that fails as an error of
+// t, and says what the simulation had instead.
 func (r *Result) Expect(t testing.TB, expectations ...Expectation) {
 	t.Helper()
 	for i, x := range expectations {
@@ -442,8 +448,8 @@ func (r *Result) Expect(t testing.TB, expectations ...Expectation) {
 	}
 }
 
-// merged is every cluster's events, merged by time; events of one instant keep their
-// cluster's order, the clusters in the scenario's.
+// merged returns the events of all clusters, sorted by time. Events of the same instant stay in the
+// order of their cluster, and the clusters in the order of the scenario.
 func (r *Result) merged() []simnode.Event {
 	var all []simnode.Event
 	for _, c := range r.clusters {
@@ -453,8 +459,8 @@ func (r *Result) merged() []simnode.Event {
 	return all
 }
 
-// index is the place in events of the event t selects, or of the first event at or after its
-// time; len(events) when there is none.
+// index returns the position in events of the event that t selects. For a time, it is the first
+// event at or after it. If there is none, it is len(events).
 func index(events []simnode.Event, t Trigger) int {
 	if t.Event == nil {
 		for i, e := range events {
@@ -475,10 +481,10 @@ func index(events []simnode.Event, t Trigger) int {
 	return len(events)
 }
 
-// epoch is the start of a simulation, where every synctest bubble's clock starts.
+// epoch is the start of a simulation. Every synctest bubble's clock starts at this time.
 var epoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// check is nil when x holds, else what the simulation had.
+// check returns nil if x is true, and otherwise an error that says what the simulation had.
 func (r *Result) check(x Expectation) error {
 	if x.err != nil {
 		return x.err
@@ -621,7 +627,7 @@ func (r *Result) check(x Expectation) error {
 		if rec == nil {
 			return fmt.Errorf("run %s has no record", x.Within.Run)
 		}
-		// The run's final state is the last event of its state's word.
+		// The run ended at the last event with its final state.
 		end := -1
 		for i, e := range events {
 			if e.Kind == KindRun && e.Run == x.Within.Run && e.Detail == runStates[rec.State] {
@@ -642,8 +648,8 @@ func (r *Result) check(x Expectation) error {
 	return nil
 }
 
-// checkState evaluates a state expectation over the snapshot of the cluster's model state in
-// effect after the event its trigger selects, or the last one.
+// checkState evaluates a state expectation. It uses the snapshot of the cluster's model state that
+// applied after the event its trigger selects, or the last snapshot.
 func (r *Result) checkState(x *StateExpectation) error {
 	if r.model == nil {
 		return fmt.Errorf("the scenario has no model")
@@ -689,7 +695,7 @@ func (r *Result) checkState(x *StateExpectation) error {
 	return nil
 }
 
-// argsHave reports whether the call's arguments, as JSON, have want's.
+// argsHave reports whether the call's arguments, as JSON, include those in want.
 func argsHave(args string, want map[string]any) bool {
 	if len(want) == 0 {
 		return true
@@ -706,7 +712,7 @@ func argsHave(args string, want map[string]any) bool {
 	return true
 }
 
-// sameJSON reports whether a and b are the same as JSON.
+// sameJSON reports whether a and b have the same JSON encoding.
 func sameJSON(a, b any) bool {
 	ja, err1 := json.Marshal(a)
 	jb, err2 := json.Marshal(b)
@@ -717,13 +723,13 @@ func sameJSON(a, b any) bool {
 	return json.Unmarshal(ja, &va) == nil && json.Unmarshal(jb, &vb) == nil && reflect.DeepEqual(va, vb)
 }
 
-// pathStep is a step of a record path: a field's name, or an index.
+// pathStep is one step of a record path: a field's name or an index.
 type pathStep struct {
 	name  string
 	index int
 }
 
-// parsePath reads "plan[0].nodes.db-2.state".
+// parsePath parses a path such as "plan[0].nodes.db-2.state".
 func parsePath(path string) ([]pathStep, error) {
 	var steps []pathStep
 	for part := range strings.SplitSeq(path, ".") {
@@ -747,7 +753,7 @@ func parsePath(path string) ([]pathStep, error) {
 	return steps, nil
 }
 
-// field is the value at path of rec as JSON.
+// field returns the value at path in the JSON form of rec.
 func field(rec *engine.Record, path string) (any, error) {
 	steps, err := parsePath(path)
 	if err != nil {

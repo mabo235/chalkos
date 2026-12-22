@@ -15,8 +15,8 @@ func hasProblem(problems []string, prefix string) bool {
 	return slices.ContainsFunc(problems, func(p string) bool { return strings.HasPrefix(p, prefix) })
 }
 
-// A drain that retries without end changes nothing the progress watchdog counts: after Stall
-// the invariant breaks and the run is stopped; disabled, it does not break.
+// A drain that retries forever changes nothing that counts as progress. After Stall the invariant
+// breaks and the run is stopped. If the invariant is disabled, it does not break.
 func TestProgress(t *testing.T) {
 	sc := lab(t)
 	sc.Hooks = append(sc.Hooks, Answer{Hook: "drain", On: "db-1", Answers: []string{"RETRY 5s still draining"}})
@@ -35,7 +35,7 @@ func TestProgress(t *testing.T) {
 	}
 }
 
-// A run that takes longer than Horizon breaks terminates and is stopped.
+// A run that takes longer than Horizon breaks the invariant terminates and is stopped.
 func TestTerminates(t *testing.T) {
 	sc := lab(t)
 	sc.Horizon = 3 * time.Minute
@@ -45,7 +45,7 @@ func TestTerminates(t *testing.T) {
 	}
 }
 
-// A node the model holds that no run's record names is an orphan.
+// A node is an orphan if the model says it is held and no run's record lists it.
 func TestNoOrphanHolds(t *testing.T) {
 	sc := modelLab(t)
 	m := *sc.Model
@@ -62,7 +62,7 @@ func TestNoOrphanHolds(t *testing.T) {
 	}
 }
 
-// Nodes taken across waves break maxUnavailable; a request from a crashed executor breaks
+// Nodes taken from several waves break maxUnavailable. A request from a crashed executor breaks
 // deadExecutors.
 func TestTakenAndDeadExecutors(t *testing.T) {
 	rt := &runtime{crashed: map[[2]string]bool{}}
@@ -88,7 +88,7 @@ func TestTakenAndDeadExecutors(t *testing.T) {
 	}
 }
 
-// A bubble whose goroutines all block is a deadlock, which bubble gives as an error.
+// If all goroutines of a bubble block, bubble returns the deadlock as an error.
 func TestDeadlock(t *testing.T) {
 	err := bubble(t, func(t *testing.T) {
 		never := make(chan struct{})
@@ -100,7 +100,7 @@ func TestDeadlock(t *testing.T) {
 	}
 }
 
-// Disable names built-in invariants and says why.
+// Disable needs the name of a built-in invariant and a reason.
 func TestDisableValidate(t *testing.T) {
 	sc := lab(t)
 	sc.Disable = map[string]string{"quorum": "x", Progress: ""}

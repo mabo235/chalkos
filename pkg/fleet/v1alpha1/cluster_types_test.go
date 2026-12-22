@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// A Cluster carries its images, secrets and rotation policy, its status the pinned images and its
-// trust, and a Machine names its Cluster; all survive JSON in camelCase, and a deep copy shares
+// The images, secrets and rotation policy of a Cluster, the pinned images and trust in its status,
+// and a Machine's cluster name survive a round trip through JSON in camelCase. A deep copy shares
 // none of them.
 func TestClusterCarriesImagesSecretsAndTrust(t *testing.T) {
 	now := metav1.Now().Rfc3339Copy()
@@ -68,7 +68,8 @@ func TestClusterCarriesImagesSecretsAndTrust(t *testing.T) {
 	}
 }
 
-// A Cluster's bootstrap clients survive JSON in camelCase and a deep copy shares none of them.
+// A Cluster's bootstrap clients survive a round trip through JSON in camelCase, and a deep copy
+// shares none of them.
 func TestClusterCarriesBootstrapClients(t *testing.T) {
 	c := &v1alpha1.Cluster{Spec: v1alpha1.ClusterSpec{BootstrapClients: []v1alpha1.BootstrapClient{
 		{SecretRef: &v1alpha1.LocalRef{Name: "prod-installer"}},

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// A run started over a record that holds a handover keeps it: chalkctl --take-over runs the
-// cluster once and leaves the handover in place.
+// TestStartKeepsTheHandover proves that a run keeps the handover in the record it starts from.
+// chalkctl --take-over runs the cluster once and must not change the handover.
 func TestStartKeepsTheHandover(t *testing.T) {
 	l := newLab(t, "cp1")
 	store := &MemoryStore{}

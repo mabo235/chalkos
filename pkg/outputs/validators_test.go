@@ -13,14 +13,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// refuse is a shell command that prints a report refusing the Demo of the name at spec.name.
+// refuse returns a shell command that prints a report refusing the Demo called name at spec.name.
 func refuse(name, message string) string {
 	return `echo '{"refusals": [{"kind": "Demo", "name": "` + name + `", "path": "spec.name", "message": "` + message + `"}]}'`
 }
 
-// A validator reads what a renderer of its kinds reads and runs as "<program> validate <name>"
-// with an empty $OUT; one that prints no refusal passes, and one that prints refusals refuses the
-// config with them, which the message reports once across validators.
+// A validator reads the same input as a renderer of its kinds. It runs as "<program> validate
+// <name>" with an empty $OUT. If it prints no refusal, it passes. If it prints refusals, the config
+// is refused, and the message has each refusal once across validators.
 func TestValidate(t *testing.T) {
 	r := renderer(t)
 	seen := filepath.Join(t.TempDir(), "seen")
@@ -68,9 +68,9 @@ func sameFailure(a, b Failure) bool {
 	return a.Name == b.Name && a.Role == b.Role && a.Problem == b.Problem && slices.Equal(a.Refusals, b.Refusals)
 }
 
-// A validator that fails, prints no report or does not finish fails the config: its failure
-// names it and how it failed, never what it wrote to standard error. A report counts whatever the
-// exit status, as a renderer's does.
+// The config fails if a validator fails, prints something that is not a report, or does not finish.
+// The failure includes the validator's name and how it failed, but not its standard error. As with
+// a renderer, a report counts whatever the exit status.
 func TestValidateFailures(t *testing.T) {
 	r := renderer(t)
 	r.Timeout = time.Second
@@ -105,7 +105,7 @@ func TestValidateFailures(t *testing.T) {
 	}
 }
 
-// recorder is a runner that records the programs it is given and runs none.
+// recorder is a runner that records programs without running them.
 type recorder struct{ programs []Program }
 
 func (r *recorder) Run(_ context.Context, p Program) ([]byte, error) {
@@ -113,8 +113,8 @@ func (r *recorder) Run(_ context.Context, p Program) ([]byte, error) {
 	return nil, nil
 }
 
-// A validator runs as a renderer runs, sandboxed on a node, but may neither write its $OUT nor
-// open netlink sockets as a check may, and reports refusals on standard output.
+// A validator runs sandboxed on a node, like a renderer. It reports refusals on standard output,
+// but it can neither write $OUT nor open netlink sockets.
 func TestValidateProgram(t *testing.T) {
 	rec := &recorder{}
 	r := Renderer{Root: t.TempDir(), Run: rec}
@@ -132,7 +132,7 @@ func TestValidateProgram(t *testing.T) {
 	}
 }
 
-// ReadValidators takes the validators an image declares and refuses one chalkd could not run.
+// ReadValidators reads the validators an image declares and refuses one that chalkd could not run.
 func TestReadValidators(t *testing.T) {
 	dir := t.TempDir()
 	if defs, err := ReadValidators(filepath.Join(dir, "none.json")); err != nil || len(defs) != 0 {
@@ -159,9 +159,10 @@ func TestReadValidators(t *testing.T) {
 	}
 }
 
-// A linked validator reads what a validator's program reads, and its refusals are held to the
-// format a program's report is: a refusal outside it, or an error, fails the validator. A message
-// that quotes a rune refusals.Unprintable reports stays a refusal, with a space for the rune.
+// A linked validator reads the same input as a validator's program. Its refusals must fit the
+// format of a program's report. An error, or a refusal that does not fit, fails the validator. If a
+// message quotes an unprintable rune (refusals.Unprintable), it stays a refusal, with a space for
+// the rune.
 func TestRunLinked(t *testing.T) {
 	var read []byte
 	taken := refusals.Refusal{Kind: "Demo", Name: "one", Path: "spec.name", Message: "is taken"}
@@ -200,8 +201,8 @@ func TestRunLinked(t *testing.T) {
 	}
 }
 
-// A directory chalkd cannot prepare for its validators is an error of chalkd's own, which fails
-// no validator and refuses nothing.
+// If chalkd cannot prepare the directory for its validators, that is an error of chalkd. No
+// validator fails and nothing is refused.
 func TestValidateDirectoryError(t *testing.T) {
 	rec := &recorder{}
 	root := filepath.Join(t.TempDir(), "file")

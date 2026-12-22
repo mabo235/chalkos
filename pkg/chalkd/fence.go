@@ -20,38 +20,39 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// fenceAt is when the node accepted the token f holds, as messages and metadata give it.
+// fenceAt formats the time the node accepted the token in f, for messages and metadata.
 func fenceAt(f *fencefile.Record) string { return f.Accepted.UTC().Format(time.RFC3339) }
 
-// fenceProto is f as Status and Fence answer it.
+// fenceProto converts f to the form Status and Fence return.
 func fenceProto(f *fencefile.Record) *nodev1.Fence {
 	return &nodev1.Fence{Cluster: f.Cluster, Generation: f.Generation, Accepted: timestamppb.New(f.Accepted), Executor: f.Executor}
 }
 
-// fenceFile is the node's fence file on STATE.
+// fenceFile returns the path of the node's fence file on STATE.
 func (s *Server) fenceFile() string { return filepath.Join(s.Paths.StateDir, fencefile.Path) }
 
-// newFenceRecord is the fence file's record of the token f, accepted at now.
+// newFenceRecord returns the record of the token f, accepted at now, for the fence file.
 func newFenceRecord(f client.Fence, now time.Time) fencefile.Record {
 	return fencefile.Record{Cluster: f.Cluster, Generation: f.Generation, Accepted: now.UTC().Truncate(time.Second), Executor: f.Executor}
 }
 
-// staleFence refuses a call with the token f, older than stored.
+// staleFence returns the refusal of a call whose token f is older than stored.
 func (s *Server) staleFence(f client.Fence, stored *fencefile.Record) error {
 	return rpc.ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence,
 		map[string]string{"fence": f.String(), "accepted": stored.Token(), "acceptedAt": fenceAt(stored)},
 		"fence %s is older than %s, which %s accepted at %s", f, stored.Token(), s.nodeName(), fenceAt(stored))
 }
 
-// heldFence refuses a call with the token f, equal to stored but sent by another executor, or by
-// a call that names none: two executors that took the same generation do not both pass.
+// heldFence returns the refusal of a call whose token f equals stored but comes from another
+// executor, or from a call without an executor. It keeps two executors that took the same
+// generation from both passing.
 func (s *Server) heldFence(f client.Fence, stored *fencefile.Record) error {
 	return rpc.ReasonWith(connect.CodeFailedPrecondition, reason.StaleFence,
 		map[string]string{"fence": f.String(), "accepted": stored.Token(), "acceptedAt": fenceAt(stored)},
 		"fence %s is held by %s, which %s accepted at %s; take a newer one", f, cmp.Or(stored.Executor, "an unnamed executor"), s.nodeName(), fenceAt(stored))
 }
 
-// fenceRequired refuses a call without a token while the node holds stored.
+// fenceRequired returns the refusal of a call without a token when the node has the fence stored.
 func (s *Server) fenceRequired(stored *fencefile.Record) error {
 	return rpc.ReasonWith(connect.CodeFailedPrecondition, reason.FenceRequired,
 		map[string]string{"accepted": stored.Token(), "acceptedAt": fenceAt(stored)},
@@ -59,9 +60,9 @@ func (s *Server) fenceRequired(stored *fencefile.Record) error {
 		s.nodeName(), stored.Token(), fenceAt(stored), stored.Token())
 }
 
-// readFence reads the fence file; nil without one. A file that cannot be read refuses every fenced
-// call until the console clears it or, on an image that turns the console's actions off, until the
-// node is reinstalled.
+// readFence reads the fence file, and returns nil if there is none. An unreadable file refuses
+// every fenced call until the console clears it. If the image turns the console's actions off, the
+// node must be reinstalled.
 func (s *Server) readFence() (*fencefile.Record, error) {
 	f, err := fencefile.Read(s.Paths.StateDir)
 	if err != nil {
@@ -73,15 +74,18 @@ func (s *Server) readFence() (*fencefile.Record, error) {
 	return f, nil
 }
 
-// admitFence admits a call that changes the node with the token of its header, "" without one,
-// and stores a newer token, synced, before the call runs: a node that holds no fence admits a
-// call without one, an older token is refused with reason.StaleFence, and a missing one, once the
-// node holds one, with reason.FenceRequired. A token equal to the stored one passes only from the
-// executor the node stored with it; from another executor, or from a call that names none, it is
-// refused with reason.StaleFence too. A token that cannot be stored refuses the call. It returns
-// the token the call was admitted with and its executor, zero without one, for fenceStill.
-// Generations alone order tokens: a newer token of another cluster replaces the stored one,
-// cluster and all.
+// admitFence decides whether a call that changes the node may run, by the token in its header. The
+// token is "" if there is none. It returns the admitted token with its executor for fenceStill, or
+// a zero value without a token.
+//
+//   - No token: admitted if the node has no fence, else refused with reason.FenceRequired.
+//   - A newer token: stored and synced before the call runs. If that fails, the call is refused.
+//   - An older token: refused with reason.StaleFence.
+//   - The stored token: admitted only from the executor stored with it. Another executor, or a call
+//     without one, is refused with reason.StaleFence.
+//
+// Only the generation orders tokens. A newer token of another cluster replaces the stored one,
+// including its cluster.
 func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -112,9 +116,9 @@ func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 	}
 	r := newFenceRecord(f, time.Now())
 	if err := fencefile.Write(s.Paths.StateDir, r); err != nil {
-		// The write may fail after the rename, with the new token in place: the call is refused
-		// all the same, and later calls find the token raised, which refuses more, never less. A
-		// file that cannot be read now keeps the token read before.
+		// The write may fail after the rename, when the new token is already in place. This call is
+		// refused, and later calls are checked against the higher token, which is the safe
+		// direction. If the file cannot be read now, the token read before is kept.
 		if r, err := fencefile.Read(s.Paths.StateDir); err == nil && r != nil {
 			s.fence = r
 		}
@@ -124,11 +128,13 @@ func (s *Server) admitFence(token, executor string) (client.Fence, error) {
 	return f, nil
 }
 
-// fenceStill refuses a call admitted with the token admitted, zero without one, once the node
-// accepted a newer token, or another executor now holds the same one, as after the console
-// cleared the fence, as admitFence would refuse it now. The authorizer gives it to the call as
-// rpc.FenceStill. A call that waited while the console cleared the fence passes, and its token is
-// not stored again: the node holds no fence until the next call with a token.
+// fenceStill checks again whether a call admitted earlier may still run. admitted is its token, or
+// zero without one. It refuses if the node has since accepted a newer token. It also refuses if
+// another executor now has the same token, which can happen after the console cleared the fence.
+// The authorizer passes this check to the call as rpc.FenceStill.
+//
+// A call that waited while the console cleared the fence passes. Its token is not stored again, so
+// the node has no fence until the next call with a token.
 func (s *Server) fenceStill(admitted client.Fence) error {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -147,8 +153,8 @@ func (s *Server) fenceStill(admitted client.Fence) error {
 	}
 }
 
-// clearFence removes the node's fence, also one it cannot read, so calls without a token are
-// admitted again. Only the console clears it.
+// clearFence removes the node's fence, even an unreadable one, so calls without a token are
+// admitted again. Only the console may clear it.
 func (s *Server) clearFence() error {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -164,7 +170,7 @@ func (s *Server) clearFence() error {
 	return nil
 }
 
-// fenceStatus is the fence Status reports; nil until the node accepted one.
+// fenceStatus returns the fence for Status, or nil if the node has none.
 func (s *Server) fenceStatus() (*nodev1.Fence, error) {
 	s.fenceMu.Lock()
 	defer s.fenceMu.Unlock()
@@ -175,10 +181,10 @@ func (s *Server) fenceStatus() (*nodev1.Fence, error) {
 	return fenceProto(f), nil
 }
 
-// Fence answers with the fence the node holds: the authorizer admitted, and stored, the call's
-// token before Fence runs. With clear, only on the console, it removes the fence instead. A clear
-// over the network is refused here, after the authorizer admitted it, so its token, when newer,
-// raises the fence before the refusal.
+// Fence returns the node's fence. The authorizer has already admitted and stored the call's token
+// before Fence runs. With clear, Fence removes the fence, which only the console may do. The
+// authorizer also admits a clear over the network, so a newer token in that call raises the fence
+// before Fence refuses it.
 func (s *Server) Fence(ctx context.Context, req *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
 	if req.Clear {
 		if !onConsole(ctx) {
@@ -193,7 +199,7 @@ func (s *Server) Fence(ctx context.Context, req *nodev1.FenceRequest) (*nodev1.F
 	return &nodev1.FenceResponse{Fence: f}, nil
 }
 
-// callFence is the token and the executor of a call's headers; empty without them.
+// callFence returns the token and executor from a call's headers. They are empty if not set.
 func callFence(ctx context.Context) (token, executor string) {
 	info, ok := connect.CallInfoForServerContext(ctx)
 	if !ok {
@@ -202,8 +208,9 @@ func callFence(ctx context.Context) (token, executor string) {
 	return info.RequestHeader().Get(client.FenceHeader), info.RequestHeader().Get(client.ExecutorHeader)
 }
 
-// installFence is the fence an install writes to the new STATE, from the installing call's
-// token, so the installed node refuses older executors from its first boot; nil without a token.
+// installFence returns the fence that an install writes to the new STATE, taken from the installing
+// call's token. The installed node then refuses older executors from its first boot. It is nil
+// without a token.
 func installFence(ctx context.Context) (*fencefile.Record, error) {
 	token, executor := callFence(ctx)
 	if token == "" {

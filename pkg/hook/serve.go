@@ -18,23 +18,23 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
-// maxRequest bounds the ProgramRequest a program reads.
+// maxRequest is the maximum size of a ProgramRequest in bytes.
 const maxRequest = 4 << 20
 
-// Exit statuses of a program that Serve runs: a failed or panicking hook, a call whose deadline
-// passed before it started, and a request it cannot serve. The last is EX_USAGE, not 2, which Go
-// exits with on a fatal error.
+// Exit statuses of a program that uses Serve: for a hook that failed or panicked, for a call whose
+// deadline had passed before it started, and for a request that it cannot serve. The last one is
+// EX_USAGE and not 2, because Go exits with 2 on a fatal error.
 const (
 	ExitFailed     = 1
 	ExitLate       = 3
 	ExitBadRequest = 64
 )
 
-// Serve answers the ProgramRequest on standard input with the handlers and exits: 0 once it wrote
-// the ProgramResponse to standard output. It reads the request until standard input ends, so the
-// caller closes it after writing. SIGTERM and an interrupt cancel the hook's context. The
-// program's slog default logger writes JSON lines to standard error, which chalkd puts in the
-// journal with the call's ID.
+// Serve answers the ProgramRequest on standard input with one of the handlers and exits. The status
+// is 0 if it wrote a ProgramResponse to standard output. It reads standard input to the end, so the
+// caller must close it after the request. SIGTERM and an interrupt cancel the hook's context.
+// slog's default logger writes JSON lines to standard error, which chalkd puts in the journal with
+// the call's ID.
 func Serve(handlers ...Handler) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	status := ServeIO(ctx, os.Stdin, os.Stdout, os.Stderr, handlers...)
@@ -42,8 +42,9 @@ func Serve(handlers ...Handler) {
 	os.Exit(status)
 }
 
-// ServeIO is Serve on the streams given, returning the exit status. It sets the process's slog
-// default logger, and with it the log package's output, to write JSON lines to errOut.
+// ServeIO is like Serve but uses the given streams and returns the exit status. It changes the
+// process's default slog logger, and with it the output of the log package, to write JSON lines to
+// errOut.
 func ServeIO(ctx context.Context, in io.Reader, out, errOut io.Writer, handlers ...Handler) (status int) {
 	logger := slog.New(slog.NewJSONHandler(errOut, nil))
 	slog.SetDefault(logger)
@@ -74,7 +75,8 @@ func ServeIO(ctx context.Context, in io.Reader, out, errOut io.Writer, handlers 
 		return fail(ExitBadRequest, "the request is larger than %d bytes", maxRequest)
 	}
 	var req hookv1.ProgramRequest
-	// A program is built against its own pkg/hook: a newer chalkd's fields must not break it.
+	// A newer chalkd may send fields that the program's version of pkg/hook does not know. They
+	// must not break the program.
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, &req); err != nil {
 		return fail(ExitBadRequest, "the request: %v", err)
 	}

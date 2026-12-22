@@ -20,7 +20,7 @@ func (s *Server) clusterCAs() string {
 	return string(s.readClusterCA())
 }
 
-// trust lists what the node trusts and issues with, by fingerprint.
+// trust lists the CAs the node trusts and issues with, by fingerprint.
 func (s *Server) trust() []*nodev1.TrustStatus {
 	var list []*nodev1.TrustStatus
 	if fps, err := pki.Fingerprints(s.clusterCAs()); err == nil {
@@ -39,7 +39,7 @@ func (s *Server) trust() []*nodev1.TrustStatus {
 	return list
 }
 
-// certificates lists every certificate the node holds or issues with what needs doing about it.
+// certificates lists every certificate the node has or issues, with any problem that needs action.
 func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 	var list []*nodev1.CertificateStatus
 	add := func(name string, cert, issuer *x509.Certificate, problem string) {

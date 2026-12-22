@@ -10,8 +10,8 @@ import (
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
-// testDeclarations are the materials of a chalktest cluster, as secretstest.Declarations declares
-// them: four CAs of the group cas, a signing key and a named symmetric key.
+// testDeclarations are the materials of a chalktest cluster, the same as secretstest.Declarations:
+// four CAs of the group cas, a signing key and a named symmetric key.
 func testDeclarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
 		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
@@ -30,7 +30,7 @@ func testDeclarations() *materials.Declarations {
 	}
 }
 
-// addDeclared gives the secrets a value of every declared material, generated at now.
+// addDeclared adds a value generated at now for every declared material.
 func addDeclared(t testing.TB, s *Secrets, d *materials.Declarations) {
 	t.Helper()
 	s.Materials = map[string]*Material{}
@@ -43,13 +43,13 @@ func addDeclared(t testing.TB, s *Secrets, d *materials.Declarations) {
 	}
 }
 
-// generate is the secrets of the chalktest cluster lab.
+// generate returns the secrets of the chalktest cluster lab.
 func generate(t testing.TB) Secrets {
 	t.Helper()
 	return generateCluster(t, "lab")
 }
 
-// generateCluster is the secrets of a chalktest cluster of the name.
+// generateCluster returns the secrets of a chalktest cluster with the given name.
 func generateCluster(t testing.TB, cluster string) Secrets {
 	t.Helper()
 	s, err := Generate(cluster, "chalktest", now)
@@ -63,12 +63,12 @@ func generateCluster(t testing.TB, cluster string) Secrets {
 	return s
 }
 
-// labMaterial is the material of the name.
+// labMaterial returns the material with the given name.
 func labMaterial(s Secrets, name string) *Material {
 	return s.Materials[name]
 }
 
-// labNodeIssuer is the node issuer.
+// labNodeIssuer returns the node issuer with its key.
 func labNodeIssuer(t testing.TB, s Secrets) pki.CertKey {
 	t.Helper()
 	return s.NodeIssuer.Current.CertKey()

@@ -17,27 +17,25 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// cluster is the cluster in the cluster files chalkctl operates on: deliver.Cluster, which
-// reads each node's config and the contract of its image once, with what chalkctl adds. Without
-// cluster files it is partial and nameless: each command names its node and --address reaches
-// it.
+// cluster is the cluster chalkctl operates on. It adds chalkctl's needs to deliver.Cluster, which
+// reads each node's config and the contract of its image once. Without cluster files it is partial
+// and has no name; each command then names its node, and --address says where to reach it.
 type cluster struct {
 	*deliver.Cluster
-	// name is the embedded cluster's Name, which chalkctl's unit tests set and read as a field;
-	// docs are the cluster files of the cluster, which name their files and find a node's
-	// cluster.
+	// name is the embedded cluster's Name as a field, for chalkctl's unit tests. docs are the
+	// cluster files, used to find a node's cluster and the file that declares it.
 	name string
 	docs *fleet.Documents
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
-	// cache keeps the descriptors of the images read.
+	// cache keeps the descriptors of the images that were read.
 	cache descriptorCache
 }
 
-// loadCluster reads the cluster files --file or the context names, or else
-// ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
-// cluster is partial. A flavor may refuse the cluster's nodes, such as nodes whose config
-// disagrees on what the flavor holds alike.
+// loadCluster reads the cluster files from --file, the context or else ./chalkos.yaml, and returns
+// the cluster that chooseCluster picks for the nodes. Without cluster files the cluster is partial.
+// A flavor may refuse the nodes together, for example when their configs disagree on something that
+// must be the same on all of them.
 func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...string) (*cluster, error) {
 	docs, err := a.loadDocuments(ctx, f)
 	if err != nil || docs == nil {
@@ -54,13 +52,13 @@ func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...s
 	return c, nil
 }
 
-// partialCluster is the cluster without cluster files.
+// partialCluster returns the cluster to use without cluster files.
 func (a *app) partialCluster() *cluster {
 	return &cluster{Cluster: deliver.NewCluster(nil, a.sdk, nil), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
-// clusterOf is the cluster fc of the cluster files docs, each node's documents filtered by
-// chalkctl's flavors, without checking it. The descriptors of the images it reads are cached.
+// clusterOf returns the cluster fc of the cluster files docs without checking it. chalkctl's
+// flavors filter each node's documents. The descriptors of the images it reads are cached.
 func (a *app) clusterOf(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster) *cluster {
 	cache := a.descriptorCache()
 	d := deliver.NewCluster(fc, a.sdk, resolverIn(ctx))
@@ -68,8 +66,8 @@ func (a *app) clusterOf(ctx context.Context, docs *fleet.Documents, fc *fleet.Cl
 	return &cluster{Cluster: d, name: fc.Name(), docs: docs, flavors: a.sdk, cache: cache}
 }
 
-// config, image, imageContractOf, stageDeliveryFor and fixedAcross are deliver.Cluster's Config,
-// Image, ImageContract, StageDelivery and FixedAcross.
+// These are short names for deliver.Cluster's Config, Image, ImageContract, StageDelivery and
+// FixedAcross.
 func (c *cluster) config(name string) (*fleet.NodeConfig, error) { return c.Config(name) }
 func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error) {
 	return c.Image(name)
@@ -82,7 +80,7 @@ func (c *cluster) fixedAcross(ct sdk.Contract, name string, others []string) ([]
 	return c.FixedAcross(ct, name, others)
 }
 
-// check refuses the cluster's nodes when a flavor refuses them together.
+// check returns an error when a flavor refuses the cluster's nodes together.
 func (c *cluster) check() error {
 	for _, cc := range sdkflavor.Hooks[sdkflavor.ClusterChecks](c.flavors) {
 		if err := cc.CheckCluster(c); err != nil {
@@ -100,8 +98,8 @@ func (c *cluster) RequireNodes(command string) error {
 	return nil
 }
 
-// fleetImage is the config of the node in the cluster files, which name the node's image:
-// its directory or its reference in a registry.
+// fleetImage returns the node's config from the cluster files, which contains the directory or
+// registry reference of its image.
 func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
 		return nil, errors.New("the image comes from --image without cluster files, which name the nodes' images; pass --file")
@@ -109,8 +107,8 @@ func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	return c.Config(name)
 }
 
-// sameBuild refuses an image taken from the directory of a node's image whose store has another
-// root hash than the directory's metadata.json names.
+// sameBuild refuses an image whose store has another root hash than the metadata.json in the node's
+// image directory.
 func (c *cluster) sameBuild(name string, img *diskImage) error {
 	nc, md, err := c.Image(name)
 	if err != nil {
@@ -122,8 +120,8 @@ func (c *cluster) sameBuild(name string, img *diskImage) error {
 	return nil
 }
 
-// address returns where a node's chalkd is reached and where that address comes from: --address,
-// else the cluster files' address of the node.
+// address returns the address of a node's chalkd and where it was found: --address, or else the
+// cluster files.
 func (c *cluster) address(flagValue, name string) (addr, source string, err error) {
 	if flagValue != "" {
 		return flagValue, "--address", nil
@@ -138,12 +136,13 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 	return "", "", fmt.Errorf("the cluster files %s name no address of %s; pass --address", file, name)
 }
 
-// errEncryptedSources tells that a node's config takes Secret values from sops or age sources,
-// which a command that decrypts nothing cannot know.
+// errEncryptedSources means that a node's config takes Secret values from sops or age sources, so
+// its version is unknown without decrypting them.
 var errEncryptedSources = errors.New("the config takes Secret values from sops or age sources")
 
-// version is the version of the config chalkctl delivers to a node, read without decrypting
-// anything: errEncryptedSources when the config takes Secret values from sops or age sources.
+// version returns the version of the config chalkctl delivers to a node, without decrypting
+// anything. It returns errEncryptedSources when the config takes Secret values from sops or age
+// sources.
 func (c *cluster) version(name string) (string, error) {
 	nc, encrypted, err := c.CheckedConfig(name)
 	if err != nil {

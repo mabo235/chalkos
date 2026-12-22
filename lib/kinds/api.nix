@@ -26,9 +26,9 @@ in
     reason
     reasonForm
     ;
-  # One of chalkos's groups or a subdomain of one but chalkos.dev: a group of chalkos's core kinds,
-  # which no extension declares kinds in. The other subdomains of chalkos.dev are open to
-  # extensions. pkg/constants.CoreGroup is the same test in Go.
+  # Whether a group belongs to chalkos's core kinds: one of chalkos's groups, or a subdomain of one
+  # other than chalkos.dev. Extensions cannot declare kinds in these groups. They may use the other
+  # subdomains of chalkos.dev. pkg/constants.CoreGroup is the same test in Go.
   coreGroup =
     group:
     builtins.any (g: group == g || g != constants.groups.core && hasSuffix ".${g}" group) (

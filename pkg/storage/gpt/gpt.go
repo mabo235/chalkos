@@ -1,5 +1,5 @@
-// Package gpt reads and changes GUID partition tables with sfdisk, under the disk's lock, writes
-// the GPT of a disk image, and names the ESP's partition type.
+// Package gpt reads and changes GUID partition tables with sfdisk, which locks the disk. It also
+// writes the GPT of a disk image.
 package gpt
 
 import (
@@ -11,13 +11,13 @@ import (
 )
 
 // TypeESP is the GPT partition type of the ESP. The types of a store slot's partitions depend on
-// the architecture, as package arch lists them.
+// the architecture and are in package arch.
 const TypeESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 
-// Partition is a partition of a disk as sfdisk --json lists it.
+// Partition is a partition of a disk in the form that sfdisk --json lists it.
 type Partition struct {
 	Node string `json:"node"`
-	// Start and Size count the disk's sectors.
+	// Start and Size are in sectors of the disk.
 	Start  int64  `json:"start"`
 	Size   int64  `json:"size"`
 	Type   string `json:"type"`
@@ -28,13 +28,13 @@ type Partition struct {
 	SectorSize int64 `json:"-"`
 }
 
-// Bytes is the partition's size in bytes.
+// Bytes returns the partition's size in bytes.
 func (p Partition) Bytes() int64 { return p.Size * p.SectorSize }
 
-// ParseTable reads a disk's GPT from what sfdisk --json printed for it.
-//   - Partition numbers come from the device names sfdisk derives, /dev/vda3 or /dev/nvme0n1p3.
-//   - Sizes count the sectors of the table's sector size: 4096 bytes on a 4Kn disk, 512 when
-//     sfdisk names none.
+// ParseTable reads a disk's GPT from the output of sfdisk --json.
+//   - Partition numbers come from sfdisk's device names, such as /dev/vda3 or /dev/nvme0n1p3.
+//   - Sizes are in sectors of the table's sector size. This is 4096 bytes on a 4Kn disk, and 512
+//     if sfdisk reports none.
 //   - Types and UUIDs are in lower case.
 func ParseTable(disk string, sfdiskJSON []byte) ([]Partition, error) {
 	var dump struct {
@@ -73,7 +73,7 @@ func FormatUUID(b []byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// NewUUID returns a random version 4 UUID, for a partition that no other disk may match.
+// NewUUID returns a random version 4 UUID, for a partition that must not match any other.
 func NewUUID() string {
 	b := make([]byte, 16)
 	rand.Read(b)

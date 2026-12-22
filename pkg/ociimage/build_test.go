@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// builds are a build of each format, as an image's oci attribute passes it to chalkbuild oci.
+// builds returns a build for each format, as an image's oci attribute passes it to chalkbuild oci.
 func builds(t *testing.T) map[ociimage.Format]ociimage.Build {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "node-metal")
@@ -37,8 +37,8 @@ func builds(t *testing.T) map[ociimage.Format]ociimage.Build {
 	}
 }
 
-// Every format writes its build's layout, which reads back as an image of that format, and the
-// same build writes the same layout again: the same manifests, the contract's digest included.
+// Every format writes a layout that reads back as an image of that format. Writing the same build
+// again gives the same manifests, including the contract's digest.
 func TestWriteBuildLayoutEveryFormat(t *testing.T) {
 	bs := builds(t)
 	for _, f := range ociimage.Formats {
@@ -73,13 +73,13 @@ func TestWriteBuildLayoutEveryFormat(t *testing.T) {
 	}
 }
 
-// sameDescriptor reports whether two descriptors name the same manifest.
+// sameDescriptor reports whether two descriptors refer to the same manifest.
 func sameDescriptor(a, b v1.Descriptor) bool {
 	return a.Digest == b.Digest && a.Size == b.Size && a.ArtifactType == b.ArtifactType
 }
 
-// A container build's layout: the runnable image with gzip layers, its config as the stream
-// wrote it, and the image's annotations, then its contract artifact.
+// The layout of a container build has the runnable image first, with gzip layers, the config as the
+// stream wrote it, and the image's annotations. The contract artifact follows.
 func TestContainerBuildLayout(t *testing.T) {
 	t.Parallel()
 	root := strings.Repeat("ab", 32)
@@ -128,8 +128,8 @@ func TestContainerBuildLayout(t *testing.T) {
 	}
 }
 
-// refused fails the test unless WriteBuildLayout of b fails with an error that contains want,
-// and leaves no layout behind.
+// refused fails the test unless WriteBuildLayout fails for b with an error that contains want and
+// leaves no layout behind.
 func refused(t *testing.T, b ociimage.Build, want string) error {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "oci")
@@ -143,8 +143,7 @@ func refused(t *testing.T, b ociimage.Build, want string) error {
 	return err
 }
 
-// Each format's build needs every input the format takes and refuses every other, for every
-// format and every input of a build.
+// Each format requires all the inputs it takes and refuses every other one.
 func TestWriteBuildLayoutInputs(t *testing.T) {
 	bs := builds(t)
 	for _, f := range ociimage.Formats {
@@ -170,8 +169,8 @@ func TestWriteBuildLayoutInputs(t *testing.T) {
 	refused(t, ociimage.Build{Dir: filepath.Dir(bs[ociimage.ContainerFormat].Dir)}, "holds no metadata.json")
 }
 
-// WriteBuildLayout refuses a stream whose archive is not the image its directory describes, or
-// is no image chalkbuild can write, and a stream that fails, and leaves no layout behind.
+// WriteBuildLayout refuses a stream that fails, whose archive does not match the image in its
+// directory, or whose archive is an image chalkbuild cannot write. It leaves no layout behind.
 func TestWriteBuildLayoutChecksTheStream(t *testing.T) {
 	root := strings.Repeat("ab", 32)
 	for name, c := range map[string]struct {
@@ -214,7 +213,7 @@ func TestWriteBuildLayoutChecksTheStream(t *testing.T) {
 func TestWriteBuildLayoutStopsTheStream(t *testing.T) {
 	t.Parallel()
 	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
-	// The stream blocks reading its archive, a FIFO, until it is killed.
+	// The stream blocks while reading its archive, a FIFO, until it is killed.
 	fifo := filepath.Join(filepath.Dir(b.Dir), "archive.tar")
 	if err := os.Remove(fifo); err != nil {
 		t.Fatal(err)
@@ -229,7 +228,8 @@ func TestWriteBuildLayoutStopsTheStream(t *testing.T) {
 		_, err := ociimage.WriteBuildLayout(ctx, b, out)
 		done <- err
 	}()
-	// Opening the FIFO for writing returns once the stream opened it for reading: it runs.
+	// Opening the FIFO for writing returns once the stream has opened it for reading. The stream is
+	// then running.
 	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestWriteBuildLayoutStopsTheStream(t *testing.T) {
 	}
 }
 
-// A stream's error keeps the end of its standard error alone.
+// A stream's error only includes the end of its standard error.
 func TestStreamStderrTail(t *testing.T) {
 	tl := ociimage.Tail(4)
 	for _, p := range []string{"ab", "cdef", "g"} {
@@ -257,8 +257,8 @@ func TestStreamStderrTail(t *testing.T) {
 	}
 }
 
-// A stream that writes more after the archive's end, such as padding, more than a pipe holds,
-// still ends: WriteBuildLayout reads it to its end.
+// A stream may write more after the archive's end, such as padding, and more than a pipe can hold.
+// It still exits, because WriteBuildLayout reads it to its end.
 func TestWriteBuildLayoutReadsTheStreamToItsEnd(t *testing.T) {
 	t.Parallel()
 	root := strings.Repeat("ab", 32)
@@ -268,8 +268,8 @@ func TestWriteBuildLayoutReadsTheStreamToItsEnd(t *testing.T) {
 	}
 }
 
-// Ending the context stops the stream and its descendants, so that one that holds the stream's
-// stdout open does not keep the build waiting.
+// Ending the context stops the stream and its descendants. A descendant that holds the stream's
+// stdout open therefore does not keep the build waiting.
 func TestWriteBuildLayoutStopsTheStreamsDescendants(t *testing.T) {
 	t.Parallel()
 	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
@@ -281,7 +281,7 @@ func TestWriteBuildLayoutStopsTheStreamsDescendants(t *testing.T) {
 	if err := os.Symlink(self, filepath.Join(dir, "stream-child")); err != nil {
 		t.Fatal(err)
 	}
-	// The child blocks reading hold, and the stream reading its archive; both are FIFOs.
+	// The child blocks reading hold, and the stream blocks reading its archive. Both are FIFOs.
 	for _, name := range []string{"archive.tar", "hold"} {
 		path := filepath.Join(dir, name)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -297,8 +297,8 @@ func TestWriteBuildLayoutStopsTheStreamsDescendants(t *testing.T) {
 		_, err := ociimage.WriteBuildLayout(ctx, b, filepath.Join(t.TempDir(), "oci"))
 		done <- err
 	}()
-	// Each open for writing returns once the reader opened its FIFO: the child runs, and the
-	// stream has started it.
+	// Opening a FIFO for writing returns once its reader has opened it. After both, the child is
+	// running and the stream has started it.
 	for _, name := range []string{"hold", "archive.tar"} {
 		w, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY, 0)
 		if err != nil {
@@ -312,8 +312,8 @@ func TestWriteBuildLayoutStopsTheStreamsDescendants(t *testing.T) {
 	}
 }
 
-// Compare the decoded contract to the original sources, even when the image
-// directory lost a link or linked a different file.
+// Compare the decoded contract with the original sources, even when the image directory lost a link
+// or linked a different file.
 func TestDeclaredContractFiles(t *testing.T) {
 	for format, b := range builds(t) {
 		t.Run(format.Name(), func(t *testing.T) {

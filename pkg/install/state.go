@@ -24,15 +24,16 @@ const (
 	stateMapperName = "state"
 )
 
-// closeState unmounts STATE from StateDir and closes its LUKS device: the STATE the node booted
-// with, so it can be recreated, or the target's, so the target disk is free again. A STATE that
-// is not mounted or not open is fine.
+// closeState unmounts STATE from StateDir and closes its LUKS device. In place, this is the STATE
+// that the node booted with, which can then be created again. From the installer, it is the
+// target's, and the target disk is then free again. It is no error if STATE is not mounted or not
+// open.
 func (i *Installer) closeState(ctx context.Context) error {
 	return hostops.Release(ctx, i.Ops, "STATE", i.StateDir, stateMapperName, i.Ops.DetachLUKS)
 }
 
-// prepareState makes the disk's STATE match the node's encryption policy. A STATE that does
-// not match is empty, as the node is not installed yet, so it is deleted and created again.
+// prepareState makes the disk's STATE match the node's encryption policy. If it does not match, it
+// is deleted and created again. It has no data then, because the node is not installed yet.
 func (i *Installer) prepareState(ctx context.Context, disk storage.BlockDisk, defs map[string]string, policy string) error {
 	table, err := i.readTable(ctx, disk.Device)
 	if err != nil {
@@ -64,10 +65,10 @@ func (i *Installer) prepareState(ctx context.Context, disk storage.BlockDisk, de
 	return nil
 }
 
-// checkState refuses a target whose STATE belongs to an installed node or to another machine:
-// one that holds the installed marker, or that this machine's TPM does not open. A STATE that
-// holds no file system yet is installed over. It reports whether STATE holds a config slot, which
-// an earlier attempt writes once the image's checker passed its config.
+// checkState refuses a target whose STATE belongs to an installed node or to another machine, which
+// means that it has the installed marker or cannot be opened with this machine's TPM. A STATE
+// without a file system can be installed over. checkState reports whether STATE has a config slot.
+// An earlier attempt writes this once the image's checker accepted its config.
 func (i *Installer) checkState(ctx context.Context, target storage.BlockDisk, table partitionTable) (bool, error) {
 	state, err := table.find(stateLabel)
 	if err != nil {
@@ -107,9 +108,9 @@ func (i *Installer) checkState(ctx context.Context, target storage.BlockDisk, ta
 	return len(slots) > 0, nil
 }
 
-// openStateReadOnly opens STATE to look at it, without writing to the disk: LUKS attached
-// read-only with the TPM alone, no file system check, and the file system mounted read-only
-// without replaying its journal.
+// openStateReadOnly opens STATE for reading without writing to the disk. LUKS is attached read-only
+// and only with the TPM. The file system is not checked, and it is mounted read-only without
+// replaying its journal.
 func (i *Installer) openStateReadOnly(ctx context.Context, dev string, luks bool) error {
 	source := dev
 	if luks {
@@ -124,8 +125,8 @@ func (i *Installer) openStateReadOnly(ctx context.Context, dev string, luks bool
 	return i.Ops.Mount(ctx, source, i.StateDir, "ext4", "ro,noload")
 }
 
-// markInstalled writes the installed marker to STATE, last: until it is there, the node is not
-// installed and the install runs again.
+// markInstalled writes the installed marker to STATE as the last step. Without the marker the node
+// is not installed, and the install can run again.
 func (i *Installer) markInstalled() error {
 	if err := i.change("mark the node installed"); err != nil {
 		return err
@@ -133,8 +134,8 @@ func (i *Installer) markInstalled() error {
 	return installstate.MarkInstalled(i.StateDir, i.Now())
 }
 
-// openState makes the disk's STATE match the encryption policy, opens it and mounts it at
-// StateDir. It returns STATE's device.
+// openState makes the disk's STATE match the encryption policy, opens it and mounts it at StateDir.
+// It returns the device of STATE.
 func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs map[string]string, policy string) (string, error) {
 	if err := i.prepareState(ctx, disk, defs, policy); err != nil {
 		return "", err
@@ -151,8 +152,8 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 		return "", err
 	}
 	if err := i.storage(disk).Open(ctx, stateMapperName, state.Node, i.StateDir, node.OpenOptions{Encrypted: policy == storage.EncryptionTPM2}); err != nil {
-		// prepareState keeps a STATE that matches the policy, so every retry finds this one
-		// again; only a wiped disk gets a new one.
+		// prepareState keeps a STATE that matches the policy, so every retry finds the same one.
+		// Only wiping the disk gives a new one.
 		if errors.Is(err, node.ErrNotUnsealed) {
 			return "", fmt.Errorf("%w; STATE was sealed on another machine or under other Secure Boot settings, so install the node from the installer with --wipe-disk to replace it", err)
 		}
@@ -161,8 +162,8 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 	return state.Node, nil
 }
 
-// writeIdentity writes what makes the machine this node to STATE: installstate's files, the
-// provenance record and the node's materials.
+// writeIdentity writes the node's own data to STATE: the files of installstate, the provenance
+// record and the node's materials.
 func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := i.change("write the identity"); err != nil {
 		return err
@@ -187,10 +188,10 @@ func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	return nil
 }
 
-// RemoveState deletes STATE from the disk the node booted from, which must not be installed, so
-// its next boot creates STATE again, sealed to the TPM as the firmware measures the boot then. A
-// change of the Secure Boot keys changes PCR 7, so the TPM would no longer unseal the STATE the
-// node booted with. A disk without STATE is left as it is.
+// RemoveState deletes STATE from the disk that the node booted from. The node must not be
+// installed. The next boot creates STATE again and seals it to the TPM with the measurements of
+// that boot. This is needed after a change of the Secure Boot keys, which changes PCR 7, so that
+// the TPM would no longer unseal the old STATE. A disk without STATE is not changed.
 func (i *Installer) RemoveState(ctx context.Context) error {
 	if installed, err := installstate.Installed(i.StateDir); err != nil {
 		return err

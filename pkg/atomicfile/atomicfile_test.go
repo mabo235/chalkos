@@ -53,7 +53,7 @@ func TestWriteFileReplacesExisting(t *testing.T) {
 func TestWriteFileLeavesNoTemporaryFileOnError(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file")
-	// A directory with an entry at path cannot be renamed over.
+	// A rename cannot replace a directory that is not empty.
 	if err := os.MkdirAll(filepath.Join(path, "child"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +63,16 @@ func TestWriteFileLeavesNoTemporaryFileOnError(t *testing.T) {
 	assertOnly(t, dir, "file")
 }
 
-// A write whose directory cannot be synced once the file is replaced fails with a ReplacedError:
-// the file holds the new content.
+// If the file was replaced but its directory cannot be synced, the write fails with a ReplacedError
+// and the file has the new content.
 func TestWriteFileThatFailsAfterTheReplacement(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens what it cannot read")
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file")
-	// Without read permission the directory takes the file but cannot be opened to be synced.
+	// Without read permission, the file can be created in the directory but the directory cannot be
+	// opened for the sync.
 	if err := os.Chmod(dir, 0o300); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func assertContent(t *testing.T, path, want string) {
 	}
 }
 
-// assertOnly fails unless dir holds exactly the names.
+// assertOnly fails unless dir contains exactly the given names.
 func assertOnly(t *testing.T, dir string, names ...string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -157,8 +158,8 @@ func TestCreateNewRemovesPartialFile(t *testing.T) {
 	}
 }
 
-// MkdirAll syncs the parent of each directory it creates once that directory is in it, so the
-// names that lead to a new directory survive a crash.
+// MkdirAll syncs the parent of each directory after creating it, so that the whole path to a new
+// directory survives a crash.
 func TestMkdirAllSyncsEachCreatedDirectorysParent(t *testing.T) {
 	root := t.TempDir()
 	var synced []string
@@ -184,7 +185,7 @@ func TestMkdirAllSyncsEachCreatedDirectorysParent(t *testing.T) {
 		}
 	}
 
-	// Existing directories cost no sync.
+	// Existing directories are not synced.
 	synced = nil
 	if err := mkdirAll(dir, 0o700, sync); err != nil {
 		t.Fatal(err)
@@ -197,8 +198,8 @@ func TestMkdirAllSyncsEachCreatedDirectorysParent(t *testing.T) {
 	}
 }
 
-// A failed sync removes the directories MkdirAll created, so a retry creates them again and syncs
-// each parent the failure left unsynced.
+// After a failed sync, MkdirAll removes the directories it created. A retry then creates them again
+// and syncs every parent.
 func TestMkdirAllRetriesTheSyncsAFailureLeft(t *testing.T) {
 	errSync := errors.New("sync failed")
 	for fail := range 3 {
@@ -231,8 +232,8 @@ func TestMkdirAllRetriesTheSyncsAFailureLeft(t *testing.T) {
 	}
 }
 
-// A directory another process creates while MkdirAll runs has its parent synced, since that
-// process may not have synced it yet.
+// When another process creates a directory while MkdirAll runs, its parent is synced, because that
+// process may not have done so yet.
 func TestMkdirAllSyncsTheParentOfADirectoryCreatedMeanwhile(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "a", "b")
@@ -255,8 +256,8 @@ func TestMkdirAllSyncsTheParentOfADirectoryCreatedMeanwhile(t *testing.T) {
 	}
 }
 
-// MkdirAll walks the path as os.MkdirAll does, without cleaning it: "x/../leaf" creates x and
-// leaf, and trailing separators name the same directory.
+// Like os.MkdirAll, MkdirAll does not clean the path: "x/../leaf" creates x and leaf. Trailing
+// separators make no difference.
 func TestMkdirAllCreatesWhatOSMkdirAllCreates(t *testing.T) {
 	for _, path := range []string{"missing/x/../leaf", "a/b/", "a//b//", "a/./b", "a"} {
 		want, got := t.TempDir(), t.TempDir()
@@ -302,14 +303,15 @@ func TestMkdirAllRefusesAFile(t *testing.T) {
 	}
 }
 
-// A first write whose new directory's name cannot be synced fails: the write would not survive a
-// crash.
+// The first write into a new directory fails when that directory's parent cannot be synced, because
+// the file would not survive a crash.
 func TestWriteFileFailsWhenANewDirectoryCannotBeSynced(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens what it cannot read")
 	}
 	parent := t.TempDir()
-	// Without read permission the parent takes the new directory but cannot be opened to be synced.
+	// Without read permission, the directory can be created in the parent but the parent cannot be
+	// opened for the sync.
 	if err := os.Chmod(parent, 0o300); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +322,7 @@ func TestWriteFileFailsWhenANewDirectoryCannotBeSynced(t *testing.T) {
 	}
 }
 
-// A write into a directory that exists syncs the file and its directory alone.
+// A write into an existing directory syncs only the file and that directory.
 func TestWriteFileIntoAnExistingDirectoryLeavesItsParentAlone(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens what it cannot read")
@@ -329,7 +331,7 @@ func TestWriteFileIntoAnExistingDirectoryLeavesItsParentAlone(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(parent, "run"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The parent cannot be opened, so a sync of it would fail the write.
+	// The parent cannot be opened, so syncing it would fail the write.
 	if err := os.Chmod(parent, 0o300); err != nil {
 		t.Fatal(err)
 	}

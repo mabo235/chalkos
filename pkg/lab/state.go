@@ -15,51 +15,52 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// ChalkdPort is the port chalkd serves on in the guest.
+// ChalkdPort is chalkd's port in the guest.
 const ChalkdPort = 50000
 
-// Lab is a lab cluster as its state directory records it: a VM for each of its nodes, connected
-// by a switch, with ports on 127.0.0.1 that reach chalkd and the API servers.
+// Lab is a lab cluster as recorded in its state directory. It has a VM for each node. A switch
+// connects the VMs, and ports on 127.0.0.1 lead to chalkd and the API servers.
 type Lab struct {
-	// Dir is the lab's state directory. ReadLab sets it; lab.json does not record it.
+	// Dir is the lab's state directory. ReadLab sets it. It is not stored in lab.json.
 	Dir string `json:"-"`
-	// Name is the lab file's metadata.name, which names the lab's state directory.
+	// Name is the lab file's metadata.name. The state directory has the same name.
 	Name string `json:"name"`
-	// FirmwareCode is the OVMF code every VM runs, and FirmwareVars the variable store with the
-	// lab's Secure Boot keys enrolled, which each VM starts from.
+	// FirmwareCode is the OVMF code for every VM. FirmwareVars is the initial variable store of
+	// each VM, with the lab's Secure Boot keys enrolled.
 	FirmwareCode  string         `json:"firmwareCode"`
 	FirmwareVars  string         `json:"firmwareVars"`
 	Nodes         []Node         `json:"nodes"`
 	GuestForwards []GuestForward `json:"guestForwards,omitempty"`
 }
 
-// Node is the VM of a node of a lab.
+// Node is a node of a lab and its VM.
 type Node struct {
 	Name string `json:"name"`
-	// Image is the image the node's first disk was made from: its directory, absolute, or its
-	// reference in a registry by digest, repository@sha256:….
+	// Image is the image from which the node's first disk was made. It is an absolute path of an
+	// image directory, or a reference in a registry by digest, repository@sha256:….
 	Image string `json:"image"`
-	// MAC is the address of the VM's NIC on the lab network.
+	// MAC is the address of the VM's network interface on the lab network.
 	MAC      string `json:"mac"`
 	MemoryMB int    `json:"memoryMB"`
 	CPUs     int    `json:"cpus"`
-	// Disks are the VM's disks: the first is backed by the node's image, the others start empty.
+	// Disks are the VM's disks. The first is backed by the node's image, and the others are empty
+	// at first.
 	Disks []Disk `json:"disks"`
-	// ChalkdPort is the port on 127.0.0.1 that reaches the node's chalkd.
+	// ChalkdPort is the port on 127.0.0.1 that leads to the node's chalkd.
 	ChalkdPort int `json:"chalkdPort"`
-	// Forwards are the further ports of the node the host reaches on 127.0.0.1, as the lab file
-	// names them.
+	// Forwards are further ports of the node that the host can reach on 127.0.0.1, from the lab
+	// file.
 	Forwards []Forward `json:"forwards,omitempty"`
 }
 
-// Disk is a disk of a lab's VM: its size, as qemu-img takes it, and the serial number the VM
-// sees, empty for none.
+// Disk is a disk of a lab's VM. It has a size in the format of qemu-img, and the serial number that
+// the VM sees, which may be empty.
 type Disk struct {
 	Size   string `json:"size"`
 	Serial string `json:"serial,omitempty"`
 }
 
-// DiskPath is the file of disk i of a node's VM in the lab's state directory.
+// DiskPath returns the path of disk i of a node's VM in the lab's state directory.
 func (l *Lab) DiskPath(n Node, i int) string {
 	if i == 0 {
 		return filepath.Join(l.Dir, n.Name, "disk.qcow2")
@@ -69,7 +70,7 @@ func (l *Lab) DiskPath(n Node, i int) string {
 
 const labFile = "lab.json"
 
-// StateRoot is where chalklab keeps its labs: $XDG_STATE_HOME/chalklab, or
+// StateRoot returns the directory with the state of all labs: $XDG_STATE_HOME/chalklab, or
 // ~/.local/state/chalklab.
 func StateRoot() (string, error) {
 	base := os.Getenv("XDG_STATE_HOME")
@@ -86,11 +87,11 @@ func StateRoot() (string, error) {
 	return filepath.Join(base, "chalklab"), nil
 }
 
-// namePattern is the pattern of a lab file's metadata.name, which keeps a lab's name to one
-// element of a path.
+// namePattern is the pattern for a lab file's metadata.name. A matching name is always a single
+// path element.
 var namePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 
-// StateDir is the state directory of the lab of that name, which is no symbolic link.
+// StateDir returns the state directory of the lab with the name. It must not be a symbolic link.
 func StateDir(name string) (string, error) {
 	if !namePattern.MatchString(name) {
 		return "", fmt.Errorf("%q is not a lab's name: lower-case letters, digits, '-' and '.', starting and ending with a letter or digit", name)
@@ -106,7 +107,7 @@ func StateDir(name string) (string, error) {
 	return dir, nil
 }
 
-// ReadLab reads the lab of a state directory.
+// ReadLab reads the lab in a state directory.
 func ReadLab(dir string) (*Lab, error) {
 	data, err := os.ReadFile(filepath.Join(dir, labFile))
 	if err != nil {
@@ -119,13 +120,13 @@ func ReadLab(dir string) (*Lab, error) {
 	return l, nil
 }
 
-// destroyedPrefix starts the name a lab's state directory is renamed to in the state root when
-// it is removed.
+// destroyedPrefix starts the name to which a lab's state directory is renamed in the state root
+// before it is removed.
 const destroyedPrefix = ".destroyed-"
 
-// Remove removes a lab's state directory. It renames it out of the lab's name first, so a removal
-// that fails leaves nothing under the name, and RemoveDestroyed, not a lab created under the name
-// since, gets the rest.
+// Remove removes a lab's state directory. It renames the directory first. If the removal then
+// fails, nothing is left under the lab's name, a new lab can use it, and RemoveDestroyed removes
+// the rest later.
 func Remove(dir string) error {
 	tomb := filepath.Join(filepath.Dir(dir), destroyedPrefix+filepath.Base(dir)+"-"+rand.Text())
 	if err := renameNoReplace(dir, tomb); err != nil {
@@ -137,8 +138,8 @@ func Remove(dir string) error {
 	return nil
 }
 
-// renameNoReplace renames oldpath to newpath, which must not exist. On a file system without
-// RENAME_NOREPLACE it checks newpath and renames plainly.
+// renameNoReplace renames oldpath to newpath, which must not exist. If the file system does not
+// support RENAME_NOREPLACE, it checks newpath first and then renames normally.
 func renameNoReplace(oldpath, newpath string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, oldpath, unix.AT_FDCWD, newpath, unix.RENAME_NOREPLACE)
 	if noReplaceUnsupported(err) {
@@ -153,13 +154,13 @@ func renameNoReplace(oldpath, newpath string) error {
 	return nil
 }
 
-// noReplaceUnsupported reports whether renameat2 failed because the file system or kernel has no
-// RENAME_NOREPLACE.
+// noReplaceUnsupported reports whether renameat2 failed because the file system or the kernel does
+// not support RENAME_NOREPLACE.
 func noReplaceUnsupported(err error) bool {
 	return errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS)
 }
 
-// RemoveDestroyed removes what removals of labs that failed left in the state root.
+// RemoveDestroyed removes what is left in the state root from failed removals of labs.
 func RemoveDestroyed() error {
 	root, err := StateRoot()
 	if err != nil {
@@ -179,7 +180,7 @@ func RemoveDestroyed() error {
 	return nil
 }
 
-// Write records the lab in its state directory.
+// Write writes the lab to its state directory.
 func (l *Lab) Write() error {
 	data, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
@@ -188,7 +189,7 @@ func (l *Lab) Write() error {
 	return atomicfile.WriteFile(filepath.Join(l.Dir, labFile), append(data, '\n'), 0o600)
 }
 
-// Node returns the lab's node of the name.
+// Node returns the lab's node with the name.
 func (l *Lab) Node(name string) (Node, error) {
 	for _, n := range l.Nodes {
 		if n.Name == name {
@@ -198,8 +199,9 @@ func (l *Lab) Node(name string) (Node, error) {
 	return Node{}, fmt.Errorf("the lab %s has no node %s; its nodes are %v", l.Name, name, l.NodeNames())
 }
 
-// VMConfig is the VM of a node of the lab: its disks, firmware variables, TPM state and console
-// log are in the node's directory of the state directory, and the switch's sockets in switch.
+// VMConfig returns the configuration of a node's VM. Its disks, firmware variables, TPM state and
+// console log are in the node's directory in the state directory. The sockets of the switch are in
+// the directory switch.
 func (l *Lab) VMConfig(n Node) VMConfig {
 	forwards := append([]Forward{{Host: n.ChalkdPort, Guest: ChalkdPort}}, n.Forwards...)
 	return VMConfig{
@@ -219,7 +221,7 @@ func (l *Lab) VMConfig(n Node) VMConfig {
 	}
 }
 
-// vmDisks are the disks of a node's VM.
+// vmDisks returns the disks of a node's VM.
 func (l *Lab) vmDisks(n Node) []VMDisk {
 	var disks []VMDisk
 	for i, d := range n.Disks {
@@ -228,15 +230,15 @@ func (l *Lab) vmDisks(n Node) []VMDisk {
 	return disks
 }
 
-// Running reports whether the VM of the configuration runs.
+// Running reports whether the VM with the configuration is running.
 func Running(c VMConfig) bool {
 	_, ok := runningPID(c.pidPath(), c.Dir)
 	return ok
 }
 
-// socketPaths are the Unix sockets of a lab, which must fit the 107 bytes a socket path holds.
+// socketPaths returns the paths of a lab's Unix sockets. Each can have at most 107 bytes.
 func (l *Lab) socketPaths() []string {
-	// A VM's side of the switch is a socket named after its PID and a counter.
+	// A VM's side of the switch is a socket with its PID and a counter as the name.
 	paths := []string{filepath.Join(l.Dir, "switch", "ctl"), filepath.Join(l.Dir, "switch", ".0000000-00000")}
 	for _, n := range l.Nodes {
 		c := l.VMConfig(n)
@@ -245,7 +247,8 @@ func (l *Lab) socketPaths() []string {
 	return paths
 }
 
-// CheckSockets fails when a socket of the lab would not fit a Unix socket's path.
+// CheckSockets returns an error if the path of one of the lab's sockets is too long for a Unix
+// socket.
 func (l *Lab) CheckSockets() error {
 	for _, p := range l.socketPaths() {
 		if len(p) > 107 {
@@ -255,7 +258,7 @@ func (l *Lab) CheckSockets() error {
 	return nil
 }
 
-// NodeNames are the names of the lab's nodes, in its order.
+// NodeNames returns the names of the lab's nodes, in their order.
 func (l *Lab) NodeNames() []string {
 	var names []string
 	for _, n := range l.Nodes {
@@ -264,7 +267,7 @@ func (l *Lab) NodeNames() []string {
 	return names
 }
 
-// Stopped are the names of the lab's nodes whose VMs do not run.
+// Stopped returns the names of the lab's nodes whose VMs are not running.
 func (l *Lab) Stopped() []string {
 	var stopped []string
 	for _, n := range l.Nodes {

@@ -7,22 +7,22 @@ import (
 	"path/filepath"
 )
 
-// Switch is a vde_switch: an Ethernet switch in user space that connects VMs without
-// privileges, also inside the Nix build sandbox.
+// Switch is a vde_switch, an Ethernet switch in user space. It connects VMs without privileges, so
+// it also works in the Nix build sandbox.
 type Switch struct {
 	*daemon
-	// Dir holds the switch's sockets; VMs attach to it.
+	// Dir has the switch's sockets, to which VMs attach.
 	Dir string
 }
 
-// StartSwitch starts a switch with its sockets in dir, which no other switch may use, and waits
-// until VMs can attach.
+// StartSwitch starts a switch with its sockets in dir and waits until VMs can attach. No other
+// switch may use dir.
 func StartSwitch(ctx context.Context, dir string) (*Switch, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return nil, err
 	}
-	// The sockets a switch that is gone left, as after a host's reboot, would be taken for this
-	// one's.
+	// Sockets left by an earlier switch, for example after a reboot of the host, would be mistaken
+	// for those of this one.
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, err
 	}

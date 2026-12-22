@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// builtImage is an image directory of a test image, as nix build makes it.
+// builtImage returns the image directory of a test image, laid out as nix build does.
 func builtImage(t *testing.T) string {
 	t.Helper()
 	built := filepath.Join(t.TempDir(), "built")
@@ -21,8 +21,8 @@ func builtImage(t *testing.T) string {
 	return built
 }
 
-// TestPull pulls an image by tag into an image directory and prints the digest it resolved the
-// tag to, then again, which leaves the directory as it is and says so.
+// TestPull pulls an image by tag into an image directory and prints the digest of the tag. A second
+// pull changes nothing and says so.
 func TestPull(t *testing.T) {
 	ref := ocitest.Registry(t) + "/lab/test-metal:v1"
 	pinned := ocitest.PushDirectory(t, builtImage(t), ref)
@@ -51,11 +51,10 @@ func writeCA(t *testing.T, dir string) string {
 	return path
 }
 
-// TestPushAndPullWithClientCertificate pushes a layout to a registry of a private CA that answers
-// only clients of that CA, verifying it by --ca and presenting the certificate of --client-file,
-// and pulls it back as a layout and as an image directory. Without the client file, or with
-// another CA, push and pull fail. The client file's cluster CA verifies the registry without
-// --ca, as for a cluster's own registry.
+// TestPushAndPullWithClientCertificate uses a registry with a private CA that only answers clients
+// of that CA. With --ca and --client-file, a layout can be pushed and then pulled as a layout and
+// as an image directory. Without the client file, or with another CA, push and pull fail. Without
+// --ca, the cluster CA of the client file verifies the registry.
 func TestPushAndPullWithClientCertificate(t *testing.T) {
 	dir := t.TempDir()
 	ca, caFile, clientFile := ocitest.ClusterCAFiles(t, dir)
@@ -119,8 +118,8 @@ func TestPushAndPullWithClientCertificate(t *testing.T) {
 	})
 }
 
-// TestRegistryRefusesBadFiles names the flag of a CA file without certificates and of a client
-// file that does not exist.
+// TestRegistryRefusesBadFiles checks that the error names the flag, for a CA file without
+// certificates and for a missing client file.
 func TestRegistryRefusesBadFiles(t *testing.T) {
 	dir := t.TempDir()
 	notPEM := filepath.Join(dir, "ca.pem")

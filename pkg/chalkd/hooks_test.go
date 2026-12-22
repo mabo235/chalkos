@@ -44,7 +44,7 @@ import (
 // hookFlavor is the flavor of the hook tests' image.
 const hookFlavor = "acmedb"
 
-// fixtureProgram is where the hook tests' table says the fixture program is.
+// fixtureProgram is the path of the fixture program in the hook tests' table.
 const fixtureProgram = "/nix/store/aaaa-fixture-hooks/bin/fixture-hooks"
 
 type echoArgs struct {
@@ -57,7 +57,7 @@ type echoFacts struct {
 	Peers   []string `json:"peers"`
 }
 
-// extraHooks are hooks the fixture runner serves besides the fixture program's.
+// extraHooks are the hooks the fixture runner serves in addition to the fixture program's.
 func extraHooks() []hook.Handler {
 	return []hook.Handler{
 		hook.Read("extra-echo", func(_ context.Context, c hook.Call, a echoArgs) hook.Result[echoFacts] {
@@ -71,7 +71,7 @@ func extraHooks() []hook.Handler {
 		hook.Read("extra-admin", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
 			return hook.OK(hook.None{}, "done")
 		}),
-		// extra-node names the caller it was handed.
+		// extra-node returns the caller it was given.
 		hook.Read("extra-node", func(_ context.Context, c hook.Call, _ hook.None) hook.Result[echoFacts] {
 			if c.Peer == nil {
 				return hook.OK(echoFacts{}, "no peer")
@@ -79,7 +79,7 @@ func extraHooks() []hook.Handler {
 			who := c.Peer.GetCommonName() + "@" + c.Peer.GetCluster()
 			return hook.OK(echoFacts{Message: who}, "called by %s", who)
 		}),
-		// extra-late answers once its deadline passed.
+		// extra-late answers after its deadline passed.
 		hook.Read("extra-late", func(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 			<-ctx.Done()
 			return hook.OK(hook.None{}, "done, late")
@@ -87,8 +87,8 @@ func extraHooks() []hook.Handler {
 	}
 }
 
-// hookTable is the table of an image with the fixture program's hooks and extraHooks, of the
-// operator role but extra-admin and extra-node; edit changes the schemas first.
+// hookTable returns the table of an image with the fixture program's hooks and extraHooks. They
+// need the operator role, except extra-admin and extra-node. edit can change the schemas first.
 func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *hook.Table {
 	t.Helper()
 	schemas := map[string]*hookv1.HookSchema{}
@@ -122,11 +122,11 @@ func hookTable(t *testing.T, edit func(schemas map[string]*hookv1.HookSchema)) *
 	return table
 }
 
-// fixtureRunner runs hook programs in the test's process: the fixture's hooks, or script.
+// fixtureRunner runs hook programs in the test's process. It runs the fixture's hooks, or script.
 type fixtureRunner struct {
 	mu    sync.Mutex
 	calls []runner.Program
-	// script, when set, stands for the program.
+	// script replaces the program if set.
 	script func(ctx context.Context, p runner.Program, stderr io.Writer) ([]byte, error)
 }
 
@@ -138,7 +138,7 @@ func (f *fixtureRunner) Run(ctx context.Context, p runner.Program, stderr io.Wri
 	if script != nil {
 		return script(ctx, p, stderr)
 	}
-	// ServeIO sets the process's loggers, which the test's are again afterwards.
+	// ServeIO sets the process's loggers, so the test's loggers are restored afterwards.
 	logger, out, flags := slog.Default(), log.Writer(), log.Flags()
 	defer func() {
 		slog.SetDefault(logger)
@@ -183,8 +183,8 @@ func (j *fakeJournal) all() []journalLine {
 	return slices.Clone(j.lines)
 }
 
-// hookServer is a normal-mode server of an acmedb image with the hook table, the fixture's runner
-// and a journal the test reads.
+// hookServer returns a normal-mode server of an acmedb image with the hook table, the fixture's
+// runner, and a journal the test can read.
 func hookServer(t *testing.T) (*Server, *fixtureRunner, *fakeJournal) {
 	t.Helper()
 	s, _ := newTestServer(t, normal, vda)
@@ -196,7 +196,7 @@ func hookServer(t *testing.T) (*Server, *fixtureRunner, *fakeJournal) {
 	return s, r, j
 }
 
-// asRole is a context of a call by a client of the role.
+// asRole returns the context of a call by a client with the role.
 func asRole(role pki.Role) context.Context {
 	return context.WithValue(context.Background(), roleKey{}, role)
 }
@@ -249,7 +249,7 @@ func TestHookRunsAProgram(t *testing.T) {
 	if last := lines[len(lines)-1]; last.line.Message != `echo answered RESULT_OK: echoed "hi"` {
 		t.Errorf("the last line %+v", last)
 	}
-	// Without a call ID chalkd chooses one; one that is no hex is refused.
+	// Without a call ID, chalkd chooses one. An ID that is not hex is refused.
 	req.CallId = ""
 	if resp, err = runHook(s, asRole(pki.RoleOperator), req); err != nil || !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(resp.CallId) {
 		t.Errorf("a call chalkd names: %v, %v", resp, err)
@@ -279,8 +279,8 @@ func TestHookRoles(t *testing.T) {
 	}
 }
 
-// TestHookNodeRole checks that a node peer reaches hooks of the node role alone, and only it
-// does, and that a built-in hook is handed the caller's certificate.
+// TestHookNodeRole checks that a node peer may call only hooks of the node role, and that no other
+// client may call those. A built-in hook gets the caller's certificate.
 func TestHookNodeRole(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)
@@ -307,8 +307,8 @@ func TestHookNodeRole(t *testing.T) {
 	}
 }
 
-// TestHookPeer checks that a hook program is told the caller chalkd verified, and of none for a
-// call on the console.
+// TestHookPeer checks that a hook program gets the caller that chalkd verified, and none for a call
+// on the console.
 func TestHookPeer(t *testing.T) {
 	s, r, _ := hookServer(t)
 	c := newCreds(t)
@@ -437,7 +437,7 @@ func TestHookDenied(t *testing.T) {
 	}
 }
 
-// chalkd writes each line a hook logs to the journal as it comes, before the hook answers.
+// chalkd writes each line a hook logs to the journal at once, before the hook answers.
 func TestHookStreamsItsLog(t *testing.T) {
 	s, r, j := hookServer(t)
 	var before []journalLine
@@ -454,7 +454,7 @@ func TestHookStreamsItsLog(t *testing.T) {
 	}
 }
 
-// chalkd passes on what a hook logs and answers as it is: a hook keeps its secrets out of both.
+// chalkd passes on a hook's log and answer unchanged. The hook must keep its secrets out of both.
 func TestHookLogsAsIs(t *testing.T) {
 	s, r, j := hookServer(t)
 	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
@@ -474,7 +474,7 @@ func TestHookLogsAsIs(t *testing.T) {
 	if resp.Message != "logged in with s3cret" || resp.Reason.Metadata["user"] != "s3cret" {
 		t.Errorf("message %q, reason %v", resp.Message, resp.Reason)
 	}
-	// The tail holds the last lines; the first, of the JSON line, is gone.
+	// The tail has only the last lines, so the first line, the JSON one, is gone.
 	if len(resp.LogTail) != runner.TailLines || resp.LogTail[0] != "line 0 s3cret" || resp.LogTail[runner.TailLines-1] != fmt.Sprintf("line %d s3cret", runner.TailLines-1) {
 		t.Errorf("log tail %q", resp.LogTail)
 	}
@@ -483,7 +483,7 @@ func TestHookLogsAsIs(t *testing.T) {
 	}
 }
 
-// A call writes at most maxCallLines lines to the journal, and says it dropped the rest.
+// A call writes at most maxCallLines lines to the journal, plus a note that the rest was dropped.
 func TestHookLinesBounded(t *testing.T) {
 	s, r, j := hookServer(t)
 	r.script = func(_ context.Context, _ runner.Program, stderr io.Writer) ([]byte, error) {
@@ -501,8 +501,8 @@ func TestHookLinesBounded(t *testing.T) {
 	}
 }
 
-// A write hook's denial keeps a log tail of valid UTF-8, which chalkd records, when a line is cut
-// next to a character of two bytes.
+// The recorded log tail of a write hook's denial must be valid UTF-8, even if a line is cut next to
+// a two-byte character.
 func TestHookDenialTailUTF8(t *testing.T) {
 	s, r, _ := hookServer(t)
 	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
@@ -524,11 +524,12 @@ func TestHookDenialTailUTF8(t *testing.T) {
 	}
 }
 
-// A hook program that answers after its deadline failed: its late answer is no result.
+// A hook program that answers after its deadline has failed, and its answer is ignored.
 func TestHookLateAnswerFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r, _ := hookServer(t)
-		// The program answers only once the call's time is up, as a unit the runner did not stop.
+		// The program answers only after the call's time is up, like a unit the runner did not
+		// stop.
 		r.script = func(ctx context.Context, p runner.Program, stderr io.Writer) ([]byte, error) {
 			<-ctx.Done()
 			return (&fixtureRunner{}).Run(context.Background(), p, stderr)
@@ -540,7 +541,7 @@ func TestHookLateAnswerFails(t *testing.T) {
 	})
 }
 
-// A write hook needs the node's fence, a read hook none, and the console passes unfenced.
+// A write hook needs the node's fence. A read hook does not, and the console passes unfenced.
 func TestWriteHookFenced(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)
@@ -596,8 +597,8 @@ func TestWriteHookReplays(t *testing.T) {
 	if resp := call("upgrade/n2/beforeReboot/settle", 3); resp.Replayed || resp.Facts.AsMap()["attempt"] != 3.0 {
 		t.Errorf("another step: %v", resp)
 	}
-	// A write hook's call names its run and step, and a run names no directory of its own.
-	// A step recorded for one hook is no other hook's.
+	// A write hook's call needs a run and a step, and the run must not be usable as a path to
+	// another directory. A step recorded for one hook cannot be used by another.
 	s.HookTable = hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
 		other := proto.CloneOf(schemas["settle"])
 		other.Name = "settle-too"
@@ -615,8 +616,8 @@ func TestWriteHookReplays(t *testing.T) {
 	}
 }
 
-// A result file that does not read fails the call: the step may have run, so its hook does not
-// run again.
+// An unreadable result file fails the call. The step may already have run, so its hook must not run
+// again.
 func TestHookResultUnreadable(t *testing.T) {
 	s, r, _ := hookServer(t)
 	for _, data := range []string{`{"hook": "settle", "response": {"result": "NOPE"}}`, `{"hook": "settle"`, `{"hook": "settle", "response": {}, "x": 1}`} {
@@ -626,7 +627,7 @@ func TestHookResultUnreadable(t *testing.T) {
 			t.Errorf("%s: %v", data, err)
 		}
 	}
-	// A file that cannot be read for another reason than its absence fails the call too.
+	// Any read error other than a missing file fails the call too.
 	path := s.hookResultFile("r", "s")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -642,8 +643,8 @@ func TestHookResultUnreadable(t *testing.T) {
 	}
 }
 
-// A run and step whose result's temporary file would not fit a file name are refused before the
-// hook runs.
+// A run and step are refused before the hook runs if the result's temporary file name would be too
+// long.
 func TestHookResultKeyFitsTheTemporaryFile(t *testing.T) {
 	s, r, _ := hookServer(t)
 	if _, err := runHook(s, asRole(pki.RoleOperator), &hookv1.RunRequest{Hook: "settle", Run: "r", Step: strings.Repeat("a", 245), Attempt: 2}); reasonOf(err) != reason.HookArgs {
@@ -661,8 +662,8 @@ func TestHookResultKeyFitsTheTemporaryFile(t *testing.T) {
 	}
 }
 
-// fencedAs is a context of an operator's call admitted with the token by the executor, as the
-// authorizer admits it.
+// fencedAs returns the context of an operator's call that the authorizer admitted with the token
+// from executor.
 func fencedAs(t *testing.T, s *Server, token, executor string) context.Context {
 	t.Helper()
 	admitted, err := s.admitFence(token, executor)
@@ -672,8 +673,8 @@ func fencedAs(t *testing.T, s *Server, token, executor string) context.Context {
 	return rpc.WithFenceCheck(asRole(pki.RoleOperator), func() error { return s.fenceStill(admitted) })
 }
 
-// Two calls of one run and step run its hook once: the second waits for the first and then finds
-// its result.
+// Two calls of the same run and step run the hook only once. The second waits for the first and
+// then finds its result.
 func TestWriteHookOnceAStep(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r, _ := hookServer(t)
@@ -708,8 +709,8 @@ func TestWriteHookOnceAStep(t *testing.T) {
 	})
 }
 
-// A write hook does not start once a newer fence was admitted after its call's, even when that
-// happened after the call's first check of its fence.
+// A write hook does not start if a newer fence was admitted after its call's, even if that happened
+// after the call's first fence check.
 func TestWriteHookFenceCheckedAtStart(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r, _ := hookServer(t)
@@ -719,7 +720,7 @@ func TestWriteHookFenceCheckedAtStart(t *testing.T) {
 			return (&fixtureRunner{}).Run(ctx, p, stderr)
 		}
 		ctx := fencedAs(t, s, "lab/5", "exec-a")
-		// The first call's hook retries, which records nothing; the second waits for it.
+		// The first call's hook answers RETRY, which is not recorded. The second call waits for it.
 		req := &hookv1.RunRequest{Hook: "settle", Run: "r", Step: "s", Attempt: 1}
 		errs := make(chan error, 2)
 		for range 2 {
@@ -745,7 +746,7 @@ func TestWriteHookFenceCheckedAtStart(t *testing.T) {
 	})
 }
 
-// A reader cannot raise the node's fence with a call of a hook it may not run.
+// A reader cannot raise the node's fence by calling a hook that needs another role.
 func TestHookReaderCannotRaiseTheFence(t *testing.T) {
 	s, r, _ := hookServer(t)
 	c := newCreds(t)
@@ -762,7 +763,7 @@ func TestHookReaderCannotRaiseTheFence(t *testing.T) {
 	if f := readStoredFence(t, s); f.Generation != 5 {
 		t.Errorf("the reader raised the fence to %d", f.Generation)
 	}
-	// A hook the image lacks is refused as such, unfenced.
+	// An unknown hook is refused as unknown and does not raise the fence.
 	if _, err := hooks.Run(fencedCtx("lab/7"), &hookv1.RunRequest{Hook: "nope"}); reasonOf(err) != reason.HookArgs {
 		t.Errorf("an unknown hook: %v", err)
 	}
@@ -800,7 +801,7 @@ func TestHookResultsPruned(t *testing.T) {
 		if r, _, _ := s.hookResult("new", "s"); r == nil {
 			t.Error("a result 6 days old went")
 		}
-		// A day later the next pruning finds the other one older than 7 days.
+		// The pruning a day later finds that the other result is older than 7 days.
 		time.Sleep(24 * time.Hour)
 		synctest.Wait()
 		if r, _, _ := s.hookResult("new", "s"); r != nil {
@@ -845,7 +846,7 @@ func TestHookStagedProgram(t *testing.T) {
 		}
 		return read(dirStore(root), "/nix/store/x")
 	}
-	// The hook runs without the lock of the node's changes, which other calls take meanwhile.
+	// The hook runs without the lock of the node's changes, so other calls can take it.
 	r.script = func(ctx context.Context, p runner.Program, stderr io.Writer) ([]byte, error) {
 		if _, err := s.GetConfig(ctx, &nodev1.GetConfigRequest{}); err != nil {
 			t.Errorf("GetConfig while a staged hook runs: %v", err)
@@ -880,13 +881,12 @@ func writeTable(t *testing.T, table *hook.Table, dir string) string {
 	return path
 }
 
-// A staged call is fenced whatever the running image's hook of its name does: its hook is the
-// staged image's.
+// A staged call is always fenced, whatever the running image's hook of the same name does.
 func TestStagedHookFenced(t *testing.T) {
 	s, _ := stagedServer(t, nil)
 	s.Flavor = hookFlavor
 	s.HookRunner, s.HookJournal = &fixtureRunner{}, (&fakeJournal{}).open
-	// echo reads in the running image and writes in the staged one.
+	// echo is a read hook in the running image and a write hook in the staged one.
 	s.HookTable = hookTable(t, nil)
 	root := t.TempDir()
 	writeTable(t, hookTable(t, func(schemas map[string]*hookv1.HookSchema) {
@@ -915,9 +915,9 @@ func TestStagedHookFenced(t *testing.T) {
 	}
 }
 
-// TestWriteHookWaitsForADelivery: a write hook runs under the node's change lock. While a delivery
-// holds it, the call answers RETRY without running the hook or recording a result; a read hook
-// runs all the same.
+// TestWriteHookWaitsForADelivery checks that a write hook needs the node's change lock. While a
+// delivery holds it, the call answers RETRY without running the hook or recording a result. A read
+// hook still runs.
 func TestWriteHookWaitsForADelivery(t *testing.T) {
 	s, r, _ := hookServer(t)
 	s.mu.Lock()
@@ -943,8 +943,9 @@ func TestWriteHookWaitsForADelivery(t *testing.T) {
 	}
 }
 
-// A program hook granted materials gets a directory of their copies, and the node's certificate
-// for node, which its unit loads as credentials; a hook granted none gets no directory.
+// A program hook with granted materials gets a directory with their copies. For node, that includes
+// the node's certificate. Its unit loads them as credentials. A hook without a grant gets no
+// directory.
 func TestHookMaterials(t *testing.T) {
 	s, r, _ := hookServer(t)
 	c := newCreds(t)

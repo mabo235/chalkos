@@ -9,18 +9,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// typedRepartKeys are the keys of a volume's definition that its typed options set.
+// typedRepartKeys are the keys of a volume's repart definition that its typed options set.
 var typedRepartKeys = []string{"Type", "Label", "Encrypt", "TPM2PCRs", "Format", "SizeMinBytes", "SizeMaxBytes", "MountPoint"}
 
-// repartKeys are the keys of repart's [Partition] section a Volume's spec.repart may set: those
-// that place or size the partition or set its GPT fields, and take nothing from the host.
-// systemd-repart runs the definitions as root in the initrd, with STATE open, so any key not
-// listed, such as one that copies files or blocks from the host or makes directories, is refused.
-// FactoryReset may be no alone.
+// repartKeys are the keys of repart's [Partition] section that a Volume's spec.repart may set. They
+// place or size the partition or set its GPT fields, and take nothing from the host. systemd-repart
+// runs the definitions as root in the initrd, with STATE open. Every other key is therefore
+// refused, such as one that copies files or blocks from the host or creates directories.
+// FactoryReset may only be no.
 var repartKeys = []string{"Priority", "Weight", "PaddingWeight", "PaddingMinBytes", "PaddingMaxBytes", "GrowFileSystem", "NoAuto", "ReadOnly", "Flags", "UUID", "FactoryReset"}
 
-// definition renders a repart.d definition as installed nodes hold it: keys in name
-// order, the typed ones replacing the passthrough, and = in a key escaped.
+// definition renders a repart.d definition as it is stored on installed nodes. The keys are in name
+// order, typed keys override those from repart, and = in a key is escaped.
 func definition(label, format string, size *string, mode string, repart map[string]string) string {
 	keys := map[string]string{}
 	maps.Copy(keys, repart)
@@ -65,9 +65,9 @@ type namedVolume struct {
 	ref  *storage.Ref
 }
 
-// storage renders the node's storage section from its SystemDisk and Volume documents: on the
-// system disk VAR comes first and volumes follow by name; a volume with its own disk names that
-// disk. Each disk's seed derives from the node's and the disk's name.
+// storage renders the node's storage section from its SystemDisk and Volume documents. On the
+// system disk VAR comes first, then the volumes by name. A volume with its own disk gives that disk
+// its name. Each disk's seed is derived from the node's name and the disk's name.
 func (s *Set) storage(name string) (storage.Section, error) {
 	sd, _ := s.One("SystemDisk")
 	var sys systemDiskSpec
@@ -131,9 +131,10 @@ func (s *Set) storage(name string) (storage.Section, error) {
 	return sec, nil
 }
 
-// storageErrors reports the storage checks of a node's config all at once: each volume's own
-// problems, then volumes that fill the system disk. It holds names and mount points to the rules
-// Section.Validate applies to what chalkd receives, so the rendered section passes it.
+// storageErrors reports all storage problems of a node's config at once: first those of each
+// volume, then volumes that compete to fill the system disk. It applies the same rules to names and
+// mount points as Section.Validate does to what chalkd receives, so that the rendered section
+// passes there.
 func storageErrors(system storage.Ref, sys systemDiskSpec, vols []namedVolume) error {
 	var errs []string
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
@@ -174,8 +175,8 @@ func storageErrors(system storage.Ref, sys systemDiskSpec, vols []namedVolume) e
 				add("%s: repart sets FactoryReset to %q, which a volume's definition may set to no alone", at, v.spec.Repart[k])
 			}
 		}
-		// A line break would end the key=value line and let the rest set keys or sections the
-		// typed options own.
+		// A line break would end the key=value line, and the rest could set keys or sections that
+		// belong to the typed options.
 		for _, k := range keys {
 			if strings.ContainsAny(k+v.spec.Repart[k], "\n\r") {
 				add("%s: repart %q: a key or value cannot contain a line break", at, k)
@@ -194,11 +195,11 @@ func storageErrors(system storage.Ref, sys systemDiskSpec, vols []namedVolume) e
 	return fmt.Errorf("invalid storage:\n- %s", strings.Join(errs, "\n- "))
 }
 
-// formatRaw is the format of a volume left a raw block device.
+// formatRaw is the format of a volume that stays a raw block device.
 const formatRaw = "raw"
 
-// fileSystem is the file system repart formats a volume of the format with, which the recorded
-// section names: none for a raw volume.
+// fileSystem returns the file system that repart creates for a volume format, as recorded in the
+// section. It is empty for a raw volume.
 func fileSystem(format string) string {
 	if format == formatRaw {
 		return ""

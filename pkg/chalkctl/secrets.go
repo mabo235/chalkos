@@ -32,8 +32,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
-// loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
-// the file is encrypted.
+// loadSecrets reads the secrets file in any supported format. It reads age identities only if the
+// file is encrypted.
 func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clustersecrets.Secrets, error) {
 	path, err := a.secretsPath(ctx, s)
 	if err != nil {
@@ -68,16 +68,18 @@ func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clusterse
 	return secrets, a.checkSecretsCluster(ctx, s, secrets)
 }
 
-// checkSecretsCluster refuses secrets of another cluster than the one the command runs on: the one
-// --cluster names, else the cluster files' only Cluster. A command without either takes the
-// secrets' cluster; one whose cluster files do not give one says so where it reads them.
+// checkSecretsCluster refuses secrets that belong to a different cluster from the one the command
+// runs on. That is the cluster from --cluster, or else the only Cluster in the cluster files. If
+// neither exists, the command uses the cluster of the secrets. If the cluster files do not
+// determine one, the error is reported where they are read.
 func (a *app) checkSecretsCluster(ctx context.Context, s flavor.SecretsFlags, secrets clustersecrets.Secrets) error {
 	if s.Cluster == nil {
 		return nil
 	}
 	name := s.Cluster.Cluster
-	// A usage error leaves the name --cluster gives: cluster files of several Clusters without
-	// one named, or --cluster without cluster files.
+	// Ignore a usage error here and use the name from --cluster. The error occurs if the cluster
+	// files have several Clusters and none was selected, or if --cluster is given without cluster
+	// files.
 	switch c, err := a.chosenCluster(ctx, *s.Cluster); {
 	case errors.Is(err, cli.ErrUsage):
 	case err != nil:
@@ -91,8 +93,8 @@ func (a *app) checkSecretsCluster(ctx context.Context, s flavor.SecretsFlags, se
 	return secrets.CheckCluster(name)
 }
 
-// decodeSecrets decodes data, the secrets file at path, with the age identities s names when it
-// is encrypted.
+// decodeSecrets decodes data, the contents of the secrets file at path. If it is encrypted, it is
+// decrypted with the age identities from s.
 func (a *app) decodeSecrets(ctx context.Context, s flavor.SecretsFlags, path string, data []byte) (clustersecrets.Secrets, error) {
 	secrets, err := clustersecrets.Read(data, a.identities(ctx, s))
 	if v, ok := errors.AsType[*clustersecrets.VersionError](err); ok {
@@ -104,13 +106,14 @@ func (a *app) decodeSecrets(ctx context.Context, s flavor.SecretsFlags, path str
 	return secrets, nil
 }
 
-// versionError says that the secrets file at path is of another version than chalkctl reads, by
-// the file's name: a file of another version is set up again, never converted.
+// versionError reports that the secrets file at path has a version chalkctl cannot read. Such a
+// file is never converted. The user has to generate new secrets.
 func versionError(path string, v *clustersecrets.VersionError) error {
 	return fmt.Errorf("%s is version %d; chalkos reads version %d only, so generate new secrets with chalkctl gen secrets --cluster <name>", filepath.Base(path), v.Got, clustersecrets.Version)
 }
 
-// identities reads the age identities s names, for a secrets file that is encrypted.
+// identities returns a function that reads the age identities from s, needed only for an encrypted
+// secrets file.
 func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]age.Identity, error) {
 	parse := func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
 	c := a.identityParses
@@ -131,17 +134,18 @@ func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]a
 	return c.parsed[key]
 }
 
-// identityCache holds the age identities a command parsed, by the files named; parses counts the
-// parses, for the tests.
+// identityCache caches the age identities a command parsed, keyed by the identity files. parses
+// counts the parses, for the tests.
 type identityCache struct {
 	mu     sync.Mutex
 	parsed map[string]func() ([]age.Identity, error)
 	parses int
 }
 
-// secretsPath is the secrets file --secrets names, - for standard input, else the one the
-// spec.secrets.file.path of the Cluster the command runs on names. chalkctl looks for no secrets file of its own accord: the
-// file holds every key of the cluster, so it is read only where it is named.
+// secretsPath returns the secrets file from --secrets, where - means standard input. Without the
+// flag it returns the spec.secrets.file.path of the Cluster the command runs on. chalkctl never
+// searches for a secrets file. The file contains every key of the cluster, so it is read only if
+// the user specified it.
 func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, error) {
 	if s.Path != "" {
 		return s.Path, nil
@@ -161,8 +165,8 @@ func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, e
 	return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input, or name it in the Cluster's spec.secrets.file.path")
 }
 
-// ageIdentities parses the given identity files, which must all load, or else finds identities
-// where SOPS does.
+// ageIdentities parses the given identity files, which must all load. If none are given, it looks
+// for identities in the places where SOPS does.
 func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
 		UI:         a.pluginUI(),
@@ -215,9 +219,9 @@ func ttySecret(ctx context.Context, prompt string) ([]byte, error) {
 	return secret, err
 }
 
-// readInterruptible returns what read returns, or errInterrupted once ctx ends. chalkctl handles
-// SIGINT, so Ctrl-C does not end term.ReadPassword, which cannot be cancelled either: the read is
-// abandoned and restore turns echo back on.
+// readInterruptible returns the result of read, or errInterrupted once ctx ends. chalkctl handles
+// SIGINT itself, so Ctrl-C does not end term.ReadPassword, which cannot be cancelled. The read is
+// therefore abandoned, and restore turns echo back on.
 func readInterruptible(ctx context.Context, read func() ([]byte, error), restore func()) ([]byte, error) {
 	type result struct {
 		data []byte
@@ -346,7 +350,7 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	if publicPath == "" {
 		publicPath = filepath.Join(f.out, cluster+".pub.json")
 	}
-	// The secrets file is written once: a new one would orphan every installed node.
+	// Never overwrite an existing secrets file: new secrets would orphan every installed node.
 	for _, p := range []string{filepath.Join(f.out, cluster+".age"), filepath.Join(f.out, cluster+".json"), publicPath} {
 		if _, err := os.Stat(p); err == nil {
 			return fmt.Errorf("%s exists; the secrets are generated once per cluster", p)
@@ -377,8 +381,8 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	return nil
 }
 
-// describeSecrets names the cluster of the secrets and its cluster CA, by subject and the start of
-// its fingerprint, as gen secrets prints them.
+// describeSecrets returns the cluster of the secrets and its cluster CA, for the output of gen
+// secrets. The CA is shown by its subject and the start of its fingerprint.
 func describeSecrets(s clustersecrets.Secrets) string {
 	ca, err := pki.ParseCertificate([]byte(s.CA.Current.Certificate))
 	if err != nil {
@@ -387,8 +391,8 @@ func describeSecrets(s clustersecrets.Secrets) string {
 	return fmt.Sprintf("cluster %s, cluster CA %s (sha256:%s…)", s.Cluster, ca.Subject.CommonName, pki.Fingerprint(ca.Raw)[:8])
 }
 
-// publicDirExists refuses a --public-out whose directory does not exist before any secret is
-// generated, so the secrets never go out without their public half.
+// publicDirExists refuses a --public-out whose directory does not exist. It is called before any
+// secret is generated, so that secrets are never output without their public half.
 func publicDirExists(path string) error {
 	dir := filepath.Dir(path)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
@@ -397,10 +401,10 @@ func publicDirExists(path string) error {
 	return nil
 }
 
-// genSecretsToStdout writes new secrets to standard output, for a secret manager to keep, their
-// public half to a new file, and what it says to standard error. The public half is written
-// first, and removed again when the secrets cannot be written, so it never belongs to secrets
-// nobody kept.
+// genSecretsToStdout writes new secrets to standard output, for storage in a secret manager. The
+// public half goes to a new file and messages go to standard error. The public half is written
+// first and removed again if the secrets cannot be written. It therefore never belongs to secrets
+// that were lost.
 func (a *app) genSecretsToStdout(ctx context.Context, f genSecretsFlags, recipients []string) error {
 	secrets, data, public, err := a.newSecrets(ctx, f, a.stderr, recipients)
 	if err != nil {
@@ -423,13 +427,15 @@ func (a *app) genSecretsToStdout(ctx context.Context, f genSecretsFlags, recipie
 	return nil
 }
 
-// newSecrets generates the secrets of the cluster f names and encodes them as a secrets file,
-// encrypted to the recipients, which it records inside it, unless plaintext, and as their public
-// half. When the cluster files hold the Cluster, its flavor is the secrets', and the materials of
-// its images built are generated; what it did goes to out.
+// newSecrets generates the secrets of the cluster in f. It returns them, their encoding as a
+// secrets file, and their public half. The file is encrypted to the recipients and records them,
+// unless f asks for plaintext.
+//
+// If the cluster files contain the Cluster, the secrets get its flavor and the materials declared
+// by those of its images that are already built. Progress messages go to out.
 func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, recipients []string) (secrets clustersecrets.Secrets, data, public []byte, err error) {
 	var fc *fleet.Cluster
-	// --cluster names the secrets' cluster, which the cluster files need not hold.
+	// Load without --cluster, because the cluster files need not contain that cluster.
 	docs, err := a.loadDocuments(ctx, flavor.ClusterFlags{File: f.cluster.File})
 	if err != nil {
 		return secrets, nil, nil, err
@@ -450,7 +456,7 @@ func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, 
 	if err != nil {
 		return secrets, nil, nil, err
 	}
-	// The file's first write.
+	// This is the first write of the file.
 	secrets.StoreVersion = 1
 	if fc == nil {
 		fmt.Fprintf(out, "the cluster files hold no Cluster %s; chalkctl secrets sync adds the materials its images declare\n", f.cluster.Cluster)
@@ -475,8 +481,8 @@ func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, 
 	return secrets, data, public, err
 }
 
-// encodeSecrets encodes the secrets as a secrets file: encrypted to the recipients, which it
-// records inside it, unless plaintext.
+// encodeSecrets encodes the secrets as a secrets file. Unless plaintext is set, the file is
+// encrypted to the recipients and records them.
 func (a *app) encodeSecrets(secrets clustersecrets.Secrets, recipients []string, plaintext bool) ([]byte, error) {
 	if plaintext {
 		return secrets.Encode()
@@ -489,8 +495,8 @@ func (a *app) encodeSecrets(secrets clustersecrets.Secrets, recipients []string,
 	return secrets.Encrypt(parsed...)
 }
 
-// sayRecipients names whom an encrypted secrets file was encrypted to, so an operator notices a
-// recipient that does not belong.
+// sayRecipients prints the recipients a secrets file was encrypted to, so that an operator notices
+// one that does not belong.
 func (a *app) sayRecipients(path string, recipients []string) {
 	fmt.Fprintf(a.stdout, "encrypted %s to %s\n", path, strings.Join(recipients, ", "))
 }
@@ -503,7 +509,7 @@ func encodePublic(secrets clustersecrets.Secrets) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// changeFlags are the flags of commands that change the secrets file.
+// changeFlags are the flags shared by the commands that change the secrets file.
 type changeFlags struct {
 	out, publicOut string
 	recipients     []string
@@ -515,39 +521,44 @@ func (c *changeFlags) register(fs *pflag.FlagSet) {
 	fs.StringArrayVar(&c.recipients, "recipient", nil, "age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out")
 }
 
-// secretsFile is a secrets file a command changes, with where and how the changes are written:
-// back to the file in place, keeping its previous version as <file>.prev, the one from before a
-// rotation while one runs, or to new files; in the format the file had, an encrypted file to the
-// recipients it records.
+// secretsFile is a secrets file that a command changes, together with where and how the changes are
+// written.
+//
+// Changes go to new files or back to the same file. When written back, the previous version is kept
+// as <file>.prev. While a rotation runs, that stays the version from before the rotation.
+//
+// The file keeps its format, except that --out with a .age file and --recipient encrypts a plaintext
+// one. An encrypted file is encrypted to the recipients it records, unless --recipient is given.
 type secretsFile struct {
 	secrets clustersecrets.Secrets
-	// path is the file the secrets were read from, out the one they are written to.
+	// path is the file the secrets were read from. out is the file they are written to.
 	path, out string
-	// publicOut receives the public half; empty leaves it alone.
+	// publicOut is the file for the public half. If empty, the public half is not written.
 	publicOut  string
 	format     clustersecrets.Format
 	recipients []string
 	sops       *sopsSecretsFile
-	// outNew and publicNew are set while out and publicOut are new files that were not written
-	// yet; once written, later writes replace them in place.
+	// outNew and publicNew are set while out and publicOut are new files that have not been written
+	// yet. Later writes replace the files in place.
 	outNew, publicNew bool
-	// file holds the secrets file's lock until Close; nil for standard input.
+	// file has the lock of the secrets file until Close. It is nil for standard input and for a
+	// file read without its lock.
 	file *clustersecrets.File
-	// perWrite is set for a rotation's file changed in place: it is locked for each write alone,
-	// and flags are the flags it was read with, which each write reads it again with.
+	// perWrite is set for a rotation that changes the file in place. The file is then locked only
+	// during each write. Each write reads it again with flags, the flags it was first read with.
 	perWrite bool
 	flags    flavor.SecretsFlags
-	// recipientsGiven is set when --recipient named the recipients; otherwise a file read again
-	// is encrypted to the recipients it records then.
+	// recipientsGiven is set if --recipient was used. Otherwise a file that is read again is
+	// encrypted to the recipients it records at that time.
 	recipientsGiven bool
-	// read and decoded are the file's bytes as chalkctl last read or wrote them and the secrets
-	// they hold, so reading the same bytes again decrypts nothing; decrypts counts the reads that
-	// did, for the tests.
+	// read is the file's contents as chalkctl last read or wrote them, and decoded is the secrets
+	// in them. If the same bytes are read again, they need no decryption. decrypts counts the
+	// decryptions, for the tests.
 	read     []byte
 	decoded  clustersecrets.Secrets
 	decrypts int
-	// duringRotation is set once a write replaced a file that recorded a rotation, which left the
-	// file's previous version the one from before the rotation.
+	// duringRotation is set after a write that replaced a file with a recorded rotation. The
+	// previous version of the file is then still the one from before the rotation.
 	duringRotation bool
 }
 
@@ -559,22 +570,25 @@ func (f *secretsFile) Close() error {
 	return f.file.Close()
 }
 
-// inPlace reports whether the changes go back to the file they were read from.
+// inPlace reports whether the changes are written back to the file they were read from.
 func (f *secretsFile) inPlace() bool { return f.out == f.path }
 
-// openSecrets reads the secrets file for a command that changes it, and works out where and how
-// the changes are written before anything is changed. The recipients come from inside the
-// encrypted file, or from --recipient, never from the public half, which anyone who can write
-// beside the secrets file could change.
+// openSecrets reads the secrets file for a command that changes it. It decides where and how to
+// write the changes before anything is changed.
+//
+// The recipients come from inside the encrypted file or from --recipient. They never come from the
+// public half, because anyone who can write to the directory of the secrets file could change that.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
 	return a.openSecretsFile(ctx, s, change, true)
 }
 
-// openSecretsPerWrite is openSecrets for a rotation: a file changed in place is read without its
-// lock, as every write replaces it in one step, so rotations of other clusters write between its
-// saves; each save locks it, and a command that changes nothing never does, so it runs from a
-// file it can't write, as one in the Nix store. A file written elsewhere, as with --out or from
-// standard input, stays locked for the command's life as openSecrets locks it.
+// openSecretsPerWrite is openSecrets for a rotation. A file changed in place is read without its
+// lock, which is safe because every write replaces the file atomically. Rotations of other clusters
+// can then write between this one's saves. Each save takes the lock. A command that changes nothing
+// never does, so it also works with a file it cannot write, such as one in the Nix store.
+//
+// A file written elsewhere with --out, including one read from standard input, stays locked for the
+// whole command as with openSecrets.
 func (a *app) openSecretsPerWrite(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
 	f, err := a.openSecretsFile(ctx, s, change, change.out != "")
 	if err != nil || f.file != nil || !f.inPlace() {
@@ -584,16 +598,16 @@ func (a *app) openSecretsPerWrite(ctx context.Context, s flavor.SecretsFlags, ch
 	return f, nil
 }
 
-// secretsWait is how chalkctl waits for the lock of the secrets file at path: it says so once, and
-// Ctrl-C ends the wait.
+// secretsWait returns how chalkctl waits for the lock of the secrets file at path. It prints one
+// message, and Ctrl-C ends the wait.
 func (a *app) secretsWait(ctx context.Context, path string) clustersecrets.Wait {
 	return clustersecrets.Wait{Ctx: ctx, Waiting: func() {
 		fmt.Fprintf(a.stdout, "waiting for another command that changes %s\n", path)
 	}}
 }
 
-// openSecretsFile is openSecrets; without lock, a file at a path is read without taking its lock,
-// which the file then does not hold.
+// openSecretsFile is openSecrets with a choice about the lock. If lock is false, the file is read
+// without taking its lock, and the returned secretsFile does not have it.
 func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change changeFlags, lock bool) (*secretsFile, error) {
 	path, err := a.secretsPath(ctx, s)
 	if err != nil {
@@ -603,7 +617,8 @@ func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change
 		return nil, errors.New("the secrets file from standard input cannot be updated in place; pass --out")
 	}
 	if path == "-" {
-		// A command that also loads the secrets file reads standard input once with it.
+		// Standard input can be read only once, so share it with the other code of this command
+		// that loads the secrets file.
 		data, plain, err := sourcesIn(ctx).stdin(a.stdin, a.identities(ctx, s))
 		if err != nil {
 			return nil, fmt.Errorf("read the secrets file: %w", err)
@@ -618,9 +633,9 @@ func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change
 		return nil, errors.New("rotation updates SOPS files in place using their existing keys; omit --out and --recipient")
 	}
 	path = source.path
-	// The file is locked also with --out: a second command would read a rotation's state while
-	// the first one moves it on, and drive the nodes from it. A command that finds it locked, as
-	// by a rotation's write, waits.
+	// Lock the file with --out too. Otherwise a second command could read a rotation's state while
+	// the first one advances it, and act on the nodes with the old state. If the file is locked,
+	// for example during a rotation's write, wait for it.
 	var file *clustersecrets.File
 	var data []byte
 	if lock {
@@ -654,8 +669,8 @@ func (a *app) openSecretsFile(ctx context.Context, s flavor.SecretsFlags, change
 	return f, nil
 }
 
-// readSecretsFile is openSecrets once the file is read: data as read, which gives its format, and
-// plain, data or the same decrypted, which gives the secrets.
+// readSecretsFile does the part of openSecrets that follows reading the file. data is the file as
+// read and determines its format. plain is data or its decrypted form, and contains the secrets.
 func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path string, data, plain []byte, c changeFlags) (*secretsFile, error) {
 	format, err := clustersecrets.DetectFormat(data)
 	if err != nil {
@@ -696,7 +711,7 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 	if f.format != clustersecrets.FormatJSON && len(f.recipients) == 0 {
 		return nil, fmt.Errorf("%s is encrypted and records no recipients to encrypt it to again; pass --recipient", path)
 	}
-	// A recipient that does not parse fails now, before anything changed.
+	// Parse the recipients now, so that an invalid one fails before anything is changed.
 	if _, err := a.ageRecipients(f.recipients); err != nil {
 		if !f.recipientsGiven {
 			err = fmt.Errorf("the recipients %s records: %w; chalkctl secrets sync --recipient replaces them", path, err)
@@ -706,7 +721,8 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 	return f, nil
 }
 
-// recipientsChanged reports whether --recipient named other recipients than the file records.
+// recipientsChanged reports whether --recipient gave different recipients from those the file
+// records.
 func (f *secretsFile) recipientsChanged() bool {
 	return f.recipientsGiven && !slices.Equal(f.recipients, f.secrets.Recipients)
 }
@@ -723,12 +739,13 @@ func (f *secretsFile) configurePublic(c changeFlags) error {
 	return nil
 }
 
-// publicName is the name of the public half of the secrets: <cluster>.pub.json.
+// publicName returns the file name of the public half of the secrets, <cluster>.pub.json.
 func publicName(s clustersecrets.Secrets) string { return s.Cluster + ".pub.json" }
 
-// matchesPublic refuses to update a public half in place that belongs to other secrets: it names
-// their cluster, and its cluster CAs are the secrets' or ones they accept, as after a rotation's
-// switch written with --out. None is fine; it is created.
+// matchesPublic checks that the public half at path belongs to these secrets before it is updated
+// in place. It must be for the same cluster, and the secrets must have or accept each of its
+// cluster CAs. An accepted CA occurs after the switch of a rotation that was written with --out. A
+// missing file is fine, because it will be created.
 func matchesPublic(path string, secrets clustersecrets.Secrets) error {
 	if path == "" {
 		return nil
@@ -763,7 +780,7 @@ func matchesPublic(path string, secrets clustersecrets.Secrets) error {
 	return nil
 }
 
-// written says where the changes went and what the operator does with them.
+// written describes where the changes went and what the operator should do with the files.
 func (f *secretsFile) written() string {
 	first := "replace the secrets file with it"
 	switch {
@@ -781,7 +798,7 @@ func (f *secretsFile) written() string {
 	return strings.Join(what, "; ")
 }
 
-// mustNotExist refuses a file a command was asked to create.
+// mustNotExist fails if the file that a command should create already exists.
 func mustNotExist(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s exists; --out and --public-out write new files", path)
@@ -803,19 +820,19 @@ func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
 	return parsed, nil
 }
 
-// writeSecretsFile writes the secrets, and their public half, where openSecrets decided. An
-// encrypted file records its recipients inside and names them.
+// writeSecretsFile writes the secrets and their public half to the places openSecrets chose. An
+// encrypted file records its recipients, and they are also printed.
 func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) error {
-	// Every write moves the store version on, so materials cut from the file say which version
-	// they came from.
+	// Every write increases the store version, so that materials taken from the file show which
+	// version they came from.
 	secrets.StoreVersion = f.secrets.StoreVersion + 1
 	data, plain, err := a.encodeSecretsFile(f, secrets)
 	if err != nil {
 		return err
 	}
-	// While the file records a rotation, its previous version stays the one from before the
-	// rotation: each phase writes the file, and the version to go back to is the one the rotation
-	// started from.
+	// While the file records a rotation, its previous version must stay the one from before the
+	// rotation. Each phase writes the file, but the user needs to be able to go back to the state
+	// before the first phase.
 	rotating := f.secrets.Rotating()
 	switch {
 	case f.inPlace() && rotating:
@@ -844,8 +861,8 @@ func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) e
 	return a.writePublic(f)
 }
 
-// writePublic writes the public half of the secrets f holds where openSecrets decided; nowhere
-// without --public-out for a file written elsewhere.
+// writePublic writes the public half of f's secrets to the place openSecrets chose. If the secrets
+// file is written elsewhere without --public-out, it writes nothing.
 func (a *app) writePublic(f *secretsFile) error {
 	if f.publicOut == "" {
 		return nil
@@ -857,8 +874,9 @@ func (a *app) writePublic(f *secretsFile) error {
 	return a.warnUnsynced(a.writeOrReplace(f.publicOut, public, 0o644, &f.publicNew))
 }
 
-// encodeSecretsFile validates and encodes the secrets as f is written: an encrypted file to the
-// recipients it records inside, a SOPS file patched with its own keys. plain is the plaintext.
+// encodeSecretsFile validates the secrets and encodes them in the format of f. An age-encrypted
+// file is encrypted to f's recipients and records them. A SOPS file is patched with its own keys,
+// and only then does plain contain the plaintext.
 func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) (data, plain []byte, err error) {
 	if f.format != clustersecrets.FormatJSON {
 		secrets.Recipients = f.recipients
@@ -881,9 +899,9 @@ func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) 
 	return data, nil, err
 }
 
-// secretsCodec decodes and encodes a secrets file a rotation writes once per save, with the
-// identities and recipients of the command's file f, and writes its public half once the file is
-// written, under its lock. It decrypts only bytes it has not read or written before.
+// secretsCodec decodes and encodes a secrets file that a rotation locks for each write. It uses the
+// identities and recipients of the command's file f, and decrypts only bytes it has not read or
+// written before. Once the file is written, it writes the public half under the same lock.
 type secretsCodec struct {
 	ctx context.Context
 	a   *app
@@ -903,16 +921,16 @@ func (c secretsCodec) Decode(data []byte) (clustersecrets.Secrets, error) {
 			return clustersecrets.Secrets{}, err
 		}
 	} else {
-		// The ciphertext read is the one the next write patches; where the public half goes stays
-		// as the command chose it.
+		// The next write patches this ciphertext. The place for the public half stays as the
+		// command chose it.
 		var err error
 		if s, f.sops, err = decodeSOPS(c.ctx, c.a.stderr, f.path, data); err != nil {
 			return clustersecrets.Secrets{}, err
 		}
 	}
 	f.decrypts++
-	// A file another writer encrypted to other recipients keeps them, unless --recipient named
-	// the recipients.
+	// If another writer encrypted the file to other recipients, keep those, unless --recipient was
+	// given.
 	if f.format != clustersecrets.FormatJSON && !f.recipientsGiven {
 		f.recipients = s.Recipients
 	}
@@ -939,15 +957,16 @@ func (c secretsCodec) Encode(s clustersecrets.Secrets) ([]byte, error) {
 	return data, nil
 }
 
-// Written writes the public half of what was written, while the file's lock is held, so a
-// rotation of another cluster that writes next writes it after this one.
+// Written writes the public half of the secrets that were just written. The file's lock is still
+// held, so a rotation of another cluster cannot write its public half before this one.
 func (c secretsCodec) Written(s clustersecrets.Secrets) error {
 	c.f.secrets = s
 	return c.a.writePublic(c.f)
 }
 
-// writeOrReplace creates a file while *create is set, and clears it, or replaces the file in
-// place keeping its previous version. Either way the directory is synced afterwards.
+// writeOrReplace creates the file if *create is set, and then clears *create. Otherwise it replaces
+// the file in place and keeps its previous version. In both cases it syncs the directory
+// afterwards.
 func (a *app) writeOrReplace(path string, data []byte, perm fs.FileMode, create *bool) error {
 	if !*create {
 		return clustersecrets.Replace(path, data, perm)
@@ -959,8 +978,8 @@ func (a *app) writeOrReplace(path string, data []byte, perm fs.FileMode, create 
 	return err
 }
 
-// warnUnsynced turns a file written in place whose directory could not be synced into a warning:
-// the command did what it was asked, and the next write retries the sync.
+// warnUnsynced turns the error for a directory that could not be synced into a warning. The file
+// itself was written, and the next write tries the sync again.
 func (a *app) warnUnsynced(err error) error {
 	if _, ok := errors.AsType[*clustersecrets.UnsyncedError](err); ok {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %v\n", err)

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestCommand prints the version and the revision, each on a line of its own.
+// TestCommand checks that the version and the revision are printed on separate lines.
 func TestCommand(t *testing.T) {
 	Version, Revision = "1.2.3", "abc123-dirty"
 	cmd := Command("chalkctl")

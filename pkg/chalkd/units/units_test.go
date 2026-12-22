@@ -29,8 +29,8 @@ func writeFile(t *testing.T, path, data string) {
 	}
 }
 
-// apply-links replays the add events of the devices with a bus parent alone, after udev read its
-// rules again.
+// apply-links replays add events only for devices with a bus parent, after udev has reloaded its
+// rules.
 func TestApplyLinks(t *testing.T) {
 	sys := t.TempDir()
 	writeFile(t, filepath.Join(sys, "enp1s0", "device", "vendor"), "0x1af4\n")
@@ -50,8 +50,8 @@ func TestApplyLinks(t *testing.T) {
 	}
 }
 
-// Without a physical device, apply-links replays no event: udevadm trigger with no device would
-// replay every device's.
+// Without a physical device, apply-links must not call udevadm trigger. With no device argument,
+// that would replay the events of every device.
 func TestApplyLinksWithoutDevices(t *testing.T) {
 	sys := t.TempDir()
 	writeFile(t, filepath.Join(sys, "lo", "type"), "772\n")
@@ -64,7 +64,7 @@ func TestApplyLinksWithoutDevices(t *testing.T) {
 	}
 }
 
-// A udev that does not read its rules fails the unit before any event.
+// If udev cannot reload its rules, the unit fails before any event is replayed.
 func TestApplyLinksFails(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "udevadm control", Err: errors.New("no udevd")}}}
 	if err := ApplyLinks(context.Background(), r, t.TempDir()); err == nil {
@@ -75,8 +75,8 @@ func TestApplyLinksFails(t *testing.T) {
 	}
 }
 
-// chronyNode is a node's /run/chalkos and networkd's link state with two links that announced
-// time servers, and the sources file chrony-dhcp writes.
+// chronyNode sets up a node's /run/chalkos and networkd's state of two links that announced time
+// servers. It also returns the path of the sources file that chrony-dhcp writes.
 func chronyNode(t *testing.T) (runDir, links, sources string) {
 	t.Helper()
 	root := t.TempDir()
@@ -87,7 +87,7 @@ func chronyNode(t *testing.T) (runDir, links, sources string) {
 	return runDir, links, filepath.Join(root, "chrony-dhcp", "dhcp.sources")
 }
 
-// timeSync writes the node's TimeSync below runDir, as chalkd writes it.
+// timeSync writes the node's TimeSync to runDir, in the form chalkd uses.
 func timeSync(t *testing.T, runDir, spec string) {
 	t.Helper()
 	writeFile(t, filepath.Join(runDir, "config", "time.chalkos.dev", "TimeSync", "timesync.json"),
@@ -103,8 +103,8 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// The servers DHCP announced are chrony's, each once, when the TimeSync takes them, and chrony
-// reads its sources again.
+// If the TimeSync sets dhcp, each server announced by DHCP is written once to chrony's sources, and
+// chrony reloads them.
 func TestChronyDHCP(t *testing.T) {
 	runDir, links, sources := chronyNode(t)
 	timeSync(t, runDir, `{"servers": [], "dhcp": true}`)
@@ -127,8 +127,8 @@ func TestChronyDHCP(t *testing.T) {
 	}
 }
 
-// A TimeSync that does not take them, no TimeSync, or one that cannot be read leaves chrony no
-// servers from DHCP; the last says why.
+// chrony gets no servers from DHCP if the TimeSync does not set dhcp, is missing or cannot be read.
+// In the last case the reason is printed.
 func TestChronyDHCPWithoutServers(t *testing.T) {
 	for name, c := range map[string]struct {
 		spec, file string
@@ -166,8 +166,8 @@ func TestChronyDHCPWithoutServers(t *testing.T) {
 	}
 }
 
-// A chronyd that does not take the reload, such as one that does not run yet, fails nothing: it
-// reads the sources when it starts.
+// A failed reload is not an error. For example, chronyd may not be running yet, and it reads the
+// sources when it starts.
 func TestChronyDHCPReloadFails(t *testing.T) {
 	runDir, links, sources := chronyNode(t)
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "chronyc", Err: errors.New("506 Cannot talk to daemon")}}}
@@ -176,7 +176,7 @@ func TestChronyDHCPReloadFails(t *testing.T) {
 	}
 }
 
-// chrony's effect reloads the sources of a chronyd that runs alone.
+// chrony's effect reloads the sources only if chronyd is running.
 func TestReloadSources(t *testing.T) {
 	r := &tooltest.Runner{}
 	if err := ReloadSources(context.Background(), r); err != nil {
@@ -207,7 +207,7 @@ func tcpConnect(dial dialer, address, port string) (string, string, error) {
 	return stdout.String(), stderr.String(), err
 }
 
-// tcp-connect says it connected to a port that listens, and why it did not to one that refuses.
+// tcp-connect reports a connection to a listening port, and the reason when a port refuses it.
 func TestTCPConnect(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -238,7 +238,7 @@ func TestTCPConnectIPv6(t *testing.T) {
 	}
 }
 
-// A connect that gets no answer within the timeout exits with 124, as coreutils' timeout does.
+// A connection attempt without an answer exits with 124 after the timeout, like coreutils' timeout.
 func TestTCPConnectTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		silent := func(ctx context.Context, _, _ string) (net.Conn, error) {

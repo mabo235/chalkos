@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// nodeError is an error as a node answers with it, with the reason when there is one.
+// nodeError builds an error as a node returns it, with the reason if one is given.
 func nodeError(t *testing.T, code connect.Code, r reason.Reason, md map[string]string) error {
 	t.Helper()
 	err := connect.NewError(code, "refused")
@@ -34,9 +34,9 @@ func nodeError(t *testing.T, code connect.Code, r reason.Reason, md map[string]s
 // configRefused is the metadata of every refusal by an image's own checks.
 var configRefused = reason.ConfigRefusedMetadata()
 
-// A refusal of config by an image that stands is told apart from other failures, locally and on a
-// node, by its reason or metadata, never by its code or message; a refusal that may pass next time
-// is not one.
+// TestRefused proves that a lasting refusal of the config is recognised by its reason or metadata,
+// both locally and from a node, and never by its code or message. A refusal that may pass next time
+// does not count.
 func TestRefused(t *testing.T) {
 	unmet := &check.Refusal{Stage: check.StageRules, Message: "the rule fails", Failures: []rules.Failure{{Refusal: refusals.Refusal{Message: "the rule fails"}}}}
 	vetoed := &check.Refusal{Stage: check.StageValidators, Failed: []outputs.Failure{{Name: "veto", Refusals: []refusals.Refusal{{Kind: "Demo", Name: "one"}}}}}

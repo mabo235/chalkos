@@ -12,15 +12,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 )
 
-// Output is the format a read command prints in, as -o, --output gives it.
+// Output is the output format of a read command, the value of -o, --output.
 type Output string
 
 // The formats of Output.
 const (
-	// TextOutput is for people, and changes with the wording of chalkctl.
+	// TextOutput is for people. It can change between releases of chalkctl.
 	TextOutput Output = "text"
-	// JSONOutput is for programs: the protojson of the node API's messages the command reads,
-	// whose field names are the API's, or the fields the command's help documents.
+	// JSONOutput is for programs. It contains the node API's messages as protojson, with the API's
+	// field names, or the fields documented in the command's help.
 	JSONOutput Output = "json"
 )
 
@@ -33,8 +33,8 @@ func (o *Output) Register(fs *pflag.FlagSet) {
 // JSON reports whether the command prints JSON.
 func (o Output) JSON() bool { return o == JSONOutput }
 
-// ProtoJSON is m as protojson, with the API's field names in lowerCamelCase and fields at their
-// zero value left out, for a field of what WriteJSON writes.
+// ProtoJSON returns m as protojson, for use in a field of a value passed to WriteJSON. Field names
+// are the API's in lowerCamelCase, and fields with their zero value are left out.
 func ProtoJSON(m proto.Message) (json.RawMessage, error) {
 	data, err := protojson.Marshal(m)
 	if err != nil {
@@ -43,8 +43,8 @@ func ProtoJSON(m proto.Message) (json.RawMessage, error) {
 	return data, nil
 }
 
-// WriteJSON writes v to w as indented JSON and a line break; a proto message is written as
-// ProtoJSON gives it. The output is the same for the same v, as protojson's alone is not.
+// WriteJSON writes v to w as indented JSON with a final line break. A proto message is encoded with
+// ProtoJSON. The same v always gives the same output, which protojson does not guarantee.
 func WriteJSON(w io.Writer, v any) error {
 	if m, ok := v.(proto.Message); ok {
 		data, err := ProtoJSON(m)

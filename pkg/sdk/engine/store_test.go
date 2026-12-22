@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// A second store of one cluster is refused while the first is open and names its holder; it
-// opens once the first closed.
+// TestFileStoreLock proves that a second store of the same cluster is refused while the first is
+// open, with the first one's holder in the error. It opens once the first is closed.
 func TestFileStoreLock(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "runs")
 	first, err := OpenFileStore(dir, "lab", "chalkctl upgrade (pid 41377)")
@@ -44,8 +44,8 @@ func TestFileStoreLock(t *testing.T) {
 	second.Close()
 }
 
-// Save writes the record whole and moves the version on; a save with a stale version is refused
-// with ErrConflict and changes nothing.
+// TestFileStoreSave proves that Save writes the whole record and returns a new version. A save with
+// an old version fails with ErrConflict and changes nothing.
 func TestFileStoreSave(t *testing.T) {
 	ctx := context.Background()
 	s, err := OpenFileStore(t.TempDir(), "lab", "test")
@@ -86,7 +86,8 @@ func TestFileStoreSave(t *testing.T) {
 	}
 }
 
-// The trail appends one JSON object per line to the trail file of the run the record names.
+// TestFileStoreTrail proves that the trail gets one JSON object per line, in the trail file of the
+// record's run.
 func TestFileStoreTrail(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -112,7 +113,8 @@ func TestFileStoreTrail(t *testing.T) {
 	}
 }
 
-// A MemoryStore refuses a save with a stale version, as a FileStore does.
+// TestMemoryStoreSave proves that a MemoryStore refuses a save with an old version, like a
+// FileStore.
 func TestMemoryStoreSave(t *testing.T) {
 	ctx := context.Background()
 	m := &MemoryStore{}
@@ -128,7 +130,7 @@ func TestMemoryStoreSave(t *testing.T) {
 	}
 }
 
-// trailLines are the lines of trail.
+// trailLines returns the text of each entry of trail.
 func trailLines(trail []TrailEntry) []string {
 	var out []string
 	for _, e := range trail {
@@ -154,8 +156,9 @@ func trailFiles(t *testing.T, dir string) []string {
 	return names
 }
 
-// ReadTrail reads the trail of the run it names; a record of another run starts a trail of its
-// own and drops the old run's, one of the same run keeps it.
+// TestFileStoreTrailOfTheRun proves that ReadTrail reads the trail of the given run. Saving a
+// record of another run starts a new trail and removes the old run's. Saving one of the same run
+// keeps the trail.
 func TestFileStoreTrailOfTheRun(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -192,8 +195,8 @@ func TestFileStoreTrailOfTheRun(t *testing.T) {
 	}
 }
 
-// A command that read the record of one run before the next run started reads none of the next
-// run's trail.
+// TestReadTrailAcrossARunChange proves that a command that read the record of one run does not read
+// the trail of the next run if that run starts in between.
 func TestReadTrailAcrossARunChange(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -227,8 +230,9 @@ func TestReadTrailAcrossARunChange(t *testing.T) {
 	}
 }
 
-// A crash after the record of a new run replaced the old one, before the old run's trail went,
-// leaves that trail out of the new run's; the next save collects it.
+// TestFileStoreCrashAfterTheRecord covers a crash after the record of a new run was written but
+// before the old run's trail was removed. The old trail does not become part of the new run's, and
+// the next save removes it.
 func TestFileStoreCrashAfterTheRecord(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -243,7 +247,7 @@ func TestFileStoreCrashAfterTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	// The command that started lab-2 replaced the record and died.
+	// The command that started lab-2 replaced the record and then crashed.
 	data, err := json.Marshal(&Record{APIVersion: APIVersion, ID: "lab-2", Cluster: "lab", State: Running})
 	if err != nil {
 		t.Fatal(err)
@@ -278,8 +282,9 @@ func TestFileStoreCrashAfterTheRecord(t *testing.T) {
 	}
 }
 
-// A save whose record went in stays saved when the old run's trail cannot be removed: Save returns
-// the new version, the new run's trail leaves the old lines out, and a later save collects them.
+// TestFileStoreFailedCleanup proves that a save succeeds even if the old run's trail cannot be
+// removed. Save returns the new version, the new run's trail does not include the old lines, and a
+// later save removes them.
 func TestFileStoreFailedCleanup(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes files from a directory without write permission")
@@ -337,8 +342,9 @@ func appendTo(t *testing.T, path, data string) {
 	}
 }
 
-// A trail whose last append a crash cut short reads up to that line, with a warning that names it;
-// the next append replaces the partial line, so the trail reads whole again.
+// TestTrailAfterATornAppend covers a trail whose last line was cut short by a crash. It reads up to
+// that line, with a warning that has the line's number. The next append replaces the partial line,
+// and the trail then reads without a warning.
 func TestTrailAfterATornAppend(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -369,8 +375,8 @@ func TestTrailAfterATornAppend(t *testing.T) {
 	}
 }
 
-// A line inside the trail that does not decode is left out with a warning that names it; the
-// lines around it read.
+// TestReadTrailMalformedLine proves that a line in the trail that does not decode is left out, with
+// a warning that has its number. The lines around it are still read.
 func TestReadTrailMalformedLine(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lab.trails", "lab-1.jsonl")
@@ -390,7 +396,7 @@ func TestReadTrailMalformedLine(t *testing.T) {
 	}
 }
 
-// hangingStore is a store whose trail does not answer until its caller gives up.
+// hangingStore is a store whose Trail does not return until its caller gives up.
 type hangingStore struct{ *MemoryStore }
 
 func (hangingStore) Trail(ctx context.Context, _ TrailEntry) error {
@@ -398,8 +404,8 @@ func (hangingStore) Trail(ctx context.Context, _ TrailEntry) error {
 	return ctx.Err()
 }
 
-// A trail that hangs holds the run up for its bound alone: the run finishes, warns once and saves
-// its record.
+// TestTrailOfAStoreThatHangs proves that a trail that hangs delays the run only up to a time limit.
+// The run finishes, warns once and saves its record.
 func TestTrailOfAStoreThatHangs(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -420,8 +426,9 @@ func TestTrailOfAStoreThatHangs(t *testing.T) {
 	})
 }
 
-// OpenFileStoreWait waits for the run lock another store holds, naming the holder once, and opens
-// once it is closed; it gives up when its context ends first.
+// TestOpenFileStoreWait proves that OpenFileStoreWait waits for a run lock that another store
+// holds, and reports its holder once. It opens once the other store is closed, and gives up if its
+// context ends first.
 func TestOpenFileStoreWait(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "runs")
 	first, err := OpenFileStore(dir, "lab", "chalkctl rotate lab/tokenKey (pid 7)")

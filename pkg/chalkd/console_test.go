@@ -17,8 +17,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 )
 
-// shortDir is a temporary directory whose path leaves room for a socket's name: a socket's path
-// is at most 107 bytes, which t.TempDir's names of long tests pass.
+// shortDir returns a temporary directory with a short path. A socket's path is limited to 107
+// bytes, and t.TempDir exceeds that for tests with long names.
 func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "chalkd")
@@ -44,8 +44,8 @@ func serveConsole(t *testing.T, s *Server) *client.Conn {
 	return c
 }
 
-// TestListenConsole narrows chalkd's run directory and the socket to root and replaces a socket
-// a chalkd before left behind.
+// TestListenConsole checks that only root can access chalkd's run directory and the socket, and
+// that a socket left behind by an earlier chalkd is replaced.
 func TestListenConsole(t *testing.T) {
 	dir := filepath.Join(shortDir(t), "run")
 	write(t, filepath.Join(dir, ConsoleSocket), "left behind")
@@ -66,16 +66,16 @@ func TestListenConsole(t *testing.T) {
 	}
 }
 
-// with is codes with more added.
+// with returns codes with the entries of more added.
 func with(codes, more map[string]connect.Code) map[string]connect.Code {
 	all := maps.Clone(codes)
 	maps.Copy(all, more)
 	return all
 }
 
-// TestConsoleAuthorisation serves the API on the console's socket with the console role: what
-// each procedure's permission grants the console, its actions only while the image allows them,
-// and nothing else. The modes are checked first, as for every client.
+// TestConsoleAuthorisation serves the API on the console's socket and checks what the console role
+// may do. It gets only what each procedure's permission grants the console, and its actions only
+// while the image allows them. The mode is checked first, as for every client.
 func TestConsoleAuthorisation(t *testing.T) {
 	reads := map[string]connect.Code{
 		"Info": 0, "Disks": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound,
@@ -119,8 +119,8 @@ func TestConsoleAuthorisation(t *testing.T) {
 	}
 }
 
-// TestConsoleRunsDiagnosticsOfOperators lets the console with actions run the diagnostics of
-// readers and operators and refuses those of admins.
+// TestConsoleRunsDiagnosticsOfOperators checks that a console with actions may run the diagnostics
+// of readers and operators, but not those of admins.
 func TestConsoleRunsDiagnosticsOfOperators(t *testing.T) {
 	f := &fakeDiagnose{}
 	s, _ := newTestServer(t, normal, vda)

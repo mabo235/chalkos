@@ -22,14 +22,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// writeConfig writes a client file of the test cluster for the role, valid for validity from
-// now, and returns its path.
+// writeConfig writes a client file of the test cluster with the role and returns its path. It is
+// valid for validity, starting at now.
 func (ta *testApp) writeConfig(t *testing.T, name string, role pki.Role, validity time.Duration, now time.Time) string {
 	t.Helper()
 	return ta.writeConfigOf(t, ta.secrets, name, role, validity, now)
 }
 
-// writeConfigOf is writeConfig with a client file of the secrets s.
+// writeConfigOf is writeConfig for the cluster of the secrets s.
 func (ta *testApp) writeConfigOf(t *testing.T, s clustersecrets.Secrets, name string, role pki.Role, validity time.Duration, now time.Time) string {
 	t.Helper()
 	c, err := clientfile.New(name, role, s.CA.Current.CertKey(), s.CABundle(), s.Cluster, validity, now)
@@ -45,7 +45,7 @@ func (ta *testApp) writeConfigOf(t *testing.T, s clustersecrets.Secrets, name st
 	return path
 }
 
-// withoutSecrets removes the secrets file from beside the cluster files.
+// withoutSecrets removes the secrets file beside the cluster files.
 func (ta *testApp) withoutSecrets(t *testing.T) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(ta.dir, "secrets.json")); err != nil {
@@ -53,8 +53,8 @@ func (ta *testApp) withoutSecrets(t *testing.T) {
 	}
 }
 
-// TestConfigNew issues a client file from the secrets file alone: it reads no cluster files, and
-// the file names the secrets' cluster.
+// TestConfigNew proves that the secrets file is enough to issue a client file, without cluster
+// files. The client file contains the name of the secrets' cluster.
 func TestConfigNew(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "alice.json")
@@ -85,7 +85,7 @@ func TestConfigNew(t *testing.T) {
 	if err := ta.run(context.Background(), append(args, "--overwrite")); err != nil {
 		t.Errorf("--overwrite: %v", err)
 	}
-	// Without --ttl the certificate lasts as long as its role's default.
+	// Without --ttl the certificate has the default lifetime of its role.
 	for role, want := range map[string]time.Duration{"admin": 30 * 24 * time.Hour, "operator": 90 * 24 * time.Hour, "reader": 365 * 24 * time.Hour} {
 		out := filepath.Join(ta.dir, role+".json")
 		if err := ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", role, "--out", out}); err != nil {
@@ -108,7 +108,8 @@ func TestConfigNew(t *testing.T) {
 	}
 }
 
-// TestClientNewRefusesARetiredName issues no client file for a retired name, which nodes refuse.
+// TestClientNewRefusesARetiredName proves that no client file is issued for a retired name, because
+// nodes would refuse it.
 func TestClientNewRefusesARetiredName(t *testing.T) {
 	ta := newTestApp(t)
 	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -125,8 +126,9 @@ func TestClientNewRefusesARetiredName(t *testing.T) {
 	}
 }
 
-// TestClientNewRecordsTheLongestLifetime raises the longest client lifetime the secrets file
-// records with a longer --ttl, and never lowers it, so a prune keeps cutoffs a client outlives.
+// TestClientNewRecordsTheLongestLifetime proves that a longer --ttl raises the longest client
+// lifetime in the secrets file and a shorter one never lowers it. Pruning relies on it to keep a
+// cutoff until the clients it covers have expired.
 func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
 	ta := newTestApp(t)
 	issue := func(ttl string) {
@@ -148,10 +150,10 @@ func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
 	}
 }
 
-// A secrets file from standard input can't record a client lifetime, so client new refuses a
-// --ttl longer than the one recorded, naming how to raise it, and writes no file: a cluster CA
-// rotation's finish would otherwise drop the old CA before that client expired. A --ttl within it
-// is issued.
+// A secrets file from standard input cannot record a client lifetime. client new therefore refuses
+// a --ttl longer than the recorded one, explains how to raise it, and writes no file. Otherwise a
+// cluster CA rotation could finish and drop the old CA before that client expired. A --ttl within
+// the recorded lifetime is accepted.
 func TestClientNewFromStdinRefusesAnUnrecordedLifetime(t *testing.T) {
 	ta := newTestApp(t)
 	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
@@ -173,9 +175,9 @@ func TestClientNewFromStdinRefusesAnUnrecordedLifetime(t *testing.T) {
 	}
 }
 
-// TestClientNewWithAReadOnlySecretsFile issues every role's default client from a secrets file
-// it can't write: a prune keeps a cutoff as long as a node's certificate lives anyway, which no
-// default client lifetime exceeds, so there is nothing to record.
+// TestClientNewWithAReadOnlySecretsFile proves that the default client of every role can be issued
+// from a read-only secrets file. Cutoffs are always kept for at least the lifetime of a node
+// certificate, and no default client lifetime is longer, so nothing has to be recorded.
 func TestClientNewWithAReadOnlySecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	if err := os.Chmod(ta.dir, 0o555); err != nil {
@@ -204,15 +206,15 @@ func TestClientFileRole(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"node", "reboot", "n1", "--client", reader}, addr)); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("reboot as a reader: %v, want permission denied", err)
 	}
-	// Commands that need the secrets file do not take a client file.
+	// Commands that need the secrets file do not accept a client file.
 	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--client", reader}, addr)); err == nil {
 		t.Error("config apply ran with a client file")
 	}
 }
 
-// TestCredentialChoice takes --client or --secrets, never both, else the context's client file,
-// else its secrets file. A secrets file is read only where --secrets or a context names it, also
-// when one is at hand.
+// TestCredentialChoice proves the order of credentials: --client or --secrets, but never both, then
+// the context's client file, then its secrets file. A secrets file that is only nearby is never
+// read.
 func TestCredentialChoice(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -220,7 +222,7 @@ func TestCredentialChoice(t *testing.T) {
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	secrets := filepath.Join(ta.dir, "secrets.json")
 	ta.setContext(t, "lab", contexts.Context{Client: reader})
-	// The app's own run names no secrets file of the test's.
+	// This runner does not add the test's --secrets flag.
 	reboot := func(args ...string) error {
 		return ta.app.run(context.Background(), append(ta.args([]string{"node", "reboot", "n1"}, addr), args...))
 	}
@@ -235,11 +237,12 @@ func TestCredentialChoice(t *testing.T) {
 	if err := reboot("--client", reader); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("with --client: %v, want the reader refused", err)
 	}
-	// Both would leave one unread, as --secrets - would standard input.
+	// With both, one would silently go unread, such as standard input for "--secrets -".
 	if err := reboot("--client", reader, "--secrets", secrets); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "pass --secrets or --client, not both") {
 		t.Errorf("with --client and --secrets: %v, want a usage error", err)
 	}
-	// The context's client file wins over its secrets file, which serves a context without one.
+	// The context's client file wins over its secrets file, which is used only without a client
+	// file.
 	ta.setContext(t, "lab", contexts.Context{Client: reader, Secrets: secrets})
 	if err := reboot(); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("with the context's client and secrets file: %v, want the reader refused", err)
@@ -248,7 +251,8 @@ func TestCredentialChoice(t *testing.T) {
 	if err := reboot(); err != nil {
 		t.Errorf("with the context's secrets file alone: %v", err)
 	}
-	// Without a context, nothing: the secrets file in the directory is not read.
+	// Without credentials in the context the command fails. It does not read the secrets file in
+	// the directory.
 	ta.setContext(t, "lab", contexts.Context{})
 	if err := reboot(); err == nil || !strings.Contains(err.Error(), "--client") || !strings.Contains(err.Error(), "--secrets") {
 		t.Errorf("without credentials: %v, want an error naming --client and --secrets", err)
@@ -258,7 +262,7 @@ func TestCredentialChoice(t *testing.T) {
 	if err := reboot(); err != nil {
 		t.Errorf("with the context's operator: %v", err)
 	}
-	// $CHALKOSCONTEXT and --context name another context than the current one.
+	// $CHALKOSCONTEXT and --context select a context other than the current one.
 	ta.setContext(t, "readers", contexts.Context{Client: reader})
 	ta.setContext(t, "lab", contexts.Context{Client: operator})
 	t.Setenv(contexts.Env, "readers")
@@ -304,8 +308,8 @@ func TestClientFileExpiry(t *testing.T) {
 	}
 }
 
-// TestExpiresSoon warns in the last third of a certificate's lifetime: the last 8 hours of a day's,
-// the last 4 months of a year's.
+// TestExpiresSoon proves that the warning starts in the last third of a certificate's lifetime: 8
+// hours before the end for one day, 4 months for one year.
 func TestExpiresSoon(t *testing.T) {
 	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -330,7 +334,8 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 	addr := ta.startNode(t, s)
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	ta.withoutSecrets(t)
-	// No cluster files: --address reaches the node, and its certificate must name the node.
+	// Without cluster files, --address reaches the node, and the certificate must contain the
+	// node's name.
 	without := func(args ...string) []string {
 		return append(args, "--client", reader, "--address", addr)
 	}
@@ -348,10 +353,10 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 	}
 }
 
-// TestClientFileOfAnotherCluster names the client file and the side that failed when a TLS
-// handshake fails for want of trust: the cluster CA of another cluster's client file does not
-// verify the node, and a node refuses a certificate its cluster CA did not issue. Both fail every
-// call, unary and streaming alike, with or without cluster files.
+// TestClientFileOfAnotherCluster proves that the error names the client file and the side that
+// failed when a TLS handshake fails for lack of trust. Either the cluster CA in the client file
+// does not verify the node, or the node refuses a certificate its cluster CA did not issue. Unary
+// and streaming calls both fail, with and without cluster files.
 func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -367,8 +372,8 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 		writeFile(t, path, string(data))
 		return path
 	}
-	// A client file of another cluster, and one whose certificate another cluster CA issued, though
-	// it verifies the node.
+	// other is a client file of another cluster. refused also trusts this node's cluster CA, but
+	// its certificate comes from the other cluster CA.
 	other := clientFile("other.json", foreign.CABundle())
 	refused := clientFile("refused.json", pki.Bundle(foreign.CA.Current.Certificate, ta.secrets.CA.Current.Certificate))
 	ta.withoutSecrets(t)
@@ -393,8 +398,8 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// A client file names its cluster: a command on another cluster refuses it before it reaches a
-// node, and says how to get one of the command's cluster.
+// A client file contains the name of its cluster. A command on another cluster refuses the file
+// before it reaches a node, and says how to get one for the right cluster.
 func TestClientFileNamesItsCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -407,8 +412,7 @@ func TestClientFileNamesItsCluster(t *testing.T) {
 	}
 }
 
-// The directory of a client file holds a private key: a missing one is created for its owner
-// alone.
+// A client file contains a private key, so a new directory for it is accessible only to its owner.
 func TestConfigNewCreatesItsDirectoryPrivate(t *testing.T) {
 	ta := newTestApp(t)
 	dir := filepath.Join(ta.dir, "new", "chalkos")
@@ -422,8 +426,8 @@ func TestConfigNewCreatesItsDirectoryPrivate(t *testing.T) {
 	}
 }
 
-// TestUnreachableAddressNamesItsSource names an address chalkctl cannot reach with where it
-// comes from: the cluster files, or --address, which comes first.
+// TestUnreachableAddressNamesItsSource proves that the error for an unreachable address says where
+// the address comes from: --address, which has priority, or the cluster files.
 func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: "+unreachableAddress, 1))
@@ -442,8 +446,8 @@ func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	}
 }
 
-// The admin certificate chalkctl issues itself from the secrets file is chalkctl's and lasts an
-// hour at most.
+// The admin certificate that chalkctl issues itself from the secrets file has the name chalkctl and
+// lasts at most an hour.
 func TestAdminCertificateLastsOneRun(t *testing.T) {
 	ta := newTestApp(t)
 	c, err := secretCredentials(ta.secrets)
@@ -461,7 +465,8 @@ func TestAdminCertificateLastsOneRun(t *testing.T) {
 	}
 }
 
-// TestCredentialsRole grants the secrets file admin and a client file the role it names.
+// TestCredentialsRole proves that the secrets file grants admin and a client file grants the role
+// in its certificate.
 func TestCredentialsRole(t *testing.T) {
 	ta := newTestApp(t)
 	c, err := clientfile.New("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), ta.secrets.Cluster, time.Hour, time.Now())
@@ -476,8 +481,8 @@ func TestCredentialsRole(t *testing.T) {
 	}
 }
 
-// A command that reaches one node takes its address as NODE=ADDR too, and refuses a NODE=ADDR
-// of a node the cluster does not have.
+// A command that reaches one node also accepts --address NODE=ADDR. It refuses a NODE that is not
+// in the cluster.
 func TestNamedAddressOfOneNode(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))

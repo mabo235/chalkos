@@ -1,8 +1,10 @@
-# Grants: a unit reads the config kinds of systemd.services.<unit>.chalkos.kinds. chalkd writes
-# the node's documents of those kinds below /run/chalkos/config and the values their secretRef
-# fields name into the unit's credentials, and chalkcfg is on its PATH. The documents of a
-# withheld kind go to the unit's credentials whole instead, as document_<Kind>.<name>.json. A
-# grant never restarts the unit; an effect does (effects.nix).
+# Grants: a unit can read the config kinds in systemd.services.<unit>.chalkos.kinds. chalkd writes
+# the node's documents of those kinds below /run/chalkos/config, and the values of their secretRef
+# fields into the unit's credentials. chalkcfg is on the unit's PATH.
+#
+# The documents of a withheld kind only go into the unit's credentials, as
+# document_<Kind>.<name>.json. A grant never restarts the unit; that needs an effect (see
+# effects.nix).
 {
   chalkosLib,
   config,
@@ -13,7 +15,8 @@
 let
   inherit (pkgs.chalkos) chalkcfg;
   checkKinds = chalkosLib.internal.checkKinds config.chalkos.kinds;
-  # Whether a kind of names is withheld, whose documents a granted unit gets as credentials.
+  # Whether one of the kinds in names is withheld. A granted unit gets such documents as
+  # credentials.
   withheldIn = names: lib.any (k: config.chalkos.kinds.${k}.withheld or false) names;
 
   grant =
@@ -33,19 +36,20 @@ let
           unit's credentials `document_<Kind>.<name>.json`, whole.
         '';
       };
-      # systemd loads every file of the directory as the credential secret_<file>. chalkd writes
-      # the directory, empty or not, for every granted unit when it loads the node's config. A node
-      # without config, as in maintenance mode, has none, and neither has one whose chalkos-config
-      # failed; the credential secret of SetCredential= then stands in for the directory, which
-      # systemd would otherwise fail the unit for. A unit that needs its credentials checks for the
-      # directory itself.
+      # systemd loads every file of the directory as the credential secret_<file>. When chalkd loads
+      # the node's config, it creates the directory for every granted unit, even if it stays empty.
+      #
+      # The directory is missing on a node without config, as in maintenance mode, and on one whose
+      # chalkos-config failed. systemd would then fail the unit, so SetCredential= provides a
+      # placeholder credential. A unit that needs its credentials must check for the directory
+      # itself.
       config = lib.mkIf (config.chalkos.kinds != [ ]) {
         serviceConfig = {
           LoadCredential = checkKinds "systemd.services.${name}.chalkos.kinds" config.chalkos.kinds (
             [ "secret:/run/chalkos/credentials/${name}" ]
             ++ lib.optional (withheldIn config.chalkos.kinds) "document:/run/chalkos/documents/${name}"
           );
-          # systemd ignores a SetCredential= of an empty value.
+          # systemd ignores SetCredential= with an empty value.
           SetCredential = [
             "secret:none"
           ]
@@ -57,10 +61,12 @@ let
 
   granted = lib.filterAttrs (_: s: s.chalkos.kinds != [ ]) config.systemd.services;
 
-  # A grant on a name the image runs no service of creates an empty unit, as a typo would, so the
-  # build checks that each granted unit, its packages' among them, has ExecStart= in its unit file
-  # or a drop-in. grep reads the files itself: grep -q in a pipe can kill the writer with SIGPIPE,
-  # which fails the pipe under pipefail. -s keeps quiet about a unit without drop-ins, and a match
+  # A grant for a service that does not exist, for example because of a typo, creates an empty unit.
+  # The build therefore checks that each granted unit has ExecStart= in its unit file or a drop-in.
+  # This includes units from packages.
+  #
+  # grep reads the files directly, because grep -q in a pipe can kill the writer with SIGPIPE, which
+  # fails the pipe under pipefail. -s suppresses the error for a unit without drop-ins; a match
   # still succeeds.
   grantsCheck = pkgs.runCommand "chalkos-grants-check" { } ''
     units=${config.environment.etc."systemd/system".source}
@@ -73,7 +79,7 @@ let
     touch $out
   '';
 
-  # What chalkd reads of each granted unit.
+  # What chalkd needs to know about each granted unit.
   servicesJSON = builtins.toJSON (
     lib.mapAttrs (name: s: {
       kinds = checkKinds "systemd.services.${name}.chalkos.kinds" s.chalkos.kinds s.chalkos.kinds;

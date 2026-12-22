@@ -15,8 +15,8 @@ func TestInstalledNodeRequiresClusterCA(t *testing.T) {
 		t.Fatalf("the node does not accept this cluster's admin: %v", err)
 	}
 
-	// Another cluster's secrets: chalkctl itself refuses the node's certificate, before the node
-	// sees the client's.
+	// With another cluster's secrets, chalkctl refuses the node's certificate before the node sees
+	// chalkctl's.
 	other := newTestApp(t).secrets
 	data, _ := other.Encode()
 	otherSecrets := filepath.Join(ta.dir, "other", "secrets.json")
@@ -26,7 +26,7 @@ func TestInstalledNodeRequiresClusterCA(t *testing.T) {
 		t.Fatalf("err = %v, want the node's certificate refused as signed by an unknown authority", err)
 	}
 
-	// The node's certificate names n1, so it cannot pass for n2.
+	// The node's certificate is for n1, so the node is not accepted as n2.
 	writeFile(t, ta.fleetFile, testFleetYAML+"    n2: {address: 10.0.0.11, files: [nodes/n2.yaml]}\n")
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	err = ta.run(context.Background(), ta.args([]string{"status", "n2"}, addr))
@@ -35,8 +35,8 @@ func TestInstalledNodeRequiresClusterCA(t *testing.T) {
 	}
 }
 
-// TestAddressWithABrokenConfig reaches a node whose config chalkctl cannot read at the address
-// the cluster files name, so commands still reach it.
+// TestAddressWithABrokenConfig checks that a node is still reached at its address in the cluster
+// files if chalkctl cannot read its config.
 func TestAddressWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	ta.writeNode(t, n1SystemDisk, n1SystemDisk, n1Network)

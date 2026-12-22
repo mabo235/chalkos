@@ -1,8 +1,8 @@
 package chalkctl
 
-// The long descriptions and examples of chalkctl's commands, which its help and the generated
-// reference pages show. They are kept together so they read as one text: each command's long
-// description and its examples, in the order of the command tree.
+// The long descriptions and examples of chalkctl's commands, for the help and the generated
+// reference pages. They are in one file, in the order of the command tree, so they can be read as
+// one text.
 
 const rootLong = `chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
 files, which name each cluster, its nodes, their addresses, images and config files: the file or
@@ -244,7 +244,7 @@ key is derived. The reset refuses a config that changes another volume too, whic
 out, and runs once no config is on trial. A client that goes away does not stop a reset that has
 begun.`
 
-// resetVolumeConfirms says when storage reset asks, for its Meta.
+// resetVolumeConfirms is the Meta.Confirms of storage reset.
 const resetVolumeConfirms = "asks for the node's name on the terminal before it wipes the volume"
 
 const resetVolumeExample = `  # Recreate the data volume of w1.
@@ -285,7 +285,7 @@ let in. --ignore-revoked keeps it revoked instead: the cutoff moves past the new
 the other nodes get the moved cutoff. chalkctl warns of each image reference in the config that
 names a tag but no digest.`
 
-// installConfirms says when install asks, for its Meta.
+// installConfirms is the Meta.Confirms of install.
 const installConfirms = "asks for the node's name on the terminal before the installer replaces what the target disk holds with --wipe-disk"
 
 const installExample = `  # Install cp1, comparing the certificate with the fingerprint on its console.
@@ -314,7 +314,7 @@ const disksExample = `  # The disks of an installed node.
   # The disks of a machine that booted the installer and is not in the cluster files yet.
   chalkctl disks --address 192.168.1.50 --insecure --secrets lab.age`
 
-// applyShortLong opens the long description of chalkctl apply, which applyConfigLong continues.
+// applyShortLong is the start of chalkctl apply's long description. applyConfigLong follows it.
 const applyShortLong = `chalkctl apply is the short form of chalkctl config apply: it takes the same nodes and flags and
 does the same.`
 
@@ -338,8 +338,8 @@ https://chalkos.dev/how-it-works/node/config/#a-node-keeps-one-config-slot-per-i
 itself. See
 https://chalkos.dev/how-it-works/node/config/#a-trial-rolls-a-config-back-unless-it-is-confirmed.`
 
-// applyConfigDetails is the rest of config apply's description, which the reference page shows
-// and --help leaves out.
+// applyConfigDetails is the rest of config apply's description. Only the reference page shows it,
+// not --help.
 const applyConfigDetails = `chalkctl checks the config with the image's change rules that read no facts. When the image's
 rules refuse a change, the node refuses the whole config and names the remedy. chalkctl prints the
 changes and the units it restarts, and warns of each image reference in the config that names a
@@ -592,8 +592,8 @@ releases it. See https://chalkos.dev/how-it-works/node/upgrades/#the-node-boots-
 --no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.`
 
-// nodeRebootDetails is the rest of node reboot's description, which the reference page shows and
-// --help leaves out.
+// nodeRebootDetails is the rest of node reboot's description. Only the reference page shows it, not
+// --help.
 const nodeRebootDetails = `The image the node boots next is one activated by chalkctl node activate, or else the one it ran.
 The node checks the health of the new boot itself, also of a boot of an entry blessed before, which
 the boot loader does not count. A node whose boot settled and stays unhealthy for a minute stops the
@@ -838,8 +838,8 @@ https://chalkos.dev/operate/upgrade/#recover-a-node-whose-cluster-is-unavailable
 --rollback boots the image the nodes ran before their last upgrade again instead of installing one.
 See https://chalkos.dev/how-it-works/node/upgrades/#a-rollback-boots-the-image-before-again.`
 
-// upgradeDetails is the rest of upgrade's description, which the reference page shows and --help
-// leaves out.
+// upgradeDetails is the rest of upgrade's description. Only the reference page shows it, not
+// --help.
 const upgradeDetails = `Each node goes through the steps the step-by-step path runs one at a time: the node stages the
 image in its inactive slot once the image's own checker accepted its config, as upgrade --until
 stage stops there; it activates the image, which then boots next, as chalkctl node activate does;
@@ -889,7 +889,7 @@ A run that names no node takes every node of the cluster: the one -c/--cluster n
 context's, else the cluster files' only cluster. A context other than the one meant reaches another
 cluster, so chalkctl prints the nodes of the run before it asks.`
 
-// upgradeConfirms says when upgrade asks, for its Meta.
+// upgradeConfirms is the Meta.Confirms of upgrade.
 const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of the cluster, unless --diff or --until stage stops it before a change"
 
 const upgradeExample = `  # Upgrade the cluster files' only cluster, each node to the image its pool names.
@@ -995,8 +995,8 @@ Option ROMs, the firmware of graphics, network and disk controller cards, need d
 ROM it loaded; --skip-checks enrols them all the same. See
 https://chalkos.dev/operate/secure-boot/#allow-the-cards-option-roms.`
 
-// securebootEnrollDetails is the rest of secureboot enroll's description, which the reference
-// page shows and --help leaves out.
+// securebootEnrollDetails is the rest of secureboot enroll's description. Only the reference page
+// shows it, not --help.
 const securebootEnrollDetails = `db and KEK are appended to what the firmware holds. chalkctl reads PK.key, PK.crt, KEK.key,
 KEK.crt, db.crt and owner.txt from --keys; db.key, which signs images, may stay on the machine
 that signs them. With --microsoft, db also gets Microsoft's UEFI CAs of 2011 and 2023 and its option

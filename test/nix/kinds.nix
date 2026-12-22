@@ -1,5 +1,5 @@
-# Evaluation tests of config kinds and their schemas, outputs, effects, facts and validators.
-# Returns the tests in the form of lib.runTests, which the eval-kinds check runs.
+# Evaluation tests of config kinds and their schemas, outputs, effects, facts and validators, in the
+# form of lib.runTests. The eval-kinds check runs them.
 {
   lib,
   flakeLib,
@@ -30,8 +30,8 @@ let
       };
     };
   withDemo = worker [ demoModule ];
-  # Zone references Lane: lane alone, reserving default, which stands for no Lane; and to in the
-  # items of rules, nullable.
+  # Zone references Lane in two places: in lane, where the reserved name default means no Lane, and
+  # in to, a nullable field in the items of rules.
   laneModule =
     { chalkosLib, lib, ... }:
     {
@@ -66,7 +66,7 @@ let
     };
   withLanes = worker [ laneModule ];
   laneSchemas = withLanes.system.build.chalkosKindSchemas;
-  # A unit granted the Demo kind and networkd's Network.
+  # A unit with a grant for the Demo kind and networkd's Network.
   grantModule = {
     systemd.services.bird = {
       serviceConfig.ExecStart = "/bin/true";
@@ -95,7 +95,7 @@ let
         };
       }
     ];
-  # An image with the module given beside the Demo kind and the unit bird.
+  # An image with the given module, the Demo kind and the unit bird.
   withBird =
     module:
     worker [
@@ -103,10 +103,10 @@ let
       { systemd.services.bird.serviceConfig.ExecStart = "/bin/true"; }
       module
     ];
-  # Forces the schemas an image ships, and with them the checks of its kinds' names.
+  # Forces the evaluation of an image's schemas, including the checks of its kinds' names.
   schemasOf = config: config.system.build.chalkosSchemas.drvPath;
 
-  # The metal image without a flavor and extra modules.
+  # The metal image without a flavor or extra modules.
   plainImage = worker [ ];
   hasChalkcfg = packages: lib.any (p: lib.getName p == "chalkcfg") packages;
   # The options of the Peering kind: a nested group, a nullOr submodule, a list of submodules,
@@ -142,7 +142,7 @@ let
       default = null;
     };
   };
-  # The arguments of the command get builds, and whether it runs the image's chalkcfg.
+  # The arguments of the command that get builds, and whether it runs the image's chalkcfg.
   getPeering =
     let
       withPeering = worker [
@@ -169,7 +169,7 @@ let
       args = lib.concatStringsSep " " (lib.tail words);
     };
   resolvePeering = chalkosLib.internal.get.resolve (peeringSpec kindTypes.secretRef);
-  # The kinds an image accepts, by the x-chalkos-kind of each schema, networkd's among them.
+  # The kinds an image accepts, including networkd's, from the x-chalkos-kind of each schema.
   kindsOf =
     config:
     map (s: s."x-chalkos-kind") (lib.attrValues config.system.build.chalkosKindSchemas)
@@ -211,15 +211,15 @@ let
     }).properties.spec;
   # The schema of a single option of the given type.
   propOf = type: (specOf { x = mkOption { inherit type; }; }).properties.x;
-  # The x-chalkos-unique of a field of the type given, declared with unique.
+  # The x-chalkos-unique of a field with the given type and unique.
   uniqueOf =
     type: unique:
     (specOf { x = chalkosLib.mkOption { inherit type unique; }; }).properties.x."x-chalkos-unique";
-  # The schema of a field of the type given, declared with maxItems.
+  # The schema of a field with the given type and maxItems.
   maxItemsOf =
     type: maxItems: (specOf { x = chalkosLib.mkOption { inherit type maxItems; }; }).properties.x;
-  # The schema of a kind T of the state given, null or { fact; description; remedy; }, whose spec has the
-  # option declarations given.
+  # The schema of a kind T with the given spec options and state, which is null or { fact;
+  # description; remedy; }.
   stateKindOf =
     state: spec:
     schema.kindSchema {
@@ -229,13 +229,14 @@ let
       multiple = false;
       inherit state spec;
     };
-  # The state of a node that holds a cluster share.
+  # The state of a node that has a cluster share.
   shareState = {
     fact = "share";
     description = "the node holds a cluster share";
     remedy = "reinstall the node";
   };
-  # The rule fixed = "node" generates for the field x, with messageExpression when given.
+  # The rule that fixed = "node" generates for the field x, with messageExpression unless it is
+  # null.
   fixedNodeRuleOf =
     messageExpression:
     {
@@ -245,7 +246,8 @@ let
       takes = "refuse";
     }
     // lib.optionalAttrs (messageExpression != null) { inherit messageExpression; };
-  # A list item with fields of each shape a key may and may not hold.
+  # A list item with fields of every shape, both those that a key may have and those that it may
+  # not.
   reservation = types.submodule {
     options = {
       mac = mkOption { type = types.strMatching "[0-9a-f:]+"; };
@@ -271,7 +273,7 @@ let
       };
     };
   };
-  # An image with the kind Pair, whose spec has from and to, and the kind-level unique given.
+  # An image with the kind Pair, whose spec has from and to, and the given unique on the kind.
   pairWith =
     unique:
     worker [
@@ -330,7 +332,8 @@ let
   };
 in
 {
-  # ref refuses a reserved name no document can have, an unknown attribute and no kind.
+  # ref must refuse a reserved name that no document can have, an unknown attribute and a missing
+  # kind.
   testRefRefuses = {
     expr = map (a: fails (kindTypes.ref a).name) [
       {
@@ -345,7 +348,7 @@ in
     ];
     expected = lib.replicate 3 true;
   };
-  # The image's schemas carry the apiVersion of the kind a reference names, wherever it sits.
+  # The image's schemas must have the apiVersion of a referenced kind wherever the reference is.
   testRefGetsItsTargetsAPIVersion = {
     expr =
       let
@@ -367,13 +370,13 @@ in
       };
     };
   };
-  # A Lane cannot be named default, which Zone's lane takes for no Lane.
+  # A Lane cannot be called default, because Zone's lane uses that name for no Lane.
   testReservedNameRefusedAsTargetName = {
     expr = laneSchemas."lane.example.org_v1_Lane.json".properties.metadata.properties.name.not;
     expected.enum = [ "default" ];
   };
-  # Two kinds that reserve different names of Lane each refuse their own, and a reserved name
-  # shared with Zone appears once.
+  # If two kinds reserve different names of Lane, Lane refuses both. A name that Zone also reserves
+  # appears once.
   testReservedNamesOfTwoKindsUnite = {
     expr =
       (worker [
@@ -420,7 +423,7 @@ in
     );
     expected = true;
   };
-  # A state's description sits in a CEL string literal, so a line break in it fails the
+  # A state's description becomes part of a CEL string literal, so a line break in it must fail the
   # evaluation.
   testStateDescriptionWithALineBreakFails = {
     expr = fails (
@@ -446,7 +449,7 @@ in
     );
     expected = true;
   };
-  # get reads a reference as the string it is.
+  # get reads a reference as a string.
   testRefGet = {
     expr = lib.hasSuffix "get Zone a -o 'jsonpath={.spec.lane}'" (
       withLanes.chalkos.kinds.Zone.get {
@@ -456,8 +459,8 @@ in
     );
     expected = true;
   };
-  # unique = true compares a field's values across the kind's documents, also where it may be
-  # null, and marks the field beside its anyOf.
+  # unique = true compares a field's values across the kind's documents, even if the field may be
+  # null. The mark is next to the field's anyOf.
   testUniqueOnAScalar = {
     expr = [
       (uniqueOf types.ints.u32 true)
@@ -481,8 +484,8 @@ in
       }
     ];
   };
-  # Without by, a list's items compare across the kind unless across says list; as and hint carry
-  # over.
+  # Without by, a list's items are compared across the kind, unless across is list. as and hint are
+  # copied to the schema.
   testUniqueOnAListOfValues = {
     expr = [
       (uniqueOf (types.listOf types.str) { })
@@ -503,7 +506,7 @@ in
       ]
     ];
   };
-  # An enum of strings takes a normaliser, on the field and on a field of by.
+  # An enum of strings can have a normaliser, both on the field and on a field in by.
   testUniqueNormalisesAnEnumOfStrings = {
     expr = [
       (uniqueOf (types.nullOr (
@@ -541,8 +544,9 @@ in
       ]
     ];
   };
-  # With by, a list's items compare within the list by default, each declaration on its own; a
-  # field name is a field without a normaliser, and a null as and hint are left out.
+  # With by, a list's items are compared within the list by default, separately for each
+  # declaration. A plain field name is a field without a normaliser. as and hint are left out if
+  # they are null.
   testUniqueByOnAList = {
     expr = uniqueOf (types.listOf reservation) [
       {
@@ -593,7 +597,7 @@ in
       }
     ];
   };
-  # An object, here one that may be null, compares by its fields across the kind.
+  # An object, which may be null here, is compared by its fields across the kind.
   testUniqueByOnAnObject = {
     expr = uniqueOf (types.nullOr reservation) {
       by = [
@@ -611,7 +615,7 @@ in
       }
     ];
   };
-  # A list within list items carries its own declaration, which chalkd applies to each such list.
+  # A list within list items has its own declaration, which chalkd applies to each of these lists.
   testUniqueWithinListItems = {
     expr =
       (propOf (
@@ -626,7 +630,7 @@ in
       )).items.properties.protocols."x-chalkos-unique";
     expected = [ { across = "list"; } ];
   };
-  # A kind's unique marks its spec, with its fields as by's.
+  # A kind's unique marks its spec. Its fields have the format of those in by.
   testKindUnique = {
     expr =
       (pairWith [
@@ -662,8 +666,9 @@ in
         ? "x-chalkos-unique";
     expected = false;
   };
-  # Each declaration chalkd could not check, or would check against values the field never holds,
-  # fails the evaluation, by the refusal meant for it rather than one an earlier check throws.
+  # A declaration must fail the evaluation if chalkd could not check it, or would check it against
+  # values that the field never has. The error must be the specific one for the case, and not that
+  # of an earlier check.
   testUniqueRefusesBadDeclarations =
     let
       cases = [
@@ -810,7 +815,7 @@ in
           refusal = "by names nope, which is no field of chalkos.kinds.Pair.spec, whose fields are from, tags, to";
         }
       ];
-      # Pair's spec, as pairWith declares it.
+      # Pair's spec, as in pairWith.
       pairSpec = specOf {
         from = mkOption { type = types.str; };
         to = mkOption { type = types.str; };
@@ -838,7 +843,7 @@ in
       builtins.readFile ../../pkg/schema/schematest/fixtures/image/schemas/demo.example.org_v1alpha1_Demo.json
     );
   };
-  # The schemas of option types the kinds' fixtures do not show.
+  # The schemas of option types that the kinds' fixtures do not use.
   testTypes = {
     expr = lib.mapAttrs (_: propOf) {
       inherit (types) int float;
@@ -865,8 +870,8 @@ in
       };
     };
   };
-  # chalkosLib.mkOption's maxItems bounds a list, and fails the evaluation on any other type or
-  # on a bound that is no positive integer.
+  # maxItems of chalkosLib.mkOption limits a list. It must fail the evaluation on any other type,
+  # and if it is not a positive integer.
   testMaxItems = {
     expr = maxItemsOf (types.nonEmptyListOf types.str) 8;
     expected = {
@@ -897,8 +902,8 @@ in
       true
     ];
   };
-  # fixed = "node" generates the rule that keeps the field once the node holds its kind's state,
-  # with the old and new values in the message of a string or a list of strings.
+  # fixed = "node" generates a rule that refuses a change of the field once the node has its kind's
+  # state. For a string or a list of strings, the message has the old and new values.
   testFixedNodeRule = {
     expr =
       map
@@ -915,7 +920,7 @@ in
           types.str
           (types.listOf types.str)
           types.int
-          # The messageExpression fails on null, and chalkd shows the static message instead.
+          # The messageExpression fails for null, and chalkd then shows the static message.
           (types.nullOr types.str)
           (types.listOf (
             types.enum [
@@ -956,8 +961,8 @@ in
       }
     ];
   };
-  # The generated rule follows the field's own rules and names a nested field by its path below
-  # the spec.
+  # The generated rule comes after the field's own rules. It refers to a nested field by its path
+  # below the spec.
   testFixedNodeRuleFollowsFieldRules = {
     expr =
       map (r: r.description or null)
@@ -978,8 +983,8 @@ in
       "The field net.x stays once the node holds a cluster share."
     ];
   };
-  # fixed = "cluster" marks the field itself with x-chalkos-fixed, and nothing else: it adds no
-  # rule, the groups above the field stay unmarked, and so does an unmarked field.
+  # fixed = "cluster" only adds x-chalkos-fixed to the field itself. It adds no rule and does not
+  # mark the groups above the field or other fields.
   testFixedCluster = {
     expr =
       let
@@ -1010,7 +1015,7 @@ in
       free = false;
     };
   };
-  # Both marks together: the rule and x-chalkos-fixed.
+  # With both marks, the field has the rule and x-chalkos-fixed.
   testFixedBoth = {
     expr =
       let
@@ -1034,9 +1039,8 @@ in
       rules = [ (fixedNodeRuleOf null) ];
     };
   };
-  # A field inside a nullable group marked fixed = "cluster" carries x-chalkos-fixed on its own
-  # node, below the group's anyOf, and a nullable marked field on the node that holds the anyOf.
-  # Neither gets a rule.
+  # With fixed = "cluster", a field inside a nullable group has x-chalkos-fixed on its own node,
+  # below the group's anyOf. A nullable field has it on the node with the anyOf. Neither has a rule.
   testFixedInsideANullableGroup = {
     expr =
       let
@@ -1073,9 +1077,9 @@ in
       z = "cluster";
     };
   };
-  # fixed = "node" stays allowed on a field that every config holds once its defaults are filled
-  # in: a nullable field with a null default, whose rule sees null, and a field with a default
-  # below a group that a config may leave out, which the defaults then fill in.
+  # fixed = "node" is allowed on a field that every config has once the defaults are filled in. One
+  # case is a nullable field with a null default, whose rule sees null. The other is a field with a
+  # default below a group that a config may omit, because the defaults fill in the group.
   testFixedNodeOnFieldsAlwaysPresent = {
     expr =
       let
@@ -1106,16 +1110,20 @@ in
       "facts.share == null || self == oldSelf"
     ];
   };
-  # fixed = "node" without the kind's state, a value that is none of node and cluster, an empty
-  # list, a mark inside a list's items or a map's values, and fixed = "node" on a field that a
-  # valid config may leave without a value fail the evaluation, each by its own refusal.
+  # Each of these must fail the evaluation with its own error:
+  #
+  # - fixed = "node" on a kind without a state,
+  # - a value other than node and cluster,
+  # - an empty list,
+  # - a mark inside a list's items or a map's values,
+  # - fixed = "node" on a field that may have no value in a valid config.
   testFixedRefusals =
     let
       none = ''is none of "node", "cluster" and [ "node" "cluster" ]'';
       item = "a field of a list's items or a map's values is compared as part of the list or map; mark the list or the map itself";
       nullable = ''"node" keeps the field once the node holds its flavor's state, and a group above the field is nullable: a config that sets the group to null drops the field's value without its rule seeing it; mark the field "cluster" alone, or make the group not nullable'';
       optional = ''"node" keeps the field once the node holds its flavor's state, and a config may leave the field out, as the schema neither gives it a default nor requires it: the node would drop the field's value without its rule seeing it; give the field a plain default, or make it required, with no default on it or on any option above it'';
-      # A field y in the group of the type given.
+      # A field y in a group of the given type.
       inGroup =
         of: fixed:
         of (
@@ -1126,7 +1134,7 @@ in
             };
           }
         );
-      # A field y in the items of the list or map of the type given.
+      # A field y in the items of a list or map of the given type.
       inItems =
         of: fixed:
         of (
@@ -1178,15 +1186,16 @@ in
           inNullable = true;
           refusal = "x.fixed: ${nullable}";
         }
-        # A default the schema cannot carry leaves the field neither defaulted nor required.
+        # With a default that the schema cannot express, the field has no default and is not
+        # required either.
         {
           fixed = "node";
           default = lib.mkDefault "a";
           optional = true;
           refusal = "x.fixed: ${optional}";
         }
-        # A required field below a group that has a default: a config that leaves the group out
-        # gets the group's default, without the field.
+        # A required field below a group with a default. A config without the group gets the group's
+        # default, which does not have the field.
         {
           fixed = "node";
           type = inGroup lib.id;
@@ -1228,9 +1237,9 @@ in
         inherit (x) refusal;
       }) cases;
     };
-  # A mark in one branch of a types.either fails the evaluation, since kinds accept no either:
-  # sdk.FixedChanges could not follow a value written as another branch. Should the converter
-  # learn types.either, fixedRefusal must refuse such a mark.
+  # A mark in one branch of a types.either must fail the evaluation. Kinds do not support either,
+  # because sdk.FixedChanges could not follow a value that changes to another branch. If the
+  # converter ever supports types.either, fixedRefusal must refuse such a mark.
   testFixedBelowEitherFails = {
     expr = fails (
       stateKindOf shareState {
@@ -1250,9 +1259,9 @@ in
     );
     expected = true;
   };
-  # A field's rules come raw from chalkosLib.mkOption: an attribute a rule does not have, a takes
-  # that is none, and a missing or empty rule fail the evaluation with the rule's option path, as
-  # the typed rules of a kind do.
+  # chalkosLib.mkOption takes a field's rules without type checks. An unknown attribute, an invalid
+  # takes, and a missing or empty rule must still fail the evaluation with the rule's option path,
+  # like the typed rules of a kind do.
   testFieldRuleRefusals =
     let
       at = "chalkos.kinds.T.spec.x.rules[0]";
@@ -1299,9 +1308,9 @@ in
         inherit (x) refusal;
       }) cases;
     };
-  # A rule's reason is any NAME or domain/NAME outside chalkos.dev, which holds the node's own
-  # reasons: the schema carries it as declared, and the build takes an outside kind's reason as
-  # readily as a built-in one.
+  # A rule's reason is a NAME, or a domain/NAME outside chalkos.dev, which is reserved for the
+  # node's own reasons. The schema has the reason as declared. The build accepts it for a kind from
+  # outside chalkos just like for a built-in one.
   testRuleReasonShapes = {
     expr =
       map
@@ -1335,8 +1344,9 @@ in
       "x.reason: \"chalkos.dev/INSTALLED_AND_REBOOTS\" is in chalkos.dev, the domain of the node's own reasons: write NAME, in the API group of the rule's kind, or domain/NAME in a domain of your own"
     ];
   };
-  # A type where a field's option belongs, a common slip for lib.mkOption { type = ...; }, fails
-  # the evaluation and says so, at the top of the spec and within a group.
+  # A type in place of a field's option is a common mistake for lib.mkOption { type = ...; }. It
+  # must fail the evaluation with an error that says so, both at the top of the spec and within a
+  # group.
   testBareTypeRefused = {
     expr = {
       top = fails (specOf {
@@ -1378,8 +1388,8 @@ in
       additionalProperties = false;
     };
   };
-  # attrsOf and lazyAttrsOf build their submodule before any name exists, so a default from the
-  # submodule's name is a placeholder and stays out of the schema.
+  # attrsOf and lazyAttrsOf evaluate their submodule before any name exists. A default that uses the
+  # submodule's name is therefore a placeholder and must not be in the schema.
   testSubmoduleNamePlaceholderDropsDefault = {
     expr =
       (propOf (
@@ -1398,8 +1408,8 @@ in
         ? default;
     expected = false;
   };
-  # A group of options without mkOption of its own is an object, required when one of its
-  # options is.
+  # A group of options without its own mkOption is an object. It is required if one of its options
+  # is.
   testNestedGroupIsRequiredWhenAChildIs = {
     expr = (specOf { peer.address = mkOption { type = types.str; }; }).required;
     expected = [ "peer" ];
@@ -1443,8 +1453,8 @@ in
     });
     expected = true;
   };
-  # The values Nix shares with Go come from pkg/constants/constants.json, which Go embeds: the API
-  # groups, networkd's kinds, the patterns of names and the normalisers.
+  # The values that Nix shares with Go come from pkg/constants/constants.json, which Go embeds: the
+  # API groups, networkd's kinds, the patterns of names and the normalisers.
   testSharedConstants = {
     expr = {
       inherit (chalkosLib.internal.api)
@@ -1491,7 +1501,7 @@ in
           "Network"
         ];
   };
-  # A kind is refused when a built-in kind has its name, when its group is reserved, and when its
+  # A kind must be refused if a built-in kind has its name, if its group is reserved, or if its
   # name, group or version is malformed.
   testKindDeclarationsRefused = {
     expr =
@@ -1542,8 +1552,8 @@ in
         ];
     expected = [ false ] ++ lib.replicate 7 true;
   };
-  # chalkos reserves its own groups, chalkos.dev and the groups of constants.json, with the
-  # subdomains of all but chalkos.dev; the rest of chalkos.dev is open to extensions.
+  # chalkos reserves chalkos.dev and the groups in constants.json. The subdomains of the latter are
+  # reserved too. Extensions may use other subdomains of chalkos.dev.
   testCoreGroups =
     let
       declares =
@@ -1611,8 +1621,8 @@ in
       "Volume"
     ];
   };
-  # Registries and endpoints as an OCI client takes them: IPv6 hosts in brackets, endpoints with a
-  # scheme and an optional path.
+  # Registries and endpoints must have the format of an OCI client. IPv6 hosts are in brackets, and
+  # endpoints have a scheme and an optional path.
   testMirrorEndpoints =
     let
       spec = plainImage.chalkos.kinds.Mirror.spec;
@@ -1671,7 +1681,8 @@ in
         ];
       };
     };
-  # An endpointRef field is the object {name, port}, which names the core Endpoint kind.
+  # An endpointRef field is the object {name, port}, whose name refers to a document of the core
+  # Endpoint kind.
   testEndpointRefSchema = {
     expr = propOf chalkosLib.types.endpointRef;
     expected = {
@@ -1698,7 +1709,7 @@ in
       };
     };
   };
-  # Every node of a cluster holds the same Endpoint documents.
+  # Every node of a cluster must have the same Endpoint documents.
   testEndpointFieldsAreFixedAcrossTheCluster = {
     expr = map (f: (builtinSchema "Endpoint").properties.spec.properties.${f}."x-chalkos-fixed") [
       "host"
@@ -1711,7 +1722,7 @@ in
       "cluster"
     ];
   };
-  # An Endpoint's ports run from 1 to 65535: no port 0.
+  # An Endpoint's ports range from 1 to 65535. 0 is not allowed.
   testEndpointPortRange = {
     expr = {
       inherit ((builtinSchema "Endpoint").properties.spec.properties.ports.items.properties.port)
@@ -1724,8 +1735,8 @@ in
       maximum = 65535;
     };
   };
-  # host is an optional lower-case DNS name. Dotted digits match the pattern; the kind's rule
-  # refuses them, which pkg/rules tests.
+  # host is an optional lower-case DNS name. The pattern also matches dotted digits. The kind's rule
+  # refuses those, which pkg/rules tests.
   testEndpointHost =
     let
       host = plainImage.chalkos.kinds.Endpoint.spec.host.type.check;
@@ -1768,7 +1779,7 @@ in
       "storage.chalkos.dev_v1alpha1_Volume.json"
     ];
   };
-  # chalkd's tests carry out the built-in effects and grants from these fixtures, so they are the
+  # chalkd's tests run the built-in effects and grants from these fixtures, so they must match the
   # effects.json and services.json of a plain image.
   testBuiltinEffectsMatchFixture = {
     expr = effectsOf plainImage;
@@ -1782,7 +1793,8 @@ in
     expr = withGrant.systemd.services.bird.serviceConfig.LoadCredential;
     expected = [ "secret:/run/chalkos/credentials/bird" ];
   };
-  # A shell on a node queries the config with chalkcfg; the installer has no config to query.
+  # In a shell on a node, chalkcfg shows the config. The installer has no config and therefore no
+  # chalkcfg.
   testImageHasChalkcfg = {
     expr = hasChalkcfg plainImage.environment.systemPackages;
     expected = true;
@@ -1795,7 +1807,7 @@ in
     expr = hasChalkcfg withGrant.systemd.services.bird.path;
     expected = true;
   };
-  # A grant reaches chalkd, and restarts nothing: there is no effect of its own.
+  # chalkd gets the grant. The grant adds no effect, so it restarts nothing.
   testGrantRecordedForChalkd = {
     expr = {
       service = (servicesOf withGrant).bird;
@@ -1834,7 +1846,7 @@ in
       hint = null;
     };
   };
-  # An output reaches chalkd with its render's and its check's commands split at white space.
+  # chalkd gets an output with the commands of its render and its check, split at white space.
   testOutputsReachChalkd =
     let
       config = withBird {
@@ -1881,10 +1893,13 @@ in
         dirOption = "/run/chalkos/outputs/bird-conf";
       };
     };
-  # A check is a program: a command split at white space, a package as its path, or chalkos-render's
-  # run of the program and arguments of chalkosLib.check.run or .each with $OUT and $FILE left for it
-  # to replace, each argument as it is, white space and all. A check of another form, or without
-  # a program, fails the evaluation.
+  # A check is one of these programs. Any other form, or a check without a program, must fail the
+  # evaluation.
+  #
+  # - a command, which is split at white space,
+  # - a package, which becomes its path,
+  # - chalkosLib.check.run or .each, which chalkos-render runs. It replaces $OUT and $FILE, and every
+  #   argument is passed unchanged, including white space.
   testChecks =
     let
       outputs =
@@ -1966,8 +1981,8 @@ in
         other = true;
       };
     };
-  # chalkosLib's renderers are data, which an output's render turns into the program's command,
-  # naming the file it writes after the template or program.
+  # chalkosLib's renderers are data. An output's render turns them into the command of the program,
+  # and names the output file after the template or program.
   testRenderers =
     let
       config = withBird (
@@ -2012,9 +2027,8 @@ in
         package = true;
       };
     };
-  # A validator reaches chalkd with its input kinds and its program's argv: a command split at white
-  # space, a package as its path, and a jq program of chalkosLib.validate as chalkos-render's run
-  # of it.
+  # chalkd gets a validator with its input kinds and its program's argv. A command is split at white
+  # space, a package becomes its path, and chalkos-render runs a jq program of chalkosLib.validate.
   testValidatorsReachChalkd =
     let
       config = withBird (
@@ -2068,8 +2082,9 @@ in
         value.jq = "x.jq";
       };
     };
-  # A validator of a kind the image does not declare, of Secret documents, of no kind, of a name
-  # that is not plain, or whose program is no command or chalkosLib value fails the evaluation.
+  # A validator must fail the evaluation if it reads a kind that the image does not declare, Secret
+  # documents or no kind, if its name is not plain, or if its program is neither a command nor a
+  # chalkosLib value.
   testValidatorsRefused =
     let
       refused =
@@ -2136,7 +2151,7 @@ in
       };
     };
   };
-  # An effect on a kind reaches chalkd.
+  # chalkd gets an effect on a kind.
   testEffectOnAKindReachesChalkd = {
     expr =
       (effectsOf (withBird {
@@ -2147,8 +2162,9 @@ in
       })).bird.kinds;
     expected = [ "Demo" ];
   };
-  # An effect fails the evaluation when it names an output the image lacks, which a misspelling
-  # gives, a kind the image lacks, Secret or Addon, or when it has no trigger or no action.
+  # An effect must fail the evaluation if it refers to an output that the image does not have, for
+  # example because of a typo, to a kind that the image does not have, or to Secret or Addon. It
+  # must also fail without a trigger or an action.
   testEffectsRefused =
     let
       onKind = kind: {
@@ -2187,8 +2203,8 @@ in
         noAction = true;
       };
     };
-  # An output fails the evaluation when its renderer is none of chalkosLib's or a mix of two, when
-  # it reads a kind the image lacks or Secret, and when its name is not plain.
+  # An output must fail the evaluation if its renderer is not one of chalkosLib's or mixes two, if
+  # it reads Secret or a kind that the image does not have, or if its name is not plain.
   testOutputsRefused =
     let
       render = "/nix/store/x-render/bin/render";
@@ -2268,9 +2284,12 @@ in
       file = "/run/bird/why";
     };
   };
-  # An output's dir is a clean path below /run, out of the directories systemd, NixOS and chalkd
-  # keep their state in but networkd's, out of chalkos's own directories but its own and out of
-  # every other output's dir, since chalkd replaces what it holds with a link.
+  # chalkd replaces an output's dir with a link, so dir must not contain anything else. It must be a
+  # clean path below /run. It must not be in:
+  #
+  # - a directory for the state of systemd, NixOS or chalkd, except networkd's,
+  # - one of chalkos's directories, except the output's own,
+  # - the dir of another output.
   testOutputDirs =
     let
       dirs =
@@ -2289,7 +2308,7 @@ in
         chalkd = accepted { a = "/run/chalkd"; };
         credentials = accepted { a = "/run/credentials/bird.service"; };
         currentSystem = accepted { a = "/run/current-system"; };
-        # The built-in output networkd's.
+        # Already the dir of the built-in output networkd.
         networkd = accepted { a = "/run/systemd/network"; };
         own = accepted { a = "/run/chalkos/outputs/a/sub"; };
         etc = accepted { a = "/etc/bird"; };
@@ -2329,9 +2348,9 @@ in
         siblings = true;
       };
     };
-  # networkd's units are a built-in output in networkd's runtime directory, rendered by
-  # chalkos-render with the image's networkd schemas, which networkd reloads, and the image tests
-  # its examples.
+  # networkd's units are a built-in output in networkd's runtime directory. chalkos-render renders
+  # them with the image's networkd schemas, and networkd reloads them. The image tests the output's
+  # examples.
   testBuiltinNetworkd = {
     expr =
       let
@@ -2361,10 +2380,10 @@ in
       ];
     };
   };
-  # chalkos-links replays the physical ports' add events once chalkos-config has rendered the
-  # Link documents and udev has handled the first events, and before networkd starts, on a node
-  # with Link documents alone, and fails rather than hangs. A change of the Link documents runs
-  # it again, or for the first time.
+  # chalkos-links replays the add events of the physical ports. It runs after chalkos-config has
+  # rendered the Link documents and udev has handled the first events, but before networkd starts.
+  # It only runs on a node with Link documents, and must fail instead of hanging. A change of the
+  # Link documents runs it again, or for the first time.
   testLinksUnit = {
     expr =
       let
@@ -2398,14 +2417,14 @@ in
       script = true;
     };
   };
-  # Every image has the unprivileged user its renderers run as, since it renders the built-in
-  # outputs.
+  # Every image renders the built-in outputs, so it must have the unprivileged user for the
+  # renderers.
   testRenderUser = {
     expr = withDemo.users.users.chalkos-render.isSystemUser;
     expected = true;
   };
-  # An image with validators and no outputs has the user and the tmpfs too, since its validators
-  # run in the renderers' sandbox below the outputs' root; one with neither has none.
+  # Validators run in the renderers' sandbox, below the outputs' root. An image with validators but
+  # no outputs must therefore have the user and the tmpfs too. An image with neither has none.
   testValidatorsRunWithoutOutputs =
     let
       image =
@@ -2437,8 +2456,8 @@ in
         neitherTmpfs = false;
       };
     };
-  # The outputs' files are on a noexec tmpfs of their own, with room for each output's files twice and
-  # one more: the built-in outputs', and those of an extension.
+  # The outputs' files are on a separate noexec tmpfs, with room for twice the files of each output
+  # plus one more. This applies to the built-in outputs and to those of an extension.
   testOutputsTmpfs = {
     expr = {
       builtin = withDemo.fileSystems."/run/chalkos/outputs".options;
@@ -2467,8 +2486,8 @@ in
       ];
     };
   };
-  # The rules check reads each file of the contract a node loads from /etc/chalkos, as the node
-  # reads it.
+  # The rules check must read every file of the contract that a node loads from /etc/chalkos, like
+  # the node does.
   testRulesImageHoldsTheContract = {
     expr =
       let
@@ -2494,7 +2513,8 @@ in
       services = true;
     };
   };
-  # The image's build checks that each granted unit runs something; evaluation warns of none.
+  # The image's build checks that each granted unit has a command. The evaluation does not warn
+  # about it.
   testGrantCheckedAtBuild = {
     expr =
       let
@@ -2512,7 +2532,8 @@ in
       checked = true;
     };
   };
-  # A granted unit falls back to a stand-in credential while chalkd wrote no directory of them.
+  # A granted unit gets a placeholder credential until chalkd has written the directory with its
+  # credentials.
   testGrantFallsBackWithoutCredentials = {
     expr = withGrant.systemd.services.bird.serviceConfig.SetCredential;
     expected = [ "secret:none" ];
@@ -2521,7 +2542,7 @@ in
     expr = fails (servicesOf (grantOf [ "Nope" ]));
     expected = true;
   };
-  # A unit granted no kinds reads no documents, so it gets no credentials and no chalkcfg.
+  # A unit without a grant reads no documents, so it gets no credentials and no chalkcfg.
   testUngrantedUnitLoadsNoCredentials = {
     expr =
       let
@@ -2542,13 +2563,13 @@ in
     expr = fails (servicesOf (grantOf [ "Secret" ]));
     expected = true;
   };
-  # Addon documents never reach /run, so no unit reads them.
+  # Addon documents are never written to /run, so no unit can read them.
   testGrantOfAddonFails = {
     expr = fails (servicesOf (grantOf [ "Addon" ]));
     expected = true;
   };
-  # A withheld kind says so in its schema and its metadata.json entry; a unit granted it loads its
-  # documents as credentials and an effect fires on it; a kind is not withheld by default.
+  # A withheld kind is marked in its schema and its metadata.json entry. A unit with a grant loads
+  # its documents as credentials, and an effect can depend on it. Kinds are not withheld by default.
   testWithheldKind =
     let
       withVault =
@@ -2627,8 +2648,8 @@ in
         object = true;
       };
     };
-  # A plain image carries no flavor facts; a flavor's are /etc/chalkos/flavor-facts.json and the
-  # contract's flavor-facts.json; facts without a flavor are refused.
+  # A plain image has no flavor facts. Those of a flavor are in /etc/chalkos/flavor-facts.json and
+  # in the contract's flavor-facts.json. Facts without a flavor are refused.
   testFlavorFacts = {
     expr = {
       plain = plainImage.environment.etc ? "chalkos/flavor-facts.json";
@@ -2659,8 +2680,8 @@ in
       withoutFlavor = true;
     };
   };
-  # The command get builds: the image's chalkcfg get with the kind, a name of metadata.name's
-  # pattern, and the jsonpath of a path or an output.
+  # get builds a command with the image's chalkcfg get, the kind, a name that matches the pattern of
+  # metadata.name, and either the jsonpath of a path or an output.
   testGet = {
     expr = map getPeering [
       {
@@ -2687,7 +2708,8 @@ in
           "get Peering uplink.a-1"
         ];
   };
-  # get refuses a name chalkcfg would not read, a path with an output, and an unknown output.
+  # get must refuse a name that chalkcfg would not read, a path together with an output, and an
+  # unknown output.
   testGetRefuses = {
     expr = map (a: fails (getPeering a)) [
       { name = "a b"; }
@@ -2704,7 +2726,7 @@ in
     ];
     expected = lib.replicate 8 true;
   };
-  # The jsonpath of each path of a Peering.
+  # The jsonpath for each path of a Peering.
   testGetJSONPath =
     let
       paths = {
@@ -2714,7 +2736,7 @@ in
         "spec.neighbours.0.address" = "{.spec.neighbours[0].address}";
         "spec.labels.zone-a" = "{.spec.labels['zone-a']}";
         "spec.labels.zone" = "{.spec.labels.zone}";
-        # client-go's jsonpath takes [*] for lists only; .* takes every value of an object.
+        # client-go's jsonpath only supports [*] for lists. For all values of an object it has .*.
         "spec.labels.*" = "{.spec.labels.*}";
         "spec.pools.*.cidr" = "{.spec.pools.*.cidr}";
         "spec.labels.zone/a" = "{.spec.labels['zone/a']}";
@@ -2728,7 +2750,7 @@ in
       expr = lib.mapAttrs (path: _: resolvePeering path) paths;
       expected = lib.mapAttrs (_: jsonpath: { inherit jsonpath; }) paths;
     };
-  # The error of each path of a Peering that resolves to no jsonpath.
+  # The error for each path of a Peering that has no jsonpath.
   testGetPathErrors =
     let
       errors = {
@@ -2739,7 +2761,7 @@ in
         "spec.neighbours.address" =
           "spec.neighbours is a list: follow it with * or an index such as 0, not address";
         "spec..asn" = "the path has an empty field name";
-        # client-go's jsonpath does not quote within ['…'], so it misreads keys with a space, an @
+        # client-go's jsonpath has no quoting within ['…'], so it misreads keys with a space, an @
         # or a quote.
         "spec.labels.a b" = "the key a b cannot be addressed by a jsonpath; use output with a go-template";
       };
@@ -2748,8 +2770,8 @@ in
       expr = lib.mapAttrs (path: _: resolvePeering path) errors;
       expected = lib.mapAttrs (_: error: { inherit error; }) errors;
     };
-  # The extensions example's unit reads the node's Rack with chalkcfg, by a path the evaluation
-  # checked.
+  # The unit of the extensions example reads the node's Rack with chalkcfg. The evaluation checked
+  # the path.
   testExtensionsRackReadsWithChalkcfg = {
     expr =
       let
@@ -2763,8 +2785,8 @@ in
       lib.hasInfix "/bin/chalkcfg get Rack rack -o 'jsonpath={.spec.location}'" c.systemd.services.rack-location.serviceConfig.ExecStart;
     expected = true;
   };
-  # A field's rules reach its property, also in a submodule, with takes defaulted and the
-  # attributes left null left out.
+  # A field's rules are in the schema of its property, also in a submodule. takes has its default,
+  # and null attributes are left out.
   testFieldRulesReachTheSchema = {
     expr =
       let
@@ -2817,9 +2839,8 @@ in
       ]
     ];
   };
-  # The Extension API page, whose table of chalkosLib is in nix/docs/templates, lists each
-  # helper of chalkosLib: a function, or a type, as the leaves of its attribute sets, and each
-  # sandbox.
+  # The table of chalkosLib on the Extension API page, in nix/docs/templates, must list every helper
+  # of chalkosLib. A helper is a function, a type or a sandbox, by its path in chalkosLib.
   testExtensionAPIListsEveryHelper = {
     expr =
       let
@@ -2837,10 +2858,11 @@ in
           lib.concatLists (
             lib.mapAttrsToList (
               name: v:
-              # cel is called too: its row is chalkosLib.cel.
+              # cel can be called and also has attributes. Its own row is chalkosLib.cel.
               if name == "__functor" then
                 [ (lib.removeSuffix "." prefix) ]
-              # A sandbox is a value: the settings of a unit's serviceConfig.
+              # A sandbox is a set of settings for a unit's serviceConfig and not a group of
+              # helpers.
               else if lib.isAttrs v && !lib.isType "option-type" v && prefix != "sandbox." then
                 leaves "${prefix}${name}." v
               else
@@ -2848,16 +2870,17 @@ in
             ) set
           );
       in
-      # chalkosLib.internal is chalkos's own, which the page does not list.
+      # chalkosLib.internal is only for chalkos itself, so the page does not list it.
       lib.sort lib.lessThan (leaves "" (removeAttrs chalkosLib [ "internal" ]));
   };
-  # An option without rules is lib.mkOption's.
+  # Without rules, the option is the same as lib.mkOption's.
   testMkOptionWithoutRules = {
     expr = chalkosLib.mkOption { type = types.str; } == mkOption { type = types.str; };
     expected = true;
   };
-  # A kind's rules reach x-chalkos-kind and its specRules its spec's x-chalkos-rules, as a field's
-  # rules reach the field, each without the other's; a kind without them has neither.
+  # A kind's rules are in x-chalkos-kind, and its specRules in the x-chalkos-rules of its spec, like
+  # a field's rules are in the field. Neither has the rules of the other. A kind without rules has
+  # neither.
   testKindAndSpecRulesReachTheSchema = {
     expr =
       let
@@ -2923,8 +2946,8 @@ in
       hostSpec = false;
     };
   };
-  # The image's facts reach /etc/chalkos/facts.json: a file with the fields it keeps, or a command
-  # with its inputs, each argument of a list as it is.
+  # The image's facts are in /etc/chalkos/facts.json. A fact is a file with the fields to keep, or a
+  # command with its inputs. Arguments from a list are passed unchanged.
   testFactsReachTheImage = {
     expr =
       let
@@ -2966,8 +2989,8 @@ in
       etc = true;
     };
   };
-  # Every image declares the facts of the storage kinds' rules and the materials the node holds;
-  # the fallback secret reaches the command that checks it alone.
+  # Every image declares the facts for the storage kinds' rules and the materials on the node. Only
+  # the command that checks the fallback secret gets it.
   testBuiltinFacts = {
     expr =
       let
@@ -2993,8 +3016,8 @@ in
       fallback = true;
     };
   };
-  # A fact fails the build when its name is no identifier, when it has both a file and a command or
-  # neither, when a file fact has inputs, and when a command fact has fields or hashes others.
+  # A fact must fail the build if its name is not an identifier, if it has both a file and a command
+  # or neither, if a file fact has inputs, and if a command fact has fields or hashes others.
   testFactsRefused = {
     expr =
       lib.mapAttrs
@@ -3030,8 +3053,8 @@ in
       commandHashes = true;
     };
   };
-  # A test's file, which chalkos-rules test reads: each test with its expectations, the files it
-  # names as their store paths and what it leaves unset at the defaults.
+  # The file for chalkos-rules test has each test with its expectations, the store paths of its
+  # files, and the defaults for everything that is not set.
   testTestsJSON = {
     expr =
       let
@@ -3064,8 +3087,9 @@ in
       effects = null;
     };
   };
-  # A test refuses, at evaluation, effects without before, an output, an effect or a fact the
-  # image lacks, and a name that is no file name of its own in the runner's results.
+  # A test must fail the evaluation if it has effects without before, refers to an output, effect or
+  # fact that the image does not have, or has a name that cannot be a unique file name in the
+  # runner's results.
   testTestProblemsFail =
     let
       config = ../../modules/node/examples/networkd/none.yaml;
@@ -3129,8 +3153,8 @@ in
         controlName = true;
       };
     };
-  # The image directory's build runs the tests only with chalkos.testsOnBuild, which leaves the
-  # system, and so the image's store and root hash, as it is.
+  # The build of the image directory only runs the tests with chalkos.testsOnBuild. The option does
+  # not change the system, so the image's store and root hash stay the same.
   testTestsOnBuild = {
     expr =
       let
@@ -3149,8 +3173,9 @@ in
       sameSystem = true;
     };
   };
-  # The image's rules, grants and kernel modules checks fail the builds of the image directory and
-  # of the installer, and stay out of the system's derivation, so a check changes no root hash.
+  # The checks of the image's rules, grants and kernel modules fail the builds of the image
+  # directory and of the installer. They are not part of the system's derivation, so a check does
+  # not change the root hash.
   testBuildChecksOutsideTheSystem = {
     expr =
       let
@@ -3167,7 +3192,7 @@ in
       in
       {
         image = lib.sort lib.lessThan (names c.chalkos.imageDirectory.checks);
-        # NixOS's own checks stay; none of the image's are among them.
+        # The system has NixOS's own checks but none of the image's.
         system = lib.filter (n: lib.elem n (names c.chalkos.imageDirectory.checks)) (names c.system.checks);
         imageDepends = images.worker-metal.checks == c.chalkos.imageDirectory.checks;
         installerDepends =
@@ -3184,8 +3209,8 @@ in
       installerDepends = true;
     };
   };
-  # A module of a flavor outside chalkos reaches cel, exampleTests, rootNoCaps, hook and on outside internal,
-  # in the flake's lib as in the module argument; internal keeps none of them.
+  # A module of a flavor outside chalkos can use cel, exampleTests, rootNoCaps, hook and on, both
+  # from the flake's lib and from the module argument. They must not be in internal.
   testPublicHelpers = {
     expr = {
       specsChanged = chalkosLib.cel.specsChanged "db.acme.example/v1" "Database";
@@ -3227,8 +3252,8 @@ in
       internal = [ ];
     };
   };
-  # exampleTests names a test by its file without the extension, skips files of other types, and
-  # refuses two files that give one name.
+  # exampleTests names a test after its file without the extension and skips files of other types.
+  # It refuses two files that result in the same name.
   testExampleTestsNames = {
     expr = {
       tests = lib.mapAttrs (_: t: baseNameOf t.config) (

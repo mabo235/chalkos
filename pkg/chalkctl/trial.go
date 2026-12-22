@@ -16,18 +16,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// minTrial and maxTrial bound --try. A shorter trial ends before the restarts and the health
-// check a confirmation waits for, and the node refuses a longer one. Tests lower minTrial.
+// minTrial and maxTrial are the limits of --try. A shorter trial would end before the restarts and
+// the health check that a confirmation waits for. The node refuses a longer one. Tests lower
+// minTrial.
 var minTrial = 10 * time.Second
 
 const maxTrial = 24 * time.Hour
 
-// trialEnd is how long chalkctl waits after a trial's deadline for the node to answer with the
-// trial ended, and how long it tries to confirm a trial past its deadline whose rollback failed.
+// trialEnd is how long chalkctl waits after a trial's deadline for the node to report that the
+// trial has ended. It is also how long chalkctl tries to confirm a trial past its deadline if the
+// rollback failed.
 var trialEnd = 2 * time.Minute
 
 func (a *app) confirmConfigCommand() *cobra.Command {
-	// The node keeps the config on trial, so no cluster files needs to give it.
+	// The node has the config on trial, so no cluster files are needed.
 	var n nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "confirm <node>",
@@ -42,7 +44,7 @@ func (a *app) confirmConfigCommand() *cobra.Command {
 	return cmd
 }
 
-// confirmConfig confirms the node's open trial, as config apply --try does without --no-confirm.
+// confirmConfig confirms the node's open trial, like config apply --try does without --no-confirm.
 func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error {
 	t, err := a.target(ctx, n, name)
 	if err != nil {
@@ -66,7 +68,8 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	defer fz.Close()
 	deadline := tr.Deadline.AsTime()
 	e := a.engine(t.nodes, nil, &printer{w: a.stdout})
-	// A descriptor's delivered gates take the flags the run that delivered the trial set.
+	// The delivered gates of an image's descriptor need the flags that were set for the run that
+	// delivered the trial.
 	rec, _, err := a.readRecord(n.NodeFlags, runsName(t.nodes.cluster))
 	if err != nil {
 		return err
@@ -81,8 +84,9 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	return err
 }
 
-// endTrial records in the cluster's run record how the trial tr on the node called name ended,
-// when the record's run left that trial open; a record it cannot save warns.
+// endTrial records in the cluster's run record how the trial tr on the node called name ended. It
+// does so only if the recorded run left that trial open. If the record cannot be saved, it prints a
+// warning.
 func (a *app) endTrial(ctx context.Context, fz *fencing, name string, tr *nodev1.ConfigTrial, confirmed bool) {
 	if !engine.EndTrial(fz.taken.Record, name, tr, confirmed) {
 		return
@@ -95,5 +99,5 @@ func (a *app) endTrial(ctx context.Context, fz *fencing, name string, tr *nodev1
 	fz.taken.Version = v
 }
 
-// failedUnitsWarning is deliver.FailedUnitsWarning.
+// failedUnitsWarning is an alias of deliver.FailedUnitsWarning.
 var failedUnitsWarning = deliver.FailedUnitsWarning

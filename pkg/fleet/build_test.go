@@ -23,14 +23,15 @@ func parse(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// machineConfig is a MachineConfig of one Secret of its name, and extra documents.
+// machineConfig returns a MachineConfig that holds one Secret of the same name, plus the extra
+// documents.
 func machineConfig(name string, extra ...string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: " + name + "}\nspec:\n  documents:\n" +
 		"    - {apiVersion: chalkos.dev/v1alpha1, kind: Secret, metadata: {name: " + name + "}, spec: {data: {}}}\n" + strings.Join(extra, "")
 }
 
-// objects are cluster documents as the controller holds them, each in an object of its own, with
-// the MachineConfigs a to e, each of one Secret of its name.
+// objects returns cluster documents the way the controller holds them, each in its own object. They
+// include the MachineConfigs a to e, each with one Secret of the same name.
 func objects(t *testing.T, image string) []Located {
 	t.Helper()
 	var docs []Located
@@ -61,12 +62,12 @@ spec:
 	return docs
 }
 
-// image is the source of an image in a registry, which Read reads only when a node's image is
+// image is the source of an image in a registry. Read only reads it when a node's image is
 // resolved.
 const image = `{oci: "registry.example/lab/img:v1"}`
 
-// TestRead reads documents with their MachineConfigs: each node gets the Endpoint documents, then
-// the MachineConfigs of its cluster, its pool and its own, then its pool's nodeTemplate. A
+// TestRead reads documents with their MachineConfigs. Each node gets the Endpoint documents, then
+// the MachineConfigs of its cluster, its pool and itself, then its pool's nodeTemplate. A
 // MachineConfig named twice counts once.
 func TestRead(t *testing.T) {
 	endpoint := parse(t, "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [10.0.0.1]}\n")
@@ -109,8 +110,8 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// TestReadNamesAMissingMachineConfig refuses configs that name a MachineConfig the documents do
-// not hold, naming the field.
+// TestReadNamesAMissingMachineConfig checks that configs naming a MachineConfig missing from the
+// documents are refused, and that the error names the field.
 func TestReadNamesAMissingMachineConfig(t *testing.T) {
 	docs := slices.DeleteFunc(objects(t, image), func(l Located) bool { return l.From == "MachineConfig/e" })
 	if _, err := Read(t.Context(), docs, Options{}); err == nil || err.Error() != "Machine/n2: Machine n2: configs[0] names the MachineConfig e, which does not exist" {
@@ -118,7 +119,7 @@ func TestReadNamesAMissingMachineConfig(t *testing.T) {
 	}
 }
 
-// keychain is a keychain that records the registries it resolves credentials for.
+// keychain records the registries it resolves credentials for.
 type keychain struct {
 	mu       sync.Mutex
 	resolved []string
@@ -131,8 +132,8 @@ func (k *keychain) Resolve(r authn.Resource) (authn.Authenticator, error) {
 	return authn.Anonymous, nil
 }
 
-// TestReadReadsImagesWithItsKeychain reads a node's image in a registry with the credentials of
-// the keychain of the Registry reader Read was given.
+// TestReadReadsImagesWithItsKeychain checks that a node's image in a registry is read with the
+// credentials from the keychain of the Registry reader passed to Read.
 func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/img:v1"
@@ -164,8 +165,8 @@ func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	}
 }
 
-// TestReadRefuses refuses what only the file system holds: config files, an image of a directory
-// and a secrets file.
+// TestReadRefuses checks that Read refuses what only exists on a file system: config files, an
+// image directory and a secrets file.
 func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		image          string
@@ -195,8 +196,8 @@ func TestReadRefuses(t *testing.T) {
 	}
 }
 
-// TestBuildNodesConcurrently builds the nodes' configs side by side, as chalkctl does; -race
-// checks the documents' reads.
+// TestBuildNodesConcurrently builds the nodes' configs concurrently, as chalkctl does, so that
+// -race checks the reads of the documents.
 func TestBuildNodesConcurrently(t *testing.T) {
 	s, err := Read(t.Context(), objects(t, image), Options{})
 	if err != nil {

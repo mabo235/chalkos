@@ -1,7 +1,7 @@
-# chalklab, with the tools a lab runs: QEMU, OVMF with Secure Boot, swtpm, the switch, socat for
-# guest forwards, virt-fw-vars, which enrols the lab's keys, and chalkctl. A package of
-# its own, so chalkctl's closure stays free of them. QEMU is the headless one of the binary cache;
-# chalklab denies it io_uring, whose main loop loses TPM emulator commands.
+# chalklab with the tools a lab needs: QEMU, OVMF with Secure Boot, swtpm, the switch, socat for
+# guest forwards, virt-fw-vars, which enrols the lab's keys, and chalkctl. It is a separate package
+# to keep the tools out of chalkctl's closure. QEMU is the headless one from the binary cache.
+# chalklab denies it io_uring, because QEMU's main loop then loses TPM emulator commands.
 {
   OVMFFull,
   buildGoProgram,

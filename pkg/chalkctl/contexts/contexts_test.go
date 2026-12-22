@@ -118,8 +118,8 @@ func TestOwned(t *testing.T) {
 	}
 }
 
-// Save and WriteClient write 0600 files in 0700 directories also under umask 0, replace in one
-// step, and the first context set becomes the current one.
+// Save and WriteClient write files with mode 0600 in directories with mode 0700, even with umask 0,
+// and replace files atomically. The first context that is set becomes the current one.
 func TestSaveModesAndRoundTrip(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
@@ -203,7 +203,8 @@ func TestSetRefuses(t *testing.T) {
 	}
 }
 
-// Delete removes the client file a context owns, never one elsewhere, and clears Current.
+// Delete removes the client file a context owns and clears Current. It never removes a client file
+// elsewhere.
 func TestDelete(t *testing.T) {
 	c := &Config{dir: t.TempDir()}
 	rel, err := c.WriteClient("lab", []byte("{}"))

@@ -1,11 +1,14 @@
-// Package nodetrust is what a flavor's services use to talk to other nodes of their cluster with
-// the node's own certificate, as chalkd does: the node's key and certificate, which a unit granted
-// the pseudo-material node gets as systemd credentials, and the node's public trust, which chalkd
-// keeps in Dir: the cluster CAs, the cluster, its node issuers and the signed revocation and
-// retired lists. chalkd rewrites the public files whenever the node's trust or certificate changes,
-// and the TLS configurations here read them again at each handshake, so a service follows a
-// rotation or a revocation without a restart. A renewal changes the key, after which chalkd
-// restarts the units granted node.
+// Package nodetrust lets a flavor's services talk to other nodes of their cluster with the node's
+// own certificate, as chalkd does.
+//
+// A unit granted the pseudo-material node gets the node's key and certificate as systemd
+// credentials. chalkd keeps the node's public trust in Dir: the cluster CAs, the cluster's name,
+// its node issuers, and the signed revocation and retired lists.
+//
+// chalkd rewrites the public files whenever the node's trust or certificate changes. The TLS
+// configurations here read them again at each handshake, so a service follows a rotation or a
+// revocation without a restart. A renewal changes the key, and chalkd then restarts the units
+// granted node.
 package nodetrust
 
 import (
@@ -27,12 +30,11 @@ const Dir = "/run/chalkos/node"
 
 // The files of Dir.
 const (
-	// ClusterCAFile holds the cluster CAs the node trusts, PEM, the one that issues first.
+	// ClusterCAFile has the cluster CAs the node trusts, in PEM. The CA that issues comes first.
 	ClusterCAFile = "cluster-ca.pem"
-	// TrustFile holds the node's cluster, its node issuers and the signed lists, as chalkd keeps
-	// them.
+	// TrustFile has the node's cluster, its node issuers and the signed lists.
 	TrustFile = "trust.json"
-	// CertificateFile holds the node's certificate chain, PEM, without its key.
+	// CertificateFile has the node's certificate chain in PEM, without the key.
 	CertificateFile = "node.pem"
 )
 
@@ -45,7 +47,7 @@ const (
 )
 
 // Write writes the node's public trust to dir: the cluster CAs, the trust file and the certificate
-// chain, each replaced atomically and readable by all.
+// chain. Each file is replaced atomically and readable by everyone.
 func Write(dir, clusterCAs string, trust trustlists.File, chain string) error {
 	data, err := json.Marshal(trust)
 	if err != nil {
@@ -64,13 +66,15 @@ func Write(dir, clusterCAs string, trust trustlists.File, chain string) error {
 
 // Trust is what a node trusts, as Load reads it from Dir.
 type Trust struct {
-	// ClusterCAs are the cluster CAs, the one that issues first.
+	// ClusterCAs are the cluster CAs. The CA that issues comes first.
 	ClusterCAs []*x509.Certificate
-	// Cluster is the node's cluster; empty for a node that trusts no node issuer.
+	// Cluster is the node's cluster. It is empty for a node that trusts no node issuer.
 	Cluster string
-	// NodeIssuers are the node issuers of the cluster, whose certificates make a peer a node of it.
+	// NodeIssuers are the node issuers of the cluster. A peer is a node of the cluster if one of
+	// them issued its certificate.
 	NodeIssuers []*x509.Certificate
-	// Lists are the revocation list and the retired names, verified against the cluster CAs.
+	// Lists are the revocation list and the retired names. They are verified against the cluster
+	// CAs.
 	Lists trustlists.Lists
 }
 
@@ -104,9 +108,9 @@ func Load(dir string) (*Trust, error) {
 	return t, nil
 }
 
-// VerifyNode refuses a certificate chain, the peer's certificate first, unless it is of a node of
-// the cluster: it chains to a cluster CA through one of the cluster's node issuers, and the lists
-// refuse neither its name nor its issuance.
+// VerifyNode checks that a certificate chain belongs to a node of the cluster. The peer's
+// certificate comes first. It must chain to a cluster CA through one of the cluster's node issuers,
+// and the lists must refuse neither its name nor its issue date.
 func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 	if len(chain) == 0 {
 		return errors.New("the peer presents no certificate")
@@ -118,7 +122,8 @@ func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 	for _, ca := range t.ClusterCAs {
 		roots.AddCert(ca)
 	}
-	// A peer may present its certificate alone: the cluster's node issuers complete its chain.
+	// A peer may present only its own certificate. The cluster's node issuers then complete the
+	// chain.
 	inter := x509.NewCertPool()
 	for _, c := range append(chain[1:], t.NodeIssuers...) {
 		inter.AddCert(c)
@@ -139,7 +144,7 @@ func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 	return t.Lists.Refuses(chain[0])
 }
 
-// issues tells whether issuer is one of the cluster's node issuers, by its key.
+// issues reports whether issuer has the key of one of the cluster's node issuers.
 func (t *Trust) issues(issuer *x509.Certificate) bool {
 	for _, ca := range t.NodeIssuers {
 		if string(ca.RawSubjectPublicKeyInfo) == string(issuer.RawSubjectPublicKeyInfo) {
@@ -149,8 +154,8 @@ func (t *Trust) issues(issuer *x509.Certificate) bool {
 	return false
 }
 
-// Credential reads the node's key and certificate from credentials, a granted unit's
-// $CREDENTIALS_DIRECTORY.
+// Credential reads the node's key and certificate from credentials, which is the
+// $CREDENTIALS_DIRECTORY of a granted unit.
 func Credential(credentials string) (*tls.Certificate, error) {
 	cert, err := tls.LoadX509KeyPair(filepath.Join(credentials, CertificateCredential), filepath.Join(credentials, KeyCredential))
 	if err != nil {
@@ -159,8 +164,8 @@ func Credential(credentials string) (*tls.Certificate, error) {
 	return &cert, nil
 }
 
-// verifyPeer verifies a peer's raw certificates as a node of the cluster, against the trust in dir
-// as it is at the handshake.
+// verifyPeer returns a check that a peer is a node of the cluster. It reads the trust in dir again
+// at each handshake.
 func verifyPeer(dir string) func(tls.ConnectionState) error {
 	return func(cs tls.ConnectionState) error {
 		t, err := Load(dir)
@@ -171,8 +176,9 @@ func verifyPeer(dir string) func(tls.ConnectionState) error {
 	}
 }
 
-// ClientConfig is the TLS configuration of a client that presents the node's certificate from
-// credentials and accepts a server only as a node of the cluster, by the trust in dir.
+// ClientConfig returns the TLS configuration of a client. The client presents the node's
+// certificate from credentials, and accepts a server only if the trust in dir says it is a node of
+// the cluster.
 func ClientConfig(dir, credentials string) *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS13,
@@ -185,8 +191,9 @@ func ClientConfig(dir, credentials string) *tls.Config {
 	}
 }
 
-// ServerConfig is the TLS configuration of a server that presents the node's certificate from
-// credentials and accepts a client only as a node of the cluster, by the trust in dir.
+// ServerConfig returns the TLS configuration of a server. The server presents the node's
+// certificate from credentials, and accepts a client only if the trust in dir says it is a node of
+// the cluster.
 func ServerConfig(dir, credentials string) *tls.Config {
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,

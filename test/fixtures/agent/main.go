@@ -1,10 +1,12 @@
-// Command agent is chalktest-agent, the service of the test images' chalktest flavor, as a
-// flavor's own agent is one: a notify unit granted the node's certificate, which it serves node
-// peers of its cluster with on port 50100 and dials them with through pkg/nodetrust, and the
-// Manifest documents, which it reads as credentials. Its socket answers the fixture's thin hooks:
-// its status, with the reloads it counted and the output chalktest-facts, and a dial of another
-// node's agent. It keeps a self-signed certificate of its own, which the image declares in
-// chalkos.certificates.
+// Command agent is chalktest-agent, the service of the chalktest flavor in the test images. It is
+// an example of a flavor's own agent:
+//
+//   - It is a notify unit with a grant for the node's certificate. It serves node peers of its
+//     cluster on port 50100 and connects to them, both through pkg/nodetrust.
+//   - It reads the Manifest documents as credentials.
+//   - Its socket answers the fixture's thin hooks. One reads its status, with the number of reloads
+//     and the output chalktest-facts. The other makes it connect to another node's agent.
+//   - It has a self-signed certificate, which the image declares in chalkos.certificates.
 package main
 
 import (
@@ -70,7 +72,7 @@ func run(a *agent, socket, certificate string) error {
 		}
 	}()
 
-	// Before the install the node holds no certificate, and the agent serves no peer.
+	// Before the install the node has no certificate, so the agent serves no peers.
 	if cert, err := nodetrust.Credential(a.credentials); err != nil {
 		log.Printf("serving no node peers: %v", err)
 	} else {
@@ -115,7 +117,7 @@ func run(a *agent, socket, certificate string) error {
 	}
 }
 
-// listenUnix listens at path, in place of the socket an earlier run left.
+// listenUnix listens at path and replaces the socket of an earlier run.
 func listenUnix(path string) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -123,7 +125,7 @@ func listenUnix(path string) (net.Listener, error) {
 	return net.Listen("unix", path)
 }
 
-// servePeers answers each node peer that passed the handshake with the node's name.
+// servePeers sends the node's name to each node peer that passed the handshake.
 func (a *agent) servePeers(ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
@@ -180,7 +182,7 @@ func (a *agent) status() (sock.Status, error) {
 	return s, nil
 }
 
-// dial reaches the agent at address as the node, and reads the peer's name.
+// dial connects to the agent at address with the node's certificate and reads the peer's name.
 func (a *agent) dial(address string) (sock.Dial, error) {
 	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: nodetrust.ClientConfig(nodetrust.Dir, a.credentials)}
 	conn, err := d.Dial("tcp", address)
@@ -197,7 +199,8 @@ func (a *agent) dial(address string) (sock.Dial, error) {
 	return sock.Dial{Peer: strings.TrimSpace(string(buf[:n]))}, nil
 }
 
-// selfSigned writes a self-signed certificate of a year to path unless it exists.
+// selfSigned writes a self-signed certificate that is valid for a year to path, unless the file
+// exists.
 func selfSigned(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
@@ -223,7 +226,7 @@ func selfSigned(path string) error {
 	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
 }
 
-// notify sends state to systemd, as sd_notify does.
+// notify sends state to systemd, like sd_notify does.
 func notify(state string) error {
 	socket := os.Getenv("NOTIFY_SOCKET")
 	if socket == "" {

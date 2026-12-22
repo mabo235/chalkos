@@ -14,7 +14,7 @@ func TestAbbreviations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Effect has no lower-case form, so "take effect" gets no tooltip, and Secure Boot gets no
+	// Effect has no lower-case form, so "take effect" gets no tooltip. Secure Boot does not get
 	// "secure Boot".
 	want := "*[Secure Boot]: The firmware's check of a boot binary, i.e. its signature.\n" +
 		"*[Effects]: What a delivery does, e.g. a restart.\n" +

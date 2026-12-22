@@ -21,30 +21,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// contextFlag is --context, chalkctl's one global flag, which names the context of a command.
+// contextFlag is --context, chalkctl's only global flag. It selects the context of a command.
 const contextFlag = "context"
 
-// ownContextAnnotation marks the commands that read --context themselves, as the context group's
-// do, whose --file, --cluster, --client and --secrets set a context's fields: chalkctl fills no
-// flag of theirs from the context in effect.
+// ownContextAnnotation marks commands that handle --context themselves, such as those of the
+// context group. Their --file, --cluster, --client and --secrets set the fields of a context, so
+// chalkctl does not fill these flags from the context in effect.
 const ownContextAnnotation = "chalkctl.ownContext"
 
-// newContextAnnotation marks client new, whose --context may name a context to create: a context
-// --context names that does not exist yet selects none.
+// newContextAnnotation marks client new, whose --context may name a context that does not exist
+// yet. In that case no context is selected.
 const newContextAnnotation = "chalkctl.newContext"
 
 // selection is the context in effect for a command.
 type selection struct {
 	cfg *contexts.Config
-	// named is the context --context names, which client new writes into.
+	// named is the value of --context. client new writes into that context.
 	named string
-	// name is the context in effect, and ctx it; empty and nil for none.
+	// name and ctx are the context in effect, or empty and nil when there is none.
 	name string
 	ctx  *contexts.Context
-	// by says what chose it: --context, $CHALKOSCONTEXT or current.
+	// by is what selected the context: --context, $CHALKOSCONTEXT or current.
 	by string
-	// overridden is the current context that ./chalkos.yaml in the working directory overrides,
-	// being other cluster files than the context's.
+	// overridden is the current context when ./chalkos.yaml overrides it, because it is not one of
+	// the context's cluster files.
 	overridden string
 }
 
@@ -55,13 +55,13 @@ const (
 	byCurrent = "current"
 )
 
-// selectionKey keys the selection of the command that runs in its context.
+// selectionKey is the key of the running command's selection in its context.Context.
 type selectionKey struct{}
 
-// loadContexts reads the config file of contexts. A file that others may write draws a warning, as
-// it may point chalkctl at other cluster files; it holds no key, so its mode refuses nothing.
-// Before the command's streams are bound, as New adds the flavor commands and as completion runs,
-// it warns of nothing: the command warns as it runs.
+// loadContexts reads the config file with the contexts. If others can write the file, it only
+// warns: they could point chalkctl at other cluster files, but the file contains no keys. It does
+// not warn while the command's streams are unset, as when New adds the flavor commands or during
+// completion. The command itself warns when it runs.
 func (a *app) loadContexts() (*contexts.Config, error) {
 	cfg, err := contexts.Load(a.configDir)
 	if err != nil {
@@ -76,10 +76,9 @@ func (a *app) loadContexts() (*contexts.Config, error) {
 	return cfg, nil
 }
 
-// inEffect is the context in effect: the one --context names, else the one $CHALKOSCONTEXT
-// names, else the current one, unless ./chalkos.yaml exists and is no file of the current
-// context's: the cluster files of the working directory beat the current context. A context named
-// that the file does not hold is an error.
+// inEffect returns the context in effect: that of --context, else that of $CHALKOSCONTEXT, else the
+// current one. If ./chalkos.yaml exists and is not one of the current context's files, it overrides
+// the current context. Selecting a context that is not in the config file is an error.
 func inEffect(cfg *contexts.Config, flag string) (selection, error) {
 	s := selection{cfg: cfg}
 	switch env := os.Getenv(contexts.Env); {
@@ -104,8 +103,8 @@ func inEffect(cfg *contexts.Config, flag string) (selection, error) {
 	return s, nil
 }
 
-// workingFilesElsewhere reports whether ./chalkos.yaml exists and is no file of the cluster files
-// file names.
+// workingFilesElsewhere reports whether ./chalkos.yaml exists and is not part of the cluster files
+// at file.
 func workingFilesElsewhere(file string) bool {
 	if _, err := os.Stat(fleet.DefaultFile); err != nil {
 		return false
@@ -113,8 +112,9 @@ func workingFilesElsewhere(file string) bool {
 	return !sameFiles(file, fleet.DefaultFile)
 }
 
-// sameFiles reports whether the cluster files a and b name are the same, compared as absolute
-// paths with symlinks resolved: the same file or folder, or a file of the other, a folder.
+// sameFiles reports whether a and b refer to the same cluster files. They match when they are the
+// same file or folder, or when one is a folder that directly contains the other. Paths are made
+// absolute and symlinks are resolved first.
 func sameFiles(a, b string) bool {
 	ra, rb := realPath(a), realPath(b)
 	return ra == rb || isDir(ra) && filepath.Dir(rb) == ra || isDir(rb) && filepath.Dir(ra) == rb
@@ -136,8 +136,8 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// clientCluster is the cluster of a context's client file; empty when it has none or it does not
-// read.
+// clientCluster returns the cluster of a context's client file. It is empty when there is no such
+// file or it cannot be read.
 func clientCluster(cfg *contexts.Config, x *contexts.Context) string {
 	if x.Client == "" {
 		return ""
@@ -149,7 +149,8 @@ func clientCluster(cfg *contexts.Config, x *contexts.Context) string {
 	return c.Cluster
 }
 
-// clusterOfContext is the cluster a context selects: its cluster, else its client file's.
+// clusterOfContext returns the cluster a context selects: its own cluster field, or else its client
+// file's cluster.
 func clusterOfContext(cfg *contexts.Config, x *contexts.Context) string {
 	if x.Cluster != "" {
 		return x.Cluster
@@ -157,7 +158,7 @@ func clusterOfContext(cfg *contexts.Config, x *contexts.Context) string {
 	return clientCluster(cfg, x)
 }
 
-// lookupValue is the value of the flag, empty for a command without it.
+// lookupValue returns the flag's value, or an empty string if the command does not have the flag.
 func lookupValue(f *pflag.Flag) string {
 	if f == nil {
 		return ""
@@ -165,10 +166,10 @@ func lookupValue(f *pflag.Flag) string {
 	return f.Value.String()
 }
 
-// selectContext fills the command's --file and --cluster from the context in effect, before the
-// command runs, and keeps the selection for the credentials. --file given drops the context's
-// cluster with its files; --cluster alone keeps the context's files. The config file is read only
-// when a flag is left to fill, or --context names a context.
+// selectContext fills the command's --file and --cluster from the context in effect before the
+// command runs. It also stores the selection for choosing the credentials later. With --file,
+// neither the context's files nor its cluster are used. With only --cluster, the context's files
+// are still used. The config file is read only when there is a flag to fill or --context is given.
 func (a *app) selectContext(cmd *cobra.Command) error {
 	if cmd.Annotations[ownContextAnnotation] != "" {
 		return nil
@@ -213,8 +214,8 @@ func (a *app) selectContext(cmd *cobra.Command) error {
 	if cluster == nil || cluster.Value.String() != "" || fileGiven {
 		return nil
 	}
-	// A cluster names one of cluster files: a context's cluster without any is left to the
-	// credentials.
+	// A cluster name only makes sense with cluster files. Without any, the context's cluster is
+	// used only for choosing the credentials.
 	if file != nil && lookupValue(file) == "" {
 		if _, err := os.Stat(fleet.DefaultFile); err != nil {
 			return nil
@@ -226,10 +227,10 @@ func (a *app) selectContext(cmd *cobra.Command) error {
 	return nil
 }
 
-// applyContext fills the flags of fs, which a command parsed apart from cobra, as chalkctl fills a
-// command's before it runs: the cluster files and cluster of the context named, else of the one in
-// effect, and, when fs was given neither --client nor --secrets, the credentials chooseCredentials
-// picks.
+// applyContext does for fs, a flag set parsed outside cobra, what chalkctl does before a normal
+// command runs. It fills the cluster files and the cluster from the named context, or else from the
+// one in effect. If neither --client nor --secrets was given, it also fills in the credentials
+// picked by chooseCredentials.
 func (a *app) applyContext(ctx context.Context, fs *pflag.FlagSet, named string) error {
 	cmd := &cobra.Command{}
 	cmd.Flags().AddFlagSet(fs)
@@ -241,9 +242,9 @@ func (a *app) applyContext(ctx context.Context, fs *pflag.FlagSet, named string)
 	return a.chooseCredentials(cmd.Context(), cmd)
 }
 
-// completeInContext is complete run after the context in effect filled cmd's flags, as
-// selectContext fills them before a command runs: completion runs no pre-run hooks. A context that
-// does not select completes nothing.
+// completeInContext wraps complete so that the context in effect fills cmd's flags first. This is
+// needed because completion runs no pre-run hooks. If the context cannot be selected, nothing is
+// completed.
 func (a *app) completeInContext(complete cobra.CompletionFunc) cobra.CompletionFunc {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if err := a.selectContext(cmd); err != nil {
@@ -253,8 +254,8 @@ func (a *app) completeInContext(complete cobra.CompletionFunc) cobra.CompletionF
 	}
 }
 
-// selectionOf is the selection selectContext kept for the command, else the one in effect now,
-// for a command whose flags needed none filled.
+// selectionOf returns the selection that selectContext stored for the command. If selectContext had
+// no flags to fill and stored none, it returns the selection in effect now.
 func (a *app) selectionOf(ctx context.Context, cmd *cobra.Command) (selection, error) {
 	if s, ok := ctx.Value(selectionKey{}).(*selection); ok {
 		return *s, nil
@@ -266,7 +267,7 @@ func (a *app) selectionOf(ctx context.Context, cmd *cobra.Command) (selection, e
 	return inEffect(cfg, lookupValue(cmd.Flags().Lookup(contextFlag)))
 }
 
-// contextNamed is the context --context names for the command that runs; empty for none.
+// contextNamed returns the running command's --context, or an empty string.
 func contextNamed(ctx context.Context) string {
 	if s, ok := ctx.Value(selectionKey{}).(*selection); ok {
 		return s.named
@@ -274,29 +275,29 @@ func contextNamed(ctx context.Context) string {
 	return ""
 }
 
-// credentialKind is what credentials a command takes from a context.
+// credentialKind is the kind of credentials a command takes from a context.
 type credentialKind int
 
 const (
-	// secretsOnly is a command that needs the secrets file.
+	// secretsOnly is for a command that needs the secrets file.
 	secretsOnly credentialKind = iota
-	// clientOrSecrets is a command that a client file may run.
+	// clientOrSecrets is for a command that can also run with a client file.
 	clientOrSecrets
-	// clientOnly reads registries with a client file and never reads a secrets file for it.
+	// clientOnly is for reading registries with a client file. It never reads a secrets file.
 	clientOnly
 )
 
-// contextCredentials are the credentials a command takes from the contexts, as a path for
-// --secrets, or for --client when client is true; empty for none. The command runs on the
-// cluster chosen of the cluster files f names; chosen is empty without cluster files.
+// contextCredentials returns the credentials a command takes from the contexts, or an empty path
+// for none. The path is for --client when client is true, and for --secrets otherwise. f gives the
+// cluster files, and chosen is the cluster in them the command runs on. chosen is empty without
+// cluster files.
 //
-//  1. The context in effect, when its cluster is the command's: for a command a client may run,
-//     its client, else its secrets; for a command that needs the secrets file, its secrets.
-//  2. For a command a client may run, else the one context whose files and cluster are the
-//     command's; two are ambiguous.
+//  1. The context in effect is used if its cluster is the command's. A command that can run with a
+//     client takes the context's client, or else its secrets. Other commands take its secrets.
+//  2. Otherwise, a command that can run with a client uses the one context with the same cluster
+//     files and cluster. Several such contexts are an error.
 //
-// A command a client may run prefers the client, so it decrypts no secrets file it can do
-// without.
+// The client is preferred so that no secrets file is decrypted unnecessarily.
 func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen string, kind credentialKind) (name, path string, client bool, err error) {
 	of := func(x *contexts.Context) (string, bool) {
 		switch {
@@ -345,26 +346,29 @@ func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen stri
 	return "", "", false, fmt.Errorf("contexts %s all hold credentials of cluster %s; pass --context", strs.And(found), chosen)
 }
 
-// clusterFlagsOf are the cluster files and cluster cmd's flags name, as selectContext filled them.
+// clusterFlagsOf returns the values of cmd's --file and --cluster after selectContext has filled
+// them.
 func clusterFlagsOf(cmd *cobra.Command) flavor.ClusterFlags {
 	fs := cmd.Flags()
 	return flavor.ClusterFlags{File: lookupValue(fs.Lookup("file")), Cluster: lookupValue(fs.Lookup("cluster"))}
 }
 
-// chooseCredentials decides once, before cmd runs, the credentials of a command that takes the
-// secrets file or a client file and was given neither: those of the contexts, as
-// contextCredentials picks them, else the secrets file the Cluster it runs on names. It sets
-// --client or --secrets to them, so every part of the command reads the same credentials. The
-// secrets file grants every key of the cluster, so the Cluster's comes last. A Cluster whose
-// secrets chalkctl does not read is refused then.
+// chooseCredentials picks the credentials for a command that takes a secrets file or a client file
+// and was given neither. It takes those of the contexts, see contextCredentials, or else the
+// secrets file in the Cluster document. The secrets file comes last because it contains every key
+// of the cluster.
+//
+// It runs once before cmd and sets --client or --secrets, so every part of the command uses the
+// same credentials. It returns an error when the Cluster's secrets are of a kind chalkctl does not
+// read.
 func (a *app) chooseCredentials(ctx context.Context, cmd *cobra.Command) error {
 	secrets, client := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("client")
 	if secrets == nil && client == nil || lookupValue(secrets) != "" || lookupValue(client) != "" {
 		return nil
 	}
 	f := clusterFlagsOf(cmd)
-	// A command reports cluster files it cannot read, and a cluster it cannot choose, itself, as
-	// it reads and chooses them too.
+	// Ignore the error: the command reads the cluster files and chooses the cluster again, and
+	// reports it then.
 	var c *fleet.Cluster
 	if cmd.Flags().Lookup("file") != nil {
 		c, _ = a.chosenCluster(ctx, f)
@@ -404,8 +408,9 @@ func (a *app) chooseCredentials(ctx context.Context, cmd *cobra.Command) error {
 }
 
 // scanContext fills the cluster files and cluster of a scanned command line from the context in
-// effect, as selectContext fills the command's flags, for the flavor commands chalkctl adds before
-// it runs. A config file that does not read adds none: the command reports it as it runs.
+// effect, as selectContext does for a command's flags. chalkctl needs them to add the flavor
+// commands before the command runs. An unreadable config file is ignored here, because the command
+// reports it when it runs.
 func (a *app) scanContext(s *scanned) {
 	cfg, err := a.loadContexts()
 	if err != nil {
@@ -421,21 +426,21 @@ func (a *app) scanContext(s *scanned) {
 	}
 }
 
-// clientDestination is the context client new writes a client into.
+// clientDestination is the context that client new writes a client into.
 type clientDestination struct {
 	cfg  *contexts.Config
 	name string
-	// ctx is the context, nil for a new one, whose cluster files are files and cluster cluster.
+	// ctx is the existing context, or nil for a new one, which gets files and cluster.
 	ctx            *contexts.Context
 	files, cluster string
-	// held is the client the context holds, which a reissue replaces; nil for none.
+	// held is the context's present client, which a reissue replaces. It is nil if there is none.
 	held *clientfile.Config
 }
 
-// clientDestination is the context client new writes a client of the cluster into: the one
-// --context names, else the context in effect when its cluster is the cluster, else the context
-// named after the cluster. A context of another cluster is refused. A new context takes the
-// command's cluster files.
+// clientDestination returns the context that client new writes a client of the cluster into. This
+// is the context of --context, or else the context in effect if it has the same cluster, or else
+// the context named after the cluster. A context of another cluster is refused. A new context gets
+// the command's cluster files.
 func (a *app) clientDestination(ctx context.Context, named, cluster string, f flavor.ClusterFlags) (*clientDestination, error) {
 	s, ok := ctx.Value(selectionKey{}).(*selection)
 	if !ok {
@@ -489,8 +494,8 @@ func (a *app) clientDestination(ctx context.Context, named, cluster string, f fl
 	return d, nil
 }
 
-// writeContextClient keeps the client in the context of d, replacing the one it holds in one step,
-// and creates the context when it is new.
+// writeContextClient saves the client in the context of d, creating the context if it is new. An
+// existing client file is replaced atomically.
 func (a *app) writeContextClient(d *clientDestination, config clientfile.Config, leaf *x509.Certificate) error {
 	data, err := config.Encode()
 	if err != nil {
@@ -530,8 +535,9 @@ func (a *app) writeContextClient(d *clientDestination, config clientfile.Config,
 	return nil
 }
 
-// contextReissues are the client new command lines that reissue the clients of the contexts of the
-// cluster that the cluster CA ca, PEM, did not issue, as a CA rotation's finish leaves them.
+// contextReissues returns the client new command lines to run after a CA rotation has finished.
+// There is one for each context of the cluster whose client was not issued by the cluster CA ca
+// (PEM).
 func (a *app) contextReissues(cluster, ca string) []string {
 	cfg, err := contexts.Load(a.configDir)
 	if err != nil {

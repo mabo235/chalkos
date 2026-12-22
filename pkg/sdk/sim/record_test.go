@@ -10,10 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// A cluster from the record of a run whose executor crashed starts as the run left it: db-1,
-// which it finished, runs the new image, and db-3, which took its activation, boots it next. A
-// run that resumes the cluster continues the record and finishes the upgrade without rebooting
-// db-1 again.
+// A cluster can start from the record of a run whose executor crashed. db-1 was finished and runs
+// the new image. db-3 took its activation and boots the new image next. A run that resumes the
+// cluster finishes the upgrade without rebooting db-1 again.
 func TestFromRecord(t *testing.T) {
 	crashed, err := Load(filepath.Join("testdata", "crash.yaml"))
 	if err != nil {
@@ -54,8 +53,7 @@ func TestFromRecord(t *testing.T) {
 		t.Errorf("db-1 did not run the new image already:\n%s", r.Trail("again"))
 	}
 
-	// The same image and config with a different recorded policy must
-	// refuse the resume before publishing a new record.
+	// If only the recorded policy differs, the resume must be refused before a new record is saved.
 	changed := policy
 	changed.Digest = "sha256:" + strings.Repeat("ab", 32)
 	rec.Policies["acmedb"] = changed

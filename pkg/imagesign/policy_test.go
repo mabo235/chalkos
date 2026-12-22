@@ -30,7 +30,8 @@ func loadSigner(t *testing.T) (secureboot.KeyPair, string) {
 	return s, cert
 }
 
-// slotOf returns the policy slot of a UKI and whether it holds a signature.
+// slotOf reports whether the policy slot of a UKI has a signature, and returns the content of the
+// slot.
 func slotOf(t *testing.T, data []byte) (bool, []byte) {
 	t.Helper()
 	off, size, ok, err := uki.PolicySlot(bytes.NewReader(data))
@@ -63,7 +64,8 @@ func TestSignUKISignsThePolicy(t *testing.T) {
 	}
 }
 
-// A policy signed before, as in an image directory signed twice, is signed again from its text.
+// A policy that is already signed, as when an image directory is signed twice, is signed again from
+// its text.
 func TestSignPolicyAgain(t *testing.T) {
 	signer, _ := loadSigner(t)
 	data := ukitest.PolicyUKI(policyText(policyRoot), modulepolicy.SlotSize, policyRoot)

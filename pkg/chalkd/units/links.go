@@ -10,11 +10,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// ApplyLinks has udev read its rules and the Link documents' .link files again, and replays the
-// add events of the network devices below sysClassNet that have a bus parent, the physical ports,
-// waiting until udev handled them. Each add event also has systemd-sysctl apply the sysctl.d
-// settings of the device again, which would undo what networkd and a CNI set on virtual devices,
-// so those are left alone.
+// ApplyLinks makes udev reload its rules and the .link files of the Link documents. It then replays
+// the add events of the physical ports in sysClassNet and waits until udev has handled them.
+// Physical ports are the devices that have a bus parent.
+//
+// An add event also makes systemd-sysctl apply the device's sysctl.d settings again. On virtual
+// devices that would undo what networkd and a CNI have set, so they get no event.
 func ApplyLinks(ctx context.Context, r tool.Runner, sysClassNet string) error {
 	if _, err := tool.Run(ctx, r, "udevadm", "control", "--reload"); err != nil {
 		return err

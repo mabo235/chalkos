@@ -1,14 +1,19 @@
-# pkgs.chalkos.trimPackage: a copy of part of a package, for an image that carries no shell and only
-# what it runs. keep lists the programs of from's bin to copy, by name, or other packages' programs
-# by store path; null copies the whole of from. libs copies the libraries of from's lib, globs
-# allowed. drop removes paths below the copy, such as bin/fsck.btrfs, and dropScripts every program
-# of its bin that starts with #!, with the links to them. The run paths of the copy's programs and
-# libraries name the copy's lib in place of from's, and the to of each { from; to; } of relink in
-# place of its from. fix runs last, in the copy. The copy keeps from's version and meta, and its
-# pname unless pname is given, with out as its only output, and must not reference from or a
-# package relink replaces, so it never brings the original into the image. A pattern of libs that
-# matches nothing fails the build, as does a program or library that needs a library its run path
-# lacks.
+# pkgs.chalkos.trimPackage: a copy of part of a package, for an image that has no shell and only
+# what it runs. The arguments:
+#
+# - keep: the programs to copy, by name in from's bin, or by store path for other packages. null
+#   copies all of from.
+# - libs: the libraries to copy from from's lib; globs are allowed.
+# - drop: paths to remove from the copy, such as bin/fsck.btrfs.
+# - dropScripts: removes every program in bin that starts with #!, and the links to them.
+# - relink: a list of { from; to; }. In the run paths of programs and libraries, each from is
+#   replaced by its to. The lib of the original is always replaced by that of the copy.
+# - fix: commands that run last, in the copy.
+# - pname: the copy's name; the default is from's. The version and meta are also from's.
+#
+# The only output is out. It must not reference from or a package that relink replaces, so that the
+# original never gets into the image. The build fails if a pattern in libs matches nothing, or if a
+# program or library needs a library that is not on its run path.
 {
   lib,
   runCommand,
@@ -29,7 +34,8 @@ runCommand "${pname}-${from.version}"
   {
     inherit pname;
     inherit (from) version;
-    # The copy has out alone; the original's meta can name man too, for the system path.
+    # The copy only has the output out, but the original's meta may also list man for the system
+    # path.
     meta = (from.meta or { }) // {
       outputsToInstall = [ "out" ];
     };
@@ -58,8 +64,8 @@ runCommand "${pname}-${from.version}"
           done
         ''
     )
-    # stdenv sets nullglob, which drops a pattern that matches nothing; failglob fails on it, and
-    # the patterns match in from's lib.
+    # stdenv sets nullglob, which silently drops a pattern without a match. failglob makes it an
+    # error. The patterns match in from's lib.
     + lib.optionalString (libs != [ ]) ''
       mkdir -p $out/lib
       (
@@ -80,9 +86,9 @@ runCommand "${pname}-${from.version}"
       done
       find $out/bin -xtype l -delete
     ''
-    # A file that is no dynamically linked ELF, as a script or a static program, has no run path.
-    # Each library a program or library needs lies on its run path or in its interpreter's
-    # directory, glibc's, so the copy runs.
+    # Scripts and static programs are not dynamically linked ELF files and have no run path. For all
+    # others, check that each needed library is on the run path or in the directory of the
+    # interpreter, which is glibc's. Otherwise the copy would not run.
     + ''
       find $out -type f | while read -r f; do
         rpath=$(patchelf --print-rpath "$f" 2>/dev/null) || continue
@@ -94,7 +100,7 @@ runCommand "${pname}-${from.version}"
         '') relink}
         [ "$new" = "$rpath" ] || patchelf --set-rpath "$new" "$f"
         interp=$(patchelf --print-interpreter "$f" 2>/dev/null) || interp=
-        # The loader reads $ORIGIN, in either spelling, as the file's directory.
+        # The loader replaces $ORIGIN, in either spelling, by the file's directory.
         dirs=''${new//'$ORIGIN'/''${f%/*}}
         dirs=''${dirs//"\''${ORIGIN}"/''${f%/*}}
         for n in $(patchelf --print-needed "$f"); do

@@ -25,24 +25,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// Upgrade installs the streamed or pulled image with its config, stages it and activates it
-// unless the header's stage_only stops there. It checks the image's platform, whatever its
-// name, that it boots its store and that its own checker accepts the config, but cannot tell
-// an image to trust: without Secure Boot an operator can run any image as root, with STATE and
-// VAR unsealed, as their keys are sealed to PCR 7 alone. Secure Boot limits upgrades to images
+// Upgrade installs the streamed or pulled image with its config, stages it and activates it. With
+// the header's stage_only, it stops after staging.
+//
+// It checks the image's platform, that the image boots its own store, and that the image's checker
+// accepts the config. The image's name does not matter. It cannot tell whether an image is
+// trustworthy. Without Secure Boot, an operator can run any image as root with STATE and VAR
+// unsealed, because their keys are sealed only to PCR 7. Secure Boot limits upgrades to images
 // signed for db.
 //
-// Config or a fallback secret needs the admin role, as ApplyConfig does: what an operator may not
-// deliver to the running image must not reach the next one either. Without config the image gets
-// the pending config, else the running image's. A pulled image is fetched by the header's digest
-// with the credentials of the config's Registry of its host, and checked against the header as a
-// streamed one.
+// Config or a fallback secret needs the admin role, as in ApplyConfig. An operator may not deliver
+// them to the running image, so they must not reach the next image either. Without config, the
+// image gets the pending config, or else the running image's.
+//
+// A pulled image is fetched by the digest in the header, with the credentials of the config's
+// Registry for that host. It is checked against the header like a streamed one.
 func (s *Server) Upgrade(ctx context.Context, stream nodev1connect.NodeServiceUpgradeServerStream) (*nodev1.UpgradeResponse, error) {
 	return s.upgrade(ctx, boundIdle(ctx, stream, s.idleBound()))
 }
 
-// upgrade is Upgrade of the requests of stream. It reads and checks the header before it takes the
-// slots' locks, so a client that sends nothing holds none.
+// upgrade handles the requests of an Upgrade stream. It reads and checks the header before it takes
+// the slots' locks, so a client that sends nothing does not block others.
 func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeRequest]) (*nodev1.UpgradeResponse, error) {
 	h, err := readHeader(stream, (*nodev1.UpgradeRequest).GetHeader, "upgrade")
 	if err != nil {
@@ -66,9 +69,9 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	}
 	defer unlock()
 	header := imageHeader(img)
-	// The node's known-good image, staged by a rollback, keeps the config it last ran. Only config
-	// is refused for it, so an upgrade without config reads the ESP for it once Install found the
-	// image staged.
+	// A known-good image that a rollback staged keeps the config it last ran, so new config for it
+	// is refused. An upgrade without config cannot be refused for this. It only looks for a
+	// known-good image on the ESP after Install found the image already staged.
 	knownGood := func() (bool, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -104,43 +107,44 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	res, staged, err := s.imageSlots().Install(ctx, header, h.GetConfig(), h.GetFallbackSecret(), h.GetStageOnly(), parts)
 	if _, ok := errors.AsType[*upgrade.StagedError](err); ok {
 		log.Printf("upgrade to %x failed: %v", img.GetRootHash(), err)
-		// The image is staged with its config, as by a stage-only upgrade, and ActivateImage may
-		// activate it later: record its provenance, forget the rollback to the image it replaced,
-		// and drop the pending config its slot took or replaced. The error names no pending
-		// config; Status does.
+		// The image is staged with its config, as after a stage-only upgrade, and ActivateImage may
+		// activate it later. So record its provenance, forget the rollback to the image it
+		// replaced, and remove the pending config that its slot took or replaced. The error does
+		// not mention the pending config, but Status does.
 		s.recordImages(&header)
 		s.forgetRollback()
 		s.settlePending(staged, img.GetRootHash())
-		// An activation that refused the staged UKI fails the precondition, and one that failed to
-		// read or change the disk or the ESP is internal, as ActivateImage answers them: see
-		// domainCodes.
+		// The code is the same as in ActivateImage. A refused activation is a failed precondition,
+		// and an error reading or changing the disk or the ESP is internal. See domainCodes.
 		return nil, fmt.Errorf("upgrade: %w", err)
 	}
 	if err != nil {
 		log.Printf("upgrade to %x failed: %v", img.GetRootHash(), err)
-		// A refusal retired the image, so its config slot goes too.
+		// A refusal retired the image, so remove its config slot too.
 		s.recordImages(nil)
-		// An image staged already is sent again for its config alone, and a refusal of that config
-		// in the recheck retires the image with it; config apply --staged would have refused it and
-		// kept the image. A recheck that failed to mount or read the store retired the image too,
-		// but refused no config, so the answer names no config apply --staged. Other failures, also
-		// of a resend, came before the recheck, wrote the image anew or failed to run the check,
-		// which keeps the image, and name no staged image.
+		// Sending an image that is already staged only replaces its config. If the recheck refuses
+		// that config, the image is retired as well. config apply --staged would have refused the
+		// config and kept the image, so the error suggests it.
+		//
+		// If the recheck could not mount or read the store, the image is also retired, but no
+		// config was refused, so there is no suggestion. All other failures say nothing about a
+		// staged image. They happened before the recheck, wrote the image anew, or could not run
+		// the check, which keeps the image.
 		if retired, ok := errors.AsType[*upgrade.StagedRetiredError](err); ok {
 			if _, ok := errors.AsType[*upgrade.CheckError](retired.Err); !ok {
 				return nil, fmt.Errorf("upgrade: %w; the staged image was retired with it", err)
 			}
 			return nil, fmt.Errorf("upgrade: %w; the staged image was retired with it: chalkctl config apply --staged %s changes a staged image's config without retiring the image on a refusal", err, s.nodeName())
 		}
-		// A refusal of the image fails the precondition, and a failure to receive it or to read or
-		// change the disk or the ESP is internal: see domainCodes.
+		// A refused image is a failed precondition. An error receiving the image, or reading or
+		// changing the disk or the ESP, is internal. See domainCodes.
 		return nil, fmt.Errorf("upgrade: %w", err)
 	}
 	s.recordImages(&header)
-	// The image is staged, or boots next, with the config stageConfig gave it, so the pending config
-	// it took or that the upgrade's config replaced goes. An image the node runs already or the
-	// known-good image kept with its config never had its slot written, and the pending config
-	// stays.
+	// The image is staged or boots next, with the config from stageConfig. Remove the pending
+	// config if the image took it or the upgrade's config replaced it. The slot was not written if
+	// the node already runs the image, or if it is the known-good image, which keeps its config.
+	// The pending config then stays.
 	pending := s.settlePending(staged, img.GetRootHash())
 	resp := &nodev1.UpgradeResponse{AlreadyInstalled: res.AlreadyInstalled, AlreadyStaged: res.AlreadyStaged, Entry: res.Entry, Active: res.Active, Pending: pending}
 	if res.AlreadyInstalled {
@@ -154,14 +158,14 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	}
 	switch {
 	case res.AlreadyStaged && keepsConfig:
-		// Nothing changed, so the record of the rollback that staged the image stays.
+		// Nothing changed, so keep the record of the rollback that staged the image.
 		log.Printf("%x boots next already, as %s, with the config it last ran", img.GetRootHash(), res.Entry)
 	case res.AlreadyStaged:
 		s.forgetRollback()
 		log.Printf("%x was in the inactive slot already, as %s; its config is replaced", img.GetRootHash(), res.Entry)
 	default:
-		// The upgrade replaced how the node got to the image it stages; one to the image it runs
-		// already leaves the record of a rollback to that image.
+		// The upgrade staged a new image, so the record of an earlier rollback no longer applies.
+		// An upgrade to the running image returns earlier and keeps that record.
 		s.forgetRollback()
 	}
 	if !res.Active {
@@ -175,15 +179,19 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 	return resp, nil
 }
 
-// stageConfig writes the config slot of the image an upgrade installs, in the store st with the
-// root hash, through writeSlot: the config text delivers, else the node's pending config, else the
-// running slot's documents as delivered. secret is the fallback secret new encrypted volumes are
-// enrolled with. The config it returns names the pending config the image took or replaced, which
-// Upgrade drops only once the image is staged, and activated unless the upgrade stops at staging;
-// a refusal keeps it. It runs once the store is in the inactive slot, before the image is staged,
-// and again for an image the slot holds already.
+// stageConfig writes the config slot of the image an upgrade installs, through writeSlot. st is the
+// image's store and rootHash its root hash. The config is text, or else the node's pending config,
+// or else the documents of the running slot as delivered. secret is the fallback secret for new
+// encrypted volumes.
+//
+// The returned config says which pending config the image took or replaced. Upgrade removes that
+// one only after the image is staged, and activated unless the upgrade stops at staging. After a
+// refusal it stays.
+//
+// stageConfig runs when the store is in the inactive slot and before the image is staged. It also
+// runs for an image that is already in the slot.
 func (s *Server) stageConfig(ctx context.Context, st imageStore, system, platform string, rootHash []byte, text, secret string) (imageConfig, error) {
-	// ApplyConfig writes the slots and changes the machine under the same lock.
+	// ApplyConfig uses the same lock when it writes the slots and changes the machine.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.upgradeConfig(text)
@@ -199,23 +207,28 @@ func (s *Server) stageConfig(ctx context.Context, st imageStore, system, platfor
 	return c, nil
 }
 
-// slotWrite is a config slot of an image that does not run, checked and ready to be written: the
-// slot, the changes its storage makes to the machine, and the warnings of the image's check.
+// slotWrite is a checked config slot for an image that is not running, ready to be written. It also
+// has the changes its storage makes to the machine, and the warnings of the image's check.
 type slotWrite struct {
 	next     slot.Stored
 	machine  machineChange
 	warnings []string
 }
 
-// planSlot checks docs, config as delivered, for the config slot of an image that does not run,
-// in the store st with the root hash, and changes nothing. The image checks the config with its
-// own chalkd, as it would once it runs: its schemas, rules and renderers, against the running
-// slot's config and with its own facts of this node. chalkd then checks the slot's storage against
-// the machine. Config chalkos-config could not apply, which would leave boot counting to fall
-// back, is refused, and so are storage changes that take a reset or a reinstall. recorded, when
-// set, is the storage a delivery to the running image records first, which the image checks
-// against and plans its changes on top of; nil plans on what STATE records. The image's delivery
-// check, run from its store, has the last word. The caller holds s.mu.
+// planSlot checks docs, the config as delivered, for the slot of an image that is not running. st
+// is the image's store and rootHash its root hash. It changes nothing. The caller holds s.mu.
+//
+// The image checks the config with its own chalkd, as it would when it runs. That covers its
+// schemas, rules and renderers, the running slot's config, and its own facts about this node. Next,
+// the image's delivery check runs from its store. chalkd then compares the slot's storage with the
+// machine's.
+//
+// Config that chalkos-config could not apply is refused, because the boot would fail and fall back.
+// Storage changes that need a reset or a reinstall are refused too.
+//
+// recorded is the storage that a delivery to the running image will record first. If it is set, the
+// image checks against it and plans its changes on top of it. If it is nil, the storage recorded in
+// STATE is used.
 func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform string, rootHash []byte, docs []config.Document, secret string, recorded *storage.Section) (slotWrite, error) {
 	_, running, _, err := s.runningSlot()
 	if err != nil {
@@ -229,7 +242,7 @@ func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform s
 	if err != nil {
 		return slotWrite{}, err
 	}
-	// The image's own delivery check, run from its store, sees the config as the image keeps it.
+	// The image's own delivery check runs from its store and gets the config as the image keeps it.
 	src, err := imageHooks(st, system)
 	if err != nil {
 		return slotWrite{}, err
@@ -255,11 +268,12 @@ func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform s
 	return slotWrite{next: next, machine: mc, warnings: warnings}, nil
 }
 
-// writeSlot writes docs to the config slot of an image that does not run once planSlot passed
-// them, and returns the warnings of the image's check. Storage changes the image accepts, such as a
-// new volume, are made now and recorded in storage.json. Every boot sets up what storage.json
-// records, so the running image mounts such a volume too; its slot removes the volume only once
-// it is written again. The caller holds s.mu.
+// writeSlot writes docs to the config slot of an image that is not running, after planSlot passed
+// them. It returns the warnings of the image's check.
+//
+// Storage changes such as a new volume are made now and recorded in storage.json. Every boot sets
+// up what storage.json records, so the running image mounts the volume too. The running slot only
+// takes the volume out again when it is next written. The caller holds s.mu.
 func (s *Server) writeSlot(ctx context.Context, st imageStore, system, platform string, rootHash []byte, docs []config.Document, secret string) ([]string, error) {
 	w, err := s.planSlot(ctx, st, system, platform, rootHash, docs, secret, nil)
 	if err != nil {
@@ -275,7 +289,7 @@ func (s *Server) writeSlot(ctx context.Context, st imageStore, system, platform 
 	return w.warnings, nil
 }
 
-// imageHeader is the image an install or upgrade header describes.
+// imageHeader converts the image in an install or upgrade header.
 func imageHeader(h *nodev1.ImageHeader) upgrade.Header {
 	return upgrade.Header{
 		ImageID: h.GetImageId(), Platform: h.GetPlatform(), Architecture: h.GetArchitecture(),
@@ -285,24 +299,26 @@ func imageHeader(h *nodev1.ImageHeader) upgrade.Header {
 	}
 }
 
-// headerPart is the part of an image a header's part describes.
+// headerPart converts an image part from a header.
 func headerPart(p *nodev1.ImagePart) imagepart.Part {
 	return imagepart.Part{Size: int64(p.GetSize()), SHA256: p.GetSha256()}
 }
 
-// recordImages forgets, in one step, every image no UKI on the ESP boots any more, an entry's or
-// the staged one: the record of installed images keeps only the others, and the config slots
-// those of the others and of the running image. installed, when set, is the image an upgrade
-// installed or found installed; the record keeps its provenance. A failure fails no upgrade: both
-// only shrink, a boot loads only its own image's slot, and the next upgrade forgets again.
+// recordImages forgets every image that no UKI on the ESP boots any more. It removes such images
+// from the record of installed images and removes their config slots. The staged image counts as
+// bootable, and the running image's config slot always stays. If installed is set, it is the image
+// an upgrade installed or found installed, and its provenance is added to the record.
+//
+// A failure does not fail the upgrade. A leftover slot or record does no harm, because a boot only
+// loads its own image's slot, and the next upgrade cleans up again.
 func (s *Server) recordImages(installed *upgrade.Header) {
 	entries, err := esp.Entries(s.Paths.ESP)
 	if err != nil {
 		log.Printf("forget the images the ESP no longer boots: %v", err)
 		return
 	}
-	// The image staged and not active yet boots from no entry, but its activation boots it with
-	// its slot.
+	// An image that is staged but not active has no boot entry yet. It needs its slot when it is
+	// activated.
 	staged, ok, err := esp.Staged(s.Paths.ESP, readOSRelease(s.Paths.OSRelease)["IMAGE_ID"])
 	if err != nil {
 		log.Printf("forget the images the ESP no longer boots: %v", err)
@@ -344,11 +360,13 @@ func (s *Server) recordImages(installed *upgrade.Header) {
 	}
 }
 
-// ActivateImage makes the staged image boot next, under the lock an upgrade and a rollback hold,
-// so only one writes the ESP at a time. It checks no config: the image's checker passed its slot
-// before it was staged. A staged image whose slot STATE no longer keeps is refused first: it would
-// boot without config, fail its health check and fall back. Refusals fail the precondition; a
-// failure to read or change the disk or the ESP is internal.
+// ActivateImage makes the staged image boot next. It takes the same lock as an upgrade and a
+// rollback, so that only one of them writes the ESP at a time.
+//
+// It does not check the config, because the image's checker passed it before the image was staged.
+// If STATE no longer has the image's config slot, it refuses. Without config, the image would fail
+// its health check and fall back. Refusals are a failed precondition. An error reading or changing
+// the disk or the ESP is internal.
 func (s *Server) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
 	root := req.RootHash
 	if len(root) == 0 {
@@ -375,9 +393,9 @@ func (s *Server) ActivateImage(ctx context.Context, req *nodev1.ActivateImageReq
 	return &nodev1.ActivateImageResponse{Entry: res.Entry, AlreadyActive: res.AlreadyStaged, AlreadyInstalled: res.AlreadyInstalled}, nil
 }
 
-// DeactivateImage undoes ActivateImage under the lock an upgrade and a rollback hold: the staged
-// image's UKI goes back under its staged name, so the node boots the running image next.
-// Refusals fail the precondition; a failure to read or change the ESP is internal.
+// DeactivateImage undoes ActivateImage. It moves the staged image's UKI back to its staged name, so
+// the node boots the running image next. It takes the same lock as an upgrade and a rollback.
+// Refusals are a failed precondition. An error reading or changing the ESP is internal.
 func (s *Server) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImageRequest) (*nodev1.DeactivateImageResponse, error) {
 	root := req.RootHash
 	if len(root) == 0 {
@@ -401,8 +419,9 @@ func (s *Server) DeactivateImage(ctx context.Context, req *nodev1.DeactivateImag
 	return &nodev1.DeactivateImageResponse{AlreadyInactive: inactive}, nil
 }
 
-// checkStagedSlot refuses to activate the staged image, by its root hash, while STATE keeps no
-// config slot for it: the image would boot without config, fail its health check and fall back.
+// checkStagedSlot returns an error if STATE has no config slot for the staged image with the root
+// hash. Without config, the image would fail its health check and fall back, so it must not be
+// activated.
 func (s *Server) checkStagedSlot(rootHash []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

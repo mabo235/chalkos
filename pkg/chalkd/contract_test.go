@@ -36,7 +36,8 @@ func TestContract(t *testing.T) {
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || string(resp.Secrets) != string(declarations) {
 		t.Errorf("secrets = %q, %v; want the image's secrets.json", resp.GetSecrets(), err)
 	}
-	// An empty secrets.json reaches chalkctl as one, which its preflight refuses, apart from none.
+	// An empty secrets.json must reach chalkctl as an empty file, which its preflight refuses. It
+	// must not look like a missing one.
 	writeContract(t, s, contract.SecretsFile, "")
 	if resp, err = s.Contract(context.Background(), &nodev1.ContractRequest{}); err != nil || resp.Secrets == nil {
 		t.Errorf("secrets = %#v, %v; want the image's empty secrets.json", resp.GetSecrets(), err)
@@ -60,8 +61,8 @@ func TestContract(t *testing.T) {
 	}
 }
 
-// TestContractRefusedOnTheInstaller refuses the installer's own schemas, which are not those of
-// the image it installs.
+// TestContractRefusedOnTheInstaller checks that the installer does not return its own schemas,
+// because they are not those of the image it installs.
 func TestContractRefusedOnTheInstaller(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true
@@ -71,8 +72,8 @@ func TestContractRefusedOnTheInstaller(t *testing.T) {
 	}
 }
 
-// The contract carries the image's orchestration.json and hooks.json and their digest, and the
-// staged image's contract comes from its store.
+// The contract has the image's orchestration.json and hooks.json with their digest. The staged
+// image's contract comes from its store.
 func TestContractOrchestration(t *testing.T) {
 	s, _ := stagedServer(t, map[string][]byte{"staged.json": []byte(`{"staged": true}`)})
 	resp, err := s.Contract(context.Background(), &nodev1.ContractRequest{})
@@ -90,7 +91,7 @@ func TestContractOrchestration(t *testing.T) {
 		t.Fatalf("the running image's: %v, %v", resp, err)
 	}
 
-	// The staged image's store, /nix/store/x, holds its schemas, hooks.json, flavor and os-release.
+	// The staged image's store, /nix/store/x, has its schemas, hooks.json, flavor and os-release.
 	img := fakeImageSlots(t, s).read
 	var root string
 	if err := img(context.Background(), stagedImage, func(st imageStore, system string) error {
@@ -114,7 +115,7 @@ func TestContractOrchestration(t *testing.T) {
 	}
 }
 
-// Without a staged image, its contract is NOT_FOUND.
+// Asking for the staged contract without a staged image returns NOT_FOUND.
 func TestContractStagedWithoutAStagedImage(t *testing.T) {
 	s, _ := configServer(t)
 	_, err := s.Contract(context.Background(), &nodev1.ContractRequest{Staged: true})
@@ -123,7 +124,8 @@ func TestContractStagedWithoutAStagedImage(t *testing.T) {
 	}
 }
 
-// The staged contract is read under the lock of upgrades: while one runs, the call is ABORTED.
+// The staged contract is read under the lock of upgrades, so the call returns ABORTED during an
+// upgrade.
 func TestContractStagedDuringAnUpgrade(t *testing.T) {
 	s, _ := stagedServer(t, nil)
 	s.upgrading.Lock()

@@ -149,10 +149,10 @@ func TestSpecSchemaRejectsCollisions(t *testing.T) {
 	}
 }
 
-// Names reads back the names SpecSchema writes, of a section given alone or in a list, from the
-// schema of a whole kind around the spec. The fields of SR-IOV, DHCPv6PrefixDelegation and
-// MACsecReceiveAssociation differ from their systemd names by more than the first letter's case,
-// and Names finds each section's definition by its systemd name all the same.
+// Names reads back the names SpecSchema writes from the schema of a whole kind, for single and for
+// repeated sections. The fields of SR-IOV, DHCPv6PrefixDelegation and MACsecReceiveAssociation
+// differ from their systemd names in more than the case of the first letter. Names must still find
+// their definitions, which are listed by systemd name.
 func TestNamesReadsWhatSpecSchemaWrites(t *testing.T) {
 	spec, err := SpecSchema([]Entry{
 		{"Match", "Name"}, {"Match", "MACAddress"}, {"SR-IOV", "VLANId"},

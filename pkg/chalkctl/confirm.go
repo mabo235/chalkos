@@ -17,10 +17,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// declare completes the commands of the tree below root from the Meta each declares: the
-// paragraph of its help that names its credentials, and on a command that confirms, --yes and
-// the sentence that says when it asks. A group's help gets a paragraph that names the
-// credentials of its commands. clientNew's help gets the commands a client file works for.
+// declare completes the help and flags of the commands below root from the Meta of each:
+//
+//   - A command's help gets a paragraph about the credentials it needs.
+//   - A command that asks for confirmation gets --yes and a sentence about when it asks.
+//   - A group's help gets a paragraph about the credentials of its commands.
+//   - clientNew's help gets the list of commands a client file works for.
 func declare(root, clientNew *cobra.Command) {
 	var clientCommands []string
 	var walk func(cmd *cobra.Command)
@@ -41,7 +43,7 @@ func declare(root, clientNew *cobra.Command) {
 		}
 		p := "The command needs " + needs(m.Credentials) + "."
 		if strings.Contains(strings.Join(strings.Fields(cmd.Long), " "), p) {
-			// A command of a shared package, such as version, may say so itself.
+			// The help of a command from a shared package, such as version, may already say so.
 			p = ""
 		}
 		if m.Confirms != "" {
@@ -62,21 +64,21 @@ func declare(root, clientNew *cobra.Command) {
 	clientNew.Long = strings.Join(paras, "\n\n")
 }
 
-// commandName is the command's path below chalkctl, such as node reboot.
+// commandName returns the command's path without chalkctl, such as "node reboot".
 func commandName(cmd *cobra.Command) string {
 	return strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 }
 
-// groupAnnotation marks a group whose subcommands chalkctl adds from the command line, such as
-// run's flavors, which may have none.
+// groupAnnotation marks a group whose subcommands depend on the command line, such as run with its
+// flavors. Such a group may have no subcommands.
 const groupAnnotation = "chalkctl.group"
 
-// isGroup reports whether cmd is a group, with subcommands or marked so.
+// isGroup reports whether cmd has subcommands or is marked as a group.
 func isGroup(cmd *cobra.Command) bool {
 	return cmd.HasSubCommands() || cmd.Annotations[groupAnnotation] != ""
 }
 
-// needs completes "The command needs" with the credentials.
+// needs returns the credentials as the end of the sentence "The command needs ...".
 func needs(c flavor.Credentials) string {
 	switch c {
 	case flavor.NoCredentials:
@@ -91,10 +93,10 @@ func needs(c flavor.Credentials) string {
 	panic(fmt.Sprintf("chalkctl: a command declares no credentials or unknown ones: %q", c))
 }
 
-// credentialsOrder is the order in which a group's help names its commands' credentials.
+// credentialsOrder is the order in which a group's help lists its commands' credentials.
 var credentialsOrder = []flavor.Credentials{flavor.SecretsFile, flavor.Admin, flavor.Operator, flavor.Reader, flavor.NoCredentials}
 
-// groupCredentials is the sentence of a group's help that names the credentials of its commands.
+// groupCredentials returns the sentence in a group's help about the credentials of its commands.
 func groupCredentials(group *cobra.Command) string {
 	by := map[flavor.Credentials][]string{}
 	n := 0
@@ -127,7 +129,7 @@ func groupCredentials(group *cobra.Command) string {
 	return strings.Join(parts, "; ") + "."
 }
 
-// fill wraps text into lines of at most 100 characters, as the help texts are wrapped.
+// fill wraps text at 100 characters, like the other help texts.
 func fill(text string) string {
 	var b strings.Builder
 	line := 0
@@ -147,7 +149,7 @@ func fill(text string) string {
 	return b.String()
 }
 
-// paragraphs joins text and a paragraph after it.
+// paragraphs appends a paragraph to text.
 func paragraphs(text, paragraph string) string {
 	if text == "" {
 		return paragraph
@@ -155,13 +157,14 @@ func paragraphs(text, paragraph string) string {
 	return text + "\n\n" + paragraph
 }
 
-// errNotConfirmed is the error of a confirmation the user declined.
+// errNotConfirmed is returned when the user declines a confirmation.
 var errNotConfirmed = errors.New("not confirmed; nothing was changed")
 
-// confirm asks on the terminal before the command does what, a clause such as "storage reset
-// wipes the volume data of w1", and fails unless the answer agrees: y or yes, or typed when it is
-// not empty, such as the node's name. With --yes it goes ahead without asking; without a terminal
-// it refuses and names --yes.
+// confirm asks on the terminal before the command does something destructive. what describes it as
+// a clause, such as "storage reset wipes the volume data of w1". The user must answer y or yes, or
+// type typed exactly when it is not empty, such as the node's name. Any other answer is an error.
+// --yes skips the question. Without a terminal and --yes, confirm fails and tells the user about
+// --yes.
 func (a *app) confirm(ctx context.Context, what, typed string) error {
 	if a.yes {
 		return nil
@@ -184,9 +187,9 @@ func (a *app) confirm(ctx context.Context, what, typed string) error {
 	return errNotConfirmed
 }
 
-// askLine asks on the terminal for a line, which it returns without its line break: a.ask, else
-// standard input when it is a terminal, with the prompt on standard error. It fails with
-// errNoTerminal when standard input is no terminal.
+// askLine asks for a line on the terminal and returns it without its line break. It uses a.ask if
+// set. Otherwise it prompts on standard error and reads standard input, and returns errNoTerminal
+// when that is not a terminal.
 func (a *app) askLine(ctx context.Context, prompt string) (string, error) {
 	if a.ask != nil {
 		return a.ask(ctx, prompt)

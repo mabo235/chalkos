@@ -19,13 +19,13 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
-// authorized tells whether the request carries the user e2e with the password.
+// authorized reports whether the request has the user e2e and the password.
 func authorized(req *http.Request, password string) bool {
 	user, pass, ok := req.BasicAuth()
 	return ok && user == "e2e" && pass == password
 }
 
-// unauthorized answers a request that lacks the right credentials as a registry with Basic
+// unauthorized refuses a request without the right credentials like a registry with Basic
 // authentication does.
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Basic realm="e2e"`)
@@ -34,19 +34,19 @@ func unauthorized(w http.ResponseWriter) {
 	io.WriteString(w, `{"errors": [{"code": "UNAUTHORIZED", "message": "authentication required"}]}`)
 }
 
-// registryGuest is where a node reaches a registry on the host.
+// registryGuest is the address at which a node reaches a registry on the host.
 const registryGuest = "10.0.2.100:5000"
 
-// imageRegistry is a registry on the host that keeps its blobs in a directory and answers only
-// requests with the user e2e and its password, as a private registry does.
+// imageRegistry is a registry on the host that keeps its blobs in a directory. Like a private
+// registry, it only answers requests with the user e2e and the password.
 type imageRegistry struct {
 	host, password string
 	blobs          registry.BlobPutHandler
-	// served holds the digests of the blobs it served.
+	// served has the digests of the blobs that were pulled.
 	served sync.Map
 }
 
-// startImageRegistry starts an imageRegistry whose blobs live in dir, which it creates.
+// startImageRegistry starts an imageRegistry with its blobs in dir, which it creates.
 func startImageRegistry(t *testing.T, dir, password string) *imageRegistry {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -70,8 +70,8 @@ func startImageRegistry(t *testing.T, dir, password string) *imageRegistry {
 	return r
 }
 
-// push writes img's blobs into the registry's directory instead of uploading them, as the registry
-// would hold an upload in memory whole, and puts its manifest as repo:tag.
+// push puts img's manifest into the registry as repo:tag. It writes the blobs directly to the
+// registry's directory, because the registry would keep an uploaded blob in memory.
 func (r *imageRegistry) push(t *testing.T, img v1.Image, repo, tag string) {
 	t.Helper()
 	ctx := context.Background()

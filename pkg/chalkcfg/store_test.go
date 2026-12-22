@@ -21,9 +21,9 @@ func writeFile(t *testing.T, path, data string) {
 	}
 }
 
-// testNode is a node's config directory and its image's schemas, laid out as chalkd and the image
-// lay them out. The node has two Peers, backup with neighbors, and a Rack. The image also declares
-// Site, of which the node has no document, Secret and Bundle, which it withholds.
+// testNode creates a node's config directory and its image's schemas. The node has a Rack and two
+// Peers, of which backup has neighbors. The image also declares Site, which has no documents,
+// Secret, and Bundle, which it withholds.
 func testNode(t *testing.T) store {
 	t.Helper()
 	dir := t.TempDir()
@@ -39,7 +39,7 @@ func testNode(t *testing.T) store {
 	}
 	writeFile(t, filepath.Join(s.schemas, "bundle.example.org_v1alpha1_Bundle.json"),
 		`{"x-chalkos-kind":{"group":"bundle.example.org","version":"v1alpha1","kind":"Bundle","multiple":true,"withheld":true}}`+"\n")
-	// A Bundle file below /run: chalkcfg never prints one, wherever it came from.
+	// chalkcfg must never print this Bundle file, because it is below /run.
 	writeFile(t, filepath.Join(cfg, "bundle.example.org", "Bundle", "manifests.json"),
 		`{"apiVersion":"bundle.example.org/v1alpha1","kind":"Bundle","metadata":{"name":"manifests"},"spec":{"objects":[]}}`+"\n")
 	writeFile(t, filepath.Join(cfg, "rack.example.org", "Rack", "rack.json"),
@@ -51,7 +51,7 @@ func testNode(t *testing.T) store {
 	return s
 }
 
-// documents reads s and returns its documents of a kind, as get does.
+// documents reads s and returns its documents of a kind, like get.
 func documents(t *testing.T, s store, kind, name string) ([]config.Document, error) {
 	t.Helper()
 	n, err := s.read()
@@ -93,7 +93,7 @@ func TestKindInTwoGroups(t *testing.T) {
 	}
 }
 
-// Without schemas, chalkcfg knows the kinds that have documents.
+// Without schemas, chalkcfg only knows the kinds that have documents.
 func TestWithoutSchemas(t *testing.T) {
 	s := testNode(t)
 	s.schemas = filepath.Join(t.TempDir(), "none")
@@ -114,8 +114,8 @@ func TestWithoutConfig(t *testing.T) {
 	}
 }
 
-// In a unit granted Bundle, chalkcfg reads its documents from the unit's credentials, never from
-// /run.
+// In a unit that is granted Bundle, chalkcfg reads its documents from the unit's credentials and
+// never from /run.
 func TestGrantedWithheldKind(t *testing.T) {
 	s := testNode(t)
 	s.credentials = t.TempDir()

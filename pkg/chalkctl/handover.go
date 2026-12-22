@@ -13,11 +13,11 @@ func handedOver(rec *engine.Record) bool {
 	return rec != nil && rec.Handover != nil && rec.Handover.To != ""
 }
 
-// handoverTime is when a handover happened, in the local time zone, for messages.
+// handoverTime formats the time of a handover for messages, in the local time zone.
 func handoverTime(h *engine.Handover) string { return h.At.Local().Format("2006-01-02 15:04") }
 
-// checkHandover refuses rec's cluster when the controller runs it, unless f takes it over, which
-// it says on standard error.
+// checkHandover returns an error if the controller runs rec's cluster. With --take-over in f it
+// only prints a note on standard error.
 func (a *app) checkHandover(rec *engine.Record, cluster string, f flavor.NodeFlags) error {
 	if !handedOver(rec) {
 		return nil
@@ -30,8 +30,8 @@ func (a *app) checkHandover(rec *engine.Record, cluster string, f flavor.NodeFla
 	return nil
 }
 
-// warnHandover says on standard error, once per command, that the controller runs the cluster,
-// for a command that reads it.
+// warnHandover warns on standard error, once per command, that the controller runs the cluster.
+// Commands that only read the cluster call it.
 func (a *app) warnHandover(f flavor.NodeFlags, cluster string) {
 	rec, _, err := a.readRecord(f, cluster)
 	if err != nil || !handedOver(rec) || f.TakeOver || !a.warnedFiles.first("handover "+cluster) {
@@ -40,7 +40,8 @@ func (a *app) warnHandover(f flavor.NodeFlags, cluster string) {
 	fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s is run by the chalkos controller at %s; these files and the secrets file are a copy as of the import\n", cluster, rec.Handover.To)
 }
 
-// handoverChecked is store, or the refusal of its cluster, which closes it.
+// handoverChecked returns store after checkHandover has accepted its cluster. On an error it closes
+// store.
 func (a *app) handoverChecked(store *engine.FileStore, f flavor.NodeFlags, cluster string) (*engine.FileStore, error) {
 	rec, _, err := store.Load(context.Background())
 	if err == nil {
@@ -53,8 +54,8 @@ func (a *app) handoverChecked(store *engine.FileStore, f flavor.NodeFlags, clust
 	return store, nil
 }
 
-// describeHandover prints the line of runs describe that says who runs the cluster since a
-// handover; nothing without one.
+// describeHandover prints the line of runs describe about who runs the cluster since a handover.
+// Without a handover it prints nothing.
 func (a *app) describeHandover(h *engine.Handover) {
 	switch {
 	case h == nil:

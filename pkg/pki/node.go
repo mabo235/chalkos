@@ -13,17 +13,17 @@ import (
 )
 
 // nodeIssuerUsages are the only extended key usages of the node issuer. Chain verification requires
-// every certificate of a chain to allow the usage asked for, so nothing the node issuer issues
-// verifies for anything but TLS servers and clients.
+// every certificate of the chain to allow the requested usage. Certificates from the node issuer
+// therefore verify only for TLS servers and clients.
 var nodeIssuerUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
 
-// nodeIssuerPrefix starts the common name of every node issuer; the cluster and the month follow.
+// nodeIssuerPrefix starts the common name of every node issuer. The cluster and the month follow.
 const nodeIssuerPrefix = "chalkos node issuer "
 
-// NewNodeIssuer creates a cluster's node issuer, signed by the cluster CA: an intermediate CA,
-// valid for five years and never beyond the cluster CA, that issues the certificates of the
-// cluster's nodes and nothing below it. Its subject names the cluster and the month it was made, so
-// a log line tells node issuers apart.
+// NewNodeIssuer creates a cluster's node issuer. This is an intermediate CA, signed by the cluster
+// CA, that issues the certificates of the cluster's nodes. It cannot issue other CAs. It is valid
+// for five years, but never longer than the cluster CA. The subject includes the cluster and the
+// month of creation, so that log lines tell node issuers apart.
 func NewNodeIssuer(clusterCA CertKey, cluster string, now time.Time) (CertKey, error) {
 	commonName, err := clusterSubject(nodeIssuerPrefix, cluster, now)
 	if err != nil {
@@ -49,8 +49,8 @@ func nodeIssuerTemplate(commonName string, now time.Time) (*x509.Certificate, er
 	return template, nil
 }
 
-// ResignNodeIssuer is the node issuer signed anew by another cluster CA, with its subject and key:
-// the certificates it issued verify against it under the new cluster CA.
+// ResignNodeIssuer returns the node issuer signed by another cluster CA. Its subject and key stay
+// the same, so the certificates it issued also verify under the new cluster CA.
 func ResignNodeIssuer(clusterCA, nodeIssuer CertKey, now time.Time) (CertKey, error) {
 	cert, key, err := nodeIssuer.Parse()
 	if err != nil {
@@ -70,49 +70,50 @@ func ResignNodeIssuer(clusterCA, nodeIssuer CertKey, now time.Time) (CertKey, er
 	return CertKey{Certificate: EncodeCertificate(der), Key: nodeIssuer.Key}, nil
 }
 
-// NodeIssuerCluster is the cluster a node issuer's subject names; empty for another subject.
+// NodeIssuerCluster returns the cluster in the subject of a node issuer. It is empty for any other
+// subject.
 func NodeIssuerCluster(cert *x509.Certificate) string {
 	return subjectCluster(nodeIssuerPrefix, cert)
 }
 
-// IsNodeIssuer reports whether cert is a node issuer: a CA that issues no CA below it, for TLS
-// servers and clients only.
+// IsNodeIssuer reports whether cert is a node issuer: a CA that cannot issue other CAs and is
+// limited to TLS servers and clients.
 func IsNodeIssuer(cert *x509.Certificate) bool {
 	return cert.IsCA && cert.BasicConstraintsValid && cert.MaxPathLenZero && cert.MaxPathLen == 0 &&
 		slices.Equal(cert.ExtKeyUsage, nodeIssuerUsages) && len(cert.UnknownExtKeyUsage) == 0
 }
 
-// NodeNames are what a node certificate is for: the node's name, which chalkctl verifies a node
-// by, and the host names and addresses it is reached at.
+// NodeNames are the names in a node certificate. CommonName is the node's name, which chalkctl
+// verifies. The others are the host names and addresses the node is reached at.
 type NodeNames struct {
 	CommonName string
 	DNSNames   []string
 	IPs        []net.IP
 }
 
-// NamesOf returns the names a node certificate is for.
+// NamesOf returns the names in a node certificate.
 func NamesOf(cert *x509.Certificate) NodeNames {
 	return NodeNames{CommonName: cert.Subject.CommonName, DNSNames: cert.DNSNames, IPs: cert.IPAddresses}
 }
 
-// Equal reports whether both name the same, in the same order.
+// Equal reports whether both have the same names in the same order.
 func (n NodeNames) Equal(o NodeNames) bool {
 	return n.CommonName == o.CommonName && slices.Equal(n.DNSNames, o.DNSNames) &&
 		slices.EqualFunc(n.IPs, o.IPs, func(a, b net.IP) bool { return a.Equal(b) })
 }
 
-// IssueNode issues a node certificate with a new key from the node issuer, for TLS servers and
-// clients: chalkd serves it, and presents it to renew it. Certificate holds the chain chalkd
-// presents, the node certificate followed by the node issuer's.
+// IssueNode issues a node certificate with a new key from the node issuer. It is valid for TLS
+// servers and clients, because chalkd serves it and also presents it to renew it. Certificate is
+// the chain chalkd presents: the node certificate, then the node issuer's.
 func IssueNode(nodeIssuer CertKey, names NodeNames, now time.Time) (CertKey, error) {
 	return withNewKey(func(key *ecdsa.PrivateKey) (string, error) {
 		return SignNode(nodeIssuer, names, &key.PublicKey, now)
 	})
 }
 
-// SignNode issues a node certificate for pub, whose key the node keeps, and returns the chain
-// IssueNode returns. It refuses a CA that is not a node issuer: only a chain through the node
-// issuer makes a certificate a node's.
+// SignNode issues a node certificate for pub and returns the same chain as IssueNode. The private
+// key stays on the node. SignNode refuses a CA that is not a node issuer, because only a chain
+// through the node issuer makes a certificate a node's.
 func SignNode(nodeIssuer CertKey, names NodeNames, pub crypto.PublicKey, now time.Time) (string, error) {
 	caCert, err := ParseCertificate([]byte(nodeIssuer.Certificate))
 	if err != nil {
@@ -139,16 +140,17 @@ func SignNode(nodeIssuer CertKey, names NodeNames, pub crypto.PublicKey, now tim
 	return EncodeCertificate(der) + nodeIssuer.Certificate, nil
 }
 
-// NodeCredential is a node certificate whose chain verified.
+// NodeCredential is a node certificate with a verified chain.
 type NodeCredential struct {
-	// Leaf is the node certificate; TLS holds it, the node issuer's certificate and the key.
+	// Leaf is the node certificate. TLS has it together with the node issuer's certificate and the
+	// key.
 	Leaf *x509.Certificate
 	TLS  tls.Certificate
 }
 
-// VerifyNode checks that a PEM chain and key are a node certificate with its key that chains
-// through a node issuer to a cluster CA of the bundle clusterCA for TLS servers and clients, at the
-// time given; at zero checks no dates. Errors never hold the key.
+// VerifyNode checks a node certificate, given as a PEM chain and its key. The chain must lead
+// through a node issuer to a cluster CA of the bundle clusterCA, and be valid for TLS servers and
+// clients at the time at. If at is zero, dates are not checked. Errors never contain the key.
 func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, error) {
 	pair, err := tls.X509KeyPair([]byte(chain), []byte(key))
 	if err != nil {
@@ -181,9 +183,9 @@ func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, err
 	if at.IsZero() {
 		at = leaf.NotBefore
 	}
-	// The node issuer's signature on the leaf is what makes it a node certificate: a leaf the
-	// cluster CA signed itself verifies without the node issuer that follows it, so every chain
-	// must run through that node issuer.
+	// A leaf that the cluster CA signed itself would verify without the node issuer after it. Only
+	// the node issuer's signature makes it a node certificate, so every chain must go through that
+	// node issuer.
 	if err := leaf.CheckSignatureFrom(nodeIssuer); err != nil {
 		return NodeCredential{}, errors.New("the node certificate is not signed by the node issuer that follows it")
 	}
@@ -201,10 +203,10 @@ func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, err
 	return NodeCredential{Leaf: leaf, TLS: pair}, nil
 }
 
-// NodeFile encodes a verified node certificate as the one PEM file a node keeps it in: the chain,
-// then the key. It is built from the parsed certificates and key, never from the bytes they
-// arrived as, which may lack a final newline or carry other blocks that the joined file would
-// misread. The file is checked as it is loaded, without dates, before it is returned.
+// NodeFile encodes a verified node certificate as the PEM file that a node stores: the chain, then
+// the key. It encodes the parsed certificates and key again and does not reuse the received bytes.
+// Those may lack a final newline or contain other blocks, which would break the joined file. Before
+// returning the file, NodeFile loads it and checks everything except the dates.
 func NodeFile(cred NodeCredential, clusterCA string) ([]byte, error) {
 	var file []byte
 	for _, der := range cred.TLS.Certificate {
@@ -225,9 +227,9 @@ func NodeFile(cred NodeCredential, clusterCA string) ([]byte, error) {
 	return file, nil
 }
 
-// ValidateNodeIssuer checks that nodeIssuer, with its key, is a node issuer that a cluster CA of
-// the bundle clusterCA issued, and that this cluster CA may issue it. Dates are not checked: an
-// expired node issuer is replaced, not refused.
+// ValidateNodeIssuer checks that nodeIssuer is a node issuer with its key, and that a cluster CA of
+// the bundle clusterCA issued it and was allowed to. Dates are not checked, because an expired node
+// issuer is replaced, not refused.
 func ValidateNodeIssuer(nodeIssuer CertKey, clusterCA string) error {
 	if err := ValidateCA(nodeIssuer); err != nil {
 		return err
@@ -235,7 +237,7 @@ func ValidateNodeIssuer(nodeIssuer CertKey, clusterCA string) error {
 	return VerifyNodeIssuer(nodeIssuer.Certificate, clusterCA)
 }
 
-// VerifyNodeIssuer checks the certificate of a node issuer, without its key, against the bundle of
+// VerifyNodeIssuer checks the certificate of a node issuer, without its key, against a bundle of
 // cluster CAs.
 func VerifyNodeIssuer(nodeIssuer, clusterCA string) error {
 	cert, err := ParseCertificate([]byte(nodeIssuer))
@@ -252,7 +254,7 @@ func VerifyNodeIssuer(nodeIssuer, clusterCA string) error {
 	pool := x509.NewCertPool()
 	issuers := 0
 	for _, root := range roots {
-		// A root that issues leaves only would refuse every node certificate's chain.
+		// A root that may issue only leaves would make every node certificate's chain fail.
 		if !root.MaxPathLenZero {
 			pool.AddCert(root)
 			issuers++

@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// ReasonOf finds a detailed error's reason deep in a tree, and a node's ReasonDetail in a connect
-// error's details, with its metadata.
+// ReasonOf finds the reason of a detailed error deep in a tree, and that of a ReasonDetail in the
+// details of a node's connect error, each with its metadata.
 func TestReasonOf(t *testing.T) {
 	local := detailed{reason.TrialRecordUnreadable, map[string]string{"attempt": "2"}}
 	wrapped := fmt.Errorf("deliver: %w", errors.Join(errors.New("other"), local))

@@ -1,4 +1,4 @@
-// Package tooltest holds a fake tool.Runner for tests.
+// Package tooltest provides a fake tool.Runner for tests.
 package tooltest
 
 import (
@@ -9,8 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Rule answers the commands whose line, the name and arguments joined by spaces, starts with
-// Prefix. A rule with Times > 0 answers that many commands and then no more.
+// Rule is the answer to commands whose line starts with Prefix. The line is the name and the
+// arguments separated by spaces. If Times is greater than 0, the rule answers only that many
+// commands.
 type Rule struct {
 	Prefix string
 	Out    string
@@ -18,19 +19,19 @@ type Rule struct {
 	Times  int
 }
 
-// Runner records the commands it runs and answers each from the first rule that matches. A
-// command no rule matches succeeds without output. It is safe for concurrent use; tests read its
-// fields once the code under test has returned.
+// Runner records the commands it runs and answers each with the first rule that matches. A command
+// without a matching rule succeeds without output. Runner is safe for concurrent use, but tests may
+// read its fields only after the code under test has returned.
 type Runner struct {
 	mu    sync.Mutex
 	Rules []Rule
-	// Calls holds the command lines run, in order.
+	// Calls are the command lines that were run, in order.
 	Calls []string
-	// Cmds holds the commands run, in order, with their environment, input and quietness.
+	// Cmds are the commands that were run, in order, with their environment, input and Quiet.
 	Cmds []tool.Cmd
-	// Before, when set, sees each command line before the command is answered.
+	// Before, if set, is called with each command line before the command is answered.
 	Before func(line string)
-	// Ended holds the command lines run with a context that had ended, in order.
+	// Ended are the command lines that were run after their context had ended, in order.
 	Ended []string
 }
 
@@ -62,7 +63,7 @@ func (f *Runner) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return nil, nil
 }
 
-// Cmd is the last command run whose line is line, and whether one was.
+// Cmd returns the last command run with this command line, and whether there was one.
 func (f *Runner) Cmd(line string) (tool.Cmd, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -74,7 +75,7 @@ func (f *Runner) Cmd(line string) (tool.Cmd, bool) {
 	return tool.Cmd{}, false
 }
 
-// ResetCalls forgets the commands run so far, while code under test may still run some.
+// ResetCalls clears the recorded commands. The code under test may still be running commands.
 func (f *Runner) ResetCalls() {
 	f.mu.Lock()
 	defer f.mu.Unlock()

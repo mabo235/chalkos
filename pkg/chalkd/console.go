@@ -11,9 +11,9 @@ import (
 // ConsoleSocket is the console's socket in chalkd's run directory.
 const ConsoleSocket = "console.sock"
 
-// ListenConsole listens on the console's socket in dir, chalkd's run directory, which it creates
-// or narrows to root alone; the socket admits root alone too. A socket a chalkd before left
-// behind is replaced.
+// ListenConsole listens on the console's socket in dir, chalkd's run directory. It creates the
+// directory if needed, and gives only root access to the directory and the socket. It replaces a
+// socket left behind by an earlier chalkd.
 func ListenConsole(dir string) (net.Listener, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -21,7 +21,8 @@ func ListenConsole(dir string) (net.Listener, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}
-	// chalkd runs as root and gives the directory to root; tests, which do not, keep their own.
+	// chalkd runs as root and makes root the owner. Tests do not run as root and keep their own
+	// user.
 	if os.Geteuid() == 0 {
 		if err := os.Lchown(dir, 0, 0); err != nil {
 			return nil, err

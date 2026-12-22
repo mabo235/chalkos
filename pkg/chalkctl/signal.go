@@ -11,11 +11,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// NotifyContext is parent ended by SIGINT or SIGTERM, as chalkctl's main runs its commands with:
-// the first SIGINT, as Ctrl-C sends it, stops an engine run at its next safe point, saying so on
-// stderr, and ends the context only when no run listens; the second ends it. SIGTERM ends it at
-// once, as a service manager that stops chalkctl waits for no safe point. Once the context ended,
-// the next signal kills the process. stop releases the signals.
+// NotifyContext returns a context for chalkctl's main that signals can end:
+//
+//   - The first SIGINT, such as Ctrl-C, stops an engine run at its next safe point and prints a
+//     message on stderr. If no run listens, it ends the context.
+//   - The second SIGINT ends the context.
+//   - SIGTERM ends the context at once, because a service manager does not wait for a safe point.
+//
+// Once the context has ended, the next signal kills the process. stop releases the signals.
 func NotifyContext(parent context.Context, stderr io.Writer) (ctx context.Context, stop func()) {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
@@ -28,7 +31,7 @@ func NotifyContext(parent context.Context, stderr io.Writer) (ctx context.Contex
 	}
 }
 
-// notifyContext is NotifyContext of the signals sigs receives.
+// notifyContext is NotifyContext with the signals taken from sigs.
 func notifyContext(parent context.Context, stderr io.Writer, sigs <-chan os.Signal) (context.Context, func()) {
 	stopper := engine.NewStopper()
 	ctx, cancel := context.WithCancel(engine.WithStopper(parent, stopper))

@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// orchestrationCommand is chalkd orchestration check, which an image's build runs to check its
-// flavor's descriptor against its hooks and write the files the image carries.
+// orchestrationCommand returns the command chalkd orchestration check. An image's build runs it to
+// check the flavor's descriptor against its hooks, and to write the files that go into the image.
 func orchestrationCommand() *cobra.Command {
 	group := cli.Group(&cobra.Command{Use: "orchestration", Short: "Check a flavor's orchestration descriptor"})
 	var flavorName, spec, out, secrets, deliveryCheck string
@@ -67,8 +67,8 @@ func orchestrationCommand() *cobra.Command {
 	return group
 }
 
-// hookSpec is what an image's modules declare of a hook, without its schema, which the
-// description in the file Describe names gives.
+// hookSpec is a hook as an image's modules declare it. The hook's schema is not included, and comes
+// from the description in the file Describe.
 type hookSpec struct {
 	Program   []string       `json:"program"`
 	Role      string         `json:"role"`
@@ -77,10 +77,10 @@ type hookSpec struct {
 	Describe  string         `json:"describe"`
 }
 
-// checkOrchestration writes the hook table of the hooks the file spec declares, and the
-// descriptor, when there is one, to out, and returns the descriptor's problems, checked against
-// the declarations of materials in the file secrets, when one is named. deliveryCheck names the
-// table's delivery check; empty for none.
+// checkOrchestration writes the hook table and the descriptor, if there is one, to out. The hooks
+// come from the file spec. It returns the descriptor's problems, also checking it against the
+// material declarations in the file secrets if that is set. deliveryCheck is the name of the
+// table's delivery check, or empty for none.
 func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descriptor string) ([]orchestration.Problem, error) {
 	data, err := os.ReadFile(spec)
 	if err != nil {
@@ -178,8 +178,8 @@ func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descripto
 	return orchestration.Check(b, decl), nil
 }
 
-// readDescription reads a Description, as chalkd hooks describe prints it, or the ProgramResponse
-// of a program that answered METHOD_DESCRIBE.
+// readDescription reads a Description. The file is either the output of chalkd hooks describe or
+// the ProgramResponse of a program that answered METHOD_DESCRIBE.
 func readDescription(file string) (*hookv1.Description, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {

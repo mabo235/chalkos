@@ -11,9 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// DumpYAML writes the decoded JSON values to w as YAML documents separated by ---, as kubectl
-// writes them: two-space indents, sequences indented under their key, no line wrapping, and each
-// json.Number as the number it is, exact.
+// DumpYAML writes the decoded JSON values to w as YAML documents separated by ---, formatted like
+// kubectl's output: two-space indents, sequences indented under their key and no line wrapping.
+// Each json.Number is written as its exact number.
 func DumpYAML(w io.Writer, values ...any) error {
 	dumper, err := yaml.NewDumper(w, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
 	if err != nil {
@@ -27,7 +27,8 @@ func DumpYAML(w io.Writer, values ...any) error {
 	return dumper.Close()
 }
 
-// yamlValue is v with each json.Number a YAML node of its number, which YAML reads back exact.
+// yamlValue returns v with each json.Number replaced by a YAML number node that reads back as
+// exactly the same number.
 func yamlValue(v any) any {
 	return schema.MapJSON(v, func(v any) any {
 		n, ok := v.(json.Number)
@@ -41,8 +42,8 @@ func yamlValue(v any) any {
 	})
 }
 
-// yamlFloat writes a JSON number with an exponent so that it has a point and a signed exponent,
-// as YAML 1.1 needs to read it as a float rather than a string: 1e3 becomes 1000.0, 1E-7
+// yamlFloat rewrites a JSON number with an exponent so that it has a point and a signed exponent.
+// YAML 1.1 would otherwise read it as a string. For example, 1e3 becomes 1000.0 and 1E-7 becomes
 // 1.0e-07. A number without an exponent stays as written.
 func yamlFloat(s string) string {
 	if !strings.ContainsAny(s, "eE") {

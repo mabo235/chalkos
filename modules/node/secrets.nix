@@ -1,9 +1,14 @@
-# The managed secrets a flavor declares: materials chalkctl generates per cluster and keeps in the
-# secrets file, leaves it issues from them for each node, what each role of the cluster receives,
-# and the units that read them as credentials. They are built into /etc/chalkos/secrets.json, which
-# the image's directory and the contract of its OCI artifact carry, so chalkctl reads them without
-# a node. chalkd keeps a node's materials on STATE and copies those of grantTo to
-# /run/chalkos/materials/<unit>, which each granted unit loads as its credentials.
+# The managed secrets a flavor declares:
+#
+# - materials that chalkctl generates per cluster and keeps in the secrets file,
+# - leaf certificates that chalkctl issues from them for each node,
+# - shares: which role of the cluster receives what,
+# - grantTo: the units that read them as credentials.
+#
+# They are built into /etc/chalkos/secrets.json, which is also in the image directory and the
+# contract of the OCI artifact, so chalkctl can read them without a node. chalkd keeps a node's
+# materials on STATE. It copies those in grantTo to /run/chalkos/materials/<unit>, which the unit
+# loads as its credentials.
 {
   config,
   lib,
@@ -200,9 +205,9 @@ let
     }) cfg.shares;
     inherit (cfg) grantTo;
   };
-  # A grant to a unit the image runs nothing as creates an empty unit, as a typo would, so the build
-  # checks that each granted unit has ExecStart= in its unit file or a drop-in, as grants.nix does
-  # for config kinds.
+  # A grant to a unit that does not exist, for example because of a typo, creates an empty unit. The
+  # build therefore checks that each granted unit has ExecStart= in its unit file or a drop-in, like
+  # grants.nix does for config kinds.
   grantToCheck = pkgs.runCommand "chalkos-material-grants-check" { } ''
     units=${config.environment.etc."systemd/system".source}
     for unit in ${lib.escapeShellArgs (lib.attrNames cfg.grantTo)}; do
@@ -214,8 +219,8 @@ let
     touch $out
   '';
   declaresAny = cfg.materials != { } || cfg.leaves != { } || cfg.shares != [ ] || cfg.grantTo != { };
-  # What a share names: nodeIssuer, core material, only with key; everything else a declared
-  # material in key or trust, or a declared leaf in leaves.
+  # Problems with the shares. nodeIssuer is core material and may only appear in key. Everything
+  # else must be a declared material in key or trust, or a declared leaf in leaves.
   shareRefusals = lib.concatLists (
     lib.imap0 (
       i: s:
@@ -291,9 +296,9 @@ in
 
   config = lib.mkMerge [
     {
-      # The built-in fact materials: what the node holds of its cluster's materials, as chalkd's
-      # index of them on STATE says it, without their secret bytes; null until a delivery brings
-      # materials. A kind's state reads it, as `state.fact = "materials"`.
+      # The built-in fact materials: which of its cluster's materials the node has, without their
+      # secret bytes. It is chalkd's index on STATE, and null until a delivery brings materials. A
+      # kind can use it for its state with `state.fact = "materials"`.
       chalkos.facts.materials.file = "/state/materials/materials.json";
 
       assertions = [
@@ -343,16 +348,16 @@ in
       }) cfg.materials;
     }
     (lib.mkIf (cfg.grantTo != { }) {
-      # systemd loads every file of the directory as the credential material_<file>. chalkd writes
-      # the directory, empty or not, for every granted unit when it loads the node's config; before
-      # that, the credential of SetCredential= stands in for it, which systemd would otherwise fail
-      # the unit for.
+      # systemd loads every file of the directory as the credential material_<file>. When chalkd
+      # loads the node's config, it creates the directory for every granted unit, even if it stays
+      # empty. Until then systemd would fail the unit, so SetCredential= provides a placeholder
+      # credential.
       systemd.services = lib.mapAttrs' (
         unit: _:
         lib.nameValuePair (lib.removeSuffix ".service" unit) {
           serviceConfig = {
             LoadCredential = [ "material:/run/chalkos/materials/${unit}" ];
-            # systemd ignores a SetCredential= of an empty value.
+            # systemd ignores SetCredential= with an empty value.
             SetCredential = [ "material:none" ];
           };
         }

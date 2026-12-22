@@ -26,7 +26,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// acmedbDeclarations are a third party's image's: a cluster token, and with ca a replication CA.
+// acmedbDeclarations returns the declarations of a third party's image: a cluster token, and a
+// replication CA if ca is set.
 func acmedbDeclarations(ca bool) *materials.Declarations {
 	d := &materials.Declarations{
 		APIVersion: materials.APIVersion,
@@ -39,8 +40,8 @@ func acmedbDeclarations(ca bool) *materials.Declarations {
 	return d
 }
 
-// writeDeclarations writes the declarations as the secrets.json of the image directory dir, and
-// a metadata.json that names their flavor.
+// writeDeclarations writes the declarations as secrets.json into the image directory dir, with a
+// metadata.json for the same flavor.
 func writeDeclarations(t *testing.T, dir string, d *materials.Declarations) {
 	t.Helper()
 	data, err := json.Marshal(d)
@@ -51,8 +52,8 @@ func writeDeclarations(t *testing.T, dir string, d *materials.Declarations) {
 	writeFile(t, filepath.Join(dir, "metadata.json"), `{"schemaVersion": 0, "name": "`+filepath.Base(dir)+`", "platform": "metal", "flavor": "`+d.Flavor+`"}`)
 }
 
-// syncFleet writes cluster files of the clusters given into dir: each cluster a flavor and pools
-// by name, each pool an image of its cluster, of directory images/<image>, and returns their path.
+// syncFleet writes cluster files for the given clusters into dir and returns their path. The image
+// of a pool is in the directory images/<image>.
 func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
 	t.Helper()
 	var docs []string
@@ -78,14 +79,15 @@ func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
 	return path
 }
 
-// syncCluster is a cluster of syncFleet: its name, flavor and pools, each a name and an image.
+// syncCluster describes a cluster for syncFleet. Each pool is a pair of pool name and image name.
 type syncCluster struct {
 	name, flavor string
 	pools        [][2]string
 }
 
-// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster or the
-// context names, which it needs, and the materials of its images built; a cluster whose image is not built yet is named.
+// TestGenSecretsWithFleetDocuments checks that gen secrets needs a cluster, from --cluster or the
+// context. It generates the materials declared by those of the cluster's images that are built, and
+// lists an image that is not built yet.
 func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -135,8 +137,8 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	}
 }
 
-// gen secrets without --cluster or a context generates the secrets of the cluster files'
-// only Cluster.
+// Without --cluster or a context, gen secrets generates the secrets of the only Cluster in the
+// cluster files.
 func TestGenSecretsOfTheOnlyCluster(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -156,8 +158,8 @@ func TestGenSecretsOfTheOnlyCluster(t *testing.T) {
 	}
 }
 
-// client new refuses a context's cluster that the cluster files do not declare, rather than issue
-// a client file of the secrets' cluster.
+// client new fails if the cluster files do not declare the context's cluster. It must not issue a
+// client file for the cluster of the secrets instead.
 func TestClientNewRefusesAnUndeclaredContextCluster(t *testing.T) {
 	ta := newTestApp(t)
 	ta.setContext(t, "db", contexts.Context{File: ta.fleetFile, Cluster: "db"})
@@ -187,7 +189,7 @@ func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
 	}
 }
 
-// acmedbSecrets are the secrets of the acmedb cluster db-a, without materials.
+// acmedbSecrets returns the secrets of the acmedb cluster db-a, without materials.
 func acmedbSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
 	s, err := clustersecrets.Generate("db-a", "acmedb", time.Now())
@@ -209,8 +211,8 @@ func writePlainSecrets(t *testing.T, dir string, s clustersecrets.Secrets) strin
 	return path
 }
 
-// TestSecretsSync generates the material an image declares that the secrets file lacks, says the
-// store version it moved to, and leaves the file alone when nothing changes.
+// TestSecretsSync checks that secrets sync generates a declared material that the secrets file
+// lacks and prints the new store version. If nothing changes, the file is not written.
 func TestSecretsSync(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -295,8 +297,8 @@ func TestSecretsPrune(t *testing.T) {
 	}
 }
 
-// TestSecretsPruneKeepsWhatIsDeclaredAgain keeps a material marked orphaned that the cluster's
-// images declare again, and the preflight asks for a sync until one clears the mark.
+// TestSecretsPruneKeepsWhatIsDeclaredAgain checks that prune keeps an orphaned material if the
+// cluster's images declare it again. Deliveries still ask for a sync until one removes the mark.
 func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -344,8 +346,9 @@ func TestSecretsPruneRefusesAClusterWithoutItsImages(t *testing.T) {
 	}
 }
 
-// TestSecretsSyncRefusesAnImageOfAnotherFlavor refuses a pool's image whose flavor is not its
-// cluster's, and a flavored cluster's image without secrets.json.
+// TestSecretsSyncRefusesAnImageOfAnotherFlavor checks that sync refuses a pool's image whose flavor
+// differs from its cluster's. It also refuses an image of a flavored cluster that has no
+// secrets.json.
 func TestSecretsSyncRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -368,8 +371,8 @@ func TestSecretsSyncRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	}
 }
 
-// TestApplyStopsForAMissingMaterial refuses a delivery to a node whose image declares a material
-// the secrets file lacks, naming chalkctl secrets sync, and delivers nothing.
+// TestApplyStopsForAMissingMaterial checks that nothing is delivered to a node whose image declares
+// a material that the secrets file lacks. The error refers to chalkctl secrets sync.
 func TestApplyStopsForAMissingMaterial(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, nil)
@@ -391,8 +394,8 @@ func TestApplyStopsForAMissingMaterial(t *testing.T) {
 	}
 }
 
-// TestApplyWarnsOfChangedGenerationParameters warns of a material whose declaration changed
-// since it was generated, and delivers all the same.
+// TestApplyWarnsOfChangedGenerationParameters checks that a delivery only warns if the declaration
+// of a material changed after it was generated.
 func TestApplyWarnsOfChangedGenerationParameters(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -415,7 +418,8 @@ func TestApplyWarnsOfChangedGenerationParameters(t *testing.T) {
 	}
 }
 
-// TestEveryWriteMovesTheStoreVersion moves the store version on with each write of a rotation.
+// TestEveryWriteMovesTheStoreVersion checks that every write of a rotation increases the store
+// version.
 func TestEveryWriteMovesTheStoreVersion(t *testing.T) {
 	ta := newTestApp(t)
 	file, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: filepath.Join(ta.dir, "secrets.json")}, changeFlags{})
@@ -440,8 +444,8 @@ func TestEveryWriteMovesTheStoreVersion(t *testing.T) {
 	}
 }
 
-// TestSecretsSyncAcceptsPoolsThatDeclareAlike reads two pools' images whose secrets.json differ
-// in key order and whitespace alone as declaring the same materials.
+// TestSecretsSyncAcceptsPoolsThatDeclareAlike checks that the images of two pools count as
+// declaring the same materials if their secrets.json files differ only in key order and whitespace.
 func TestSecretsSyncAcceptsPoolsThatDeclareAlike(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -463,8 +467,8 @@ func TestSecretsSyncAcceptsPoolsThatDeclareAlike(t *testing.T) {
 	}
 }
 
-// TestSecretsSyncRefusesAnEmptySecretsJSON refuses a flavored image whose secrets.json is empty,
-// which declares nothing only by mistake, and marks nothing orphaned.
+// TestSecretsSyncRefusesAnEmptySecretsJSON checks that sync refuses a flavored image with an empty
+// secrets.json and marks nothing as orphaned. An empty file can only be a mistake.
 func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -486,9 +490,9 @@ func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
 	}
 }
 
-// TestSecretsPruneRefusesAFlavorChange refuses to prune a cluster the secrets file holds with
-// another flavor than the cluster files, whose images' declarations are not the file's, and
-// removes nothing.
+// TestSecretsPruneRefusesAFlavorChange checks that prune removes nothing if the secrets file and
+// the cluster files give the cluster different flavors. The images' declarations then do not apply
+// to the materials in the file.
 func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -509,8 +513,8 @@ func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
 	}
 }
 
-// TestCheckDeclaredRefusesAnEmptySecretsJSON refuses to deliver an image whose secrets.json is
-// there but empty, as secrets sync does, and delivers one without secrets.json.
+// TestCheckDeclaredRefusesAnEmptySecretsJSON checks that an image with an empty secrets.json is not
+// delivered, while one without a secrets.json is.
 func TestCheckDeclaredRefusesAnEmptySecretsJSON(t *testing.T) {
 	ta := newTestApp(t)
 	c := &cluster{name: "lab"}
@@ -523,8 +527,9 @@ func TestCheckDeclaredRefusesAnEmptySecretsJSON(t *testing.T) {
 	}
 }
 
-// TestSecretsPruneRefusesAClusterWithoutPools refuses to prune a cluster no MachinePool
-// names: no image says what it declares, so every orphaned material would go.
+// TestSecretsPruneRefusesAClusterWithoutPools checks that prune refuses a cluster without a
+// MachinePool. No image would say what the cluster declares, so every orphaned material would be
+// removed.
 func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -541,8 +546,8 @@ func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	}
 }
 
-// TestCheckDeclaredWarnsOnceFromParallelDeliveries runs the preflight of one image from
-// deliveries side by side, as an unordered config apply does: each warning is given once.
+// TestCheckDeclaredWarnsOnceFromParallelDeliveries runs the materials check of one image from
+// concurrent deliveries, like an unordered config apply. Each warning must be printed only once.
 func TestCheckDeclaredWarnsOnceFromParallelDeliveries(t *testing.T) {
 	ta := newTestApp(t)
 	d := secretstest.Declarations()
@@ -567,9 +572,9 @@ func TestCheckDeclaredWarnsOnceFromParallelDeliveries(t *testing.T) {
 	}
 }
 
-// TestSecretsSyncMovesToPostQuantumKeys refuses to encrypt again to the legacy recipient a file
-// records, and moves it to a post-quantum one with --recipient though nothing else changes,
-// warning that the legacy identity decrypted it.
+// TestSecretsSyncMovesToPostQuantumKeys checks that a file is not encrypted again to a legacy
+// recipient that it records. With --recipient it is encrypted to a post-quantum one, even if
+// nothing else changes. A warning says that a legacy identity decrypted the file.
 func TestSecretsSyncMovesToPostQuantumKeys(t *testing.T) {
 	ta := newTestApp(t)
 	//lint:ignore SA1019 the test needs a file encrypted to a legacy X25519 key

@@ -23,14 +23,14 @@ func render(t *testing.T, args []string, input string) (string, error) {
 	return out, run(args, strings.NewReader(input), io.Discard, out)
 }
 
-// A template reads the node and the documents, prints numbers exactly, and has join, quote, json
-// and default; a key a document lacks reads as missing.
+// A template can read the node and the documents, prints numbers exactly, and can use join, quote,
+// json and default. A key that a document lacks reads as missing.
 func TestTemplate(t *testing.T) {
 	tmpl := filepath.Join(t.TempDir(), "bird.conf.tmpl")
 	os.WriteFile(tmpl, []byte(`# {{ .node.name }}
 {{ range .documents.Peer }}protocol bgp {{ .metadata.name }} { neighbor {{ .spec.address }} as {{ .spec.asn }}; description {{ quote (default "none" .spec.description) }}; tags {{ join "," (default (list) .spec.tags) }}; {{ json .spec.tags }} }
 {{ end }}`), 0o644)
-	// list is no function of the template.
+	// Templates have no function list.
 	if _, err := render(t, []string{"template", tmpl, "bird.conf"}, peers); err == nil || !strings.Contains(err.Error(), `function "list" not defined`) {
 		t.Fatalf("an undefined function: %v", err)
 	}
@@ -51,8 +51,8 @@ protocol bgp b { neighbor 10.0.0.2 as 4200000000; description "the \"other\" one
 	}
 }
 
-// A template's refuse stops it with a refusal of the document and field it names, which main
-// prints on standard output.
+// refuse stops the template with a refusal of the given document and field, which main prints on
+// standard output.
 func TestTemplateRefuse(t *testing.T) {
 	tmpl := filepath.Join(t.TempDir(), "bird.conf.tmpl")
 	os.WriteFile(tmpl, []byte(`{{ range .documents.Peer }}{{ if .spec.description }}{{ refuse "Peer" .metadata.name "spec.description" "bird takes no description" }}{{ end }}{{ end }}`), 0o644)
@@ -62,8 +62,8 @@ func TestTemplateRefuse(t *testing.T) {
 	}
 }
 
-// A refusal prints as a report of refusals on one line, with its message's control characters as
-// spaces; one outside the format prints nowhere, so main reports it on standard error alone.
+// A refusal prints as a one-line report, with the control characters of its message replaced by
+// spaces. An invalid refusal is not printed, so main only reports it on standard error.
 func TestPrintRefusal(t *testing.T) {
 	var w strings.Builder
 	printRefusal(&w, refusals.Errorf("BGPPeer", "fabric", "spec.interfaces", "two\nlines\u009b\u202e").(*refusals.Error))
@@ -74,8 +74,8 @@ func TestPrintRefusal(t *testing.T) {
 	}
 }
 
-// documents writes each document of the kinds named as a file, and refuses a kind the input
-// lacks.
+// documents writes each document of the given kinds to a file and refuses a kind that is missing
+// from the input.
 func TestDocuments(t *testing.T) {
 	out, err := render(t, []string{"documents", "Peer"}, peers)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestUsage(t *testing.T) {
 	if err := run([]string{"documents", "Peer"}, strings.NewReader(peers), io.Discard, ""); err == nil || !strings.Contains(err.Error(), "$OUT") {
 		t.Errorf("without $OUT: %v", err)
 	}
-	// A validator needs no $OUT, and its command line is checked without one.
+	// A validator does not need $OUT, so its command line must be checked without it.
 	for _, args := range [][]string{{"validate-jq"}, {"validate-jq", "jq", "x.jq", "validate"}} {
 		if err := run(args, strings.NewReader("[]"), io.Discard, ""); !errors.Is(err, errUsage) {
 			t.Errorf("%v without $OUT: %v", args, err)
@@ -107,9 +107,8 @@ func TestUsage(t *testing.T) {
 	}
 }
 
-// A key a document lacks, or that holds null, prints as nothing, in every template the file
-// defines, and an action that declares a variable prints nothing as before; reading a key below
-// a missing one fails.
+// A missing or null key prints as nothing in every template the file defines. An action that
+// declares a variable still prints nothing. Reading a key below a missing one fails.
 func TestTemplateMissingKeys(t *testing.T) {
 	tmpl := filepath.Join(t.TempDir(), "peers.tmpl")
 	os.WriteFile(tmpl, []byte(`{{ define "peer" }}<{{ .spec.description }}>{{ end }}{{ range .documents.Peer }}{{ $d := .spec.description }}[{{ .spec.description }}|{{ $d }}|{{ template "peer" . }}|{{ if .spec.tags }}{{ .spec.missing }}{{ else }}{{ .spec.null }}{{ end }}]
@@ -130,7 +129,7 @@ func TestTemplateMissingKeys(t *testing.T) {
 	}
 }
 
-// inputOf is the input of node r1 with docs, its documents by kind.
+// inputOf returns the input of node r1 with the documents docs, by kind.
 func inputOf(t *testing.T, docs any) string {
 	t.Helper()
 	input, err := json.Marshal(map[string]any{"node": map[string]any{"name": "r1"}, "documents": docs})

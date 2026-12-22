@@ -34,11 +34,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// The names of the chalkos controller that export reads and names in messages.
+// Names of the chalkos controller that export reads or uses in messages.
 const (
-	// annotationAbandonRun on a Cluster makes the controller give up its unfinished run.
+	// annotationAbandonRun on a Cluster makes the controller give up the Cluster's unfinished run.
 	annotationAbandonRun = "fleet.chalkos.dev/abandon-run"
-	// labelProvision on a Machine names the Provision that made it.
+	// labelProvision on a Machine is the name of the Provision that created it.
 	labelProvision = "fleet.chalkos.dev/provision"
 )
 
@@ -71,10 +71,10 @@ func (a *app) clusterExportCommand() *cobra.Command {
 	return cmd
 }
 
-// clusterExport pauses the Cluster, waits until no job runs, releases it, and writes its cluster
-// files, its secrets file and a run record under --out, once the files give every node the config
-// version the controller wants. The objects stay, released; it prints the command that deletes
-// them.
+// clusterExport pauses the Cluster, waits until no job runs and releases it. It then writes the
+// cluster files, the secrets file and a run record under --out, if the files give every node the
+// config version the controller wants. The released objects stay, and clusterExport prints the
+// command that deletes them.
 func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	loc, err := kube.ParseLocation(f.from)
 	if err != nil {
@@ -106,9 +106,9 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if err := exportable(ctx, kc, loc, &c); err != nil {
 		return err
 	}
-	// The files are written from the objects once the controller let go of the Cluster. Reading
-	// them, with every kubernetes:// source, now refuses a source the export cannot read while the
-	// controller still runs the Cluster.
+	// The files are written only after the controller has released the Cluster. Read the objects
+	// and every kubernetes:// source now, so an unreadable source is refused while the controller
+	// still runs the Cluster.
 	if err := filesReadable(ctx, kc, loc, name); err != nil {
 		return err
 	}
@@ -124,8 +124,8 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	return nil
 }
 
-// filesReadable refuses the Cluster name of loc when export would not make files of its objects
-// as they are, as when a kubernetes:// source names a Secret the export cannot read.
+// filesReadable returns an error when export could not turn the objects of the Cluster into files,
+// for example because a kubernetes:// source refers to a Secret that export cannot read.
 func filesReadable(ctx context.Context, kc ctrlclient.Client, loc kube.Location, name string) error {
 	objs, err := kube.List(ctx, kc, loc.Namespace, name)
 	if err != nil {
@@ -135,7 +135,7 @@ func filesReadable(ctx context.Context, kc ctrlclient.Client, loc kube.Location,
 	return err
 }
 
-// exportReleased writes the files of the released Cluster name of loc, and says what it wrote.
+// exportReleased writes the files of the released Cluster and prints what it wrote.
 func (a *app) exportReleased(ctx context.Context, kc ctrlclient.Client, f clusterExportFlags, recipients []age.Recipient, loc kube.Location, name string) error {
 	objs, err := kube.List(ctx, kc, loc.Namespace, name)
 	if err != nil {
@@ -180,8 +180,8 @@ type export struct {
 	valuesURI, valuesFile, secretsFile string
 }
 
-// emptyOut refuses an --out that exists and is not an empty directory, or that does not exist
-// and has no parent directory. writeExport removes an empty one and writes it anew.
+// emptyOut refuses an --out that exists and is not an empty directory, or that has no parent
+// directory. writeExport replaces an empty one.
 func emptyOut(out string) error {
 	entries, err := os.ReadDir(out)
 	switch {
@@ -198,8 +198,8 @@ func emptyOut(out string) error {
 	return nil
 }
 
-// exportable refuses a Cluster with an unfinished run, an Operation that runs or waits to run, or
-// a Machine a Provision made.
+// exportable refuses a Cluster with an unfinished run, with an Operation that runs or waits to run,
+// or with a Machine that a Provision created.
 func exportable(ctx context.Context, kc ctrlclient.Client, loc kube.Location, c *v1.Cluster) error {
 	if r := c.Status.Run; r != nil && r.ID != "" && r.State != string(engine.Succeeded) && r.State != string(engine.RolledBack) {
 		return fmt.Errorf("Cluster %s has an unfinished run, %s %s (%s): let it end, or give it up with\n    %s annotate cluster %s %s=%s",
@@ -232,8 +232,8 @@ func exportable(ctx context.Context, kc ctrlclient.Client, loc kube.Location, c 
 	return nil
 }
 
-// exportRecord is the run record export writes: the fence of the controller's last run, which
-// the next chalkctl command takes a newer one than, and the handover back from loc.
+// exportRecord returns the run record to write. It has the fence of the controller's last run, so
+// the next chalkctl command takes a newer one, and the handover back from loc.
 func exportRecord(c v1.Cluster, loc kube.Location) (*engine.Record, error) {
 	rec := &engine.Record{APIVersion: engine.APIVersion, Cluster: c.Name, Fence: engine.RecordFence{Cluster: c.Name},
 		Handover: &engine.Handover{From: loc.String(), At: time.Now().UTC()}}
@@ -247,15 +247,15 @@ func exportRecord(c v1.Cluster, loc kube.Location) (*engine.Record, error) {
 	return rec, nil
 }
 
-// writeExport writes x into a new directory --out: chalkos.yaml, the values file, the secrets
-// file and the run record. It checks the files first, in the directory before it is
-// renamed to --out, so files that would change a node's config are never written there.
+// writeExport writes x into the new directory --out: chalkos.yaml, the values file, the secrets
+// file and the run record. It writes and checks the files in another directory first and then
+// renames that to --out. Files that would change a node's config therefore never appear in --out.
 func (a *app) writeExport(ctx context.Context, x *export) error {
 	cluster := x.objs.Cluster.Name
 	if err := emptyOut(x.flags.out); err != nil {
 		return err
 	}
-	// Empty, as emptyOut checked, or gone.
+	// emptyOut checked that the directory is empty or missing.
 	if err := os.Remove(x.flags.out); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -309,7 +309,8 @@ func writeExportFile(p string, data []byte, perm fs.FileMode) error {
 	return os.WriteFile(p, data, perm)
 }
 
-// loadExport loads the cluster files written in dir as chalkctl reads them, and their cluster.
+// loadExport loads the cluster files in dir the way chalkctl reads them, and returns them with
+// their cluster.
 func (a *app) loadExport(ctx context.Context, dir string, x *export) (*fleet.Documents, *fleet.Cluster, error) {
 	docs, err := fleet.Load(ctx, filepath.Join(dir, fleet.DefaultFile), fleet.Options{Filters: []fleet.Filter{a.sdk.NodeDocuments}, Registry: a.registry})
 	if err != nil {
@@ -322,11 +323,11 @@ func (a *app) loadExport(ctx context.Context, dir string, x *export) (*fleet.Doc
 	return docs, fc, nil
 }
 
-// raiseToNodes raises the fence of x's record to the newest fence of the cluster its nodes hold,
-// so the record matches the nodes after a command the controller did not run, such as a
-// break-glass command with --take-over. Nodes that do not answer are left out. Without
-// credentials to read the fences, as with an expired cluster CA, it warns and keeps the
-// controller's fence.
+// raiseToNodes raises the fence in x's record to the newest fence of the cluster found on its
+// nodes. The nodes may have a newer fence than the controller after a break-glass command with
+// --take-over, for example. Nodes that do not answer are skipped. If there are no credentials to
+// read the fences, for example because the cluster CA expired, it warns and keeps the controller's
+// fence.
 func (a *app) raiseToNodes(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster, x *export) {
 	creds, err := secretCredentials(x.secrets)
 	if err != nil {
@@ -344,9 +345,9 @@ func (a *app) raiseToNodes(ctx context.Context, docs *fleet.Documents, fc *fleet
 	x.rec.Fence = newer
 }
 
-// checkExport checks that each node's config in the cluster files fc, the values from x.files,
-// has the version its Machine's status says the controller wants. A node whose Machine says none
-// is skipped, with a warning.
+// checkExport checks that each node's config in the cluster files fc has the version the controller
+// wants, which is in the status of its Machine. Secret values come from x.files. A node whose
+// Machine has no such version is skipped with a warning.
 func (a *app) checkExport(fc *fleet.Cluster, x *export) error {
 	desired := map[string]string{}
 	for _, m := range x.objs.Machines {
@@ -383,7 +384,7 @@ func (a *app) checkExport(fc *fleet.Cluster, x *export) error {
 	return nil
 }
 
-// sayExported says what export wrote, and the command that deletes the objects it leaves.
+// sayExported prints what export wrote and the command that deletes the objects left in Kubernetes.
 func (a *app) sayExported(x export, store string) {
 	o, out, cluster := x.objs, x.flags.out, x.objs.Cluster.Name
 	if !x.flags.plaintext {
@@ -437,7 +438,7 @@ func (a *app) sayExported(x export, store string) {
 		words = append(words, "machineconfig/"+mc)
 	}
 	for _, e := range o.Endpoints {
-		// Fully qualified: endpoint/<name> is the core Endpoints of kubectl.
+		// Use the full resource name: kubectl takes endpoint/<name> for the core Endpoints.
 		words = append(words, "endpoints."+v1.GroupVersion.Group+"/"+e.Name)
 	}
 	for _, s := range append(x.files.Secrets, store) {
@@ -457,7 +458,7 @@ func countValues(v map[string]map[string]map[string]string) int {
 	return n
 }
 
-// kubectl is the start of a kubectl command on the namespace of loc.
+// kubectl returns the start of a kubectl command for the namespace of loc.
 func kubectl(loc kube.Location) string {
 	words := []string{"kubectl"}
 	if loc.Context != "" {

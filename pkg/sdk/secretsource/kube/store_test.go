@@ -27,7 +27,8 @@ func storeClient(t *testing.T, objs ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
 }
 
-// cluster is the Cluster prod of the namespace site; secretRef, when set, names its Secret.
+// cluster returns the Cluster prod in the namespace site. secretRef, if set, is the name of its
+// Secret.
 func cluster(secretRef string) *v1.Cluster {
 	c := &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: "site"}}
 	if secretRef != "" {
@@ -36,7 +37,7 @@ func cluster(secretRef string) *v1.Cluster {
 	return c
 }
 
-// encoded is the secrets file of a cluster of the name at store version 1.
+// encoded returns the secrets file of a cluster called name, at store version 1.
 func encoded(t *testing.T, name string) []byte {
 	t.Helper()
 	s := secretstest.Cluster(t, name, time.Now())
@@ -57,8 +58,8 @@ func TestStoreName(t *testing.T) {
 	}
 }
 
-// CreateStore creates the managed store at store version 1, labelled with its cluster and owned
-// by nothing, and LoadStore reads it back; a second CreateStore is a conflict.
+// CreateStore creates the managed store at store version 1, with its cluster's label and without an
+// owner. LoadStore reads it back. A second CreateStore is a conflict.
 func TestCreateAndLoad(t *testing.T) {
 	c := storeClient(t)
 	s := secretstest.Cluster(t, "prod", time.Now())
@@ -101,8 +102,8 @@ func TestLoadMissing(t *testing.T) {
 	}
 }
 
-// LoadStore refuses a Secret without the key, one whose file chalkos does not read and one of
-// another cluster's secrets, with ErrStoreInvalid and without quoting what the Secret holds.
+// LoadStore refuses a Secret that lacks the key, has an unreadable file or has another cluster's
+// secrets. The error is ErrStoreInvalid and does not quote the Secret's contents.
 func TestLoadInvalid(t *testing.T) {
 	for want, data := range map[string]map[string][]byte{
 		"holds no key secrets.json":  {"other": []byte("hunter2")},
@@ -117,8 +118,8 @@ func TestLoadInvalid(t *testing.T) {
 	}
 }
 
-// LoadStore refuses <cluster>-secrets without the store's type and the cluster's label: the
-// store did not create it, so it neither reads nor writes over it.
+// LoadStore refuses <cluster>-secrets if it lacks the store's type or the cluster's label. Someone
+// else created that Secret, so it is neither read nor overwritten.
 func TestLoadRefusesAManagedSecretItDidNotCreate(t *testing.T) {
 	data := encoded(t, "prod")
 	for name, meta := range map[string]struct {
@@ -141,8 +142,8 @@ func TestLoadRefusesAManagedSecretItDidNotCreate(t *testing.T) {
 	}
 }
 
-// Save writes the store at the next store version, keeping the other keys of a referenced Secret,
-// and a second writer that read the same version gets ErrStoreConflict and keeps what it read.
+// Save writes the store at the next store version and keeps the other keys of a referenced Secret.
+// A second writer that read the same version gets ErrStoreConflict, and its Store does not change.
 func TestSaveMovesTheVersionOn(t *testing.T) {
 	c := storeClient(t, &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "kept", Namespace: "site"},
@@ -198,7 +199,8 @@ func TestSaveMovesTheVersionOn(t *testing.T) {
 	}
 }
 
-// ImportStore keeps the store version of the file it imports, and refuses a Secret that exists.
+// ImportStore keeps the store version of the imported file. It refuses to replace an existing
+// Secret.
 func TestImportStoreKeepsTheStoreVersion(t *testing.T) {
 	s := secretstest.Cluster(t, "edge", time.Now())
 	s.StoreVersion = 6

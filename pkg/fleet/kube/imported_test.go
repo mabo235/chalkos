@@ -9,7 +9,7 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// read is a Machine as the controller writes it after a read of its node.
+// read returns a Machine as the controller writes it after it has read the node.
 func read(name, runs, desired, root, desiredRoot string, trust int64, upToDate metav1.ConditionStatus, reason string) v1.Machine {
 	m := v1.Machine{ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 1}}
 	m.Spec.ClusterRef.Name = "edge"
@@ -21,7 +21,7 @@ func read(name, runs, desired, root, desiredRoot string, trust int64, upToDate m
 	return m
 }
 
-// unreachable is a Machine whose node the controller does not reach.
+// unreachable returns a Machine whose node the controller cannot reach.
 func unreachable(name, why string) v1.Machine {
 	m := v1.Machine{ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 1}}
 	m.Spec.ClusterRef.Name = "edge"
@@ -30,8 +30,8 @@ func unreachable(name, why string) v1.Machine {
 	return m
 }
 
-// settledCluster is the Cluster edge as the controller writes it once it pinned its image, read
-// its store and recorded its bootstrap.
+// settledCluster returns the Cluster edge as the controller writes it once it has pinned the image,
+// read the store and recorded the bootstrap.
 func settledCluster() v1.Cluster {
 	c := v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "edge", Generation: 1}, Spec: v1.ClusterSpec{Paused: true,
 		Images: map[string]v1.Image{"router-metal": {Source: v1.ImageSource{OCI: "ghcr.io/example/router-metal@sha256:9c0e"}}}}}

@@ -7,8 +7,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
-// IssuableName refuses to issue a certificate for name: retired, or cut off at a time that has
-// not come yet (a certificate issued now would be refused at once).
+// IssuableName returns an error if no certificate may be issued for name. The name may be retired,
+// or its cutoff may still lie ahead, in which case nodes would refuse a certificate issued now.
 func IssuableName(s clustersecrets.Secrets, name string, now time.Time) error {
 	if s.IsRetired(name) {
 		return fmt.Errorf("%s is retired; a retired name can't be issued again. Give the machine a new name", name)

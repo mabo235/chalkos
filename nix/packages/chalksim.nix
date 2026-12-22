@@ -1,8 +1,11 @@
-# chalksim, the flavor test kit's simulator: chalksim run|explore|check [FLAGS] SCENARIO|DIR... It
-# is the test binary of pkg/sdk/sim/cmd, whose simulations run in synctest bubbles, which need a
-# *testing.T, behind a wrapper that passes the command and its arguments after --; --update
-# rewrites golden files and -v shows each scenario. chalkos.tests' simulation tests run it at
-# build time, and system.build.chalksim presets an image's bundle; no image carries it.
+# chalksim, the simulator of the flavor test kit: chalksim run|explore|check [FLAGS] SCENARIO|DIR...
+#
+# It is the test binary of pkg/sdk/sim/cmd, because the simulations run in synctest bubbles, which
+# need a *testing.T. A wrapper passes the command and its arguments after --. --update rewrites
+# golden files and -v shows each scenario.
+#
+# The simulation tests of chalkos.tests run it at build time, and system.build.chalksim sets an
+# image's bundle. It is part of no image.
 { buildGoProgram, runtimeShell }:
 buildGoProgram {
   pname = "chalksim";
@@ -117,6 +120,6 @@ buildGoProgram {
     chmod +x $out/bin/chalksim
     runHook postInstall
   '';
-  # go-lint compares paths with what the test binary imports.
+  # Tells go-lint to compare the paths with the imports of the test binary.
   passthru.goTest = true;
 }

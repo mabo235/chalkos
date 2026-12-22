@@ -11,7 +11,7 @@ import (
 )
 
 // tool writes an executable shell script that stands in for a service's check or for jq, and
-// returns its path. It may append to $LOG, which the test reads back with logged.
+// returns its path. The script can append to $LOG, which the test reads with withLog.
 func tool(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "tool")
@@ -21,7 +21,7 @@ func tool(t *testing.T, body string) string {
 	return path
 }
 
-// withLog points $LOG at a file of the test's and returns a function that reads it.
+// withLog points $LOG at a new file and returns a function that reads it.
 func withLog(t *testing.T) func() string {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "log")
@@ -37,8 +37,8 @@ func checkIn(out string, args ...string) error {
 	return run(append([]string{"check"}, args...), strings.NewReader(""), io.Discard, out)
 }
 
-// check run runs the command once with $OUT in its arguments replaced by the output's directory,
-// passes when it succeeds and fails with what it printed when it fails.
+// check run replaces $OUT in the arguments and runs the command once. If the command fails, the
+// error includes what it printed.
 func TestCheckRun(t *testing.T) {
 	logged := withLog(t)
 	out := t.TempDir()
@@ -56,9 +56,9 @@ func TestCheckRun(t *testing.T) {
 	}
 }
 
-// check each runs the command once for every file the glob matches, in the order of their
-// names, with $FILE replaced by the file; it passes on no match and stops at the first failure,
-// which names the file.
+// check each runs the command once for every matching file, in the order of their names, with $FILE
+// replaced by the file. It passes if nothing matches. It stops at the first failure and names the
+// file.
 func TestCheckEach(t *testing.T) {
 	logged := withLog(t)
 	out := t.TempDir()
@@ -84,8 +84,8 @@ func TestCheckEach(t *testing.T) {
 	}
 }
 
-// The chrony checks hand chronyd a config that includes the output's files, then refuse a line
-// chronyd takes but the renderer does not write; a missing file passes.
+// The chrony check gives chronyd a config that includes the output's file. It refuses a line that
+// chronyd accepts but the renderer does not write. A missing file passes.
 func TestCheckChrony(t *testing.T) {
 	logged := withLog(t)
 	chronyd := tool(t, `[ "$1 $2" = "-p -f" ]; cat "$3" >>"$LOG"`)
@@ -113,8 +113,8 @@ func TestCheckChrony(t *testing.T) {
 
 }
 
-// The jq renderer writes what jq prints, raw, into the file it names; the jq validator prints it
-// compact as the report, and takes the validator's arguments chalkd adds.
+// The jq renderer writes jq's raw output to the given file. The jq validator prints it compact as
+// the report and accepts the arguments that chalkd adds.
 func TestJQ(t *testing.T) {
 	jq := tool(t, `printf '%s %s %s\n' "$1" "$2" "$3"; cat`)
 	out, err := render(t, []string{"jq", jq, "/nix/store/x-bird.conf.jq", "bird.conf"}, peers)

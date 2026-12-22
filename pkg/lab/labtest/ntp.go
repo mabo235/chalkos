@@ -7,21 +7,22 @@ import (
 	"time"
 )
 
-// NTPPort is where StartNTP's server listens on the host. The nodes reach it at NTPAddress, the
-// host's address on their user-mode network, as a TimeSync names it with this port; NTP's own
-// port needs privileges a test has not.
+// NTPPort is the port of StartNTP's server on the host. The nodes reach it at NTPAddress, the
+// host's address on their user-mode network, and their TimeSync must set this port. A test does not
+// have the privileges for NTP's own port.
 const NTPPort = 12300
 
-// NTPAddress is the host's address on the VMs' user-mode network, where StartNTP's server answers
-// them, as a node's status names the server it follows. A node must not route this address
-// elsewhere: the connections of chalkctl through a forwarded port come from it too, so a node that
-// routes it through another node answers chalkctl on the wrong link. To reach a listener of the
-// test through another node, forward a guest address of its own to it with chalklab create
-// --guest-forward GUEST=HOST, such as 10.0.2.100:8080=127.0.0.1:<port>, and route that one.
+// NTPAddress is the host's address on the VMs' user-mode network, where StartNTP's server answers.
+// A node's status shows it as the server it follows.
+//
+// A node must not route this address elsewhere. chalkctl's connections through a forwarded port
+// also come from it, so the node would send its answers over the wrong link. To reach a listener of
+// the test through another node, forward another guest address to it with chalklab create
+// --guest-forward GUEST=HOST, such as 10.0.2.100:8080=127.0.0.1:<port>, and route that address.
 const NTPAddress = "10.0.2.2"
 
-// StartNTP answers NTP requests on NTPPort of the host's loopback interface with the host's clock,
-// as a stratum 1 server, until the test ends. A node's TimeSync names it as
+// StartNTP answers NTP requests on NTPPort of the host's loopback interface until the test ends. It
+// is a stratum 1 server with the host's clock. In a node's TimeSync, use it as
 //
 //	servers: [{host: 10.0.2.2, nts: false, port: 12300}]
 func StartNTP(t *testing.T) {
@@ -47,8 +48,8 @@ func StartNTP(t *testing.T) {
 	}()
 }
 
-// ntpResponse answers a client's request (RFC 5905): the request's transmit time becomes the
-// origin time, so the client matches the answer to its request.
+// ntpResponse returns the answer to a client's request (RFC 5905). The request's transmit time
+// becomes the origin time, so that the client can match the answer to its request.
 func ntpResponse(request []byte, received, transmitted time.Time) []byte {
 	r := make([]byte, 48)
 	version := request[0] >> 3 & 7
@@ -65,7 +66,7 @@ func ntpResponse(request []byte, received, transmitted time.Time) []byte {
 	return r
 }
 
-// putNTPTime writes t as NTP's 64-bit timestamp: seconds since 1900 and a binary fraction.
+// putNTPTime writes t as a 64-bit NTP timestamp: seconds since 1900 and a binary fraction.
 func putNTPTime(b []byte, t time.Time) {
 	const unixToNTP = 2208988800
 	binary.BigEndian.PutUint32(b, uint32(t.Unix()+unixToNTP))

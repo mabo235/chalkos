@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// newBootstrapCA is a Bootstrap CA of the name.
+// newBootstrapCA returns a Bootstrap CA with the given name.
 func newBootstrapCA(t *testing.T, name string) pki.CertKey {
 	t.Helper()
 	ca, err := pki.NewCA(name, time.Now())
@@ -26,8 +26,8 @@ func newBootstrapCA(t *testing.T, name string) pki.CertKey {
 	return ca
 }
 
-// writeBootstrapClient writes a bootstrap client of ca, of the name, to path, as chalkbuild
-// bootstrap-ca client writes it: the certificate and its key in one file.
+// writeBootstrapClient writes a bootstrap client of ca to path in the format of chalkbuild
+// bootstrap-ca client: the certificate and its key in one file.
 func writeBootstrapClient(t *testing.T, ca pki.CertKey, name, path string) {
 	t.Helper()
 	ck, err := pki.IssueClient(ca, name, pki.RoleAdmin, time.Hour, time.Now())
@@ -40,8 +40,8 @@ func writeBootstrapClient(t *testing.T, ca pki.CertKey, name, path string) {
 	}
 }
 
-// nameBootstrapClients adds spec.bootstrapClients of the files to the Cluster of the test's
-// cluster files.
+// nameBootstrapClients adds the files to spec.bootstrapClients of the Cluster in the test's cluster
+// files.
 func (ta *testApp) nameBootstrapClients(t *testing.T, paths ...string) {
 	t.Helper()
 	data, err := os.ReadFile(ta.fleetFile)
@@ -56,12 +56,12 @@ func (ta *testApp) nameBootstrapClients(t *testing.T, paths ...string) {
 	writeFile(t, ta.fleetFile, strings.Replace(string(data), "spec:\n", spec, 1))
 }
 
-// maintenanceNodeOf serves a node in maintenance mode whose image carries the Bootstrap CA ca and
-// records whether it was installed in place.
+// maintenanceNodeOf serves a node in maintenance mode whose image has the Bootstrap CA ca. It sets
+// installed when the node is installed in place.
 func maintenanceNodeOf(t *testing.T, ca pki.CertKey, installed *bool) string {
 	t.Helper()
 	s := sdktest.Maintenance()
-	// A host without disks, which disks lists.
+	// A host without disks, for the disks command.
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "sys", "block"), 0o755); err != nil {
 		t.Fatal(err)
@@ -71,8 +71,8 @@ func maintenanceNodeOf(t *testing.T, ca pki.CertKey, installed *bool) string {
 	return sdktest.Serve(t, s, ca, pki.CertKey{}, "", nil).Addr
 }
 
-// TestInstallPresentsTheClusterBootstrapClient installs a node whose image carries a Bootstrap CA
-// of its own with the bootstrap client of that CA the Cluster names, of two, and says so.
+// TestInstallPresentsTheClusterBootstrapClient installs a node whose image has its own Bootstrap
+// CA. The Cluster lists two bootstrap clients, and install presents the one of that CA and says so.
 func TestInstallPresentsTheClusterBootstrapClient(t *testing.T) {
 	ta := newTestApp(t)
 	bootstrap := newBootstrapCA(t, "acme bootstrap 2027")
@@ -93,8 +93,8 @@ func TestInstallPresentsTheClusterBootstrapClient(t *testing.T) {
 	}
 }
 
-// TestInstallPresentsABootstrapClientOfTheFlag installs with the bootstrap client
-// --bootstrap-client names besides the Cluster's.
+// TestInstallPresentsABootstrapClientOfTheFlag proves that install also uses the client given with
+// --bootstrap-client, in addition to the Cluster's.
 func TestInstallPresentsABootstrapClientOfTheFlag(t *testing.T) {
 	ta := newTestApp(t)
 	bootstrap := newBootstrapCA(t, "acme bootstrap 2027")
@@ -110,8 +110,8 @@ func TestInstallPresentsABootstrapClientOfTheFlag(t *testing.T) {
 	}
 }
 
-// TestInstallWithTheClusterCAAsBootstrapCA presents the admin certificate to an image whose
-// Bootstrap CA is the cluster CA, and says so.
+// TestInstallWithTheClusterCAAsBootstrapCA proves that install presents the admin certificate, and
+// says so, when the image's Bootstrap CA is the cluster CA.
 func TestInstallWithTheClusterCAAsBootstrapCA(t *testing.T) {
 	ta := newTestApp(t)
 	var installed bool
@@ -124,8 +124,8 @@ func TestInstallWithTheClusterCAAsBootstrapCA(t *testing.T) {
 	}
 }
 
-// TestInstallRefusedByAnotherBootstrapCA names the node's Bootstrap CA and where a client of it
-// goes when no certificate chalkctl has comes from it.
+// TestInstallRefusedByAnotherBootstrapCA proves that the error names the node's Bootstrap CA and
+// says where to put a client of it when chalkctl has no certificate from that CA.
 func TestInstallRefusedByAnotherBootstrapCA(t *testing.T) {
 	ta := newTestApp(t)
 	writeBootstrapClient(t, newBootstrapCA(t, "acme bootstrap 2027"), "prod-installer", filepath.Join(ta.dir, "prod-installer.pem"))
@@ -141,7 +141,8 @@ func TestInstallRefusedByAnotherBootstrapCA(t *testing.T) {
 	}
 }
 
-// TestBootstrapClientFileRefused names a bootstrap client file that holds no certificate and key.
+// TestBootstrapClientFileRefused proves that the error names a bootstrap client file without a
+// certificate and key.
 func TestBootstrapClientFileRefused(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, filepath.Join(ta.dir, "broken.pem"), "nothing")
@@ -154,8 +155,8 @@ func TestBootstrapClientFileRefused(t *testing.T) {
 	}
 }
 
-// TestRebootInMaintenancePresentsTheBootstrapClient reaches a node in maintenance mode with
-// --insecure, as the commands that take it do, with the Cluster's bootstrap client.
+// TestRebootInMaintenancePresentsTheBootstrapClient proves that commands with --insecure reach a
+// node in maintenance mode with the Cluster's bootstrap client.
 func TestRebootInMaintenancePresentsTheBootstrapClient(t *testing.T) {
 	ta := newTestApp(t)
 	bootstrap := newBootstrapCA(t, "acme bootstrap 2027")
@@ -171,8 +172,8 @@ func TestRebootInMaintenancePresentsTheBootstrapClient(t *testing.T) {
 	}
 }
 
-// TestDisksAtAnAddressPresentsTheBootstrapClient lists the disks of a machine no cluster file
-// names yet, with --bootstrap-client alone.
+// TestDisksAtAnAddressPresentsTheBootstrapClient lists the disks of a machine that is not in any
+// cluster files yet, using only --bootstrap-client.
 func TestDisksAtAnAddressPresentsTheBootstrapClient(t *testing.T) {
 	ta := newTestApp(t)
 	bootstrap := newBootstrapCA(t, "acme bootstrap 2027")

@@ -1,4 +1,5 @@
-# Generates the networkd kinds' spec schemas from systemd's gperf tables while images are built.
+# Generates the spec schemas of the networkd kinds from systemd's gperf tables when an image is
+# built.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkos-networkd-schema";

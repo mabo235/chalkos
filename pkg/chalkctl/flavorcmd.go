@@ -30,26 +30,26 @@ import (
 // flavorsGroup is the group of the root's help that lists the flavor commands.
 const flavorsGroup = "flavors"
 
-// warningsAnnotation holds, on the root, the warnings the flavor commands gave while chalkctl
-// built them, which Execute prints.
+// warningsAnnotation is the annotation on the root command for the warnings from building the
+// flavor commands. Execute prints them.
 const warningsAnnotation = "chalkctl.warnings"
 
-// operationTimeout is how long an operation's hook steps are asked again after RETRY without
-// --timeout.
+// operationTimeout is the default of --timeout: how long an operation repeats hook steps that
+// answer RETRY.
 const operationTimeout = 10 * time.Minute
 
-// flavorCommands is a flavor as the cluster files' images, or the node --address names,
-// describe it: its descriptor, by the cluster whose images carry it.
+// flavorCommands is a flavor found in the images of the cluster files or on the node at --address.
+// bundles has its descriptor for each cluster whose images carry it.
 type flavorCommands struct {
 	name     string
 	bundles  map[string]*orchestration.Bundle
 	clusters []string
-	// primary is the cluster --cluster names, when its images carry the flavor.
+	// primary is the cluster of --cluster or the context, whose descriptor bundle prefers.
 	primary string
 }
 
-// bundle is the descriptor the commands are built from: that of the cluster --cluster names,
-// else that of the first cluster, by name.
+// bundle returns the descriptor the commands are built from. It is that of the primary cluster if
+// its images carry the flavor, or else that of the first cluster by name.
 func (f *flavorCommands) bundle() *orchestration.Bundle {
 	if b, ok := f.bundles[f.primary]; ok {
 		return b
@@ -57,20 +57,27 @@ func (f *flavorCommands) bundle() *orchestration.Bundle {
 	return f.bundles[f.clusters[0]]
 }
 
-// addFlavorCommands adds a command per flavor of the fleet's images (its name and aliases) with
-// a subcommand per operation, also under run, and lists them in the root's help. Descriptors
-// come from the cluster files' images: an image directory's own files, else the cache, which
-// also holds those of images in registries. A registry is read only when the command line names
-// no command chalkctl knows otherwise, and a node is dialled only then, with --address, when no
-// image of the fleet describes the flavor the line names. A name of one of chalkctl's own
-// commands is never a flavor's, and a name two flavors claim is dropped for both.
+// addFlavorCommands adds a command for each flavor in the fleet's images, with its name and
+// aliases, and a subcommand for each operation. The commands are added to the root, where the help
+// lists them, and to run.
+//
+// The descriptors come from an image directory's own files, or else from the cache, which also has
+// those of images in registries. Two sources are used only when the command line has a command
+// chalkctl does not know:
+//
+//   - Registries are then read.
+//   - With --address, the node is asked if no image of the fleet has the flavor.
+//
+// chalkctl's own commands always win over a flavor's command with the same name. A name that two
+// flavors claim is dropped for both.
 func (a *app) addFlavorCommands(root, run *cobra.Command) {
 	if a.args == nil {
 		return
 	}
 	scan := scanFlags(a.args)
 	a.scanContext(&scan)
-	// cobra adds help and completion as the command runs; they are chalkctl's own commands too.
+	// cobra adds help and completion only when the command runs, but they count as chalkctl's own
+	// commands too.
 	known := func(name string) bool {
 		if name == "help" || name == "completion" {
 			return true
@@ -78,7 +85,8 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		c, _, err := root.Find([]string{name})
 		return err == nil && c != root
 	}
-	// Help and completion read the cache alone; a line that names a flavor or run reads images.
+	// Only a command line with a flavor or run reads images from registries. Help and completion
+	// never do.
 	unknown := scan.word != "" && !strings.HasPrefix(scan.word, "__complete") && (!known(scan.word) || scan.word == "run")
 	found, problems := a.fleetFlavors(scan, unknown && !scan.help)
 	if a.fromNode != nil {
@@ -97,7 +105,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 	}
 	var warnings []string
 	if unknown {
-		// Without these, the line's flavor would be an unknown command and no more.
+		// Without these warnings, the user would only see that the flavor is an unknown command.
 		warnings = append(warnings, problems...)
 	}
 	for _, n := range slices.Sorted(maps.Keys(claims)) {
@@ -108,7 +116,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 	if len(warnings) > 0 {
 		root.Annotations = map[string]string{warningsAnnotation: strings.Join(warnings, "\n")}
 	}
-	// A name of one of chalkctl's own commands is the flavor's under run alone.
+	// A flavor name that is also one of chalkctl's own commands is only available under run.
 	var listed []string
 	for _, f := range found {
 		var names, runNames []string
@@ -136,7 +144,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		root.AddGroup(&cobra.Group{ID: flavorsGroup, Title: "Flavors (from the cluster's images):"})
 	}
 	if a.fromNode == nil && scan.address && unknown {
-		// The node --address names may describe the flavor the line names.
+		// The node at --address may have the flavor on the command line.
 		word := scan.word
 		parent := root
 		if word == "run" {
@@ -151,7 +159,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 	}
 }
 
-// unknownNamesFlavors makes the unknown command error of parent name the flavors chalkctl found.
+// unknownNamesFlavors adds the flavors chalkctl found to parent's unknown command error.
 func unknownNamesFlavors(parent *cobra.Command, flavors []string) {
 	if len(flavors) == 0 {
 		return
@@ -171,7 +179,7 @@ func unknownNamesFlavors(parent *cobra.Command, flavors []string) {
 	}
 }
 
-// warnings are the warnings addFlavorCommands gave, which Execute prints.
+// warnings returns the warnings that addFlavorCommands stored, for Execute to print.
 func warnings(root *cobra.Command) []string {
 	if w := root.Annotations[warningsAnnotation]; w != "" {
 		return strings.Split(w, "\n")
@@ -179,16 +187,16 @@ func warnings(root *cobra.Command) []string {
 	return nil
 }
 
-// scanned is what chalkctl reads of its command line before it builds its commands: --file,
-// the cluster, whether --address is given, and the first two words that are no flags.
+// scanned is what chalkctl reads from its command line before it builds its commands: --file, the
+// cluster, the context, whether --address is given, and the first two words that are not flags.
 type scanned struct {
 	file, cluster, context string
 	address, help          bool
 	word, second           string
 }
 
-// scanFlags reads --file, --cluster, --context and --address from args, wherever they are, past
-// every other flag.
+// scanFlags reads --file, --cluster, --context and --address from anywhere in args and skips all
+// other flags.
 func scanFlags(args []string) scanned {
 	var s scanned
 	var addresses []string
@@ -213,10 +221,10 @@ func scanFlags(args []string) scanned {
 	return s
 }
 
-// fleetFlavors are the flavors of the fleet's images that name commands, by flavor name, and the
-// warnings of the cluster files and images it could not read. With registry, images in
-// registries are read: those a tag names first, those a digest pins when the cache lacks them.
-// SIGINT ends the reads.
+// fleetFlavors returns the flavors in the fleet's images that declare commands, sorted by name. It
+// also returns warnings for cluster files and images it could not read. Images in registries are
+// read only with registry: always for a tag, and for a pinned digest only if the cache lacks it.
+// SIGINT stops the reads.
 func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -233,7 +241,7 @@ func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []st
 	for _, name := range docs.ClusterNames() {
 		c, _ := docs.Cluster(name)
 		for _, p := range c.Pools {
-			// Load checked that the cluster defines its pools' images.
+			// The loader has checked that the cluster defines its pools' images.
 			img, _ := c.Image(p.Spec.ImageName)
 			b, err := imageBundle(c, img.Source, cache, registry)
 			if err != nil {
@@ -263,17 +271,22 @@ func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []st
 	return out, problems
 }
 
-// noDescriptor is what the cache records of an image without a descriptor.
+// noDescriptor is what the cache stores for an image without a descriptor.
 const noDescriptor = "none"
 
-// imageBundle is the descriptor of the image src names, nil for an image without one: an image
-// directory's own files, which the cache keeps, or for a directory that is gone the cache's. An
-// image in a registry comes from the cache, which help and completion read alone; with registry,
-// one a tag names is read from the registry first, falling back to the cache, and one a digest
-// pins is read when the cache lacks it. An image a digest pins is never read again, also when it
-// has no descriptor. The error is a read that failed with no cache to fall back to.
+// imageBundle returns the descriptor of the image src, or nil if it has none.
+//
+//   - For an image directory it reads the directory's files and caches them. If the directory is
+//     gone, it uses the cache.
+//   - For an image in a registry without registry set, as for help and completion, it uses only the
+//     cache.
+//   - With registry set, a tag is read from the registry, with the cache as fallback. A pinned
+//     digest is read only if the cache lacks it. The cache also records that a pinned image has no
+//     descriptor, so it is never read twice.
+//
+// An error means that reading failed and the cache had no entry either.
 func imageBundle(c *fleet.Cluster, src fleet.ImageSource, cache descriptorCache, registry bool) (*orchestration.Bundle, error) {
-	key := imageKey(src)
+	key := imageKey(src, c.ImageArchitecture(src.OCI))
 	cached := func() (*orchestration.Bundle, bool) {
 		digest, ok := cache.image(key)
 		if !ok {
@@ -328,15 +341,16 @@ func dirExists(dir string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// operationFlags are the flags every operation of a flavor takes, on its flavor's command.
+// operationFlags are the flags that every operation of a flavor takes. They are defined on the
+// flavor's command.
 type operationFlags struct {
 	node      nodeFlags
 	timeout   time.Duration
 	overwrite bool
 }
 
-// flavorCommand is the command of the flavor f, of the names given, the first canonical: a group
-// of its operations.
+// flavorCommand returns the command of the flavor f, with a subcommand for each operation. The
+// first of names is the command's name; the others are its aliases.
 func (a *app) flavorCommand(f *flavorCommands, names []string) *cobra.Command {
 	d := f.bundle().Descriptor
 	ops := slices.Sorted(maps.Keys(d.Operations))
@@ -363,8 +377,8 @@ func (a *app) flavorCommand(f *flavorCommands, names []string) *cobra.Command {
 	return cmd
 }
 
-// operationCommand is the command of the flavor's operation op: a flag per argument and per
-// output, and the flavor's flags.
+// operationCommand returns the command of the flavor's operation op. It has a flag for each
+// argument and output, plus the flavor's flags.
 func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags) *cobra.Command {
 	o := f.bundle().Descriptor.Operations[op]
 	needsSecrets := len(o.DerivesFrom) > 0 || slices.ContainsFunc(o.Steps, func(s orchestration.OpStep) bool { return s.Engine == orchestration.EngineIssue })
@@ -380,8 +394,8 @@ func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags)
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: creds}.Annotations(),
 	}, func(a *app, ctx context.Context, _ []string) error {
-		// A flag not given is no argument: the operation takes its default from the descriptor of
-		// the cluster it runs on.
+		// Pass only flags that were given. The descriptor of the chosen cluster provides the
+		// defaults of the others.
 		args := map[string]any{}
 		for name, v := range values {
 			if !cmd.Flags().Changed(orchestration.FlagName(name)) {
@@ -446,8 +460,9 @@ func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags)
 	return cmd
 }
 
-// operationCredentials are the credentials an operation needs: the secrets file when it issues
-// from or reads the cluster's materials, else the highest role its hooks need, reader at least.
+// operationCredentials returns the credentials an operation needs. This is the secrets file if it
+// issues from or reads the cluster's materials, or else the highest role its hooks need, at least
+// reader.
 func operationCredentials(b *orchestration.Bundle, o orchestration.Operation, needsSecrets bool) flavor.Credentials {
 	if needsSecrets {
 		return flavor.SecretsFile
@@ -466,10 +481,10 @@ func operationCredentials(b *orchestration.Bundle, o orchestration.Operation, ne
 	return creds
 }
 
-// durationText is a duration argument's flag value, checked by time.ParseDuration.
+// durationText is the flag value of a duration argument. time.ParseDuration checks it.
 type durationText string
 
-// flagValue is a flag's value as an argument's JSON value.
+// flagValue converts a flag's value to the JSON value of an argument.
 func flagValue(v any) any {
 	switch v := v.(type) {
 	case *bool:
@@ -490,10 +505,10 @@ func flagValue(v any) any {
 	return nil
 }
 
-// runOperation runs the operation op of the flavor f on the cluster the flags choose, of those
-// whose images carry the flavor: with the secrets file when it issues from or reads the cluster's
-// materials, else with a client file too. An operation that calls a write hook raises the
-// cluster's fence first. A run of an operation with derivesFrom is recorded in the cluster's
+// runOperation runs the operation op of the flavor f on the cluster chosen by the flags. That
+// cluster's images must carry the flavor. The operation needs the secrets file if it issues from or
+// reads the cluster's materials; otherwise a client file works too. If it calls a write hook, it
+// first takes a fence. If its outputs derive from materials, the run is recorded in the cluster's
 // outputs record.
 func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of *operationFlags, args map[string]any, outputs map[string]string, needsSecrets bool) error {
 	nf := of.node
@@ -516,12 +531,12 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	if _, ok := b.Descriptor.Operations[op]; !ok {
 		return fmt.Errorf("the images of cluster %s give the flavor %s no operation %s", nf.Cluster, f.name, op)
 	}
-	// A node never decides what chalkctl issues from or reads of the cluster's materials: such an
-	// operation comes from the descriptor of an image the cluster files name.
+	// A node must never decide what chalkctl issues from the cluster's materials or reads of them.
+	// Such an operation needs the descriptor of an image in the cluster files.
 	if needsSecrets && f == a.fromNode {
 		return fmt.Errorf("the operation %s issues from or reads the cluster's materials, and %s's descriptor came from the node --address names; name its image in cluster files and pass --file", op, f.name)
 	}
-	// A bare --address reaches the only node of a cluster of one.
+	// In a cluster with one node, a bare --address belongs to that node.
 	one := ""
 	if nf.Address.Bare() != "" {
 		c, err := a.loadCluster(ctx, nf.ClusterFlags)
@@ -582,12 +597,14 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	return a.recordOutputs(ctx, nf.NodeFlags, c, f.name+"/"+op, b.Descriptor.Operations[op], args, files.Written, res, fz)
 }
 
-// recordOutputs records a run of an operation whose outputs derive from the cluster's materials
-// in the cluster's outputs record, under its run lock, which it takes for the write alone: the
-// files the run wrote, its arguments, the versions it read and when its certificate expires.
-// Outputs it wrote to standard output are not recorded, as no file is left to refresh; it says so.
-// fz is the run's fencing when it holds the run lock already; an operation with derivesFrom calls
-// no hook that writes, so it holds none, but a descriptor not checked so may.
+// recordOutputs adds the run of an operation whose outputs derive from the cluster's materials to
+// the cluster's outputs record. The entry has the files, the arguments, the material versions and
+// when the certificate expires. Outputs on standard output are not recorded, because there is no
+// file to refresh later; a message says so.
+//
+// The record is written under the run lock. fz is set if the run already holds that lock. This is
+// not expected, because an operation with derivesFrom calls no write hook, but an unchecked
+// descriptor might. Otherwise the lock is taken only for the write.
 func (a *app) recordOutputs(ctx context.Context, f flavor.NodeFlags, c *cluster, name string, op orchestration.Operation, args map[string]any, written map[string]string, res *operation.Result, fz *fencing) error {
 	if len(res.Materials) == 0 {
 		return nil
@@ -625,9 +642,9 @@ func (a *app) recordOutputs(ctx context.Context, f flavor.NodeFlags, c *cluster,
 	return nil
 }
 
-// nodeFlavorCommand is the command word, which chalkctl knows of no image of the fleet: it reads
-// the contract of the node --address names and, if its descriptor names the flavor command,
-// runs the command line again with it.
+// nodeFlavorCommand returns a hidden command for word when no image of the fleet has that flavor
+// command. It reads the contract of the node at --address. If the node's descriptor declares the
+// command, it runs the command line again with it.
 func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 	return a.command(&cobra.Command{
 		Use:                word,
@@ -647,8 +664,8 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return cli.Usagef("unknown command %q for \"chalkctl\"; name the node whose flavor it may be as --address NODE=ADDR", word)
 		}
 		node := slices.Sorted(maps.Keys(named))[0]
-		// The command takes its flags apart from cobra, so its secret sources take --identity here,
-		// and the context fills its cluster files and credentials here.
+		// This command parses its flags without cobra. The --identity of its secret sources and the
+		// values from the context therefore have to be set here.
 		sources := &secretSources{ctx: ctx, app: ca, identities: nf.Secrets.Identities}
 		ctx = context.WithValue(ctx, secretSourcesKey{}, sources)
 		if err := ca.applyContext(ctx, fs, scanFlags(a.args).context); err != nil {
@@ -673,8 +690,8 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return cli.Usagef("unknown command %q for \"chalkctl\": neither the cluster's images nor %s name a flavor command %s", word, node, word)
 		}
 		_ = ca.descriptorCache().put(ct.DescriptorDigest, ct.Orchestration, ct.Hooks)
-		// The command line runs again with the node's flavor, and with the secrets read so far,
-		// as standard input is read once.
+		// Run the command line again with the node's flavor. Reuse the secrets read so far, because
+		// standard input can be read only once.
 		again := *a
 		again.fromNode = &flavorCommands{name: b.Descriptor.Flavor, bundles: map[string]*orchestration.Bundle{"": b}, clusters: []string{""}}
 		again.sources = sources

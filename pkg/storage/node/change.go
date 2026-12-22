@@ -16,30 +16,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// unitNames is what Change and DeleteVolume pass Generate for systemd-cryptsetup: they read only
-// the units' names, and systemd runs the generator itself.
+// unitNames is the systemd-cryptsetup path that Change and DeleteVolume pass to Generate. They use
+// only the names of the units, so the path does not matter. systemd runs the generator itself.
 const unitNames = "systemd-cryptsetup"
 
-// internalError is a failure of the node itself, such as writing STATE or reloading systemd, as
-// opposed to a refusal its disks or units cause.
+// internalError is a failure of the node itself, such as writing STATE or reloading systemd. Other
+// errors are refusals caused by the node's disks or units.
 type internalError struct{ error }
 
 func (e internalError) Unwrap() error { return e.error }
 
-// IsInternal reports whether an error of Change or DeleteVolume is a failure of the node itself
-// rather than a refusal its disks or units cause.
+// IsInternal reports whether an error of Change or DeleteVolume is a failure of the node itself. If
+// not, it is a refusal caused by the node's disks or units.
 func IsInternal(err error) bool {
 	_, ok := errors.AsType[internalError](err)
 	return ok
 }
 
-// ApplyAll applies the section as Apply does, but fails when any disk could not take its
-// volumes: an install creates every volume it records.
+// ApplyAll applies the section as Apply does, but fails if any disk could not take its volumes. An
+// install must create every volume that it records.
 func (s *Storage) ApplyAll(ctx context.Context, section storage.Section) (storage.Pins, error) {
 	return s.applyOn(ctx, section, section.DiskNames())
 }
 
-// applyOn applies the section as Apply does, but fails when one of disks could not take its
+// applyOn applies the section as Apply does, but fails if one of the given disks could not take its
 // volumes.
 func (s *Storage) applyOn(ctx context.Context, section storage.Section, disks []string) (storage.Pins, error) {
 	status := storage.Status{Disks: map[string]storage.DiskStatus{}}
@@ -59,10 +59,10 @@ func (s *Storage) applyOn(ctx context.Context, section storage.Section, disks []
 	return pins, nil
 }
 
-// RecordSection records the section in SectionFile as the storage the node applied. Its callers
-// write it once the section's volumes exist and are enrolled, so STATE never records a volume
-// the disks lack: every boot sets up what it records, and chalkd compares a delivered section
-// with it to find the changes still to make.
+// RecordSection writes the section to SectionFile as the storage that the node applied. Callers do
+// this only after the section's volumes exist and are enrolled, so that STATE never records a
+// volume that is not on the disks. Every boot sets up the recorded section. chalkd compares a
+// delivered section with it to find the changes still to make.
 func (s *Storage) RecordSection(section storage.Section) error {
 	return storage.WriteSection(s.SectionFile(), section)
 }
@@ -72,10 +72,11 @@ type EncryptedVolume struct {
 	Name, Device string
 }
 
-// EncryptedVolumes returns the devices of the named volumes that are encrypted, VAR first and the
-// others in name order. partition finds a system disk volume's partition by its label; a volume on
-// another disk is found by the PARTUUID pins record for it. A volume pins records no PARTUUID for
-// was not created: that is an error, unless skipUncreated leaves the volume out.
+// EncryptedVolumes returns the devices of those of the named volumes that are encrypted. VAR comes
+// first, the others follow in name order. For a volume on the system disk, partition returns the
+// partition with its label. A volume on another disk is found by its PARTUUID in pins. If pins has
+// none, the volume was not created. This is an error, unless skipUncreated is true, which leaves
+// the volume out.
 func EncryptedVolumes(section storage.Section, pins storage.Pins, names []string, partition func(label string) (string, error), skipUncreated bool) ([]EncryptedVolume, error) {
 	names = slices.Clone(names)
 	slices.SortFunc(names, func(a, b string) int {
@@ -115,14 +116,15 @@ func EncryptedVolumes(section storage.Section, pins storage.Pins, names []string
 	return devices, nil
 }
 
-// bootPartition is the link udev gives the boot disk's partition of the label.
+// bootPartition returns udev's link to the partition with this label on the boot disk.
 func (s *Storage) bootPartition(label string) (string, error) {
 	return filepath.Join(s.BootPartitions, label), nil
 }
 
-// Enroll adds the fallback keyslot to each LUKS device, in order, unlocking it with the TPM.
-//   - The secret only travels in the environment.
-//   - Earlier password slots are replaced, so a repeated install does not pile up keyslots.
+// Enroll adds the fallback keyslot to each LUKS device in order. It unlocks the device with the
+// TPM.
+//   - The secret is passed only in the environment.
+//   - Existing password slots are replaced, so repeated installs do not add more and more keyslots.
 //   - TPM2 slots are never wiped.
 func (s *Storage) Enroll(ctx context.Context, devices []EncryptedVolume, secret string) error {
 	for _, v := range devices {
@@ -141,15 +143,15 @@ func (s *Storage) Enroll(ctx context.Context, devices []EncryptedVolume, secret 
 	return nil
 }
 
-// Change makes the additive changes a delivered section makes to the recorded one:
+// Change applies the additive changes from the recorded section to the delivered one:
 //  1. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
-//     Only a disk that holds a changed volume or whose definitions change must take the section.
-//  2. It stops the units of volumes that move to another mount point. repart does not need them
-//     stopped, so a refusal of the disks leaves them mounted where they were.
-//  3. It records the section, reloads systemd and starts the units of new and moved volumes.
-//  4. It mounts volumes that change between exec and noexec again.
+//     This must succeed only on disks with a changed volume or changed definitions.
+//  2. The units of volumes with a new mount point are stopped. repart does not need this, so if
+//     the disks refuse the change, the volumes are still mounted at the old mount point.
+//  3. The section is recorded, systemd is reloaded and the units of new and moved volumes start.
+//  4. Volumes that change between exec and noexec are remounted.
 //
-// An error IsInternal reports is a failure of the node itself; any other is a refusal.
+// An error is a failure of the node itself if IsInternal reports so. Otherwise it is a refusal.
 func (s *Storage) Change(ctx context.Context, recorded, section storage.Section, secret string, changes []storage.Change) error {
 	var added []string
 	for name := range section.Volumes {
@@ -169,9 +171,9 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 		}
 	}
 
-	// A disk none of the changes touches may be missing or unusable, as it may be at boot: the
-	// rules refuse changes to volumes on such a disk alone. A disk whose definitions change, such
-	// as by a repart passthrough key, must take them before the section records them.
+	// A disk that no change affects may be missing or unusable, as at boot. The rules refuse
+	// changes only to volumes on such a disk. If a disk's definitions change, for example by a
+	// repart passthrough key, the disk must accept them before the section is recorded.
 	var disks []string
 	for name, d := range section.Disks {
 		if old, ok := recorded.Disks[name]; !ok || !old.Equal(d) {
@@ -203,16 +205,16 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 	if err := s.stopUnits(ctx, stopped); err != nil {
 		return err
 	}
-	// A record that failed after storage.json was replaced holds the section all the same: chalkd
-	// reads it from now on, so the change goes on, and Change returns the failure at its end.
+	// Recording may fail after storage.json was already replaced. chalkd then reads the new section
+	// from now on, so the change continues, and Change returns the error at the end.
 	var recordErr error
 	if err := s.RecordSection(section); err != nil {
 		if _, replaced := errors.AsType[*atomicfile.ReplacedError](err); replaced {
 			recordErr = internalError{fmt.Errorf("the storage section is recorded, but syncing it failed: %w", err)}
 		} else {
 			err = fmt.Errorf("record the storage section: %w", err)
-			// systemd still has the units of the recorded section, which mount the volumes where
-			// they were.
+			// systemd still has the units of the recorded section, so starting them mounts the
+			// volumes at the old mount points.
 			if len(stopped) > 0 {
 				if _, startErr := tool.Run(ctx, s.Run, "systemctl", append([]string{"start"}, stopped...)...); startErr != nil {
 					err = errors.Join(err, fmt.Errorf("start the units of moved volumes again: %w", startErr))
@@ -237,8 +239,8 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			return fmt.Errorf("start the units of new volumes: %w", err)
 		}
 	}
-	// A reload of a mount unit mounts it again with the options its unit now has; a volume whose
-	// mount unit is not active, as its disk is missing, gets them when it is mounted.
+	// Reloading a mount unit remounts it with the unit's new options. If the unit is not active
+	// because the disk is missing, the volume gets the options when it is next mounted.
 	var remount []string
 	for _, c := range changes {
 		old, ok := recorded.Volumes[c.Volume]
@@ -269,10 +271,10 @@ func (s *Storage) stopUnits(ctx context.Context, units []string) error {
 	return nil
 }
 
-// DeleteVolume stops a volume's units, wipes its partition and deletes it. It first checks that
-// the partition lies on the disk the volume's disk name is pinned to and carries the PARTUUID
-// recorded for the volume. The link is resolved once, and the commands act on the partition that
-// was checked. An error IsInternal reports is a failure of the node itself; any other is a
+// DeleteVolume stops a volume's units, wipes its partition and deletes it. It first checks that the
+// partition is on the volume's pinned disk and has the PARTUUID recorded for the volume. It
+// resolves the link to the partition only once, so that the commands act on the partition that was
+// checked. An error is a failure of the node itself if IsInternal reports so. Otherwise it is a
 // refusal.
 func (s *Storage) DeleteVolume(ctx context.Context, name string, v storage.Volume, pins storage.Pins) error {
 	units, err := s.Generate(unitNames)

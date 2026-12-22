@@ -10,15 +10,15 @@ import (
 	"strings"
 )
 
-// optionSection is a section of an options page: its heading, its anchor, the line that opens it
-// and the prefixes of the options it holds. An empty prefix holds every option of its input.
+// optionSection is a section of an options page: its heading, its anchor, its introduction and the
+// prefixes of its options. An empty prefix matches every option.
 type optionSection struct {
 	heading, anchor, intro string
 	prefixes               []string
 }
 
-// optionPage is a page of options: its file, its sections and its closing line. Its opening comes
-// from the templates directory, as <name>.head.md, and an optional <name>.tail.md follows its
+// optionPage is a page of options: its file, its sections and its closing line. The page starts
+// with <name>.head.md from the templates directory. An optional <name>.tail.md follows the
 // sections.
 type optionPage struct {
 	name     string
@@ -26,7 +26,7 @@ type optionPage struct {
 	sources  string
 }
 
-// argumentsPage holds the arguments of mkImages, every option of the arguments' JSON.
+// argumentsPage is the page of mkImages's arguments.
 var argumentsPage = optionPage{
 	name: "mkimages",
 	sections: []optionSection{{
@@ -38,8 +38,8 @@ var argumentsPage = optionPage{
 	sources: "Sources: the options of `lib/images-arguments.nix`, which check the arguments of mkImage,\nmkInstaller and mkImages, through nixosOptionsDoc.\n",
 }
 
-// imagePages hold the options of an image's node modules. Every option of the options' JSON must
-// fall into one of their sections, so a new option is placed before the pages build.
+// imagePages are the pages for the options of an image's node modules. The build of the pages fails
+// if an option belongs to none of the sections, so a new option has to be assigned to one.
 var imagePages = []optionPage{
 	{
 		name: "image-options",
@@ -76,7 +76,7 @@ var imagePages = []optionPage{
 	},
 }
 
-// option is an option as nixosOptionsDoc's optionsJSON holds it.
+// option is an option in nixosOptionsDoc's optionsJSON.
 type option struct {
 	name         string
 	Declarations []struct{ Name, URL string }
@@ -87,15 +87,15 @@ type option struct {
 	Type         string
 }
 
-// literal is a default or an example: a Nix expression, or Markdown for literalMD.
+// literal is a default or an example: a Nix expression, or Markdown if made with literalMD.
 type literal struct {
 	Type string `json:"_type"`
 	Text string
 }
 
-// writeOptions writes the pages of mkImages's arguments, from the optionsJSON at arguments, and of
-// the image options and the extension API, from the optionsJSON at options, into dir, each
-// opened with its head from templates.
+// writeOptions writes the options pages into dir. The page of mkImages's arguments comes from the
+// optionsJSON at arguments, and the image options and extension API pages from the one at options.
+// Each page starts with its head from templates.
 func writeOptions(dir, templates, arguments, options string) error {
 	args, err := readOptions(arguments)
 	if err != nil {
@@ -137,7 +137,7 @@ func writeOptions(dir, templates, arguments, options string) error {
 	return nil
 }
 
-// readOptions reads an optionsJSON, its options by name.
+// readOptions reads the options of an optionsJSON, sorted by name.
 func readOptions(path string) ([]option, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -156,9 +156,9 @@ func readOptions(path string) ([]option, error) {
 	return opts, nil
 }
 
-// renderOptions renders a page: its head, a section per section with its options, its tail and
-// its sources. placed records the options of opts that a section holds; one section only holds
-// each.
+// renderOptions returns a page: its head, its sections with their options, its tail and its
+// sources. An option goes into the first section that matches it, and placed records it so that no
+// other section repeats it.
 func renderOptions(p optionPage, opts []option, templates string, placed map[string]bool) (string, error) {
 	head, err := os.ReadFile(filepath.Join(templates, p.name+".head.md"))
 	if err != nil {
@@ -183,8 +183,8 @@ func renderOptions(p optionPage, opts []option, templates string, placed map[str
 		}
 		fmt.Fprintf(&b, "\n## %s { #%s }\n\n%s\n", s.heading, s.anchor, s.intro)
 		anchors[s.anchor] = true
-		// An option within another of the section, as a submodule's, is a row of that one's
-		// table. Options are sorted by name, so an option comes before those within it.
+		// An option inside another one of the section, such as a submodule's, becomes a row of that
+		// option's table. The options are sorted by name, so the outer one comes first.
 		subs := map[string][]option{}
 		var tops []option
 		for _, o := range held {
@@ -195,7 +195,7 @@ func renderOptions(p optionPage, opts []option, templates string, placed map[str
 			}
 			tops = append(tops, o)
 		}
-		// Options of the section's prefixes in the order the prefixes are given.
+		// Order the options by the section's list of prefixes.
 		slices.SortStableFunc(tops, func(a, b option) int { return prefixIndex(s, a.name) - prefixIndex(s, b.name) })
 		for _, o := range tops {
 			for _, x := range append([]option{o}, subs[o.name]...) {
@@ -213,7 +213,7 @@ func renderOptions(p optionPage, opts []option, templates string, placed map[str
 	return b.String(), nil
 }
 
-// under tells whether the option name is prefix or within it.
+// under reports whether the option name is prefix itself or inside it.
 func under(name, prefix string) bool {
 	return prefix == "" || name == prefix || strings.HasPrefix(name, prefix+".")
 }
@@ -222,8 +222,9 @@ func prefixIndex(s optionSection, name string) int {
 	return slices.IndexFunc(s.prefixes, func(prefix string) bool { return under(name, prefix) })
 }
 
-// optionAnchor is an option's anchor: its name in lower case with the letters, digits, - and _
-// alone, as the site slugged the option's heading when one page held every option.
+// optionAnchor returns an option's anchor: its name in lower case, keeping only letters, digits, -
+// and _. This is the slug the site made from the heading when all options were on one page, so old
+// links keep working.
 func optionAnchor(name string) string {
 	name = strings.ReplaceAll(name, "<name>", "")
 	var b strings.Builder
@@ -235,8 +236,8 @@ func optionAnchor(name string) string {
 	return b.String()
 }
 
-// writeOption writes an option's entry: its heading, its type, default and declaration, its
-// description and its example, then the table of the options within it.
+// writeOption writes an option's entry: its heading, type, default, declaration, description and
+// example, and then a table of the options inside it.
 func writeOption(b *strings.Builder, o option, subs []option) {
 	fmt.Fprintf(b, "\n### `%s` { #%s }\n\n", o.name, optionAnchor(o.name))
 	var decls []string
@@ -277,7 +278,8 @@ func writeOption(b *strings.Builder, o option, subs []option) {
 	}
 }
 
-// typeCell is an option's type in the kinds page's words, and whether it is read-only.
+// typeCell returns an option's type in the words of the config kinds page, and whether it is
+// read-only.
 func typeCell(o option) string {
 	t := optionType(o.Type)
 	if o.ReadOnly {
@@ -286,8 +288,8 @@ func typeCell(o option) string {
 	return t
 }
 
-// defaultCell is an option's default on one line, "required" for an option to be set that has
-// none, or "—" for a read-only one without a default.
+// defaultCell returns an option's default on one line. Without a default it returns "required", or
+// "—" for a read-only option.
 func defaultCell(o option) string {
 	switch {
 	case o.Default != nil:
@@ -301,8 +303,8 @@ func defaultCell(o option) string {
 	return "required"
 }
 
-// inlineLiteral is an example on one line, when it fits on one: an expression without comments
-// whose lines join into one of at most limit characters.
+// inlineLiteral returns an example on one line if it fits: the expression has no comments and its
+// joined lines have at most limit characters.
 func inlineLiteral(l *literal, limit int) (string, bool) {
 	if l.Type == "literalMD" {
 		return strings.Join(strings.Fields(l.Text), " "), true
@@ -314,7 +316,7 @@ func inlineLiteral(l *literal, limit int) (string, bool) {
 	return code(joined), true
 }
 
-// literalBlock is an example as a block: Markdown as it is, an expression as Nix code.
+// literalBlock returns an example as a block: Markdown as it is, an expression as Nix code.
 func literalBlock(l *literal) string {
 	if l.Type == "literalMD" {
 		return strings.TrimSpace(l.Text) + "\n"
@@ -322,7 +324,7 @@ func literalBlock(l *literal) string {
 	return "```nix\n" + strings.TrimRight(l.Text, "\n") + "\n```\n"
 }
 
-// code is s in a code span, delimited by more backticks than it holds in a row.
+// code returns s in a code span, delimited by more backticks than any run of them in s.
 func code(s string) string {
 	fence := "`"
 	for strings.Contains(s, fence) {
@@ -342,14 +344,14 @@ var (
 	patternString = regexp.MustCompile(`^string matching the pattern (.*)$`)
 )
 
-// optionType rewrites a type as nixpkgs describes it in the words of the kinds page: null last,
-// "map" for an attribute set, values of an enum in code, and patterns in code.
+// optionType rewrites nixpkgs's description of a type in the words of the config kinds page: null
+// comes last, an attribute set is a "map", and enum values and patterns are in code.
 func optionType(t string) string {
 	t = strings.TrimSpace(t)
 	if rest, ok := strings.CutPrefix(t, "null or "); ok {
 		return optionType(rest) + " or null"
 	}
-	// (A) or B, as nixpkgs writes types.either of a composite A.
+	// nixpkgs writes types.either of a composite A as "(A) or B".
 	if strings.HasPrefix(t, "(") {
 		if end := closing(t); end > 0 {
 			inner, rest := t[1:end], t[end+1:]
@@ -398,7 +400,7 @@ func optionType(t string) string {
 	return t
 }
 
-// closing is the index of the parenthesis that closes the one t starts with, or -1.
+// closing returns the index of the parenthesis that closes the one at the start of t, or -1.
 func closing(t string) int {
 	depth := 0
 	for i, r := range t {
@@ -415,10 +417,12 @@ func closing(t string) int {
 	return -1
 }
 
-// tableCell escapes the pipes of a table cell's text outside its code spans, and what Markdown
-// would take for an HTML tag there, as <path>, as prose does. A code span that holds a pipe
-// becomes a code element, since the site's tables leave a pipe within a code span to the span
-// and show an escape there, while GitHub and markdownlint split the cell at the pipe.
+// tableCell escapes text for a table cell. Outside code spans it escapes pipes and what Markdown
+// would read as an HTML tag, such as <path>, like prose does.
+//
+// A code span with a pipe becomes a code element, because renderers disagree about it: GitHub and
+// markdownlint split the cell at the pipe, while the site does not and would show an escaping
+// backslash.
 func tableCell(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
@@ -450,9 +454,9 @@ func tableCell(s string) string {
 	return b.String()
 }
 
-// codeElement is the text of a code span that holds a pipe as an HTML code element, with its
-// ASCII punctuation as character references, so that neither a table nor other Markdown reads
-// any of it. A span without a pipe stays as it is.
+// codeElement returns a code span with a pipe as an HTML code element. Its ASCII punctuation
+// becomes character references, so that neither the table nor other Markdown interprets it. A span
+// without a pipe stays as it is.
 func codeElement(text, span string) string {
 	if !strings.Contains(text, "|") {
 		return span

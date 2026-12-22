@@ -30,7 +30,7 @@ func compiled(t *testing.T) *Compiled {
 	return c
 }
 
-// Compile refuses a required expression left empty, as the check does.
+// Compile refuses a required expression that was left empty, as the check does.
 func TestCompileRefusesAnEmptyRule(t *testing.T) {
 	b := bundle(t)
 	b.Descriptor.Constraints = []Rule{{Name: "guard", Message: "'blocked'"}}
@@ -41,7 +41,7 @@ func TestCompileRefusesAnEmptyRule(t *testing.T) {
 
 func TestEnvPlaces(t *testing.T) {
 	b := bundle(t)
-	// Each place, with a variable it sees and one it does not.
+	// Each place with a variable it can read and one it cannot.
 	for place, tc := range map[Place][2]string{
 		PlaceRoles:          {"node.status.acmedb.member", "role.voter"},
 		PlaceChanges:        {"desired.config.version == running.config.version", "node.status"},
@@ -88,8 +88,8 @@ func TestEnvFactsTypes(t *testing.T) {
 	}
 }
 
-// A rotation's finishAfter is evaluated at the time of the call, over the cluster's documents as
-// they are then.
+// A rotation's finishAfter is evaluated when it is called, so it sees the cluster's current
+// documents.
 func TestEvalDuration(t *testing.T) {
 	c := compiled(t)
 	expr := "duration(string(cluster.nodes.map(n, n.config.documents[0].spec.ttl).sort()[cluster.nodes.size() - 1]) + 's') + duration('1m')"
@@ -132,8 +132,8 @@ func TestEval(t *testing.T) {
 	}
 }
 
-// An evaluation converts only the variables its expression names, and gives what it gave with all
-// of them.
+// An evaluation converts only the variables its expression uses. The result is the same as with all
+// variables converted.
 func TestEvalNamedVariables(t *testing.T) {
 	c := compiled(t)
 	cluster := map[string]any{"name": "x", "nodes": []any{map[string]any{"name": "a", "role": map[string]any{"voter": true}}}}
@@ -166,9 +166,9 @@ func TestEvalNamedVariables(t *testing.T) {
 	}
 }
 
-// node.materials holds what the node's status reports of its materials: a role reads whether it
-// holds a CA's key, its validity and a named key's name, and a node that holds none has an
-// empty map. The changes, which see the node without its status, do not see them.
+// node.materials has the materials from the node's status. A role can read whether the node has a
+// CA's key, the CA's validity and the name of a named key. Without materials the map is empty.
+// Changes see the node without its status, so they cannot read node.materials.
 func TestNodeMaterials(t *testing.T) {
 	c := compiled(t)
 	yes := true

@@ -11,20 +11,20 @@ import (
 	"unicode/utf16"
 )
 
-// Attributes of the Secure Boot variables an update writes: non-volatile, boot service and
-// runtime access, and time-based authenticated writes, AttrAppend also appending to the value,
-// as db and KEK are written, AttrReplace replacing it, as PK is.
+// Attributes of the Secure Boot variables that an update writes: non-volatile, boot service and
+// runtime access, and time-based authenticated writes. AttrAppend also appends to the value and is
+// used for db and KEK. AttrReplace replaces the value and is used for PK.
 const (
 	AttrReplace uint32 = 0x27
 	AttrAppend  uint32 = AttrReplace | 0x40
 )
 
-// EFI_CERT_TYPE_PKCS7_GUID as it is stored: the type of a WIN_CERTIFICATE_UEFI_GUID that holds a
-// PKCS #7 signature.
+// EFI_CERT_TYPE_PKCS7_GUID in its stored form. It marks a WIN_CERTIFICATE_UEFI_GUID with a PKCS #7
+// signature.
 var certTypePKCS7 = guid(0x4aafd29d, 0x68df, 0x49ee, [8]byte{0x8a, 0xa9, 0x34, 0x7d, 0x37, 0x56, 0x65, 0xa7})
 
-// The sizes of an EFI_TIME and of the header of a WIN_CERTIFICATE_UEFI_GUID: its length, revision,
-// certificate type and the GUID of the type of its data.
+// The sizes of an EFI_TIME and of the header of a WIN_CERTIFICATE_UEFI_GUID. The header has the
+// length, the revision, the certificate type and the GUID of the data's type.
 const (
 	efiTimeSize = 16
 	winCertSize = 24
@@ -35,15 +35,15 @@ type Update struct {
 	Name       string
 	Vendor     [16]byte
 	Attributes uint32
-	// Data is the value: for db, KEK and PK, EFI signature lists.
+	// Data is the value. For db, KEK and PK it is EFI signature lists.
 	Data []byte
 }
 
-// SignUpdate signs an update as a time-based authenticated write at the time t, as SetVariable
-// takes it: an EFI_VARIABLE_AUTHENTICATION_2 descriptor followed by the data. The descriptor
-// holds the time and a PKCS #7 signature by the certificate's key over the variable's name,
-// vendor and attributes, the time and the data. The attributes are not part of what it returns;
-// efivarfs takes them in front of it.
+// SignUpdate signs an update as a time-based authenticated write at the time t, in the form that
+// SetVariable takes: an EFI_VARIABLE_AUTHENTICATION_2 descriptor followed by the data. The
+// descriptor has the time and a PKCS #7 signature made with the certificate's key. The signature
+// covers the variable's name, vendor and attributes, the time and the data. The result does not
+// include the attributes. efivarfs expects them in front of it.
 func SignUpdate(u Update, t time.Time, cert *x509.Certificate, key *rsa.PrivateKey) ([]byte, error) {
 	t = t.UTC()
 	var efiTime [efiTimeSize]byte
@@ -52,7 +52,7 @@ func SignUpdate(u Update, t time.Time, cert *x509.Certificate, key *rsa.PrivateK
 	return signUpdate(u, efiTime, cert, key)
 }
 
-// signUpdate is SignUpdate at the EFI_TIME given.
+// signUpdate does the work of SignUpdate for a time already encoded as EFI_TIME.
 func signUpdate(u Update, efiTime [efiTimeSize]byte, cert *x509.Certificate, key *rsa.PrivateKey) ([]byte, error) {
 	sig, err := signPKCS7(signedBytes(u.Name, u.Vendor, u.Attributes, efiTime, u.Data), cert, key)
 	if err != nil {
@@ -67,8 +67,8 @@ func signUpdate(u Update, efiTime [efiTimeSize]byte, cert *x509.Certificate, key
 	return append(b, u.Data...), nil
 }
 
-// signedBytes are what an update's signature covers: the variable's name in UTF-16LE without
-// its terminator, its vendor, its attributes, the time and the data.
+// signedBytes returns what the signature of an update covers: the variable's name in UTF-16LE
+// without its terminator, its vendor, its attributes, the time and the data.
 func signedBytes(name string, vendor [16]byte, attrs uint32, efiTime [efiTimeSize]byte, data []byte) []byte {
 	var b []byte
 	for _, c := range utf16.Encode([]rune(name)) {
@@ -80,16 +80,16 @@ func signedBytes(name string, vendor [16]byte, attrs uint32, efiTime [efiTimeSiz
 	return append(b, data...)
 }
 
-// ParsedUpdate is an update as SignUpdate writes it, read back.
+// ParsedUpdate is a parsed update in the format of SignUpdate.
 type ParsedUpdate struct {
 	Time    time.Time
 	efiTime [efiTimeSize]byte
-	// SignedData is the PKCS #7 signature, DER SignedData.
+	// SignedData is the PKCS #7 signature as DER SignedData.
 	SignedData []byte
 	Data       []byte
 }
 
-// ParseUpdate reads an update SignUpdate wrote: its time, its signature and its data.
+// ParseUpdate reads the time, the signature and the data of an update written by SignUpdate.
 func ParseUpdate(b []byte) (ParsedUpdate, error) {
 	if len(b) < efiTimeSize+winCertSize {
 		return ParsedUpdate{}, errors.New("the update is cut short")
@@ -116,14 +116,14 @@ func ParseUpdate(b []byte) (ParsedUpdate, error) {
 	return p, nil
 }
 
-// Verify checks that the update is signed by the certificate for the variable of the name and
-// vendor written with the attributes.
+// Verify checks that the update was signed with the certificate's key, for the variable with this
+// name and vendor and for these attributes.
 func (p ParsedUpdate) Verify(name string, vendor [16]byte, attrs uint32, cert *x509.Certificate) error {
 	return verifyDetached(p.SignedData, signedBytes(name, vendor, attrs, p.efiTime, p.Data), cert)
 }
 
-// X509Certificates returns the certificates of the update's data, which must be EFI signature
-// lists of X.509 certificates alone.
+// X509Certificates returns the certificates in the update's data. The data must be EFI signature
+// lists that contain only X.509 certificates.
 func (p ParsedUpdate) X509Certificates() ([]*x509.Certificate, error) {
 	db, err := p.DBEntries()
 	if err != nil {
@@ -135,8 +135,8 @@ func (p ParsedUpdate) X509Certificates() ([]*x509.Certificate, error) {
 	return db.Certificates, nil
 }
 
-// DBEntries returns the certificates and the SHA-256 digests of images of the update's data,
-// which must be EFI signature lists of these alone, as an update of db may hold.
+// DBEntries returns the certificates and the SHA-256 image digests in the update's data. The data
+// must be EFI signature lists that contain only these two types, as in an update of db.
 func (p ParsedUpdate) DBEntries() (Database, error) {
 	db, err := ParseDatabase(p.Data)
 	if err != nil {

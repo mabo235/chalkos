@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// Each expectation that does not hold says what the simulation had instead.
+// A failed expectation says what the simulation had instead.
 func TestExpectationsThatFail(t *testing.T) {
 	r := Simulate(t, lab(t))
 	for _, c := range []struct {
@@ -47,7 +47,7 @@ func TestExpectationsThatFail(t *testing.T) {
 	}
 }
 
-// failures is a testing.TB that keeps the errors it is given.
+// failures is a testing.TB that collects errors.
 type failures struct {
 	testing.TB
 	errs []string
@@ -58,8 +58,8 @@ func (f *failures) Errorf(format string, args ...any) {
 	f.errs = append(f.errs, fmt.Sprintf(format, args...))
 }
 
-// Expect reports each expectation that fails by its place and its description; Golden reports a
-// golden that differs with a line diff and writes one with -update.
+// Expect reports each failed expectation with its position and description. Golden reports a golden
+// file that differs with a line diff, and writes the file with -update.
 func TestExpectAndGolden(t *testing.T) {
 	r := Simulate(t, lab(t))
 	f := &failures{TB: t}

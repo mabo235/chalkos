@@ -8,7 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// The Network tab shows the links but the loopback, the default routes and the DNS servers.
+// The Network tab shows all links except the loopback, the default routes and the DNS servers.
 func TestNetwork(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "healthy")
@@ -17,7 +17,8 @@ func TestNetwork(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// A diagnostic that fails shows its error in place of its part; the others show theirs.
+// A failing diagnostic shows its error in its part of the tab. The other parts still show their
+// data.
 func TestNetworkFailingSource(t *testing.T) {
 	c := consoletest.Normal()
 	c.DiagnosticErrs = map[string]error{

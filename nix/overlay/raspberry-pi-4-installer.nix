@@ -1,10 +1,12 @@
-# pkgs.chalkos.raspberryPi4Installer: an arm64 installer with the board's drivers as a raw image
-# that a Raspberry Pi 4 Model B boots. The board has no UEFI of its own and loads it from the root
-# of the ESP, so the image is the installer's with the board's firmware added there. A second copy
-# in PIBOOT stays as it is while UEFI saves its settings in the first, and the installer writes it
-# to the node's disk. The partitions and the store are the installer's own, so both images have the
-# same root hash. The directory has the layout chalkbuild sign reads. It has no ISO, as the board
-# boots none.
+# pkgs.chalkos.raspberryPi4Installer: makes a raw image that a Raspberry Pi 4 Model B can boot from
+# an arm64 installer that has the board's drivers.
+#
+# The board has no built-in UEFI and loads it from the root of the ESP. The image is therefore the
+# installer's with the board's firmware added there. UEFI saves its settings in those files, so
+# PIBOOT has a second copy that stays unchanged. The installer writes that copy to the node's disk.
+#
+# The partitions and the store do not change, so both images have the same root hash. The directory
+# has the layout that chalkbuild sign reads. It has no ISO, because the board cannot boot one.
 {
   jq,
   lib,
@@ -19,7 +21,7 @@ runCommand "chalkos-raspberry-pi-4-installer"
       jq
       mtools
     ];
-    # The installer before the firmware was added, for the raspberry-pi check.
+    # The installer without the firmware, for the raspberry-pi check.
     passthru = { inherit installer; };
   }
   ''
@@ -30,9 +32,9 @@ runCommand "chalkos-raspberry-pi-4-installer"
     chmod u+w "$raw"
     offset=$(jq -er '.[] | select(.type == "esp") | .offset' $out/repart-output.json)
 
-    # The same image on every machine: mtools takes the times of the files it writes from
-    # SOURCE_DATE_EPOCH, and each file is copied by itself in the order of the names, as mcopy -s
-    # takes a directory's files in the order the build machine's file system lists them.
+    # Make the image the same on every build machine. mtools takes the times of the files it writes
+    # from SOURCE_DATE_EPOCH. Copy the files one by one in name order, because mcopy -s uses the
+    # order in which the build machine's file system lists them.
     cd ${raspberry-pi-4-firmware}
     export LC_ALL=C
     copy() {

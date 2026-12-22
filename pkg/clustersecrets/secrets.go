@@ -1,7 +1,7 @@
-// Package clustersecrets holds one cluster's secrets file: its cluster CA and node issuer, its
-// recovery secret, its signed lists and trust generation, the age recipients, the materials its
-// images declare, the rotation of what it holds, and how a command locks the file and replaces it,
-// keeping its previous version.
+// Package clustersecrets reads and writes a cluster's secrets file. The file has the cluster CA and
+// node issuer, the recovery secret, the signed lists and trust generation, the age recipients, the
+// materials that the cluster's images declare, and the state of a rotation. The package also locks
+// the file and replaces it, keeping the previous version.
 package clustersecrets
 
 import (
@@ -27,7 +27,7 @@ import (
 // Version is the only version of the secrets file this package reads and writes.
 const Version = 5
 
-// VersionError is a secrets file of another version than this package reads.
+// VersionError is returned for a secrets file of a version that this package does not read.
 type VersionError struct{ Got int }
 
 func (e *VersionError) Error() string {
@@ -37,50 +37,51 @@ func (e *VersionError) Error() string {
 // Secrets are one cluster's secrets.
 type Secrets struct {
 	Version int `json:"version"`
-	// Cluster names the cluster the file is of; a file read for another cluster is refused.
+	// Cluster is the cluster the file belongs to. Using the file for another cluster is refused.
 	Cluster string `json:"cluster"`
-	// Flavor is the cluster's flavor, as its Cluster names it; empty for plain images.
+	// Flavor is the flavor from the Cluster document. It is empty for plain images.
 	Flavor string `json:"flavor,omitempty"`
-	// StoreVersion moves on with every write of the file, so a node's materials say which version
-	// they were cut from.
+	// StoreVersion increases with every write of the file, so that a node's materials say from
+	// which version they were made.
 	StoreVersion uint64 `json:"storeVersion"`
-	// Recipients are the age recipients an encrypted secrets file is encrypted to. They are kept
-	// inside it, where nobody without its key can change them, so a command that changes the
-	// file encrypts it to them again.
+	// Recipients are the age recipients of an encrypted secrets file. A command that changes the
+	// file encrypts it to them again. They are stored inside the file, where nobody can change them
+	// without its key.
 	Recipients []string `json:"recipients,omitempty"`
-	// CA is the cluster CA: it issues client certificates and the node issuer, signs the lists,
-	// and never leaves the file with its key. While it rotates, Next holds the new one until the
-	// switch and Accepted the old one after it.
+	// CA is the cluster CA. It issues client certificates and the node issuer, and signs the lists.
+	// Its key never leaves the file. During a rotation, Next is the new CA until the switch, and
+	// Accepted has the old one after it.
 	CA Material `json:"ca"`
-	// NodeIssuer issues the certificates of the cluster's nodes; the nodes that renew them hold
-	// it.
+	// NodeIssuer issues the certificates of the cluster's nodes. The nodes that renew these
+	// certificates have it too.
 	NodeIssuer Material `json:"nodeIssuer"`
-	// RecoverySecret is what each node's recovery key is derived from.
+	// RecoverySecret is the secret from which each node's recovery key is derived.
 	RecoverySecret []byte `json:"recoverySecret"`
-	// TrustGeneration moves on with every change of what the cluster's nodes trust or refuse: each
-	// phase of a CA or node issuer rotation and a list update. Nodes report the generation they
-	// hold, so chalkctl refuses a copy of the file older than theirs.
+	// TrustGeneration increases when the set of what the cluster's nodes trust or refuse changes:
+	// in each phase of a CA or node issuer rotation, and with a list update. Nodes report their
+	// generation, so chalkctl can refuse a copy of the file that is older than what the nodes have.
 	TrustGeneration uint64 `json:"trustGeneration"`
-	// Revocations are the cutoffs before which certificates of a name are refused, Retired the
-	// names never issued again; both signed with the cluster CA.
+	// Revocations has a cutoff per name, before which certificates are refused. Retired has the
+	// names for which certificates are never issued again. Both are signed with the cluster CA.
 	Revocations SignedList `json:"revocations"`
 	Retired     SignedList `json:"retired"`
-	// LongestClientLifetime is the longest validity of a client certificate issued from the file:
-	// a cutoff is pruned only once every certificate it refuses has expired.
+	// LongestClientLifetime is the longest validity of any client certificate issued from the file.
+	// A cutoff is pruned only once every certificate it refuses has expired.
 	LongestClientLifetime Lifetime `json:"longestClientLifetime,omitzero"`
-	// Materials are the managed materials the cluster's images declare, by name.
+	// Materials are the managed materials that the cluster's images declare, by name.
 	Materials map[string]*Material `json:"materials,omitempty"`
-	// Rotation records the rotation that runs, if one does.
+	// Rotation is the rotation in progress, or nil.
 	Rotation *Rotation `json:"rotation,omitempty"`
-	// PendingRevocations are the revocations whose flavor part failed, in name order. The
+	// PendingRevocations are the revocations whose flavor part failed, sorted by name. The
 	// cluster's next command runs them again first.
 	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
-	// Initialized records the cluster's bootstrap, by its flavor's descriptor; nil before it.
+	// Initialized records that the cluster was bootstrapped by its flavor. It is nil before that.
 	Initialized *Initialized `json:"initialized,omitempty"`
 }
 
-// Public is the public half, <cluster>.pub.json: the cluster CA's certificates, current first,
-// then those accepted, and the node issuer's alike. It feeds anchors and client files.
+// Public is the content of <cluster>.pub.json, the public half of the secrets. It has the
+// certificates of the cluster CA and of the node issuer, each with the current one first and then
+// the accepted ones. It is used for trust anchors and client files.
 type Public struct {
 	Version    int      `json:"version"`
 	Cluster    string   `json:"cluster"`
@@ -109,7 +110,7 @@ func ReadPublic(data []byte) (Public, error) {
 	return p, nil
 }
 
-// Generate makes a cluster's secrets: a cluster CA, its node issuer, a recovery secret and empty
+// Generate makes a cluster's secrets: a cluster CA, its node issuer, a recovery secret, and empty
 // signed lists at trust generation 1. Sync adds the materials.
 func Generate(cluster, flavor string, now time.Time) (Secrets, error) {
 	ca, err := pki.NewClusterCA(cluster, now)
@@ -138,7 +139,7 @@ func caMaterial(ca pki.CertKey) Material {
 	return Material{Type: materials.X509CA, Current: Value{Certificate: ca.Certificate, Key: ca.Key}}
 }
 
-// String returns a redacted summary, so logging or an error wrapping a Secrets never leaks the
+// String returns a redacted summary, so a log line or an error with a Secrets never leaks the
 // recovery secret, a private key or a material.
 func (s Secrets) String() string {
 	subject := "invalid"
@@ -153,8 +154,7 @@ func (s Secrets) String() string {
 		s.Version, s.Cluster, s.StoreVersion, s.TrustGeneration, subject, strings.Join(slices.Sorted(maps.Keys(s.Materials)), " "), rotation)
 }
 
-// GoString redacts a Secrets the same way String does, so %#v in a log or test failure never
-// prints a private key or the recovery secret either.
+// GoString redacts like String, so %#v never prints a secret either.
 func (s Secrets) GoString() string {
 	return s.String()
 }
@@ -171,7 +171,7 @@ func (s Secrets) Public() Public {
 	return Public{Version: s.Version, Cluster: s.Cluster, CA: certs(s.CA), NodeIssuer: certs(s.NodeIssuer)}
 }
 
-// Validate checks the secrets file, a running rotation included.
+// Validate checks the secrets file, including a rotation in progress.
 func (s Secrets) Validate() error {
 	if s.Version != Version {
 		return &VersionError{Got: s.Version}
@@ -211,8 +211,7 @@ func (s Secrets) Encode() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// Clone is a copy of the secrets that shares nothing with them, so changing one leaves the other
-// as it is.
+// Clone returns a deep copy of the secrets.
 func (s Secrets) Clone() (Secrets, error) {
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -225,7 +224,7 @@ func (s Secrets) Clone() (Secrets, error) {
 	return c, nil
 }
 
-// EncodeAs encodes the secrets in the format given: plaintext, or encrypted to the recipients,
+// EncodeAs encodes the secrets in the given format: as plaintext, or encrypted to the recipients,
 // armored or not.
 func (s Secrets) EncodeAs(format Format, recipients ...age.Recipient) ([]byte, error) {
 	switch format {
@@ -269,7 +268,8 @@ const (
 	FormatArmoredAge
 )
 
-// DetectFormat tells an age file, binary or armored, from plaintext JSON by its first bytes.
+// DetectFormat uses the first bytes of data to tell an age file, binary or armored, from plaintext
+// JSON.
 func DetectFormat(data []byte) (Format, error) {
 	trimmed := bytes.TrimSpace(data)
 	switch {
@@ -283,8 +283,8 @@ func DetectFormat(data []byte) (Format, error) {
 	return 0, errors.New("the secrets file is neither age-encrypted nor JSON")
 }
 
-// Read decodes a secrets file in any format. identities is called only for age files,
-// so reading plaintext never asks for a key.
+// Read decodes a secrets file in any format. It calls identities only for age files, so reading
+// plaintext never asks for a key.
 func Read(data []byte, identities func() ([]age.Identity, error)) (Secrets, error) {
 	format, err := DetectFormat(data)
 	if err != nil {
@@ -300,8 +300,8 @@ func Read(data []byte, identities func() ([]age.Identity, error)) (Secrets, erro
 	return ReadJSON(plain)
 }
 
-// ReadJSON decodes and validates the plaintext secrets file. It reads the version first, so a
-// file of another version is refused for its version, not for fields this one lacks.
+// ReadJSON decodes and validates a plaintext secrets file. It reads the version first, so that a
+// file of another version is refused for its version and not for unknown fields.
 func ReadJSON(plain []byte) (Secrets, error) {
 	var version struct {
 		Version int `json:"version"`

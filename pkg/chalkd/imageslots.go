@@ -14,44 +14,45 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// imageSlots are the node's two image slots on its boot disk, which upgrades, activations, image
-// rollbacks and installs in place of a pulled image change and staged config checks read.
-// bootDisk is the node's; tests supply their own.
+// imageSlots are the two image slots on the node's boot disk. Upgrades, activations, image
+// rollbacks and installs in place of a pulled image change them, and checks of staged config read
+// them. bootDisk is the real implementation; tests have their own.
 type imageSlots interface {
-	// Install installs an upgrade's image with the config and the fallback secret the upgrade
-	// delivers, stages it and, unless stageOnly is set, activates it once rpc.FenceStill(ctx)
-	// passes, which refuses the activation and keeps the image staged once a newer fencing token
-	// arrived during the upload. Next to the result it returns
-	// the config it wrote to the image's slot; none when no slot was written, as for an image the
-	// node runs already or the known-good image kept with its config.
+	// Install installs an upgrade's image with the upgrade's config and fallback secret, and stages
+	// it. Unless stageOnly is set, it then activates the image if rpc.FenceStill(ctx) passes. If a
+	// newer fencing token arrived during the upload, the activation is refused and the image stays
+	// staged.
+	//
+	// It also returns the config it wrote to the image's slot. That is empty if no slot was
+	// written, as for an image the node already runs or a known-good image that kept its config.
 	Install(ctx context.Context, h upgrade.Header, config, secret string, stageOnly bool, image io.Reader) (upgrade.Result, imageConfig, error)
-	// Activate makes the image staged in the inactive slot, by its root hash, boot next, as
-	// upgrade.Node.Activate does.
+	// Activate makes the staged image with this root hash boot next, see upgrade.Node.Activate.
 	Activate(ctx context.Context, rootHash []byte) (upgrade.Result, error)
-	// Deactivate undoes Activate of the image staged in the inactive slot, by its root hash, as
-	// upgrade.Node.Deactivate does.
+	// Deactivate undoes Activate for the staged image with this root hash, see
+	// upgrade.Node.Deactivate.
 	Deactivate(ctx context.Context, rootHash []byte) (alreadyInactive bool, err error)
-	// Reactivate makes the image the inactive slot holds, by its root hash, boot next again, as a
-	// rollback does; record is called once the rollback's checks passed, before the image is
-	// staged, as upgrade.Node.Rollback does.
+	// Reactivate makes the image in the inactive slot with this root hash boot next again, for a
+	// rollback. record is called after the rollback's checks passed and before the image is staged,
+	// see upgrade.Node.Rollback.
 	Reactivate(ctx context.Context, rootHash []byte, record func() error) (upgrade.Result, error)
-	// Read reads the store of an image the inactive slot holds, as an upgrade checks one, and
-	// passes it to read with the image's NixOS system in it. The caller holds the Server's lock
-	// (s.mu), which bootDisk reads the partition table under.
+	// Read opens the store of an image in the inactive slot and passes it to read, with the image's
+	// NixOS system. The caller must hold s.mu, because bootDisk reads the partition table under
+	// that lock.
 	Read(ctx context.Context, rootHash []byte, read func(st imageStore, system string) error) error
-	// Place installs the image an install in place pulled into the inactive slot and stages it,
-	// as Install does with stageOnly, but check, not an upgrade's config, has the image's checker
-	// check the config, in the store st with the NixOS system system. An image the slot holds
-	// already is checked again. The caller, Install, holds the Server's lock (s.mu) alone and not
-	// the lock of upgrades (s.upgrading): Upgrade, ActivateImage, RollbackImage and trials run in
-	// normal mode only, and Install in maintenance mode only.
+	// Place writes the image pulled by an install in place into the inactive slot and stages it,
+	// like Install with stageOnly. check makes the image's checker check the config, given the
+	// store st and its NixOS system. It also runs for an image that is already in the slot.
+	//
+	// The caller, the server's Install, holds s.mu but not s.upgrading. That is safe because
+	// Upgrade, ActivateImage, RollbackImage and trials run only in normal mode, and Install only in
+	// maintenance mode.
 	Place(ctx context.Context, h upgrade.Header, check func(st imageStore, system string) error, image io.Reader) (upgrade.Result, error)
-	// ActivatePlaced makes the image Place staged, by its root hash, boot next, as Activate does,
-	// once STATE keeps its config slot. The caller holds the Server's lock (s.mu), as for Place.
+	// ActivatePlaced makes the image staged by Place boot next, like Activate. STATE must already
+	// have its config slot. The caller holds s.mu, as for Place.
 	ActivatePlaced(ctx context.Context, rootHash []byte) (upgrade.Result, error)
 }
 
-// imageSlots are s's image slots: those tests supply, or else the boot disk's.
+// imageSlots returns the slots a test set, or the boot disk's.
 func (s *Server) imageSlots() imageSlots {
 	if s.slots != nil {
 		return s.slots
@@ -59,7 +60,7 @@ func (s *Server) imageSlots() imageSlots {
 	return bootDisk{s}
 }
 
-// bootDisk is the node's boot disk, whose image slots an upgrade.Node changes.
+// bootDisk is the node's boot disk. An upgrade.Node changes its image slots.
 type bootDisk struct{ s *Server }
 
 func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret string, stageOnly bool, image io.Reader) (upgrade.Result, imageConfig, error) {
@@ -69,7 +70,7 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 		return upgrade.Result{}, imageConfig{}, err
 	}
 	var staged imageConfig
-	// The check gets a context the client does not cancel, as the disk steps around it.
+	// The client cannot cancel the check's context, just like the disk steps around it.
 	n.CheckStore = func(ctx context.Context, st upgrade.Store) error {
 		c, err := s.stageConfig(ctx, st, st.Toplevel, h.Platform, h.RootHash, text, secret)
 		if err != nil {
@@ -86,10 +87,9 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 	return res, staged, err
 }
 
-// checkError is err, the error of an image's check of config, as upgrade.Node.CheckStore returns
-// it: a refusal, whose code fails the precondition or names an invalid argument, is an
-// upgrade.CheckError, and anything else, such as a checker that did not finish, failed to run the
-// check and refused nothing.
+// checkError converts the error of an image's config check for upgrade.Node.CheckStore. A refusal
+// has the code of a failed precondition or an invalid argument and becomes an upgrade.CheckError.
+// Any other error, such as a checker that did not finish, means that the check failed to run.
 func checkError(err error) error {
 	switch domainCodes.Of(err) {
 	case connect.CodeFailedPrecondition, connect.CodeInvalidArgument:
@@ -98,8 +98,8 @@ func checkError(err error) error {
 	return err
 }
 
-// installNode is the node Install changes: it activates the image it wrote only while the call's
-// token is the node's newest.
+// installNode returns the node that Install changes. It activates the written image only if the
+// call's token is still the newest.
 func (d bootDisk) installNode(ctx context.Context) (*upgrade.Node, error) {
 	n, err := d.s.upgradeNode()
 	if err != nil {
@@ -160,8 +160,9 @@ func (d bootDisk) ActivatePlaced(ctx context.Context, rootHash []byte) (upgrade.
 	return n.Activate(ctx, rootHash)
 }
 
-// upgradeNode is the node an upgrade changes. It reads and changes the boot disk's partition
-// table under s.mu, which ApplyConfig and ResetVolume change the boot disk's partitions under.
+// upgradeNode returns the node that an upgrade changes. It reads and changes the boot disk's
+// partition table under s.mu, because ApplyConfig and ResetVolume change that disk's partitions
+// under the same lock.
 func (s *Server) upgradeNode() (*upgrade.Node, error) {
 	n, err := s.upgradeNodeLocked()
 	if err != nil {
@@ -171,7 +172,7 @@ func (s *Server) upgradeNode() (*upgrade.Node, error) {
 	return n, nil
 }
 
-// upgradeNodeLocked is upgradeNode for a caller that holds s.mu.
+// upgradeNodeLocked is upgradeNode for a caller that already holds s.mu.
 func (s *Server) upgradeNodeLocked() (*upgrade.Node, error) {
 	boot, err := s.Host.ResolvePath(s.Paths.BootDisk)
 	if err != nil {

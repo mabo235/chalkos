@@ -17,8 +17,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// newLab serves plain nodes of fresh secrets, with a store of the secrets and a driver that dials
-// the nodes itself.
+// newLab serves plain nodes with fresh secrets. It also returns a store of the secrets and a driver
+// that dials the nodes itself.
 func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver) {
 	t.Helper()
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -46,12 +46,12 @@ func setDown(n *rotationtest.Node, down bool) {
 	n.Down = down
 }
 
-// sayInto collects the driver's lines into said.
+// sayInto appends the driver's lines to said.
 func sayInto(d *rotation.Driver, said *[]string) {
 	d.Say = func(format string, args ...any) { *said = append(*said, fmt.Sprintf(format, args...)) }
 }
 
-// stepUntil steps until done holds for the Progress, failing after a few steps.
+// stepUntil steps until done returns true for the Progress. It fails after a few steps.
 func stepUntil(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []rotation.Node, req rotation.Request, done func(rotation.Progress) bool) rotation.Progress {
 	t.Helper()
 	for range 20 {
@@ -67,8 +67,8 @@ func stepUntil(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []r
 	return rotation.Progress{}
 }
 
-// Each Step saves at most one transition, and Progress says which; a rotation the request lets
-// past its finish's guard runs through all of them, one per call.
+// Each Step saves at most one transition, and Progress says which. With FinishNow, a rotation runs
+// through all transitions, one per call.
 func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	req := beginCA
@@ -98,9 +98,9 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	}
 }
 
-// At the applied refresh the finish waits for every guard that holds, without saving or sending
-// anything, and the next Step comes at the earliest Until or RETRY. finishNow passes the
-// overridable guards and reports them; a guard it cannot pass holds.
+// Once the refresh is applied, the finish waits for every guard that holds, without saving or
+// sending anything. The next Step is due at the earliest Until or RETRY. finishNow passes the
+// overridable guards and reports them. Other guards still hold.
 func TestStepWaitsAtTheGuards(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	f := newFakeFlavor(c)
@@ -123,7 +123,7 @@ func TestStepWaitsAtTheGuards(t *testing.T) {
 		t.Errorf("a step at the guards delivered %v", events)
 	}
 
-	// A guard finishNow cannot pass holds alone.
+	// Only the guard that finishNow cannot pass still holds.
 	keep := rotation.Guard{Kind: rotation.GuardHook, Name: "encrypted", Reason: "3 objects",
 		Hook: &rotation.HookAnswer{Hook: "encrypted", Node: "a", Answer: "RETRY", Message: "3 objects"}}
 	f.guards = append(f.guards, keep)
@@ -139,7 +139,7 @@ func TestStepWaitsAtTheGuards(t *testing.T) {
 	}
 }
 
-// A save that conflicts with another writer's saves nothing and fails with ErrConflict; the next
+// A save that conflicts with another writer stores nothing and fails with ErrConflict. The next
 // Step loads again and saves.
 func TestStepConflict(t *testing.T) {
 	c, store, d := newLab(t, "a")
@@ -155,8 +155,8 @@ func TestStepConflict(t *testing.T) {
 	}
 }
 
-// A save that is lost after the nodes took the phase is made by the next Step, also of a new
-// driver, as after a restart, without sending the nodes the phase again.
+// If a save is lost after the nodes took the phase, the next Step saves again without sending the
+// phase again. This also works with a new driver, as after a restart.
 func TestStepResumesAfterALostSave(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
@@ -185,9 +185,9 @@ func TestStepResumesAfterALostSave(t *testing.T) {
 	}
 }
 
-// A failed delivery to one node leaves the others converged; a node added mid-phase is sent the
-// phase before it is recorded applied, and a node that did not confirm it keeps it from being
-// applied.
+// A failed delivery to one node does not affect the others. A node added during a phase is sent the
+// phase before it is recorded as applied. A node that has not confirmed the phase stops it from
+// being applied.
 func TestStepConvergesANodeAddedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	ctx := t.Context()
@@ -217,8 +217,8 @@ func TestStepConvergesANodeAddedMidPhase(t *testing.T) {
 	}
 }
 
-// A node whose chalkd does not answer is waited for by name, and the Step asks to be run again
-// after NodeRequeue.
+// If a node's chalkd does not answer, the Step waits for that node and asks to run again after
+// NodeRequeue.
 func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -245,8 +245,8 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 	}
 }
 
-// A Step refuses a target nothing rotates and another rotation of the cluster than the one it
-// records, and continues none unless asked to begin one.
+// A Step refuses an unknown target, and a target other than the one that the secrets already
+// rotate. It also refuses to run without a recorded rotation unless Begin is set.
 func TestStepRefuses(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	ctx, nodes := t.Context(), c.RotationNodes("a")
@@ -271,8 +271,8 @@ func TestStepRefuses(t *testing.T) {
 	}
 }
 
-// revoke gives name in the store a cutoff at cutoff, or retires it with a zero cutoff, as node
-// revoke does between Steps.
+// revoke gives name a cutoff in the store, or retires it if cutoff is zero, as node revoke does
+// between Steps.
 func revoke(t *testing.T, store rotation.Store, name string, cutoff time.Time) {
 	t.Helper()
 	s, version, err := store.Load(t.Context())
@@ -289,9 +289,9 @@ func revoke(t *testing.T, store rotation.Store, name string, cutoff time.Time) {
 	}
 }
 
-// A node whose certificate was issued before its name's cutoff, and a node whose name is
-// retired, take no part and are named once; a node whose certificate was issued after its cutoff
-// takes part.
+// Two kinds of nodes are skipped, and reported once: a node whose certificate was issued before its
+// name's cutoff, and a node whose name is retired. A node whose certificate was issued after its
+// cutoff takes part.
 func TestStepSkipsRevokedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c", "d")
 	revokedAt := time.Now().Add(time.Hour)
@@ -319,9 +319,9 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
-// A node whose name has a cutoff and whose certificate can't be read, as no one answers at its
-// address, waits, sent nothing, and is skipped once its certificate is read as issued before the
-// cutoff.
+// If a node's name has a cutoff and its certificate cannot be read, because nothing answers at its
+// address, the Step waits for it and sends it nothing. The node is skipped once its certificate can
+// be read and is older than the cutoff.
 func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoke(t, store, "b", time.Now().Add(time.Hour))
@@ -348,9 +348,9 @@ func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 	}
 }
 
-// A Driver with the default dialling that resumes a rotation of the cluster CA after its switch
-// still reads the certificate of a revoked node that refuses the run's admin certificate, as it
-// trusts the old cluster CA alone, and skips the node instead of waiting for it.
+// A new Driver with the default dialling resumes a rotation of the cluster CA after its switch. A
+// revoked node only trusts the old cluster CA, so it refuses the run's admin certificate. The
+// Driver still reads the node's certificate, and skips the node instead of waiting for it.
 func TestStepSkipsARevokedNodeThatRefusesTheRun(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoke(t, store, "b", time.Now().Add(time.Hour))
@@ -375,8 +375,8 @@ func TestStepSkipsARevokedNodeThatRefusesTheRun(t *testing.T) {
 	}
 }
 
-// A save of the phase applied that conflicts with another writer's saves nothing; the next Step
-// records the phase applied without sending the nodes anything.
+// If the save of an applied phase conflicts with another writer, nothing is stored. The next Step
+// records the phase as applied without sending the nodes anything.
 func TestStepConflictAfterTheNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
@@ -399,7 +399,7 @@ func TestStepConflictAfterTheNodes(t *testing.T) {
 	}
 }
 
-// A node added once its phase is applied is sent the phase, and the phase is recorded applied
+// A node added after its phase was applied is sent the phase. The phase is recorded as applied
 // again before the rotation moves on.
 func TestStepConvergesANodeAddedToAnAppliedPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
@@ -421,7 +421,7 @@ func TestStepConvergesANodeAddedToAnAppliedPhase(t *testing.T) {
 	}
 }
 
-// With IgnoreRevoked, a node an earlier Step skipped as revoked takes part.
+// With IgnoreRevoked, a node takes part even if an earlier Step skipped it as revoked.
 func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoke(t, store, "b", time.Time{})
@@ -440,8 +440,8 @@ func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	}
 }
 
-// beginOutOfBand ends or drops the rotation the store records and begins one of kind directly
-// through the store, as another client would, its accept phase applied with applied.
+// beginOutOfBand acts like another client on the store: it ends or drops the recorded rotation and
+// begins one of kind. With applied, the accept phase of the new rotation is already applied.
 func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Target, applied bool) {
 	t.Helper()
 	s, version, err := store.Load(t.Context())
@@ -449,8 +449,8 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 		t.Fatal(err)
 	}
 	now := time.Now()
-	// A node issuer's rotation in its accept phase is dropped rather than ended: the nodes serve
-	// certificates of the old node issuer, which ending it would stop accepting.
+	// Drop a node issuer's rotation in its accept phase instead of ending it. The nodes still serve
+	// certificates of the old node issuer, and ending the rotation would stop accepting them.
 	if r := s.Rotation; r != nil && r.Target == clustersecrets.TargetNodeIssuer && r.Phase == clustersecrets.PhaseAccept {
 		s.NodeIssuer.Next = nil
 		s.Rotation = nil
@@ -485,9 +485,9 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 	}
 }
 
-// A Driver's memory is of one rotation: once the store records another, of another kind or begun
-// anew in the same state, a node the old one skipped as revoked takes part again once its cutoff
-// is gone.
+// A Driver remembers only one rotation. When the store records another one, a node that was skipped
+// as revoked takes part again if its cutoff is gone. The new rotation may be of another kind, or a
+// new one in the same state.
 func TestStepForgetsAnotherRotation(t *testing.T) {
 	beginNodeIssuer := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true, FinishNow: true}
 	for _, tc := range []struct {
@@ -518,8 +518,8 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 	}
 }
 
-// movingStore is a Store that another writer saves to right after the Step's Load, as a second
-// Driver stepping the same Store would.
+// movingStore is a Store that another writer saves to right after the Step's Load, like a second
+// Driver on the same Store.
 type movingStore struct {
 	*rotationtest.Store
 	t     *testing.T
@@ -537,8 +537,8 @@ func (m *movingStore) Load(ctx context.Context) (clustersecrets.Secrets, string,
 	return s, version, err
 }
 
-// A Step whose Store moved on between its Load and its deliveries delivers nothing and fails with
-// ErrConflict; the next Step delivers.
+// If the Store changes between a Step's Load and its deliveries, the Step delivers nothing and
+// fails with ErrConflict. The next Step delivers.
 func TestStepDeliversNothingOnceTheStoreMovedOn(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	nodes := c.RotationNodes("a", "b")
@@ -561,7 +561,7 @@ func TestStepDeliversNothingOnceTheStoreMovedOn(t *testing.T) {
 	}
 }
 
-// unrevoke drops name's cutoff in the store.
+// unrevoke removes name's cutoff from the store.
 func unrevoke(t *testing.T, store rotation.Store, name string) {
 	t.Helper()
 	s, version, err := store.Load(t.Context())

@@ -71,8 +71,8 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// systemPin and extraPin are the disks.json entries that pin vda as the disk system and vdb as
-// extra, with their partitions' PARTUUIDs by name.
+// systemPin and extraPin return the disks.json entries that pin vda as the disk system and vdb as
+// extra. partitions maps the names of their partitions to PARTUUIDs.
 func systemPin(partitions map[string]string) string {
 	return `"system": {"ref": "/dev/vda", "identity": {"path": "pci-0000:00:04.0", "size": 17179869184, "type": "hdd"}, "partitions": ` + partitionsJSON(partitions) + `}`
 }
@@ -103,12 +103,12 @@ var (
 	vdb = storagetest.Disk{Name: "vdb", Devnum: "253:16", Props: map[string]string{"ID_PATH": "pci-0000:00:05.0", "ID_SERIAL": "chalk-extra"}}
 )
 
-// stayUp is a reboot or shutdown of a test node that does not start, so the node keeps serving
-// and its change locks stay free.
+// stayUp replaces a reboot or shutdown and fails, so the test node keeps serving and its change
+// locks stay free.
 func stayUp() error { return errors.New("the test node stays up") }
 
-// newTestServer returns a server in the mode whose paths point at fixture trees: vda is the
-// boot disk and carries VAR as vda7.
+// newTestServer returns a server in this mode whose paths point to fixture trees. vda is the boot
+// disk and has VAR as vda7.
 func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*Server, *tooltest.Runner) {
 	t.Helper()
 	root := t.TempDir()
@@ -129,9 +129,9 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 		},
 		RebootNode:   stayUp,
 		PowerOffNode: stayUp,
-		// Tests never read the host's file systems.
+		// Tests must not read the host's file systems.
 		Statfs: func(string) (uint64, uint64, error) { return 0, 0, errors.New("no file system to read") },
-		// The node reboots or powers off before it answers, so a test sees whether it did once
+		// The node reboots or powers off before it responds, so a test can check for it as soon as
 		// the call returned.
 		AfterResponse: func(f func()) { f() },
 	}
@@ -149,7 +149,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	write(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=worker-metal\nCHALKOS_PLATFORM=metal\n")
 	writeSchemas(t, s)
 	s.Facts = storageFacts{s}
-	// An image that does not run checks its config with s's own code, in the test's process.
+	// The checker of an image that is not running uses s's own code, in the test's process.
 	s.CheckImage = imagecheck.Local{Check: s.Check}
 	writeFacts(t, s)
 	writeServices(t, s, "{}")
@@ -158,17 +158,16 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	return s, r
 }
 
-// writeEffects declares the effects of the test image, which the tests carry out, and those of
-// extra, a JSON object of effects by name, at the test server's path. An effect of the test image
-// that runs an action of a flavor s's image does not carry is left out, as an image without the
-// flavor has none.
+// writeEffects declares the effects of the test image and of extra at the test server's path. extra
+// is a JSON object of effects by name. Effects of the test image that need an action of a flavor
+// are left out if s's image does not have the flavor.
 func writeEffects(t *testing.T, s *Server, extra string) {
 	t.Helper()
 	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t), extra)
 }
 
-// writeServices grants the kinds the test image's units read, and those of extra, a JSON
-// object of grants by unit, at the test server's path.
+// writeServices grants the kinds that the test image's units read, and those in extra, at the test
+// server's path. extra is a JSON object of grants by unit.
 func writeServices(t *testing.T, s *Server, extra string) {
 	t.Helper()
 	var services map[string]json.RawMessage
@@ -178,7 +177,7 @@ func writeServices(t *testing.T, s *Server, extra string) {
 	writeMerged(t, s, contract.ServicesFile, services, extra)
 }
 
-// writeMerged writes the JSON object base with the keys of extra added as the file name of s's
+// writeMerged writes the JSON object base with the keys of extra added to the file name of s's
 // contract.
 func writeMerged(t *testing.T, s *Server, name string, base map[string]json.RawMessage, extra string) {
 	t.Helper()
@@ -194,13 +193,13 @@ func writeMerged(t *testing.T, s *Server, name string, base map[string]json.RawM
 	writeContract(t, s, name, string(data))
 }
 
-// contractFile is the path of the file name of the test server's contract.
+// contractFile returns the path of the file name in the test server's contract.
 func contractFile(s *Server, name string) string {
 	return filepath.Join(s.Loader.Contract.Dir, name)
 }
 
-// writeContract writes the file name of the test server's contract and loads the contract again,
-// as chalkd loads the running image's as it starts.
+// writeContract writes the file name of the test server's contract and loads the contract again, as
+// chalkd does at start.
 func writeContract(t *testing.T, s *Server, name, content string) {
 	t.Helper()
 	write(t, contractFile(s, name), content)
@@ -217,11 +216,11 @@ func reloadContract(t *testing.T, s *Server) {
 	s.Loader.Contract = c
 }
 
-// storageCommand is chalkos-storage as the test image's facts run it, from the image's store.
+// storageCommand is the path of chalkos-storage in the image's store, as in the test image's facts.
 const storageCommand = "/nix/store/x-chalkos-storage/bin/chalkos-storage"
 
-// storageFacts runs the commands of the storage facts in the test, as chalkos-storage facts would,
-// against the test server's disks and with its runner.
+// storageFacts runs the commands of the storage facts in the test's process. Like chalkos-storage
+// facts, it reads the test server's disks, using the server's runner.
 type storageFacts struct{ s *Server }
 
 func (f storageFacts) Run(ctx context.Context, c facts.Command, stdin []byte, _ int, _ io.Writer) ([]byte, error) {
@@ -232,8 +231,8 @@ func (f storageFacts) Run(ctx context.Context, c facts.Command, stdin []byte, _ 
 	return f.s.storage().Facts(ctx, argv[2], stdin)
 }
 
-// writeFacts declares the facts of the built-in kinds' rules and effects as an image does, at
-// the test server's paths.
+// writeFacts declares the facts for the rules and effects of the built-in kinds, with the test
+// server's paths.
 func writeFacts(t *testing.T, s *Server) {
 	t.Helper()
 	defined := map[string]facts.Definition{
@@ -248,11 +247,11 @@ func writeFacts(t *testing.T, s *Server) {
 	writeContract(t, s, contract.FactsFile, string(defs))
 }
 
-// runningRoot is the root hash of the store the test server's node runs, as its kernel command
-// line names it.
+// runningRoot is the root hash of the store the test server's node runs. The node's kernel command
+// line has it.
 var runningRoot = strings.Repeat("ab", 32)
 
-// slotOf is the running image's config slot.
+// slotOf returns the running image's config slot.
 func slotOf(t *testing.T, s *Server) string {
 	t.Helper()
 	dir, err := s.Loader.Slot()
@@ -262,7 +261,7 @@ func slotOf(t *testing.T, s *Server) string {
 	return dir
 }
 
-// writeIdentity records identity in the running image's slot, keeping the documents it holds.
+// writeIdentity stores identity in the running image's slot and keeps the slot's documents.
 func writeIdentity(t *testing.T, s *Server, identity string) {
 	t.Helper()
 	dir := slotOf(t, s)
@@ -276,7 +275,7 @@ func writeIdentity(t *testing.T, s *Server, identity string) {
 	}
 }
 
-// readIdentity is the identity the running image's slot records.
+// readIdentity returns the identity in the running image's slot.
 func readIdentity(s *Server) ([]byte, error) {
 	dir, err := s.Loader.Slot()
 	if err != nil {
@@ -289,7 +288,7 @@ func readIdentity(s *Server) ([]byte, error) {
 	return stored.Identity, err
 }
 
-// identityOf is the identity the running image's slot records, which must be there.
+// identityOf returns the identity in the running image's slot, and fails the test if there is none.
 func identityOf(t *testing.T, s *Server) string {
 	t.Helper()
 	data, err := readIdentity(s)
@@ -299,7 +298,7 @@ func identityOf(t *testing.T, s *Server) string {
 	return string(data)
 }
 
-// creds holds the cluster CA, the node issuer, client certificates of each role and the node
+// creds has the cluster CA, the node issuer, a client certificate for each role and the node
 // certificate.
 type creds struct {
 	ca         pki.CertKey
@@ -309,7 +308,7 @@ type creds struct {
 	node       pki.CertKey
 }
 
-// trust is the trust bundle of a node of cluster lab with these credentials.
+// trust returns the trust bundle of a node of cluster lab with these credentials.
 func (c creds) trust() *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{ClusterCa: []byte(c.ca.Certificate), Cluster: "lab", NodeIssuer: []byte(c.nodeIssuer.Certificate)}
 }
@@ -319,7 +318,7 @@ func newCreds(t *testing.T) creds {
 	return newCredsAt(t, time.Now())
 }
 
-// newCredsAt issues the credentials at now.
+// newCredsAt issues credentials at the time now.
 func newCredsAt(t *testing.T, now time.Time) creds {
 	t.Helper()
 	ca, err := pki.NewClusterCA("lab", now)
@@ -367,20 +366,22 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 	return c
 }
 
-// Clients whose certificates the cluster CA issued without a role.
+// These are clients whose certificate gives them no role in the usual way.
 const (
 	unknownOrganization = "unknown organization"
 	noOrganization      = "no organization"
-	// consoleOrganization names the console, which no certificate stands for.
+	// consoleOrganization is a client whose certificate has the console as Organization. No
+	// certificate can stand for the console.
 	consoleOrganization = "console organization"
-	// nodeIssuerAdmin holds a certificate of the node issuer that names the admin role.
+	// nodeIssuerAdmin is a client with a certificate from the node issuer that has the admin role
+	// as Organization.
 	nodeIssuerAdmin = "admin organization from the node issuer"
-	// otherClusterNode holds a node certificate of another cluster's node issuer, which a node
-	// refuses as a peer.
+	// otherClusterNode is a node with a certificate from another cluster's node issuer. A node
+	// refuses it as a peer.
 	otherClusterNode = "node of another cluster"
 )
 
-// deniedEverything is what a client without a role gets in normal mode.
+// deniedEverything are the results for a client without a role in normal mode.
 var deniedEverything = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Disks": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied,
 	"Logs": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied,
@@ -389,17 +390,17 @@ var deniedEverything = map[string]connect.Code{
 	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "Fence": connect.CodePermissionDenied, "HookRun": connect.CodePermissionDenied,
 }
 
-// nodeRole is what a node gets in normal mode on an image without a flavor: nothing of the node
-// API, and HookService.Run, which admits it to hooks of the node role alone; the test image
-// declares none.
+// nodeRole are the results for a node in normal mode on an image without a flavor. It may call
+// nothing of the node API. HookService.Run admits it, but only to hooks of the node role, and the
+// test image has none.
 var nodeRole = map[string]connect.Code{
 	"Info": connect.CodePermissionDenied, "Contract": connect.CodePermissionDenied, "Status": connect.CodePermissionDenied, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied,
 	"ApplyConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 	"Diagnostics": connect.CodePermissionDenied, "RunDiagnostic": connect.CodePermissionDenied, "Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument,
 }
 
-// clientWithOrganization issues a client certificate with the Organization given, bypassing the
-// role check of pki.IssueClient.
+// clientWithOrganization issues a client certificate with the given Organization, without the role
+// check of pki.IssueClient.
 func clientWithOrganization(t *testing.T, ca pki.CertKey, organization []string) *tls.Certificate {
 	t.Helper()
 	caCert, caKey, err := ca.Parse()
@@ -425,8 +426,8 @@ func clientWithOrganization(t *testing.T, ca pki.CertKey, organization []string)
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// serve starts s with its normal-mode node certificate, or a self-signed one in maintenance
-// mode; clientCAs nil accepts any client.
+// serve starts s with its node certificate in normal mode, or a self-signed one in maintenance
+// mode. If clientCAs is nil, it accepts any client.
 func serve(t *testing.T, s *Server, c creds, clientCAs *x509.CertPool) string {
 	t.Helper()
 	cert := c.node
@@ -442,7 +443,7 @@ func serve(t *testing.T, s *Server, c creds, clientCAs *x509.CertPool) string {
 	}
 	s.AnyClient = clientCAs == nil
 	s.ClientCAs = StaticCAs(clientCAs)
-	// The node belongs to the cluster of c's node issuer, so the nodes of c are its node peers.
+	// The node belongs to the cluster of c's node issuer, so it accepts c's nodes as peers.
 	if s.Certificate != nil && s.Mode == normal {
 		var err error
 		if s.Certificate, err = LoadNodeCertificate(nodeCertificateDir(t, c)); err != nil {
@@ -452,8 +453,9 @@ func serve(t *testing.T, s *Server, c creds, clientCAs *x509.CertPool) string {
 	return serveTLS(t, s.Handler(), TLSConfig(StaticCertificate(&pair), StaticCAs(clientCAs)))
 }
 
-// serveTLS serves h with the configuration as chalkd does, and returns the address. httptest's
-// servers would add a certificate of their own, which TLS prefers to GetCertificate.
+// serveTLS serves h with cfg, as chalkd does, and returns the address. The servers of httptest
+// cannot be used, because they add a certificate of their own, and TLS prefers it to
+// GetCertificate.
 func serveTLS(t *testing.T, h http.Handler, cfg *tls.Config) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -475,8 +477,8 @@ func dial(t *testing.T, addr string, cert *tls.Certificate) *client.Conn {
 	return c
 }
 
-// sendAll sends msgs on the stream and returns the server's answer. A server may answer before it
-// reads them all, which fails the sends after with io.EOF; the answer then says why.
+// sendAll sends msgs on the stream and returns the server's response. The server may respond before
+// it has read all messages. Later sends then fail with io.EOF, and the response has the reason.
 func sendAll[Req, Res any](t *testing.T, stream interface {
 	Send(*Req) error
 	CloseAndReceive() (*Res, error)
@@ -492,7 +494,7 @@ func sendAll[Req, Res any](t *testing.T, stream interface {
 	return stream.CloseAndReceive()
 }
 
-// openUpgrade and openInstall open an Upgrade and an Install call on c.
+// openUpgrade opens an Upgrade call on c, and openInstall an Install call.
 func openUpgrade(t *testing.T, c nodev1connect.NodeServiceClient) nodev1connect.NodeServiceUpgradeClientStream {
 	t.Helper()
 	stream, err := c.Upgrade(context.Background())
@@ -511,8 +513,8 @@ func openInstall(t *testing.T, c nodev1connect.NodeServiceClient) nodev1connect.
 	return stream
 }
 
-// drain receives a stream's messages until it ends, and returns why it failed: nil when it ended
-// cleanly.
+// drain receives a stream's messages until it ends. It returns the stream's error, or nil if it
+// ended cleanly.
 func drain[T any](s interface{ Receive() (*T, error) }) error {
 	for {
 		if _, err := s.Receive(); errors.Is(err, io.EOF) {
@@ -523,7 +525,7 @@ func drain[T any](s interface{ Receive() (*T, error) }) error {
 	}
 }
 
-// call runs one RPC and returns its error code; 0 when it succeeded.
+// call runs one RPC and returns its error code, or 0 if it succeeded.
 func call(c *client.Conn, procedure string) connect.Code {
 	if err := callErr(c, procedure); err != nil {
 		return connect.CodeOf(err)
@@ -531,7 +533,7 @@ func call(c *client.Conn, procedure string) connect.Code {
 	return 0
 }
 
-// callErr is call with the error the procedure answers.
+// callErr is like call but returns the error.
 func callErr(c *client.Conn, procedure string) error {
 	ctx := context.Background()
 	var err error
@@ -584,7 +586,7 @@ func callErr(c *client.Conn, procedure string) error {
 	case "Diagnostics":
 		_, err = c.Diagnostics(ctx, &nodev1.DiagnosticsRequest{})
 	case "RunDiagnostic":
-		// A diagnostic the test image lacks: refused after authorisation.
+		// The test image does not have this diagnostic, so the call is refused after authorisation.
 		var s interface {
 			Receive() (*nodev1.RunDiagnosticResponse, error)
 		}
@@ -592,15 +594,15 @@ func callErr(c *client.Conn, procedure string) error {
 			err = drain(s)
 		}
 	case "RunOperatorDiagnostic":
-		// testDiagnostics's ping, which needs the operator role.
+		// ping of testDiagnostics needs the operator role.
 		_, _, _, err = runDiagnostic(c, "ping", map[string]string{"address": "192.0.2.1"})
 	case "GetConfig":
 		_, err = c.GetConfig(ctx, &nodev1.GetConfigRequest{})
 	case "HookRun":
-		// The test image declares no hooks: refused after authorisation.
+		// The test image has no hooks, so the call is refused after authorisation.
 		_, err = hookv1connect.NewHookServiceClient(c.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "none"})
 	case "UpgradeWithConfig":
-		// A header with config and no image: refused for its role before it is read further.
+		// The header has config and no image. The role is checked before the rest of the header.
 		var stream nodev1connect.NodeServiceUpgradeClientStream
 		if stream, err = c.Upgrade(ctx); err == nil {
 			stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Header{Header: &nodev1.UpgradeHeader{Config: "kind: Node"}}})
@@ -622,30 +624,32 @@ func TestAuthorisation(t *testing.T) {
 		name      string
 		mode      nodev1.Mode
 		clientCAs bool
-		// codes holds, by role (empty: no certificate), the outcome of each procedure.
+		// codes has the result of each procedure for each role. The empty role is a client without
+		// a certificate.
 		codes map[pki.Role]map[string]connect.Code
 	}{
 		{"normal", normal, true, map[pki.Role]map[string]connect.Code{
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Status": 0, "Logs": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Reboot": connect.CodePermissionDenied, "Shutdown": connect.CodePermissionDenied, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodePermissionDenied, "DeactivateImage": connect.CodePermissionDenied, "Install": connect.CodeFailedPrecondition, "EnrollSecureBoot": connect.CodeFailedPrecondition, "SecureBootDrivers": connect.CodeFailedPrecondition,
 				"Upgrade": connect.CodePermissionDenied, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 				"Fence": connect.CodePermissionDenied, "HookRun": connect.CodeInvalidArgument},
-			// A request without a header is refused after authorisation, an upgrade with config for
-			// the role.
+			// A request without a header is refused after authorisation. An upgrade with config is
+			// refused because of the role.
 			pki.RoleOperator: {"Reboot": 0, "Shutdown": 0, "ApplyConfig": connect.CodePermissionDenied, "ResetVolume": connect.CodePermissionDenied, "RollbackConfig": connect.CodePermissionDenied, "ConfirmConfig": connect.CodePermissionDenied, "RollbackImage": connect.CodeInvalidArgument, "DeactivateImage": connect.CodeInvalidArgument, "Upgrade": connect.CodeInvalidArgument, "UpgradeWithConfig": connect.CodePermissionDenied, "GetConfig": connect.CodePermissionDenied,
 				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
-			// An empty request and a reset without config are refused after authorisation; refusing
-			// them means the call got through.
+			// An empty request and a reset without config are refused after authorisation, so these
+			// codes mean that the call was authorised.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument,
 				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
-			// A certificate of the cluster CA without a role's Organization grants nothing.
+			// A certificate of the cluster CA whose Organization is not a role gives no access.
 			unknownOrganization: deniedEverything,
 			noOrganization:      deniedEverything,
 			consoleOrganization: deniedEverything,
-			// Whatever its Organization says, a certificate of the node issuer is a node's.
+			// A certificate of the node issuer always counts as a node's, whatever its Organization
+			// says.
 			nodeIssuerAdmin: nodeRole,
 			pki.RoleNode:    nodeRole,
-			// A refused peer learns nothing of the node's mode: Install, of maintenance mode, is
-			// refused as unauthenticated before the mode check.
+			// A refused peer must not learn the node's mode. Install belongs to maintenance mode,
+			// but is refused as unauthenticated before the mode check.
 			otherClusterNode: {"Info": connect.CodeUnauthenticated, "Install": connect.CodeUnauthenticated},
 		}},
 		{"maintenance with cluster CA", maintenance, true, map[pki.Role]map[string]connect.Code{
@@ -664,7 +668,7 @@ func TestAuthorisation(t *testing.T) {
 			writeIdentity(t, s, "{}")
 			write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{}")
 			if tc.mode == normal {
-				// An installed node checks its peers: serve loads the node certificate of c.
+				// An installed node checks its peers. serve loads the node certificate of c.
 				s.Certificate = &NodeCertificate{}
 			}
 			var pool *x509.CertPool
@@ -724,17 +728,19 @@ func TestInfo(t *testing.T) {
 		t.Errorf("info = %+v", got)
 	}
 
-	// The record of installed images names the running image's provenance.
+	// The record of installed images has the running image's provenance.
 	write(t, filepath.Join(s.Paths.StateDir, "chalkd", "images.json"), `{"`+strings.Repeat("ab", 32)+`": {"revision": "a1b2c3d4e5f6", "tag": "v1.5.0"}}`)
 	if resp, err = s.Info(context.Background(), &nodev1.InfoRequest{}); err != nil || resp.Revision != "a1b2c3d4e5f6" || resp.Tag != "v1.5.0" {
 		t.Errorf("info with the record = %+v, %v", resp, err)
 	}
 
-	// An installed node names itself as its node certificate does; maintenance mode names none.
+	// An installed node's name comes from its node certificate. In maintenance mode there is no
+	// name.
 	if resp.NodeName != "" {
 		t.Errorf("node name in maintenance mode = %q", resp.NodeName)
 	}
-	// Maintenance mode names whom it accepts: any client, or the image's Bootstrap CAs.
+	// In maintenance mode, Info says who is accepted: any client, or clients of the image's
+	// Bootstrap CAs.
 	if g := resp.GetMaintenanceGate(); g.GetKind() != nodev1.GateKind_GATE_KIND_ANY || len(g.GetBootstrapCas()) != 0 {
 		t.Errorf("gate without a Bootstrap CA = %v, want ANY", g)
 	}
@@ -764,7 +770,7 @@ func TestInfo(t *testing.T) {
 	}
 }
 
-// TestPlatform reports the platform the running image was built for in Info and Status.
+// TestPlatform checks that Info and Status report the platform the running image was built for.
 func TestPlatform(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	info, err := s.Info(context.Background(), &nodev1.InfoRequest{})
@@ -896,7 +902,8 @@ func TestRebootAfterResponse(t *testing.T) {
 	}
 }
 
-// TestShutdownAfterResponse powers the node off once Shutdown answered, as Reboot reboots it.
+// TestShutdownAfterResponse checks that the node powers off after Shutdown responded, in the same
+// way as Reboot.
 func TestShutdownAfterResponse(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	off := make(chan struct{})
@@ -912,9 +919,9 @@ func TestShutdownAfterResponse(t *testing.T) {
 	}
 }
 
-// A procedure without an entry is refused, so a new one must be given its modes and role; each
-// RPC's comment in node.proto, which the API reference shows, names them. The console's
-// actions are those named here alone.
+// A procedure without an entry is refused, so a new one must get its modes and role here. Each
+// RPC's comment in node.proto must state them, because the API reference shows it. The console may
+// take only the actions listed here.
 func TestNodeAPIPermissions(t *testing.T) {
 	service := nodev1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService")
 	rpctest.CheckAPI(t, filepath.Join("..", "..", "api", "chalkos", "node", "v1", "node.proto"), service, permissions, "", nodev1connect.NodeServiceRebootProcedure, nodev1connect.NodeServiceShutdownProcedure, nodev1connect.NodeServiceRollbackImageProcedure, nodev1connect.NodeServiceRollbackConfigProcedure, nodev1connect.NodeServiceFenceProcedure)
@@ -934,7 +941,7 @@ func TestRequestSizeLimit(t *testing.T) {
 	if len(r.Calls) != 0 {
 		t.Errorf("ran %v", r.Calls)
 	}
-	// Below the limit, the request reaches the handler, which refuses what is not config.
+	// A request below the limit reaches the handler, which refuses it because it is not config.
 	_, err = conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: large[:maxMessageBytes-1024]})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("err = %v, want the handler's refusal", err)
@@ -944,8 +951,8 @@ func TestRequestSizeLimit(t *testing.T) {
 	}
 }
 
-// rawClient is a NodeServiceClient with its own connect options, so a test can send compressed
-// requests, which client.Conn does not support.
+// rawClient returns a NodeServiceClient with the given connect options. Tests use it to send
+// compressed requests, which client.Conn does not support.
 func rawClient(t *testing.T, addr string, opts ...connecthttp.Option) nodev1connect.NodeServiceClient {
 	t.Helper()
 	transport := &http.Transport{
@@ -978,7 +985,7 @@ func TestCompressionRefused(t *testing.T) {
 	}
 }
 
-// A node serves maxLogStreams Logs calls of its network's clients at a time, and a call that ends
+// A node serves at most maxLogStreams Logs calls from network clients at a time. A call that ends
 // frees its slot.
 func TestLogsLimitsStreams(t *testing.T) {
 	c := newCreds(t)
@@ -1018,12 +1025,12 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// testClusterCA is the cluster CA of every test server's STATE, which the node issuers of the
-// fixtures chain to.
+// testClusterCA is the cluster CA in every test server's STATE. The node issuers of the fixtures
+// chain to it.
 var testClusterCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewClusterCA("lab", time.Now()) })
 
-// nodeIssuerOfLab is the node issuer of cluster lab, which testClusterCA issued and every test node
-// trusts.
+// nodeIssuerOfLab is the node issuer of cluster lab, issued by testClusterCA. Every test node
+// trusts it.
 var nodeIssuerOfLab = sync.OnceValues(func() (pki.CertKey, error) {
 	clusterCA, err := testClusterCA()
 	if err != nil {
@@ -1032,8 +1039,7 @@ var nodeIssuerOfLab = sync.OnceValues(func() (pki.CertKey, error) {
 	return pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 })
 
-// testNodeIssuer is the node issuer of cluster lab, which the cluster CA of every test server
-// issued.
+// testNodeIssuer returns nodeIssuerOfLab.
 func testNodeIssuer(t *testing.T) pki.CertKey {
 	t.Helper()
 	ca, err := nodeIssuerOfLab()
@@ -1053,9 +1059,9 @@ func testTrust(t *testing.T) *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(testNodeIssuer(t).Certificate)}
 }
 
-// cutMaterials are the materials node receives of the chalktest cluster lab of the secrets, as
-// secretstest.Declarations shares them to a coordinator or another node, with the node issuer
-// nodeIssuer when it is set, issued at now.
+// cutMaterials returns the materials that node receives in the chalktest cluster lab, issued at now
+// from the secrets in sec. secretstest.Declarations decides which ones a coordinator and any other
+// node share. If nodeIssuer is set, it is included.
 func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeIssuer pki.CertKey, coordinator bool, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
 	if nodeIssuer.Certificate != "" {
@@ -1068,17 +1074,17 @@ func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeIssuer pki.CertK
 	return ms
 }
 
-// labMaterials are the materials node receives of a new chalktest cluster lab whose node issuer is
-// testNodeIssuer.
+// labMaterials returns the materials that node receives in a new chalktest cluster lab whose node
+// issuer is testNodeIssuer.
 func labMaterials(t *testing.T, coordinator bool, node string) *nodev1.Materials {
 	t.Helper()
 	return cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), testNodeIssuer(t), coordinator, node, time.Now())
 }
 
-// codeOf is the code a handler's err answers an RPC with, as errorCodes gives it.
+// codeOf returns the code of the RPC response to a handler's err, as errorCodes sets it.
 func codeOf(err error) connect.Code { return domainCodes.Of(err) }
 
-// reasonOf is the reason a handler's err answers an RPC with, as the client reads it.
+// reasonOf returns the reason the client reads from the RPC response to a handler's err.
 func reasonOf(err error) reason.Reason {
 	if err == nil {
 		return reason.Reason{}
@@ -1087,7 +1093,7 @@ func reasonOf(err error) reason.Reason {
 	return r
 }
 
-// rpcErr is err as the node answers it, through errorCodes; false for no error.
+// rpcErr returns err as the node sends it, after errorCodes. It returns false if there is no error.
 func rpcErr(err error) (*connect.Error, bool) {
 	if err == nil {
 		return nil, false
@@ -1095,8 +1101,8 @@ func rpcErr(err error) (*connect.Error, bool) {
 	return domainCodes.Error(err), true
 }
 
-// errorCodes answers a handler's error with its code, the code of a domain error it wraps, or
-// CodeInternal, and with its whole text.
+// errorCodes keeps the whole text of a handler's error. The code is that of the domain error it
+// wraps, or CodeInternal.
 func TestErrorCodes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
@@ -1116,7 +1122,7 @@ func TestErrorCodes(t *testing.T) {
 	}
 }
 
-// mustRules are the compiled change rules of c.
+// mustRules returns the compiled change rules of c.
 func mustRules(t *testing.T, c *contract.Contract) *rules.Set {
 	t.Helper()
 	set, err := c.Rules()

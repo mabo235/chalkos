@@ -9,15 +9,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 )
 
-// Translated is a config set the image accepts as a set: its documents with their defaults,
-// sorted, and the identity they translate to.
+// Translated is a config set that the image accepts: its sorted documents with their defaults, and
+// the identity they translate to.
 type Translated struct {
 	Documents config.Documents
 	Identity  identity.Identity
 }
 
-// Translate checks docs as the set of the node called node, fills in their defaults and
-// translates them into the node's identity. A set the image refuses is a *Refusal of StageConfig.
+// Translate checks docs as the config set of the given node, fills in their defaults and translates
+// them into the node's identity. If the image refuses the set, the error is a *Refusal of
+// StageConfig.
 func (img Image) Translate(node string, docs []config.Document) (Translated, error) {
 	set, id, err := config.Translate(node, docs, img.Schemas, img.Target)
 	if err != nil {
@@ -26,10 +27,9 @@ func (img Image) Translate(node string, docs []config.Document) (Translated, err
 	return Translated{Documents: set.Documents(), Identity: id}, nil
 }
 
-// Stored is what the image's config slot keeps for docs, the documents as delivered: the
-// documents, the same with defaults, their version, config.Hash of docs as a client computes it,
-// and the identity they translate to for the node. A set the image refuses is a *Refusal of
-// StageConfig.
+// Stored returns what the image's config slot stores for docs: the documents as delivered and with
+// defaults, their version, and the node's identity. The version is config.Hash of docs, as a client
+// computes it. If the image refuses the set, the error is a *Refusal of StageConfig.
 func (img Image) Stored(node string, docs []config.Document) (slot.Stored, error) {
 	version, err := config.Hash(docs)
 	if err != nil {
@@ -46,7 +46,7 @@ func (img Image) Stored(node string, docs []config.Document) (slot.Stored, error
 	return slot.Stored{Delivered: docs, Documents: tr.Documents, Version: version, Identity: id}, nil
 }
 
-// TranslateRedacted is Translate of redacted documents.
+// TranslateRedacted is like Translate for redacted documents.
 func (img Image) TranslateRedacted(node string, docs config.Redacted) (config.Redacted, identity.Identity, error) {
 	set, id, err := config.TranslateRedacted(node, docs, img.Schemas, img.Target)
 	if err != nil {
@@ -55,8 +55,9 @@ func (img Image) TranslateRedacted(node string, docs config.Redacted) (config.Re
 	return set, id, nil
 }
 
-// CheckRedacted checks docs as a set short of the translation into a node's identity, and returns
-// them with their defaults. A set the image refuses is a *Refusal of StageConfig.
+// CheckRedacted checks docs as a set and returns them with their defaults, but does not translate
+// them into a node's identity. If the image refuses the set, the error is a *Refusal of
+// StageConfig.
 func (img Image) CheckRedacted(docs config.Redacted) (config.Redacted, error) {
 	set, err := config.CheckRedacted(docs, img.Schemas, img.Target)
 	if err != nil {
@@ -65,7 +66,7 @@ func (img Image) CheckRedacted(docs config.Redacted) (config.Redacted, error) {
 	return set, nil
 }
 
-// encodeIdentity is id as JSON.
+// encodeIdentity returns id as JSON.
 func encodeIdentity(id identity.Identity) ([]byte, error) {
 	data, err := json.Marshal(id)
 	if err != nil {

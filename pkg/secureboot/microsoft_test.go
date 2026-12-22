@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// TestMicrosoftCertificates holds the embedded certificates to their subjects and SHA-256
-// fingerprints.
+// TestMicrosoftCertificates checks the subjects and SHA-256 fingerprints of the embedded
+// certificates.
 func TestMicrosoftCertificates(t *testing.T) {
 	type want struct{ name, fingerprint string }
 	for _, tc := range []struct {
@@ -34,7 +34,7 @@ func TestMicrosoftCertificates(t *testing.T) {
 			if c.Subject.CommonName != tc.want[i].name || pki.Fingerprint(c.Raw) != tc.want[i].fingerprint {
 				t.Errorf("%s: certificate %d is %q, %s; want %+v", tc.what, i, c.Subject.CommonName, pki.Fingerprint(c.Raw), tc.want[i])
 			}
-			// Firmware takes RSA keys alone into KEK and db.
+			// Firmware accepts only RSA keys in KEK and db.
 			if _, ok := c.PublicKey.(*rsa.PublicKey); !ok {
 				t.Errorf("%s: %q has a key other than RSA", tc.what, c.Subject.CommonName)
 			}

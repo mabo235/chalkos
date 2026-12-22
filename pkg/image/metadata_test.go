@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// TestProvenance names the revision and tag of metadata.json only when it names the root hash
-// given, in a schema version it reads. Metadata of another root hash or schema version, or that
-// is not valid JSON, returns an error; a directory without metadata.json returns none of either.
+// TestProvenance checks that the revision and tag are only returned if metadata.json has the given
+// root hash and a known schema version. Metadata with another root hash or schema version, or
+// invalid JSON, is an error. A directory without metadata.json gives empty values and no error.
 func TestProvenance(t *testing.T) {
 	root := bytes.Repeat([]byte{0xcd}, 32)
 	hexRoot := hex.EncodeToString(root)

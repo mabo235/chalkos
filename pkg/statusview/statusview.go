@@ -1,5 +1,5 @@
-// Package statusview writes a node's status as people read it: what chalkctl status prints and
-// the console shows, and the disks of chalkctl disks.
+// Package statusview writes a node's status as text for chalkctl status and the console, and the
+// list of disks for chalkctl disks.
 package statusview
 
 import (
@@ -16,49 +16,50 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// Fleet compares what a node reports with what the cluster files give it. chalkctl compares;
+// Fleet compares what a node reports with the cluster files. Only chalkctl implements it, because
 // the console has no cluster files.
 type Fleet interface {
-	// ConfigState says whether the running image's slot of the node s describes holds the config
-	// chalkctl delivers.
+	// ConfigState says whether the slot of the node's running image has the config that chalkctl
+	// delivers.
 	ConfigState(s *nodev1.StatusResponse) string
-	// StagedConfigState says the same of the slot of the image s names as staged.
+	// StagedConfigState says the same for the slot of the staged image.
 	StagedConfigState(s *nodev1.StatusResponse) string
-	// PlatformLine is the status line of the platform the node reports.
+	// PlatformLine returns the status line for the platform the node reports.
 	PlatformLine(reported string) string
-	// ImageLine is the status line of a store other than the cluster files' image; empty when
-	// there is nothing to say.
+	// ImageLine returns the status line for a store that is not the image in the cluster files. It
+	// is empty if there is nothing to say.
 	ImageLine(boot *nodev1.BootStatus) string
-	// Compare compares the node the status s describes with the cluster files.
+	// Compare compares the node with status s with the cluster files.
 	Compare(s *nodev1.StatusResponse) Comparison
 }
 
-// Options say what Write adds to a node's status.
+// Options are what Write adds to a node's status.
 type Options struct {
-	// Node is the node's name, which replaces <node> in the commands a certificate's problem
-	// advises.
+	// Node is the node's name. It replaces <node> in the commands that a certificate's problem
+	// recommends.
 	Node string
-	// Fleet compares the node with the cluster files; nil compares nothing.
+	// Fleet compares the node with the cluster files. If it is nil, nothing is compared.
 	Fleet Fleet
-	// Flavor is the section of the image's flavor, written after the outputs; nil writes none.
+	// Flavor is the section of the image's flavor, written after the outputs. If it is nil, there
+	// is no section.
 	Flavor *Flavor
-	// ModulePolicy is the module policy's state, which Info reports; nil writes no line, as on
-	// the console, whose header shows it.
+	// ModulePolicy is the state of the module policy as reported by Info. If it is nil, there is no
+	// line for it, as on the console, where the header shows it.
 	ModulePolicy *nodev1.ModulePolicyStatus
 }
 
-// Flavor is a flavor's section of a node's status: the blocks its status hooks answered, and why
-// one could not be read.
+// Flavor is a flavor's section of a node's status. It has the blocks that the flavor's status hooks
+// returned.
 type Flavor struct {
-	// Name is the flavor's, as the node's Info names it.
+	// Name is the name of the flavor in the node's Info.
 	Name   string
 	Blocks []display.Block
-	// Err says why a status hook could not be read; nil when each was.
+	// Err says why a status hook could not be read. It is nil if all were read.
 	Err error
 }
 
-// WriteBlocks writes the blocks of a status hook's facts: each line, and its table under it,
-// indented.
+// WriteBlocks writes the blocks of a status hook's facts. The table of a block is indented below
+// its line.
 func WriteBlocks(w io.Writer, blocks []display.Block) error {
 	for _, b := range blocks {
 		fmt.Fprintln(w, b.Line)
@@ -77,22 +78,23 @@ func WriteBlocks(w io.Writer, blocks []display.Block) error {
 	return nil
 }
 
-// BlockProblem is a problem block in a few words, as the status's summary names it: its line,
-// without the colon that ends a line with a table under it.
+// BlockProblem returns a problem block's line for the summary of the status. It removes the colon
+// at the end of a line that has a table below it.
 func BlockProblem(b display.Block) string {
 	return strings.TrimSuffix(b.Line, ":")
 }
 
-// Table writes aligned columns, separated by tabs, to w once flushed, as chalkctl's tables do.
+// Table returns a writer that aligns columns separated by tabs, as in all tables of chalkctl. It
+// writes to w when it is flushed.
 func Table(w io.Writer) *tabwriter.Writer {
 	return tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 }
 
-// Write writes s as chalkctl status prints it.
+// Write writes s in the form that chalkctl status prints.
 func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 	unread := sectionErrors(s)
-	// unknown writes the line of a section the node could not read, in its place, and reports
-	// whether it did.
+	// unknown reports whether the node could not read the section. If so, it writes a line that
+	// says why in place of the section.
 	unknown := func(section string) bool {
 		msg, ok := unread[section]
 		if ok {
@@ -102,7 +104,7 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 		return ok
 	}
 	if !unknown("config") {
-		// A node installed before config documents runs an identity alone.
+		// A node installed before config documents existed has no config version, only an identity.
 		config := "config " + cmp.Or(s.ConfigVersion, "none")
 		if o.Fleet != nil {
 			config += " (" + o.Fleet.ConfigState(s) + ")"
@@ -214,14 +216,14 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 		fmt.Fprintf(w, "failed unit %s\n", u)
 	}
 	unknown("failed units")
-	// Sections a newer node reads that this program does not know of.
+	// A newer node may report errors for sections that this program does not know.
 	for _, e := range s.Errors {
 		unknown(e.Section)
 	}
 	return nil
 }
 
-// sectionErrors are the sections of s the node could not read, with why, by section.
+// sectionErrors returns the errors of the sections that the node could not read, by section.
 func sectionErrors(s *nodev1.StatusResponse) map[string]string {
 	errs := map[string]string{}
 	for _, e := range s.Errors {
@@ -230,7 +232,7 @@ func sectionErrors(s *nodev1.StatusResponse) map[string]string {
 	return errs
 }
 
-// SectionErrorLine is the status line of a section the node could not read.
+// SectionErrorLine returns the status line for a section that the node could not read.
 func SectionErrorLine(section, message string) string {
 	return section + " unknown: " + message
 }
@@ -268,7 +270,7 @@ func writeActivation(w io.Writer, activation *nodev1.ConfigActivation) {
 	}
 }
 
-// VolumeState is a volume's state in the status's volume table.
+// VolumeState returns a volume's state as shown in the volume table.
 func VolumeState(v *nodev1.VolumeStatus) string {
 	switch {
 	case !v.Present:
@@ -281,7 +283,7 @@ func VolumeState(v *nodev1.VolumeStatus) string {
 	return "present"
 }
 
-// TrialLine is the status line of a config on trial.
+// TrialLine returns the status line for a config on trial.
 func TrialLine(tr *nodev1.ConfigTrial) string {
 	line := fmt.Sprintf("config %s on trial until %s: it rolls back to config %s unless config confirm confirms it", tr.Version, DeadlineOf(tr), tr.PreviousVersion)
 	if len(tr.IgnoreUnits) > 0 {
@@ -297,19 +299,20 @@ func TrialLine(tr *nodev1.ConfigTrial) string {
 	return line
 }
 
-// DeadlineOf is the deadline of a config's trial, in UTC.
+// DeadlineOf returns the deadline of a config's trial in UTC.
 func DeadlineOf(tr *nodev1.ConfigTrial) string {
 	return tr.Deadline.AsTime().UTC().Format(time.RFC3339)
 }
 
-// PendingLine is status's line of the config a node holds pending for its next upgrade, which
-// nothing checked yet.
+// PendingLine returns the status line for a config that waits on the node for its next upgrade.
+// Such a config has not been checked yet.
 func PendingLine(p *nodev1.PendingConfig) string {
 	return fmt.Sprintf("pending config %s (unchecked, since %s; the next upgrade checks it against its image)", p.GetVersion(), p.GetSince().AsTime().UTC().Format(time.RFC3339))
 }
 
-// BootLines are the status lines of the node's boot: the image it runs, an upgrade it boots next,
-// the image a rollback boots, and one it fell back from, with the lines that image logged last.
+// BootLines returns the status lines for the node's boot: the running image, an upgrade that boots
+// next, the image that a rollback boots, and an upgrade that failed. The last lines that the failed
+// image logged follow it.
 func BootLines(b *nodev1.BootStatus) []string {
 	if b == nil {
 		return nil
@@ -347,7 +350,7 @@ func BootLines(b *nodev1.BootStatus) []string {
 	return lines
 }
 
-// CertificateLine is a certificate's line of the status, with tabs between its columns.
+// CertificateLine returns the status line for a certificate, with tabs between its columns.
 func CertificateLine(c *nodev1.CertificateStatus, node string) string {
 	line := fmt.Sprintf("  %s\texpires %s", c.Name, c.NotAfter.AsTime().UTC().Format(time.DateOnly))
 	if c.NotAfter == nil {
@@ -359,8 +362,8 @@ func CertificateLine(c *nodev1.CertificateStatus, node string) string {
 	return line
 }
 
-// TrustLine is a line of the status's trust section: what is trusted, by the first 16 hex digits
-// of each fingerprint, the issuing one marked.
+// TrustLine returns a line of the status's trust section. It has the name of what is trusted and
+// the first 16 hex digits of each fingerprint, and marks the one that issues.
 func TrustLine(t *nodev1.TrustStatus) string {
 	var fps []string
 	for _, fp := range t.Fingerprints {
@@ -373,8 +376,8 @@ func TrustLine(t *nodev1.TrustStatus) string {
 	return fmt.Sprintf("  %s\t%s", t.Name, strings.Join(fps, ", "))
 }
 
-// ModulePolicyLine is the status line of the module policy: whether the kernel loads modules
-// from the running image alone.
+// ModulePolicyLine returns the status line for the module policy, which makes the kernel load
+// modules only from the running image.
 func ModulePolicyLine(m *nodev1.ModulePolicyStatus) string {
 	switch m.GetState() {
 	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED:
@@ -393,8 +396,8 @@ func ModulePolicyLine(m *nodev1.ModulePolicyStatus) string {
 	return "module policy: unknown"
 }
 
-// MaterialsLine is the status line of the materials a node holds, with the granted units that do
-// not run with them.
+// MaterialsLine returns the status line for the materials a node has. It lists the granted units
+// that do not run with the current materials.
 func MaterialsLine(m *nodev1.MaterialsStatus) string {
 	line := fmt.Sprintf("materials: cluster %s, store version %d", m.Cluster, m.StoreVersion)
 	if len(m.PendingUnits) > 0 {
@@ -403,7 +406,7 @@ func MaterialsLine(m *nodev1.MaterialsStatus) string {
 	return line
 }
 
-// TimeLine is the status line of the node's clock.
+// TimeLine returns the status line for the node's clock.
 func TimeLine(t *nodev1.TimeStatus) string {
 	switch {
 	case t.HostClock:
@@ -416,8 +419,9 @@ func TimeLine(t *nodev1.TimeStatus) string {
 	return fmt.Sprintf("time: synchronised to %s, offset %+.6f s", t.Source, t.OffsetSeconds)
 }
 
-// OutputLine is an output's line of the status: the start of the hash of the files the node
-// serves, and whether its last render passed, why it failed, or that none rendered it yet.
+// OutputLine returns the status line for an output. It has the start of the hash of the files the
+// node serves. It also says whether the last render passed, why it failed, or that there was none
+// yet.
 func OutputLine(o *nodev1.OutputStatus) string {
 	hash := "none"
 	if len(o.Hash) >= 12 {
@@ -433,12 +437,12 @@ func OutputLine(o *nodev1.OutputStatus) string {
 	return o.Name + "\t" + hash + "\t" + state
 }
 
-// shortHash is how many hex digits of a root hash, or of a git revision, name an image.
+// shortHash is how many hex digits of a root hash or git revision are shown for an image.
 const shortHash = 12
 
-// ImageName names an image by its store's root hash, with the tag and revision it was built from
-// when they are known, such as 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6). The root hash identifies the
-// image; the tag and revision only say where it came from.
+// ImageName returns a name for an image, such as 3fa9c1e2b7d0 (v1.5.0, a1b2c3d4e5f6). It starts
+// with the root hash of the image's store, which identifies the image. The tag and revision it was
+// built from follow if they are known.
 func ImageName(rootHash []byte, revision, tag string) string {
 	name := hex.EncodeToString(rootHash)
 	name = name[:min(len(name), shortHash)]
@@ -450,7 +454,7 @@ func ImageName(rootHash []byte, revision, tag string) string {
 		about = append(about, tag)
 	}
 	if revision != "" {
-		// A flake's dirty revision ends in -dirty, which says more than the digits it cuts.
+		// Keep the -dirty suffix of a flake's dirty revision when the digits are cut.
 		r, dirty := strings.CutSuffix(revision, "-dirty")
 		r = r[:min(len(r), shortHash)]
 		if dirty {
@@ -464,7 +468,7 @@ func ImageName(rootHash []byte, revision, tag string) string {
 	return name
 }
 
-// BootImageName names an image a node reports.
+// BootImageName returns the ImageName of an image that a node reports.
 func BootImageName(b *nodev1.BootImage) string {
 	return ImageName(b.GetRootHash(), b.GetRevision(), b.GetTag())
 }
@@ -482,7 +486,7 @@ func WriteDisks(w io.Writer, disks []*nodev1.Disk) error {
 	return t.Flush()
 }
 
-// Size is a number of bytes in binary units, with one decimal where it has one, such as 1.5G.
+// Size formats a number of bytes in binary units with at most one decimal, such as 1.5G.
 func Size(n uint64) string {
 	units := []string{"B", "K", "M", "G", "T", "P"}
 	v := float64(n)

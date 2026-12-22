@@ -12,10 +12,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
-// moveCutoff moves the cutoff of the revoked node t past a certificate issued at issued, in the
-// secrets file sf names, and says so: a certificate a command hands a revoked node with
-// --ignore-revoked leaves it revoked. It returns the secrets as written, whose trust bundle the
-// delivery carries.
+// moveCutoff moves the cutoff of the revoked node t past a certificate issued at issued, and prints
+// a note. It changes the secrets file. With --ignore-revoked a revoked node gets a new certificate,
+// and moving the cutoff keeps it revoked. The returned secrets are those now in the file; the
+// delivery must use their trust bundle.
 func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target, issued time.Time) (clustersecrets.Secrets, error) {
 	path, err := a.secretsPath(ctx, sf)
 	if err != nil {
@@ -36,8 +36,8 @@ func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target,
 	if err != nil {
 		return s, err
 	}
-	// The file as read back is kept even when another command moved the cutoff already: its
-	// lists are the ones pushed and delivered.
+	// Keep the secrets that were read back, even if another command had already moved the cutoff.
+	// Their lists are the ones to push and deliver.
 	t.secrets = s
 	if t.creds.secrets != nil {
 		*t.creds.secrets = s
@@ -49,14 +49,14 @@ func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target,
 	return s, nil
 }
 
-// sayPushed prints what pushes of a trust bundle reached.
+// sayPushed prints the result of pushing a trust bundle.
 func (a *app) sayPushed(r runsetup.PushReport) {
 	for _, line := range r.Lines() {
 		fmt.Fprintln(a.stdout, line)
 	}
 }
 
-// clearPending drops names from the cluster's pending revocations in the secrets file sf names.
+// clearPending removes names from the cluster's pending revocations in the secrets file.
 func (a *app) clearPending(ctx context.Context, sf flavor.SecretsFlags, s nodeSet, names []string) error {
 	path, err := a.secretsPath(ctx, sf)
 	if err != nil {
@@ -82,11 +82,11 @@ func (a *app) clearPending(ctx context.Context, sf flavor.SecretsFlags, s nodeSe
 	return nil
 }
 
-// errUnchanged is a change of the secrets file that leaves it as it is: updateSecretsFile writes
-// nothing for it.
+// errUnchanged is returned by a change that has nothing to do. updateSecretsFile then writes
+// nothing.
 var errUnchanged = errors.New("the secrets file is unchanged")
 
-// updateSecrets changes the secrets file sf names in place, as updateSecretsFile does.
+// updateSecrets changes the secrets file of sf in place, see updateSecretsFile.
 func (a *app) updateSecrets(ctx context.Context, sf flavor.SecretsFlags, change func(s *clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
 	file, err := a.openSecretsPerWrite(ctx, sf, changeFlags{})
 	if err != nil {
@@ -96,15 +96,16 @@ func (a *app) updateSecrets(ctx context.Context, sf flavor.SecretsFlags, change 
 	return a.updateSecretsFile(ctx, file, change)
 }
 
-// updateSecretsFile locks the file, opened with openSecretsPerWrite, for this write alone, reads
-// it again, has change edit it and writes it, as a rotation saves: a rotation of another cluster
-// may have written it since it was read. A change that returns errUnchanged writes nothing. It
-// returns the secrets as the file holds them afterwards.
+// updateSecretsFile applies change to the secrets file and returns the file's secrets afterwards.
+// It locks the file only for this write and reads it again first, because a rotation of another
+// cluster may have written it in the meantime. The file must come from openSecretsPerWrite. If
+// change returns errUnchanged, nothing is written.
 //
-// change first edits the file as it is now, read without the lock, which a write replaces in one
-// step: one that returns errUnchanged then, or an error, neither locks nor writes the file, so a
-// command that changes nothing runs from a file it can't write, as one in the Nix store. A change
-// it is to write runs again under the lock.
+// change runs twice. The first run works on the file as it is now, read without the lock; this is
+// safe because writes replace the file atomically. If that run returns errUnchanged or another
+// error, the file is neither locked nor written. A command that changes nothing therefore also
+// works with a read-only file, such as one in the Nix store. Otherwise change runs again under the
+// lock.
 func (a *app) updateSecretsFile(ctx context.Context, file *secretsFile, change func(s *clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
 	if file.perWrite {
 		data, err := os.ReadFile(file.path)

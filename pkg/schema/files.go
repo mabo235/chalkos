@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// LoadFiles compiles schemas given by file name, as a request carries an image directory's
-// schemas/. A name must be the plain name of a .json file; errors name the files by it.
+// LoadFiles compiles schemas given by file name, for example from a request with the schemas/ of an
+// image directory. A name must be a plain .json file name without a directory. Errors use these
+// names.
 func LoadFiles(files map[string][]byte) (*Schemas, error) {
 	for name := range files {
 		if name != filepath.Base(name) || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {

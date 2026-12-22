@@ -11,10 +11,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// TestValidateReadsThroughTheClusterRegistry validates a cluster whose image is reachable only
-// through a TLS mirror that answers a certificate of the cluster's CA alone: validate verifies it by
-// the cluster CA of the context's client file and presents its certificate. Without a client file it
-// reads with the keychain alone and cannot verify the mirror.
+// TestValidateReadsThroughTheClusterRegistry validates a cluster whose image can only be read
+// through a TLS mirror. The mirror's certificate comes from the cluster CA, and it accepts only
+// certificates of that CA. validate uses the cluster CA and the certificate in the context's client
+// file. Without a client file it has only the keychain and cannot verify the mirror.
 func TestValidateReadsThroughTheClusterRegistry(t *testing.T) {
 	ta := newTestApp(t)
 	plain := ocitest.Registry(t)
@@ -56,8 +56,9 @@ spec: {host: "`+mirror+`", ca: cluster, clientCertificate: cluster}
 	}
 }
 
-// TestRegistryReaderOfTheSecretsFile reads as the admin certificate chalkctl issues from the
-// secrets file of a command that takes --secrets, verifying by the secrets' cluster CAs.
+// TestRegistryReaderOfTheSecretsFile proves that a command with --secrets reads registries with the
+// admin certificate chalkctl issues from the secrets file, and verifies them with the cluster CAs
+// in it.
 func TestRegistryReaderOfTheSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	cmd, _, err := newCommand(ta.app).Find([]string{"upgrade"})

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// A command that meets a node of another release warns once, though it asks the node's Info
-// twice, and the next command warns again; a node of chalkctl's release draws no warning.
+// A command warns once about a node of another release, even if it calls Info twice. The next
+// command warns again. There is no warning for a node of chalkctl's own release.
 func TestReleaseWarning(t *testing.T) {
 	ta := newTestApp(t)
 	ta.release = "0.6.0"

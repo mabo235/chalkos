@@ -17,8 +17,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// inProcessNode answers Info, Status after a wait of ten minutes, and Upgrade by counting its
-// chunks; it keeps the fence the last call carried.
+// inProcessNode answers Info, answers Status after ten minutes, and answers Upgrade with the number
+// of chunks. It records the fence of the last call.
 type inProcessNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	fence string
@@ -96,12 +96,12 @@ func TestInProcess(t *testing.T) {
 			t.Fatalf("Upgrade: %v, %v", resp, err)
 		}
 
-		// An error answer arrives as the node's.
+		// An error answered by the handler counts as the node's.
 		if _, err := conn.Reboot(ctx, &nodev1.RebootRequest{}); connect.CodeOf(err) != connect.CodeUnimplemented || !FromNode(err) {
 			t.Errorf("Reboot: %v, want the node's unimplemented", err)
 		}
 
-		// The handler's ten minutes pass in the bubble's time alone.
+		// The handler waits ten minutes, but only in the bubble's fake time.
 		start := time.Now()
 		st, err := conn.Status(Unbounded(ctx), &nodev1.StatusRequest{})
 		if err != nil || st.ConfigVersion != "v1" {
@@ -113,8 +113,8 @@ func TestInProcess(t *testing.T) {
 	})
 }
 
-// streamingNode answers a server stream with its header flushed and then nothing until its
-// request ends.
+// streamingNode answers a server stream with only a flushed header and then waits until its request
+// ends.
 type streamingNode struct{}
 
 func (streamingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -122,8 +122,8 @@ func (streamingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	<-r.Context().Done()
 }
 
-// flushingNode flushes before it writes, which sends its header as net/http does, and then waits
-// for its request to end.
+// flushingNode flushes before it writes anything, which sends the header as in net/http, and then
+// waits until its request ends.
 type flushingNode struct{}
 
 func (flushingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +131,7 @@ func (flushingNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	<-r.Context().Done()
 }
 
-// A read of a response whose handler stalls ends with the request; a handler's Flush sends its
-// header.
+// A read of a response whose handler stalls ends with the request. Flush sends the header.
 func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
 	for name, h := range map[string]http.Handler{"written": streamingNode{}, "flushed": flushingNode{}} {
 		t.Run(name, func(t *testing.T) {
@@ -152,7 +151,7 @@ func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
 					_, err := io.ReadAll(resp.Body)
 					read <- err
 				}()
-				// The read waits on the handler, which waits for the request's end.
+				// The read waits for the handler, which waits for the end of the request.
 				synctest.Wait()
 				cancel()
 				if err := <-read; !errors.Is(err, context.Canceled) {
@@ -163,8 +162,8 @@ func TestInProcessBodyEndsWithTheRequest(t *testing.T) {
 	}
 }
 
-// Closing a response's body ends the handler's request, as a server's when its client goes away,
-// so an abandoned stream's handler returns.
+// As with a real server, closing the response body ends the handler's request, so the handler of an
+// abandoned stream returns.
 func TestInProcessBodyCloseEndsTheHandler(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		done := make(chan struct{})
@@ -185,8 +184,8 @@ func TestInProcessBodyCloseEndsTheHandler(t *testing.T) {
 	})
 }
 
-// InProcessReaching asks reach before each request: while it refuses, a request fails unsent and
-// does not reach the handler; once it allows, the same connection reaches the node again.
+// InProcessReaching calls reach before each request. While reach returns an error, requests fail
+// unsent and do not get to the handler. Afterwards the same connection works again.
 func TestInProcessReaching(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		node := &inProcessNode{}

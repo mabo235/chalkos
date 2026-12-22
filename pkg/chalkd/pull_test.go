@@ -28,8 +28,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// registryConfig is a Registry of the host with the user ci-bot and the token s3cret, which
-// allows plain HTTP, as the test registries serve it, and its Secret.
+// registryConfig returns a Registry of the host and its Secret, with the user ci-bot and the token
+// s3cret. It allows plain HTTP, which the test registries use.
 func registryConfig(host string) string {
 	return fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
@@ -43,8 +43,8 @@ spec: {data: {token: s3cret}}
 `, host)
 }
 
-// pulledHeader pushes a small chalkos image to the registry at host and returns the header of an
-// upgrade that pulls it, as chalkctl sends it.
+// pulledHeader pushes a small chalkos image to the registry at host. It returns the header of an
+// upgrade that pulls the image, as chalkctl sends it.
 func pulledHeader(t *testing.T, host string) *nodev1.UpgradeHeader {
 	t.Helper()
 	h := ocitest.Header()
@@ -61,12 +61,12 @@ func pulledHeader(t *testing.T, host string) *nodev1.UpgradeHeader {
 	}
 }
 
-// TestUpgradePullsTheImage pulls the image an upgrade names in a registry, with the credentials of
-// the Registry of its host in the config the upgrade delivers, or else in the running config, and
-// anonymously without one, which a registry that asks for credentials refuses. It pulls over
-// HTTPS alone unless the Registry allows plain HTTP. An image whose
-// header is not the upgrade's is refused. The installation reads the store, hash tree and UKI as
-// it reads them from chunks; failures name the reference.
+// TestUpgradePullsTheImage checks an upgrade that pulls its image from a registry. The credentials
+// come from the Registry of the host in the delivered config, or else in the running config.
+// Without one the pull is anonymous, which a registry that needs credentials refuses. Plain HTTP is
+// used only if the Registry allows it. An image is refused if its header differs from the
+// upgrade's. The installation reads the store, hash tree and UKI in the same way as from chunks.
+// Errors have the reference.
 func TestUpgradePullsTheImage(t *testing.T) {
 	c := newCreds(t)
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
@@ -102,8 +102,8 @@ func TestUpgradePullsTheImage(t *testing.T) {
 	}
 }
 
-// upgradeWith runs an upgrade of header, which pulls its image, on a node whose running config is
-// running and whose pending config is pending, when given, delivering cfg, and returns what the
+// upgradeWith runs an upgrade with header, which pulls its image, and delivers cfg. The node has
+// the running config running and, if set, the pending config pending. It returns what the
 // installation read and the upgrade's error.
 func upgradeWith(t *testing.T, c creds, header *nodev1.UpgradeHeader, running, pending, cfg string) ([]byte, error) {
 	t.Helper()
@@ -136,8 +136,8 @@ func upgradeWith(t *testing.T, c creds, header *nodev1.UpgradeHeader, running, p
 	return got, err
 }
 
-// mirrorConfig is a Mirror of the registry whose one endpoint is http://endpoint, and a Registry
-// of the endpoint's host that allows plain HTTP to it unless the config gives one already.
+// mirrorConfig returns a Mirror of registry with the single endpoint http://endpoint. With
+// withRegistry, it also returns a Registry of the endpoint's host that allows plain HTTP.
 func mirrorConfig(registry, endpoint string, withRegistry bool) string {
 	s := fmt.Sprintf("---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: lab}\nspec: {registry: %q, endpoints: [\"http://%s\"]}\n", registry, endpoint)
 	if withRegistry {
@@ -146,9 +146,9 @@ func mirrorConfig(registry, endpoint string, withRegistry bool) string {
 	return s
 }
 
-// TestUpgradePullsThroughAMirror pulls through the endpoint of the Mirror of the image's registry
-// with the Registry of the endpoint's host, passes over an endpoint without the image for the
-// registry, and does not send the mirrored registry's credentials to an endpoint.
+// TestUpgradePullsThroughAMirror pulls through the endpoint of a Mirror, with the Registry of the
+// endpoint's host. An endpoint without the image is skipped and the registry itself is used. The
+// mirrored registry's credentials are not sent to an endpoint.
 func TestUpgradePullsThroughAMirror(t *testing.T) {
 	c := newCreds(t)
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
@@ -164,11 +164,9 @@ func TestUpgradePullsThroughAMirror(t *testing.T) {
 		config string
 		want   string
 	}{
-		// The endpoint authenticates with its own Registry; the registry it mirrors does not resolve.
+		// The mirrored registry's name does not resolve, so only the endpoint can serve the image.
 		{"through the endpoint with its Registry", mirrored, registryConfig(host) + mirrorConfig("mirrored.invalid", host, false), ""},
-		// An endpoint without the image is passed over for the registry.
 		{"past an endpoint without the image", header, registryConfig(host) + mirrorConfig(host, empty, true), ""},
-		// The mirrored registry's credentials do not go to the endpoint.
 		{"not with the mirrored registry's credentials", mirrored,
 			strings.Replace(registryConfig("mirrored.invalid"), "insecure: true, ", "", 1) + mirrorConfig("mirrored.invalid", host, true), "UNAUTHORIZED"},
 	} {
@@ -185,9 +183,9 @@ func TestUpgradePullsThroughAMirror(t *testing.T) {
 	}
 }
 
-// clusterRegistryConfig is a Mirror of mirrored.invalid whose endpoint is the API root
-// /v2/mirrored.invalid at host, over HTTPS, as the chalkos-k8s cluster registry serves a mirrored
-// host's images, and the Registry of host with spec.
+// clusterRegistryConfig returns a Mirror of mirrored.invalid and the Registry of host with spec.
+// The Mirror's endpoint is the API root /v2/mirrored.invalid at host over HTTPS. The chalkos-k8s
+// cluster registry serves a mirrored host's images like this.
 func clusterRegistryConfig(host, spec string) string {
 	return fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
 kind: Mirror
@@ -201,10 +199,10 @@ spec: {host: %q%s}
 `, host, host, spec)
 }
 
-// TestUpgradePullsFromTheClusterRegistry pulls through a mirror that serves a certificate of the
-// cluster CA and reads only for a certificate of it, as the chalkos-k8s cluster registry does:
-// with ca: cluster and clientCertificate: cluster the node verifies it by its cluster CAs and
-// presents its node certificate. Without either the mirror is passed over.
+// TestUpgradePullsFromTheClusterRegistry pulls through a mirror that behaves like the chalkos-k8s
+// cluster registry. The mirror serves a certificate of the cluster CA and requires one from its
+// clients. With ca: cluster and clientCertificate: cluster, the node verifies the mirror with its
+// cluster CAs and presents its node certificate. If either is missing, the mirror is skipped.
 func TestUpgradePullsFromTheClusterRegistry(t *testing.T) {
 	c := newCreds(t)
 	plain := ocitest.Registry(t)
@@ -232,8 +230,8 @@ func TestUpgradePullsFromTheClusterRegistry(t *testing.T) {
 	}
 }
 
-// TestUpgradePullsNothingForAnImageItHolds contacts no registry for an image that runs or boots
-// next already: the installation reads nothing of the stream.
+// TestUpgradePullsNothingForAnImageItHolds checks that no registry is contacted for an image that
+// already runs or boots next. The installation reads nothing from the stream.
 func TestUpgradePullsNothingForAnImageItHolds(t *testing.T) {
 	c := newCreds(t)
 	host, manifests := ocitest.CountingRegistry(t)
@@ -254,8 +252,8 @@ func TestUpgradePullsNothingForAnImageItHolds(t *testing.T) {
 	}
 }
 
-// TestUpgradeRefusesChunksOfAPull refuses an upgrade that names its image in a registry and
-// streams chunks too.
+// TestUpgradeRefusesChunksOfAPull checks that an upgrade is refused if it refers to an image in a
+// registry and also streams chunks.
 func TestUpgradeRefusesChunksOfAPull(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -272,8 +270,8 @@ func TestUpgradeRefusesChunksOfAPull(t *testing.T) {
 	}
 }
 
-// TestUpgradePullFailsInternallyWithoutTheRunningConfig answers an upgrade that pulls without
-// config with an internal error when the running config cannot be read.
+// TestUpgradePullFailsInternallyWithoutTheRunningConfig checks an upgrade that pulls and sends no
+// config. If the running config cannot be read, the error is internal.
 func TestUpgradePullFailsInternallyWithoutTheRunningConfig(t *testing.T) {
 	c := newCreds(t)
 	s, _ := configServer(t)
@@ -296,16 +294,16 @@ func TestUpgradePullFailsInternallyWithoutTheRunningConfig(t *testing.T) {
 	}
 }
 
-// imagePart is the size and SHA-256 of a part's data.
+// imagePart returns the size and SHA-256 of data.
 func imagePart(data string) *nodev1.ImagePart {
 	sum := sha256.Sum256([]byte(data))
 	return &nodev1.ImagePart{Size: uint64(len(data)), Sha256: sum[:]}
 }
 
-// pulledInstall pushes a small chalkos image, whose contract holds the fixture schemas, a repart
-// definition and the chalktest flavor's facts, to the registry at host. It returns the header of an
-// install from the installer that pulls the image, as chalkctl sends it, with endpointConfig and
-// the documents given.
+// pulledInstall pushes a small chalkos image to the registry at host. The image's contract has the
+// fixture schemas, a repart definition and the chalktest flavor's facts. It returns the header of
+// an install from the installer that pulls the image, as chalkctl sends it, with endpointConfig and
+// docs.
 func pulledInstall(t *testing.T, host, docs string) *nodev1.InstallHeader {
 	t.Helper()
 	root := strings.Repeat("ab", 32)
@@ -321,11 +319,11 @@ func pulledInstall(t *testing.T, host, docs string) *nodev1.InstallHeader {
 	return h
 }
 
-// TestInstallPullsTheImage has the installer pull the image an install names in a registry, with
-// the credentials of the Registry of its host in the config the install delivers. It reads the
-// store, hash tree, UKI and boot loader as it reads them from chunks, and takes the repart
-// definitions, schemas and flavor facts from the image's contract layer, which it translates the
-// config with to lay the target out.
+// TestInstallPullsTheImage checks an install from the installer that pulls its image from a
+// registry, with the credentials of the host's Registry in the delivered config. The installer
+// reads the store, hash tree, UKI and boot loader in the same way as from chunks. The repart
+// definitions, schemas and flavor facts come from the image's contract layer. The installer
+// translates the config with them to lay out the target disk.
 func TestInstallPullsTheImage(t *testing.T) {
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
 	s, _ := newTestServer(t, maintenance, vda)
@@ -352,8 +350,8 @@ func TestInstallPullsTheImage(t *testing.T) {
 	}
 }
 
-// TestInstallPullsFromTheClusterRegistry is TestUpgradePullsFromTheClusterRegistry for an
-// install, whose node has the cluster CAs and the node certificate of the install header alone.
+// TestInstallPullsFromTheClusterRegistry is TestUpgradePullsFromTheClusterRegistry for an install.
+// The node has only the cluster CAs and the node certificate from the install header.
 func TestInstallPullsFromTheClusterRegistry(t *testing.T) {
 	clusterCA, err := testClusterCA()
 	if err != nil {
@@ -387,8 +385,8 @@ func TestInstallPullsFromTheClusterRegistry(t *testing.T) {
 	}
 }
 
-// TestInstallPassesOverAStoreItHolds lets the install pass over the store and hash tree of a
-// pulled image without fetching them, as it does for a slot an earlier attempt wrote.
+// TestInstallPassesOverAStoreItHolds checks that an install can skip the store and hash tree of a
+// pulled image without fetching them. It does so for a slot that an earlier attempt wrote.
 func TestInstallPassesOverAStoreItHolds(t *testing.T) {
 	host, served := ocitest.ServedBlobs(t)
 	s, _ := newTestServer(t, maintenance, vda)
@@ -423,10 +421,13 @@ func TestInstallPassesOverAStoreItHolds(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesAPull refuses an install that pulls its image with the image's contract or
-// chunks of its own, in place without the image's header or with a boot loader, without
-// credentials the registry accepts, or of another image than the header's. Each refusal comes
-// before the disk is touched; a registry's refusal names the reference.
+// TestInstallRefusesAPull checks that an install that pulls its image is refused in these cases:
+//   - The request also has the image's contract or chunks.
+//   - In place, the image's header is missing or has a boot loader.
+//   - The registry does not accept the credentials; the error has the reference.
+//   - The pulled image is not the one in the header.
+//
+// Each refusal comes before the disk is touched.
 func TestInstallRefusesAPull(t *testing.T) {
 	host := ocitest.AuthRegistry(t, "ci-bot", "s3cret")
 	for name, tc := range map[string]struct {

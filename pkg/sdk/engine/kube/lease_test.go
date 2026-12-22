@@ -37,7 +37,7 @@ func leaseClient(t *testing.T, funcs *interceptor.Funcs, objs ...client.Object) 
 	return b.Build()
 }
 
-// held is the Lease held by holder, renewed at renewed for a minute.
+// held returns a Lease with this holder, renewed at renewed and valid for a minute.
 func held(holder string, renewed time.Time) *coordinationv1.Lease {
 	return &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: leaseKey.Name, Namespace: leaseKey.Namespace},
@@ -55,7 +55,7 @@ func readLease(t *testing.T, c client.Client) *coordinationv1.Lease {
 	return &l
 }
 
-// heldBy reports whether the Lease's holder identity is that of a Lease whose Holder is name.
+// heldBy reports whether the Lease is held by a Lease value whose Holder is name.
 func heldBy(l *coordinationv1.Lease, name string) bool {
 	return l.Spec.HolderIdentity != nil && strings.HasPrefix(*l.Spec.HolderIdentity, name+"#")
 }
@@ -71,8 +71,8 @@ func TestLeaseName(t *testing.T) {
 	}
 }
 
-// Acquire creates the Lease, refuses one another executor holds, and takes over one that lapsed;
-// Release frees it for the next executor.
+// TestAcquireAndRelease proves that Acquire creates the Lease, refuses one that another executor
+// holds and takes over one that has lapsed. Release frees it for the next executor.
 func TestAcquireAndRelease(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -119,8 +119,9 @@ func TestAcquireTakesOverALapsedLease(t *testing.T) {
 	})
 }
 
-// Keep renews the Lease every third of its duration; a renewal that fails past the Lease's end
-// ends Keep's context with ErrLost, and Check fails from the end on, by the wall clock.
+// TestKeepRenewsUntilARenewalFails proves that Keep renews the Lease every third of its duration.
+// If renewals fail until the Lease has lapsed, Keep's context ends with ErrLost. Check also fails
+// from then on, by the wall clock.
 func TestKeepRenewsUntilARenewalFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		var failing atomic.Bool
@@ -142,9 +143,9 @@ func TestKeepRenewsUntilARenewalFails(t *testing.T) {
 		if err := l.Check(time.Now()); err != nil || ctx.Err() != nil {
 			t.Fatalf("after 5m of renewals: Check %v, ctx %v", err, context.Cause(ctx))
 		}
-		// Renewed at the last tick: the tick at 5m and the end of the sleep come at the same
-		// instant, in either order, so it was 0s or 20s ago. RenewTime keeps microseconds, and the
-		// bubble's clock starts at the real time, so the clock is truncated as RenewTime is.
+		// The tick at 5m and the end of the sleep happen at the same instant, in either order. The
+		// last renewal was therefore 0s or 20s ago. RenewTime has microsecond precision, and the
+		// bubble's clock starts at the real time, so the clock is truncated in the same way.
 		renewed := readLease(t, c).Spec.RenewTime.Time
 		if ago := time.Now().Truncate(time.Microsecond).Sub(renewed); ago != 0 && ago != 20*time.Second {
 			t.Errorf("renewed %v ago", ago)
@@ -157,7 +158,8 @@ func TestKeepRenewsUntilARenewalFails(t *testing.T) {
 	})
 }
 
-// A Lease another executor took over ends Keep at the next renewal.
+// TestKeepEndsWhenAnotherExecutorHoldsTheLease proves that Keep ends at the next renewal after
+// another executor took the Lease over.
 func TestKeepEndsWhenAnotherExecutorHoldsTheLease(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -179,7 +181,8 @@ func TestKeepEndsWhenAnotherExecutorHoldsTheLease(t *testing.T) {
 	})
 }
 
-// Renew fails with ErrLost once another executor holds the Lease, and Check fails from then on.
+// TestRenewOfALeaseAnotherExecutorHolds proves that Renew fails with ErrLost once another executor
+// holds the Lease, and that Check fails from then on.
 func TestRenewOfALeaseAnotherExecutorHolds(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -204,7 +207,8 @@ func TestRenewOfALeaseAnotherExecutorHolds(t *testing.T) {
 	})
 }
 
-// An executor that loses the race to create or take the Lease gets a *HeldError.
+// TestAcquireLosesARace proves that an executor that loses the race to create or take the Lease
+// gets a *HeldError.
 func TestAcquireLosesARace(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		for name, funcs := range map[string]*interceptor.Funcs{
@@ -239,8 +243,8 @@ func TestAcquireLosesARace(t *testing.T) {
 	})
 }
 
-// Two processes of one user on one host share a Holder, but not the Lease: the second is refused
-// and cannot renew the first's.
+// TestLeaseOfOneNameHasOneHolder covers two processes of one user on one host, which have the same
+// Holder. The second one cannot acquire the Lease and cannot renew the first one's.
 func TestLeaseOfOneNameHasOneHolder(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -261,7 +265,8 @@ func TestLeaseOfOneNameHasOneHolder(t *testing.T) {
 	})
 }
 
-// Renew of a Lease somebody deleted fails with ErrLost, and Check fails from then on.
+// TestRenewOfADeletedLease proves that Renew fails with ErrLost if the Lease was deleted, and that
+// Check fails from then on.
 func TestRenewOfADeletedLease(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -281,7 +286,8 @@ func TestRenewOfADeletedLease(t *testing.T) {
 	})
 }
 
-// A duration of part of a second is rounded up to whole seconds, in the Lease and in Check.
+// TestLeaseRoundsUpToWholeSeconds proves that a duration with a fraction of a second is rounded up,
+// both in the Lease and in Check.
 func TestLeaseRoundsUpToWholeSeconds(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := leaseClient(t, nil)
@@ -302,7 +308,8 @@ func TestLeaseRoundsUpToWholeSeconds(t *testing.T) {
 	})
 }
 
-// A renewal that ends after Release leaves the Lease released: Check fails.
+// TestRenewThatEndsAfterRelease proves that a renewal that ends after Release does not make the
+// Lease held again. Check still fails.
 func TestRenewThatEndsAfterRelease(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		var blocking atomic.Bool

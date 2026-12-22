@@ -47,7 +47,7 @@ func TestPasswordPromptConfirms(t *testing.T) {
 	}
 }
 
-// withPassword gives n1 the password fallback and the volume data, encrypted as given.
+// withPassword gives n1 a password fallback and a volume data with the given encryption.
 func withPassword(t *testing.T, ta *testApp, encryption string) {
 	ta.writeNode(t, passwordSystemDisk, n1Network,
 		"apiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: data}\nspec: {size: 1G, format: ext4, mountPoint: /srv/data, encryption: {mode: "+encryption+"}}\n")

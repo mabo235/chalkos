@@ -25,7 +25,7 @@ func TestTrimUnsigned(t *testing.T) {
 }
 
 func TestTrimSigned(t *testing.T) {
-	// A DER SEQUENCE of 3 bytes, then the slot's NULs.
+	// A DER SEQUENCE of 3 bytes, followed by the slot's NUL bytes.
 	der := []byte{0x30, 0x03, 0x02, 0x01, 0x05}
 	signed, blob, err := Trim(padded(der))
 	if err != nil || !signed || !bytes.Equal(blob, der) {

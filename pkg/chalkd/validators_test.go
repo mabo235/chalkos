@@ -24,16 +24,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// vetoes is a validator's program that refuses a Demo named second, and writes the names it read
-// to standard error, which goes to the journal alone.
+// vetoes is a validator program that refuses a Demo named second. It writes the documents it read
+// to standard error, which only goes to the journal.
 const vetoes = `docs=$(cat)
 echo "read $docs" >&2
 case $docs in
 *'"name":"second"'*) echo '{"refusals": [{"kind": "Demo", "name": "one", "path": "spec.name", "message": "the name is vetoed"}]}' ;;
 esac`
 
-// writeValidators declares the image's validators at the test server's path, each with the shell
-// commands given as its program, reading the Demo documents.
+// writeValidators declares the image's validators at the test server's path. Each one reads the
+// Demo documents and runs the given shell commands.
 func writeValidators(t *testing.T, s *Server, programs map[string]string) {
 	t.Helper()
 	defs := map[string]outputs.Validator{}
@@ -47,10 +47,10 @@ func writeValidators(t *testing.T, s *Server, programs map[string]string) {
 	writeContract(t, s, contract.ValidatorsFile, string(data))
 }
 
-// A validator that refuses or fails refuses a delivery after the rules and before the renderers,
-// before it changes anything: the refusal reads as a renderer's, and what the program wrote to
-// standard error stays in the journal. A dry run refuses it alike. A refusal of the documents
-// carries the reason CONFIG_REFUSED, and a program that fails none.
+// Validators run after the rules and before the renderers. If one refuses the config or fails, the
+// delivery is refused before it changes anything, and so is a dry run. The error has the same form
+// as a renderer's. The program's standard error only goes to the journal. A refusal has the reason
+// CONFIG_REFUSED, and a program that fails gives no reason.
 func TestApplyConfigRefusesByAValidator(t *testing.T) {
 	for name, tc := range map[string]struct {
 		program, want string
@@ -62,7 +62,7 @@ func TestApplyConfigRefusesByAValidator(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, r := configServer(t)
 			writeValidators(t, s, map[string]string{"veto": tc.program})
-			// The renderer would fail too; the validator refuses first.
+			// The renderer would fail too, but the validator refuses first.
 			writeOutputs(t, s, map[string]outputs.Definition{"demo": demoOutput(t, s, `exit 3`, "")})
 			var logged bytes.Buffer
 			log.SetOutput(&logged)
@@ -91,8 +91,9 @@ func TestApplyConfigRefusesByAValidator(t *testing.T) {
 	}
 }
 
-// A validator that passes leaves the delivery to the renderers and the effects; one that a
-// delivery without config would fail does not run, since the node keeps its documents.
+// If the validator passes, the renderers and effects run as usual. A delivery without config does
+// not run the validators, because the node keeps its documents. The test uses a validator that
+// would fail.
 func TestApplyConfigPassesAValidator(t *testing.T) {
 	s, _ := configServer(t)
 	writeValidators(t, s, map[string]string{"veto": vetoes})
@@ -106,8 +107,8 @@ func TestApplyConfigPassesAValidator(t *testing.T) {
 	}
 }
 
-// A delivery refused by a validator reads as the image's checker refuses the same config on the
-// same image, at the stage of the validators.
+// When a validator refuses a delivery, the error is the same as when the image's checker refuses
+// that config on the same image, at the validators' stage.
 func TestApplyConfigRefusesByAValidatorAsTheChecker(t *testing.T) {
 	s, _ := configServer(t)
 	writeValidators(t, s, map[string]string{"veto": vetoes})
@@ -129,8 +130,8 @@ func TestApplyConfigRefusesByAValidatorAsTheChecker(t *testing.T) {
 	}
 }
 
-// An install in place runs the running image's validators before it installs anything. A program
-// that fails without saying what it refuses gives the refusal no reason: it may pass next time.
+// An install in place runs the running image's validators before it installs anything. If a program
+// fails without a refusal, the error has no reason, because it may pass next time.
 func TestInstallInPlaceRunsTheValidators(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	writeSchemas(t, s)

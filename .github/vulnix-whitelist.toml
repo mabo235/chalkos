@@ -1,6 +1,6 @@
-# The vulnix matches that do not apply to chalkos's release images, which the nightly run's vulnix
-# job leaves out of its report. Each section names a package, as <pname> or <pname>-<version>,
-# with the CVEs that do not apply to it, the reason, and an issue that tracks it where one exists:
+# vulnix matches that do not apply to chalkos's release images. The nightly run's vulnix job leaves
+# them out of its report. Each section names a package, as <pname> or <pname>-<version>, and gives
+# the CVEs, the reason and, if there is one, the issue that tracks it:
 #
 #   ["brotli-1.2.1"]
 #   cve = ["CVE-2026-111497"]

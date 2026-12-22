@@ -28,27 +28,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
-// image is a test image, as upgradetest makes it, with the header that describes it.
+// image is a test image from upgradetest with a matching header.
 type image struct {
 	upgradetest.Image
 	header Header
 }
 
-// imageNames names the test images by their root hashes, so the lab says which image an entry
-// boots.
+// imageNames maps the root hashes of the test images to their names, so the lab can tell which
+// image an entry boots.
 var imageNames sync.Map
 
-// storeBlocks dm-verity blocks of 4 KiB, as images are built, make a tree of two levels and fit
-// the lab's slots.
+// storeBlocks is the number of 4 KiB dm-verity blocks in a test image's store. It gives a hash tree
+// of two levels, and the store fits the lab's slots.
 const storeBlocks = 200
 
-// newImage makes an image of storeBlocks blocks.
+// newImage returns an image of storeBlocks blocks.
 func newImage(t *testing.T, name string, tries int) image {
 	t.Helper()
 	return newImageOfBlocks(t, name, tries, storeBlocks)
 }
 
-// newImageOfBlocks makes an image whose store has the number of dm-verity blocks of 4 KiB.
+// newImageOfBlocks returns an image whose store has the given number of 4 KiB dm-verity blocks.
 func newImageOfBlocks(t *testing.T, name string, tries int, blocks uint64) image {
 	t.Helper()
 	img := image{Image: upgradetest.NewImage(t, upgradetest.Options{Name: name, BlockSize: 4096, Blocks: blocks, Tries: tries})}
@@ -57,7 +57,7 @@ func newImageOfBlocks(t *testing.T, name string, tries int, blocks uint64) image
 	return img
 }
 
-// headerFor describes the image with the UKI given.
+// headerFor returns a header for the image with the given UKI.
 func (img image) headerFor(uki []byte) Header {
 	return Header{
 		ImageID: "chalkos", Platform: "metal", Architecture: "x86-64",
@@ -74,8 +74,7 @@ const (
 	typeState  = "480B7842-1236-1ABB-0339-E5503B43122A"
 )
 
-// lab is a node booted from slot A of a disk image, with its ESP and EFI variables in
-// directories.
+// lab is a node booted from slot A of a disk image. Its ESP and EFI variables are directories.
 type lab struct {
 	t                     *testing.T
 	disk, esp, efivars    string
@@ -85,7 +84,7 @@ type lab struct {
 	writes                map[int]int
 	running               image
 	runningData, runningV int
-	// runningEntry is the file of the UKI the node booted the running image from.
+	// runningEntry is the file name of the UKI from which the node booted the running image.
 	runningEntry string
 	// sector is the disk's sector size.
 	sector int64
@@ -96,8 +95,8 @@ func newLab(t *testing.T, running image) *lab {
 	return newLabOf(t, running, 512)
 }
 
-// newLabOf makes a lab whose disk has sectors of the size: sfdisk, which counts in them, treats
-// the disk image as such a disk.
+// newLabOf returns a lab whose disk has the given sector size. sfdisk counts in sectors and treats
+// the disk image as a disk with this size.
 func newLabOf(t *testing.T, running image, sector int64) *lab {
 	t.Helper()
 	if _, err := exec.LookPath("sfdisk"); err != nil {
@@ -151,9 +150,9 @@ size=1MiB, type=%s, name=state
 	return l
 }
 
-// runFrom makes the node run the image from the slot of the partitions, booted from the entry's
-// file: the kernel's command line, the running image's os-release and the entry systemd-boot
-// booted.
+// runFrom makes the node run the image from the slot with the given partitions, booted from the
+// file entry. It sets the kernel's command line, the running image's os-release and the entry that
+// systemd-boot booted.
 func (l *lab) runFrom(img image, entry string, verityPart, dataPart int) {
 	l.t.Helper()
 	l.running, l.runningEntry, l.runningV, l.runningData = img, entry, verityPart, dataPart
@@ -169,7 +168,7 @@ func (l *lab) runFrom(img image, entry string, verityPart, dataPart int) {
 	l.setVariable("LoaderEntrySelected", strings.ToLower(id))
 }
 
-// setVariable sets a string variable of systemd-boot, as the boot loader does.
+// setVariable sets a string variable of systemd-boot, like the boot loader does.
 func (l *lab) setVariable(name, value string) {
 	l.t.Helper()
 	data := binary.LittleEndian.AppendUint32(nil, 0x7)
@@ -189,12 +188,12 @@ func (l *lab) setGlobal(name, vendor string, value []byte) {
 	}
 }
 
-// sfdisk is sfdisk on the disk image as on a disk of the lab's sector size.
+// sfdisk returns an sfdisk command that treats the disk image as a disk with the lab's sector size.
 func (l *lab) sfdisk(args ...string) *exec.Cmd {
 	return exec.Command("sfdisk", append([]string{"--sector-size", strconv.FormatInt(l.sector, 10)}, args...)...)
 }
 
-// sectorRunner runs sfdisk on disk images as on disks of the sector size.
+// sectorRunner runs sfdisk on disk images as if they were disks with the given sector size.
 type sectorRunner struct {
 	tool.Runner
 	sector int64
@@ -232,8 +231,8 @@ func (l *lab) writePartition(p gpt.Partition, data []byte) {
 	}
 }
 
-// open opens a partition of the disk image, refusing writes to the running slot's partitions as
-// the kernel would, and counts writes.
+// open opens a partition of the disk image and counts writes. It refuses writes to the running
+// slot's partitions, like the kernel does.
 func (l *lab) open(p gpt.Partition, write bool) (storeslot.PartitionFile, error) {
 	if write {
 		l.mu.Lock()
@@ -255,9 +254,9 @@ func (l *lab) open(p gpt.Partition, write bool) (storeslot.PartitionFile, error)
 	return upgradetest.PartitionFile{F: f, Off: p.Start * l.sector, Size: p.Size * l.sector}, nil
 }
 
-// boot is what systemd-boot would boot: the entry it selects, and the name of the image whose
-// store that entry finds by its partition UUIDs and checks against its root hash. An empty name
-// means the boot finds no store.
+// boot returns the entry that systemd-boot would select, and the name of the image it boots. It
+// finds that image's store by its partition UUIDs and checks it against the root hash. An empty
+// name means that no store was found.
 func (l *lab) boot() (esp.Entry, string) {
 	l.t.Helper()
 	entries, err := esp.Entries(l.esp)
@@ -267,13 +266,13 @@ func (l *lab) boot() (esp.Entry, string) {
 	if len(entries) == 0 {
 		l.t.Fatal("no UKI on the ESP")
 	}
-	// An upgrade leaves the order to systemd-boot's own.
+	// An upgrade must not change systemd-boot's own order.
 	if preferred, err := loaderString(l.efivars, "LoaderEntryPreferred"); err != nil || preferred != "" {
 		l.t.Errorf("LoaderEntryPreferred is %q (%v), want it unset", preferred, err)
 	}
-	// Bad entries last, then by the image ID their os-release names, or else its ID, then the
-	// highest ID first: the UKIs of an image carry the same IMAGE_VERSION, an empty one for
-	// chalkos's, so systemd-boot compares their IDs alone.
+	// Bad entries come last. The others are sorted by the image ID in their os-release, or by its
+	// ID if there is no image ID, and then by entry ID, the highest first. All UKIs of an image
+	// have the same IMAGE_VERSION, which is empty for chalkos, so only their entry IDs differ.
 	osID := map[string]string{}
 	for _, e := range entries {
 		osID[e.File] = e.ImageID
@@ -326,14 +325,15 @@ func (l *lab) boot() (esp.Entry, string) {
 	return selected, s
 }
 
-// compareIDs compares entry IDs as systemd-boot's strverscmp_improved compares chalkos's: runs of
-// digits as numbers, so chalkos_10.efi is above chalkos_9.efi, and the rest as text.
+// compareIDs compares entry IDs of chalkos like systemd-boot's strverscmp_improved. Runs of digits
+// are compared as numbers, so chalkos_10.efi is above chalkos_9.efi. The rest is compared as text.
 func compareIDs(a, b string) int {
 	for a != "" && b != "" {
 		x, restA := idRun(a)
 		y, restB := idRun(b)
 		if isDigit(x[0]) && isDigit(y[0]) {
-			// Leading zeros aside, the longer run is the larger number, of any length.
+			// Without leading zeros, the longer run is the larger number. This works for any
+			// length.
 			x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
 			if c := cmp.Compare(len(x), len(y)); c != 0 {
 				return c
@@ -349,7 +349,7 @@ func compareIDs(a, b string) int {
 	return cmp.Compare(len(a), len(b))
 }
 
-// idRun splits off the run of digits or of other characters an ID starts with.
+// idRun splits off the first run of an ID, either digits or other characters.
 func idRun(s string) (run, rest string) {
 	i := 1
 	for i < len(s) && isDigit(s[i]) == isDigit(s[0]) {
@@ -360,7 +360,8 @@ func idRun(s string) (run, rest string) {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-// attempt boots as systemd-boot does: it counts a try of the entry it selects, and returns it.
+// attempt boots like systemd-boot: it uses up one try of the entry it selects, and returns that
+// entry.
 func (l *lab) attempt() esp.Entry {
 	l.t.Helper()
 	e, name := l.boot()
@@ -377,7 +378,7 @@ func (l *lab) attempt() esp.Entry {
 	return e
 }
 
-// bless marks the entry good, as systemd-bless-boot does.
+// bless marks the entry good, like systemd-bless-boot does.
 func (l *lab) bless(e esp.Entry) {
 	l.t.Helper()
 	if err := os.Rename(filepath.Join(l.esp, esp.LinuxDir, e.File), filepath.Join(l.esp, esp.LinuxDir, e.ID)); err != nil {
@@ -397,7 +398,7 @@ func (l *lab) bootsRunningOr(img image, tries int) {
 	}
 }
 
-// boots checks that the disk boots img from the entry with the tries.
+// boots checks that the disk boots img from an entry with the given number of tries.
 func (l *lab) boots(img image, tries int) {
 	l.t.Helper()
 	e, name := l.boot()
@@ -410,7 +411,7 @@ func (l *lab) install(img image) (Result, error) {
 	return l.node.Upgrade(context.Background(), img.header, img.Stream())
 }
 
-// file returns a UKI's content, or nil when it is gone.
+// file returns a UKI's content, or nil if the file does not exist.
 func (l *lab) file(name string) []byte {
 	b, err := os.ReadFile(filepath.Join(l.esp, esp.LinuxDir, name))
 	if err != nil {
@@ -419,7 +420,7 @@ func (l *lab) file(name string) []byte {
 	return b
 }
 
-// setUUID gives a partition of the disk image a UUID, as another tool might.
+// setUUID gives a partition of the disk image another UUID, like another tool might.
 func (l *lab) setUUID(part int, uuid string) {
 	l.t.Helper()
 	if out, err := l.sfdisk("--part-uuid", l.disk, strconv.Itoa(part), uuid).CombinedOutput(); err != nil {

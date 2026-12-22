@@ -1,8 +1,9 @@
-// Package storeslot writes an image's store into a store slot of a disk: the boot disk's inactive
-// slot in an upgrade, slot A of the target disk in an install. A slot is a hash tree partition
-// and a data partition; it is retired before it is written and activated once its store verifies
-// from the disk, so a slot written in part never carries the partition UUIDs a UKI's usrhash=
-// finds.
+// Package storeslot writes an image's store into a store slot of a disk. An upgrade writes the
+// inactive slot of the boot disk, and an install writes slot A of the target disk.
+//
+// A slot has a hash tree partition and a data partition. It is retired before it is written, and
+// activated once its store verifies from the disk. A partly written slot therefore never has the
+// partition UUIDs that systemd looks for with a UKI's usrhash=.
 package storeslot
 
 import (
@@ -19,32 +20,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
-// EmptyLabel marks a slot that holds no image, as the image's first boot creates slot B.
+// EmptyLabel is the label of a slot without an image, such as slot B after the image's first boot
+// creates it.
 const EmptyLabel = "_empty"
 
-// Image is the store an image brings: its root hash, and the store and its hash tree, which follow
-// each other in the stream a slot is written from.
+// Image is the store of an image and its root hash. In the stream from which a slot is written, the
+// hash tree follows the store.
 type Image struct {
 	RootHash      []byte
 	Store, Verity imagepart.Part
 }
 
-// Slot is a store slot: its verity and data partitions.
+// Slot is a store slot with its verity and data partitions.
 type Slot struct {
 	Verity, Data gpt.Partition
 }
 
-// labelHashDigits is how many hex digits of the root hash a slot's labels carry: GPT labels hold
-// 36 characters, of which "store-verity_" takes 13.
+// labelHashDigits is how many hex digits of the root hash are in a slot's labels. A GPT label has
+// at most 36 characters, and "store-verity_" takes 13 of them.
 const labelHashDigits = 16
 
-// LabelID is the root hash's first 16 hex digits, as in store_<id> and store-verity_<id>. Labels
-// are for people and tools; nothing looks a store up by label.
+// LabelID returns the first 16 hex digits of the root hash, as used in the labels store_<id> and
+// store-verity_<id>. Labels are for people and tools. No code finds a store by its label.
 func LabelID(rootHash []byte) string {
 	return hex.EncodeToString(rootHash)[:labelHashDigits]
 }
 
-// Label is the ID the slot's labels name its store by, or "" when it is retired or empty.
+// Label returns the ID of the store in the slot's labels. It is "" if the slot is retired or empty.
 func (s Slot) Label() string {
 	id, ok := strings.CutPrefix(s.Data.Name, "store_")
 	if !ok || s.Verity.Name != "store-verity_"+id {
@@ -53,15 +55,16 @@ func (s Slot) Label() string {
 	return id
 }
 
-// Holds reports whether the slot's partition UUIDs are those systemd derives from the root
-// hash, so a UKI with that hash boots from it.
+// Holds reports whether the slot has the partition UUIDs that systemd derives from the root hash. A
+// UKI with that hash then boots from this slot.
 func (s Slot) Holds(rootHash []byte) bool {
 	data, verity := PartitionUUIDs(rootHash)
 	return s.Data.UUID == data && s.Verity.UUID == verity
 }
 
-// PartitionUUIDs are the partition UUIDs systemd looks for with usrhash=: the data partition's
-// is the root hash's first 128 bits, the verity partition's its last.
+// PartitionUUIDs returns the partition UUIDs that systemd looks for with usrhash=. The data
+// partition's UUID is the first 128 bits of the root hash, and the verity partition's is the last
+// 128 bits.
 func PartitionUUIDs(rootHash []byte) (data, verity string) {
 	return gpt.FormatUUID(rootHash[:16]), gpt.FormatUUID(rootHash[16:32])
 }
@@ -74,9 +77,10 @@ type PartitionFile interface {
 	Close() error
 }
 
-// OpenPartition opens a partition's device. Writing takes it exclusively, which the kernel refuses
-// while it is mounted or held by a device-mapper device, as the running store's partitions are;
-// reading drops what the page cache holds of it first, so a check reads the disk.
+// OpenPartition opens a partition's device. For writing it opens the device exclusively. The kernel
+// refuses this while the partition is mounted or used by a device-mapper device, as the partitions
+// of the running store are. For reading it first drops the partition from the page cache, so that a
+// check reads the disk.
 func OpenPartition(p gpt.Partition, write bool) (PartitionFile, error) {
 	if write {
 		return os.OpenFile(p.Node, os.O_RDWR|os.O_EXCL, 0)
@@ -92,8 +96,8 @@ func OpenPartition(p gpt.Partition, write bool) (PartitionFile, error) {
 	return f, nil
 }
 
-// StoreSlots finds the two store slots of a disk, which errors name, pairing verity and data
-// partitions in disk order: slot A first, then slot B.
+// StoreSlots returns the two store slots of a disk, slot A first. It pairs the verity and data
+// partitions in disk order. disk is used only in errors.
 func StoreSlots(disk string, parts []gpt.Partition) ([]Slot, error) {
 	var verity, data []gpt.Partition
 	for _, p := range parts {
@@ -110,7 +114,7 @@ func StoreSlots(disk string, parts []gpt.Partition) ([]Slot, error) {
 	return []Slot{{verity[0], data[0]}, {verity[1], data[1]}}, nil
 }
 
-// Fits refuses an image whose store or hash tree is larger than the slot's partitions.
+// Fits returns an error if the image's store or hash tree is larger than its partition in the slot.
 func (s Slot) Fits(h Image) error {
 	if h.Store.Size > s.Data.Bytes() || h.Verity.Size > s.Verity.Bytes() {
 		return fmt.Errorf("the image's store of %d bytes and hash tree of %d bytes do not fit the slot's partitions of %d and %d bytes", h.Store.Size, h.Verity.Size, s.Data.Bytes(), s.Verity.Bytes())

@@ -17,25 +17,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/command"
 )
 
-// Sandbox runs an image's checker as the oneshot transient unit chalkos-check.service, with the
-// image's store bound read-only over /nix/store: the checker's renderers and their checks, and
-// every program they name, come from the image, and nothing else runs as a program. The unit:
-//   - runs as a user of its own (DynamicUser), without capabilities, devices or network, in
-//     command.Hardened without STATE or /var, so it reads no Secret's value; checks may open
-//     netlink sockets in a user and network namespace of their own, as nft --check takes, and
-//     create no other namespace;
-//   - runs the checker from Public/chalkd, an empty file on the running system that the image's
-//     chalkd is bound over: systemd-run looks the program up on the running system, whose store
-//     lacks the image's paths, and systemd runs it once the unit's mounts are in place;
-//   - reads its input from Dir/input and writes its result to Dir/result, which systemd opens
-//     before the unit runs, and asks for facts on Public/facts.sock, an empty file the socket
-//     Dir/facts.sock is bound over in the unit alone;
-//   - may take Memory and Timeout, for the checker and its renderers together, and write no file
-//     larger than MaxResult.
+// Sandbox runs an image's checker as the transient oneshot unit chalkos-check.service. The image's
+// store is bound read-only over /nix/store, so the checker, its renderers and checks, and all
+// programs they use come from the image. No other programs can run. The unit:
+//   - runs as a dynamic user without capabilities, devices or network, with the properties of
+//     command.Hardened. It cannot access STATE or /var, so it cannot read a Secret's value. Checks
+//     may open netlink sockets in their own user and network namespace, which nft --check needs, but
+//     cannot create other namespaces;
+//   - runs the checker as Public/chalkd. This is an empty file on the running system, over which the
+//     image's chalkd is bound. It is needed because systemd-run looks for the program on the running
+//     system, whose store does not have the image's paths. systemd runs the program after the unit's
+//     mounts are in place;
+//   - reads its input from Dir/input and writes its result to Dir/result. systemd opens both before
+//     the unit runs;
+//   - requests facts on Public/facts.sock. This is an empty file, over which the socket
+//     Dir/facts.sock is bound inside the unit only;
+//   - is limited to Memory and Timeout, for the checker and its renderers together, and to files of
+//     MaxResult.
 //
-// Dir is chalkd's directory of the check, root's alone, so no other user of the node reaches the
-// socket, the input or the result. Public holds the empty files the unit binds over, which
-// anyone may run or open, to no effect.
+// Dir is chalkd's directory for the check. Only root can access it, so other users of the node
+// cannot access the socket, the input or the result. Public has the empty files that the unit binds
+// over. Other users can run or open them, but that has no effect.
 type Sandbox struct {
 	Dir     string
 	Public  string
@@ -43,49 +45,51 @@ type Sandbox struct {
 	Timeout time.Duration
 }
 
-// Unit is the unit the checker runs as. chalkd runs one check at a time, under its config lock.
+// Unit is the unit in which the checker runs. chalkd runs one check at a time, under its config
+// lock.
 const Unit = "chalkos-check.service"
 
-// MaxResult bounds the checker's result and every file it or its renderers write: the result holds
-// the config with its defaults, delivered within chalkd's 4 MiB of a message, and an output's
-// files take at most 16 MiB.
+// MaxResult limits the size of the checker's result and of every file that it or its renderers
+// write. The result has the config with its defaults, which was delivered within chalkd's message
+// limit of 4 MiB. An output's files can have up to 16 MiB.
 const MaxResult = 32 << 20
 
 // stopMargin is how much longer than the unit's timeout chalkd waits for systemd-run.
 const stopMargin = 10 * time.Second
 
-// DefaultSandbox is the sandbox of a node, which chalkd prepares in dir: 512 MiB and two minutes.
+// DefaultSandbox returns the sandbox for a node, with chalkd's directory dir, 512 MiB of memory and
+// two minutes.
 func DefaultSandbox(dir string) Sandbox {
 	return Sandbox{Dir: dir, Public: "/run/chalkos-check", Memory: "512M", Timeout: 2 * time.Minute}
 }
 
-// properties are the unit's sandbox, as systemd-run's options: command.Hardened and its own.
+// properties are the unit's properties: those of command.Hardened and some of its own.
 var properties = append(slices.Clone(command.Hardened),
 	"--property=DynamicUser=yes",
 	"--property=CapabilityBoundingSet=",
 	"--property=AmbientCapabilities=",
-	// Renderers stage each output's files below /tmp; an output may take 16 MiB.
+	// Renderers write the files of each output below /tmp first. An output can have up to 16 MiB.
 	"--property=TemporaryFileSystem=/tmp:size=128M,mode=1777",
 	"--property=PrivateDevices=yes",
 	"--property=PrivateNetwork=yes",
 	"--property=IPAddressDeny=any",
 	"--property=RestrictNamespaces=user net",
 	"--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-	// The ESP is root's alone (umask=0077), and images have no /boot.
+	// The ESP needs no entry, because only root can access it (umask=0077). Images have no /boot.
 	"--property=InaccessiblePaths=-/state -/var",
 	"--property=MemorySwapMax=0",
 	fmt.Sprintf("--property=LimitFSIZE=%d", MaxResult),
 	"--property=DefaultDependencies=no",
 )
 
-// unitArgs is the systemd-run command line that runs the checker of img.
+// unitArgs returns the systemd-run command line that runs the checker of img.
 func (s Sandbox) unitArgs(img Image) []string {
 	args := append([]string{"systemd-run", "--quiet", "--service-type=oneshot", "--unit=" + Unit}, properties...)
 	checker, socket := filepath.Join(s.Public, "chalkd"), filepath.Join(s.Public, "facts.sock")
 	return append(args,
 		"--property=BindReadOnlyPaths="+img.Store+":/nix/store",
 		"--property=BindReadOnlyPaths="+img.Checker+":"+checker,
-		// Besides the store, the checker alone runs as a program.
+		// The checker is the only program outside the store that may run.
 		"--property=ExecPaths="+checker,
 		"--property=BindPaths="+filepath.Join(s.Dir, "facts.sock")+":"+socket,
 		"--property=MemoryMax="+s.Memory,
@@ -97,7 +101,7 @@ func (s Sandbox) unitArgs(img Image) []string {
 	)
 }
 
-// Run runs the checker of img on in, with f's facts.
+// Run runs the checker of img with the input in and the facts f.
 func (s Sandbox) Run(ctx context.Context, img Image, in *checkv1.Input, f Facts) (*checkv1.Result, error) {
 	for _, dir := range []struct {
 		path string
@@ -118,11 +122,12 @@ func (s Sandbox) Run(ctx context.Context, img Image, in *checkv1.Input, f Facts)
 	if err := os.WriteFile(filepath.Join(s.Dir, "input"), input, 0o600); err != nil {
 		return nil, err
 	}
-	// systemd truncates the result and keeps its mode: root's alone.
+	// systemd truncates the result and keeps its mode, so only root can access it.
 	if err := os.WriteFile(filepath.Join(s.Dir, "result"), nil, 0o600); err != nil {
 		return nil, err
 	}
-	// What systemd-run finds and the unit binds the image's checker and the socket over.
+	// systemd-run needs a file here to find. The unit binds the image's checker and the socket over
+	// these files.
 	if err := os.WriteFile(filepath.Join(s.Public, "chalkd"), nil, 0o755); err != nil {
 		return nil, err
 	}
@@ -134,14 +139,14 @@ func (s Sandbox) Run(ctx context.Context, img Image, in *checkv1.Input, f Facts)
 	if err != nil {
 		return nil, err
 	}
-	// The checker's user connects through the bind; Dir keeps everyone else out.
+	// The checker's user connects through the bind mount. Other users cannot get into Dir.
 	if err := os.Chmod(sock, 0o666); err != nil {
 		l.Close()
 		return nil, err
 	}
 	stop := ServeFacts(l, f)
 	defer stop()
-	// A unit a chalkd that crashed left behind would keep systemd-run from starting one.
+	// If a crashed chalkd left the unit behind, systemd-run could not start a new one.
 	command.StopUnit(Unit)
 	waitCtx, cancel := context.WithTimeout(ctx, s.Timeout+stopMargin)
 	defer cancel()
@@ -160,8 +165,8 @@ func (s Sandbox) Run(ctx context.Context, img Image, in *checkv1.Input, f Facts)
 	return res, nil
 }
 
-// readResult reads the result at path, refusing more than MaxResult bytes, which LimitFSIZE keeps
-// the checker from writing.
+// readResult reads the result at path. It refuses more than MaxResult bytes, which LimitFSIZE
+// already prevents the checker from writing.
 func readResult(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -178,8 +183,8 @@ func readResult(path string) ([]byte, error) {
 	return data, nil
 }
 
-// failed is the error of a checker that did not end well: systemd-run's err, the unit's result
-// in place of an exit status, or the wait's end. A unit that failed or timed out is reset.
+// failed returns the error of a checker that did not succeed: the unit's result or exit status, the
+// error of systemd-run, or the timeout. It resets a unit that failed or timed out.
 func failed(waitCtx context.Context, err error) error {
 	if waitCtx.Err() != nil {
 		command.StopUnit(Unit)

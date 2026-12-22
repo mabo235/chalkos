@@ -24,7 +24,7 @@ func TestLogs(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// u picks a unit from the active ones, whose journal the tab then shows alone.
+// u picks one of the active units, and the tab then shows only its journal.
 func TestLogsFilter(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "healthy")
@@ -52,7 +52,7 @@ func TestLogsSearch(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// A paste types into the search.
+// Pasted text goes into the search.
 func TestLogsSearchPaste(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "healthy")
@@ -64,7 +64,7 @@ func TestLogsSearchPaste(t *testing.T) {
 	consoletest.WaitFor(t, tm, "1 match")
 }
 
-// w wraps the lines longer than the screen.
+// w wraps lines that are longer than the screen.
 func TestLogsWrap(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "healthy")
@@ -93,7 +93,7 @@ func TestLogsReadsTheJournalItself(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// The Logs tab reads the journal once it first comes on screen.
+// The Logs tab does not read the journal until it is first opened.
 func TestLogsStartWhenShown(t *testing.T) {
 	c := consoletest.Normal()
 	tm := consoletest.Start(t, console.New(c, consoletest.Options()))
@@ -106,8 +106,8 @@ func TestLogsStartWhenShown(t *testing.T) {
 	testwait.Eventually(t, "one stream", func() bool { return c.Streams() == 1 })
 }
 
-// Tabs, escapes and other control characters of a line show as text within the screen's width,
-// cut or wrapped.
+// Tabs, escapes and other control characters in a line are shown as text. The line stays within the
+// screen's width, cut or wrapped.
 func TestLogsUnprintable(t *testing.T) {
 	c := consoletest.Normal()
 	c.Lines = []string{
@@ -129,8 +129,8 @@ func TestLogsUnprintable(t *testing.T) {
 	}
 }
 
-// Once chalkd answers again, the tab follows its stream again; the console's own lines stay on
-// screen until chalkd's come.
+// When chalkd answers again, the tab returns to its stream. The lines that the console read itself
+// stay on screen until chalkd's arrive.
 func TestLogsBackToChalkd(t *testing.T) {
 	c := consoletest.Normal()
 	c.LogsErr = connect.NewError(connect.CodeUnavailable, "dial unix /run/chalkd/console.sock: connect: connection refused")
@@ -156,7 +156,8 @@ func TestLogsBackToChalkd(t *testing.T) {
 	}
 }
 
-// After five minutes without a key, the console reads less and follows no journal; a key resumes.
+// After five minutes without a key, the console reads less often and does not follow the journal. A
+// key resumes both.
 func TestIdle(t *testing.T) {
 	c := consoletest.Normal()
 	clock := consoletest.NewClock()

@@ -1,7 +1,7 @@
-# Ceilings for what the test images take, by image, and the installer, in MiB, which the
-# image-size check holds them to: the store's data and its hash tree, which upgrades send, and the
-# UKI. Each is about 15% above the size measured when it was set; raising one is a change to
-# review. The kvm images carry the QEMU guest agent, about 6 MiB of store.
+# Size limits in MiB for each test image and the installer, for the image-size check: the store's
+# data and its hash tree, which upgrades send, and the UKI. Each was set to about 15% above the
+# measured size. Raising one needs a review. The kvm images have the QEMU guest agent, about 6 MiB
+# of store.
 {
   images = {
     test-metal = {

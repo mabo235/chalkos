@@ -10,8 +10,8 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
-// A token reads as cluster/generation, the cluster being the text before the last slash, and
-// prints back the same.
+// A token is cluster/generation, where the cluster is the text before the last slash. String gives
+// the same text back.
 func TestParseFence(t *testing.T) {
 	for token, want := range map[string]Fence{
 		"lab/43":    {Cluster: "lab", Generation: 43},
@@ -33,8 +33,8 @@ func TestParseFence(t *testing.T) {
 	}
 }
 
-// A call made with a fenced context sends the token and the executor in its headers; a call
-// without one sends neither.
+// A call with a fenced context sends the token and the executor in its headers. Other calls send
+// neither.
 func TestCallsCarryTheFence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chalkd.sock")
 	ln, err := net.Listen("unix", path)
@@ -60,7 +60,7 @@ func TestCallsCarryTheFence(t *testing.T) {
 	if h := <-headers; h.Get(FenceHeader) != "" || h.Get(ExecutorHeader) != "" {
 		t.Errorf("unfenced call sent %q and %q", h.Get(FenceHeader), h.Get(ExecutorHeader))
 	}
-	// A streaming call, as Upgrade, carries them too.
+	// Streaming calls such as Upgrade send them too.
 	stream, err := conn.Upgrade(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestCallsCarryTheFence(t *testing.T) {
 	if f, ok := FenceOf(ctx); !ok || f.Generation != 43 {
 		t.Errorf("FenceOf = %+v, %v", f, ok)
 	}
-	// A Conn's fence goes with a call whose context carries none; the context's comes first.
+	// The Conn's fence is only used if the context has none.
 	conn.SetFence(Fence{Cluster: "edge", Generation: 7, Executor: "chalkctl/alice@x1"})
 	conn.Info(context.Background(), &nodev1.InfoRequest{})
 	if h := <-headers; h.Get(FenceHeader) != "edge/7" {

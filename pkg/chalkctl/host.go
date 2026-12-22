@@ -15,7 +15,7 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// host is chalkctl's environment as its flavor plugins use it.
+// host gives flavor plugins access to chalkctl's environment.
 type host struct{ a *app }
 
 var _ flavor.Host = host{}
@@ -40,7 +40,7 @@ func (h host) Cluster(ctx context.Context, f flavor.ClusterFlags) (flavor.Cluste
 	return c, nil
 }
 
-// Target addresses the node with the secrets file or a client file.
+// Target returns the node, reached with the secrets file or a client file.
 func (h host) Target(ctx context.Context, f flavor.NodeFlags, name string) (flavor.Target, error) {
 	t, err := h.a.clientTarget(ctx, nodeFlags{NodeFlags: f}, name)
 	if err != nil {
@@ -49,13 +49,13 @@ func (h host) Target(ctx context.Context, f flavor.NodeFlags, name string) (flav
 	return t, nil
 }
 
-// Nodes reaches the nodes with the secrets file or a client file.
+// Nodes returns the cluster's nodes, reached with the secrets file or a client file.
 func (h host) Nodes(ctx context.Context, f flavor.NodeFlags, via string) (sdkflavor.Nodes, error) {
 	return h.a.reach(ctx, nodeFlags{NodeFlags: f}, via, true)
 }
 
-// Fence takes the run lock and a one-off's token over the nodes of read, every node the flags
-// reach without them.
+// Fence takes the run lock and a token newer than the fences on the nodes in read. If read is nil,
+// it reads every node the flags reach.
 func (h host) Fence(ctx context.Context, f flavor.NodeFlags, one, what string, read []string) (context.Context, func(), error) {
 	s, err := h.a.reach(ctx, nodeFlags{NodeFlags: f}, one, true)
 	if err != nil {
@@ -75,7 +75,7 @@ func (h host) Secrets(ctx context.Context, f flavor.SecretsFlags) (clustersecret
 	return h.a.loadSecrets(ctx, f)
 }
 
-// ClientTLS is the TLS config of the secrets file or a client file.
+// ClientTLS returns the TLS config for the secrets file or a client file.
 func (h host) ClientTLS(ctx context.Context, f flavor.NodeFlags) (*tls.Config, pki.Role, error) {
 	c, err := h.a.loadCredentials(ctx, f.Secrets, f.Client)
 	if err != nil {
@@ -88,7 +88,7 @@ func (h host) ClientTLS(ctx context.Context, f flavor.NodeFlags) (*tls.Config, p
 	return &tls.Config{Certificates: []tls.Certificate{*c.cert}, RootCAs: roots, MinVersion: tls.VersionTLS12}, c.role(), nil
 }
 
-// The methods below make a cluster, a target and a nodeSet what plugins see of them.
+// The methods below implement the plugin interfaces on cluster, target and nodeSet.
 var (
 	_ flavor.Cluster  = (*cluster)(nil)
 	_ flavor.Target   = (*target)(nil)

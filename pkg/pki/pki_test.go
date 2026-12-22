@@ -134,8 +134,7 @@ func TestIssueNode(t *testing.T) {
 	if role, ok := RoleOf(cert); ok {
 		t.Errorf("a node certificate grants the client role %s through its Organization", role)
 	}
-	// The chain is what chalkd presents: without the node issuer's certificate the root alone does
-	// not verify it.
+	// chalkd presents the chain because the root alone does not verify the node certificate.
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool(t, clusterCA), CurrentTime: now}); err == nil {
 		t.Error("the node certificate verifies against the cluster CA without the node issuer")
 	}
@@ -147,7 +146,7 @@ func TestIssueNode(t *testing.T) {
 		t.Error("issued a node certificate without a name")
 	}
 
-	// The node issuer's end caps the node certificate.
+	// A node certificate never outlives the node issuer.
 	late := now.Add(NodeIssuerValidity - 24*time.Hour)
 	capped, err := IssueNode(nodeIssuer, names, late)
 	if err != nil {
@@ -174,7 +173,8 @@ func TestVerifyNode(t *testing.T) {
 	leafOnly, _, _ := strings.Cut(node.Certificate, "-----END CERTIFICATE-----\n")
 	leafOnly += "-----END CERTIFICATE-----\n"
 	expired := now.Add(2 * LeafValidity)
-	// A leaf the cluster CA issued itself, followed by a valid node issuer it was not signed by.
+	// A leaf that the cluster CA issued itself, followed by a valid node issuer that did not sign
+	// it.
 	rootIssued, err := IssueLeaf(clusterCA, Leaf{CommonName: "w1", Organization: []string{string(RoleNode)}, DNSNames: []string{"w1"}, Server: true, Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -204,8 +204,8 @@ func TestVerifyNode(t *testing.T) {
 	}
 }
 
-// RenewAt is two thirds into a certificate's lifetime, also for lifetimes whose double does not
-// fit a time.Duration.
+// RenewAt is after two thirds of a certificate's lifetime, even if twice the lifetime does not fit
+// in a time.Duration.
 func TestRenewAt(t *testing.T) {
 	const day = 24 * time.Hour
 	for _, days := range []time.Duration{300, 100 * 365, 200 * 365} {
@@ -347,7 +347,7 @@ func TestIssueLeaf(t *testing.T) {
 
 func TestLeafDoesNotPredateCA(t *testing.T) {
 	ca := newTestCA(t)
-	// A CA made just now, as openssl makes one without backdating.
+	// A CA made just now without backdating, as openssl does it.
 	caCert, _, _ := ca.Parse()
 	leaf, err := IssueLeaf(ca, Leaf{CommonName: "early", Client: true}, caCert.NotBefore)
 	if err != nil {
@@ -371,8 +371,7 @@ func TestValidateCARequiresCertSign(t *testing.T) {
 	}
 }
 
-// TestValidateCARequiresOneCertificate checks that a CA's certificate field holds one PEM
-// certificate and nothing else.
+// A CA's certificate field must contain exactly one PEM certificate.
 func TestValidateCARequiresOneCertificate(t *testing.T) {
 	ca, other := newTestCA(t), newTestCA(t)
 	for name, certificate := range map[string]string{
@@ -386,7 +385,7 @@ func TestValidateCARequiresOneCertificate(t *testing.T) {
 	}
 }
 
-// caWithoutCertSign is a CA certificate that lacks the certificate signing key usage.
+// caWithoutCertSign returns a CA certificate without the certificate signing key usage.
 func caWithoutCertSign(t *testing.T) CertKey {
 	t.Helper()
 	template, err := newTemplate("no cert sign", nil, now, CAValidity)
@@ -440,8 +439,8 @@ func newTestNodeIssuer(t *testing.T) (clusterCA, nodeIssuer CertKey) {
 	return clusterCA, nodeIssuer
 }
 
-// signWith issues a certificate from ca as the template says, bypassing the checks of the
-// package's issuers, as a holder of ca's key could.
+// signWith issues a certificate from ca exactly as the template says. It bypasses the checks of the
+// package's issuers, as someone with the key of ca could.
 func signWith(t *testing.T, ca CertKey, template *x509.Certificate) CertKey {
 	t.Helper()
 	full, err := newTemplate(template.Subject.CommonName, template.Subject.Organization, now, time.Hour)
@@ -490,7 +489,7 @@ func TestNodeIssuer(t *testing.T) {
 		t.Error("the cluster CA counts as a node issuer")
 	}
 
-	// The cluster CA's own end is the node issuer's: it never outlives the root.
+	// A node issuer never outlives the cluster CA.
 	late := now.Add(CAValidity - 24*time.Hour)
 	capped, err := NewNodeIssuer(clusterCA, "lab", late)
 	if err != nil {
@@ -502,7 +501,7 @@ func TestNodeIssuer(t *testing.T) {
 		t.Errorf("node issuer issued a day before the cluster CA expires ends %v, want the cluster CA's %v", cappedCert.NotAfter, root.NotAfter)
 	}
 
-	// A CA that issues leaves only cannot issue a node issuer.
+	// A CA that may issue only leaves cannot issue a node issuer.
 	leafCA := newTestCA(t)
 	sub, err := NewNodeIssuer(leafCA, "lab", now)
 	if err != nil {
@@ -514,8 +513,8 @@ func TestNodeIssuer(t *testing.T) {
 	}
 }
 
-// TestNodeIssuerKeyUsages checks that whatever the node issuer's key signs verifies for TLS servers
-// and clients alone, and that it cannot create a CA of its own.
+// Certificates signed with the node issuer's key verify only for TLS servers and clients. The key
+// cannot be used to create another CA.
 func TestNodeIssuerKeyUsages(t *testing.T) {
 	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	for _, tc := range []struct {
@@ -576,8 +575,8 @@ func TestClientRole(t *testing.T) {
 	}
 }
 
-// A client of a new cluster CA that presents the CA's cross certificate verifies through the old
-// cluster CA as well; it keeps its role and does not pass for a node.
+// A client of the new cluster CA that presents the cross certificate also verifies through the old
+// cluster CA. It keeps its role and is not taken for a node.
 func TestClientRoleThroughACrossCertificate(t *testing.T) {
 	old, err := NewClusterCA("lab", now)
 	if err != nil {
@@ -620,8 +619,7 @@ func TestClientRoleThroughACrossCertificate(t *testing.T) {
 	}
 }
 
-// TestEveryIssuerBackdatesByClockSkew checks what IssuedAt relies on: every issuer starts a
-// certificate exactly clockSkew before it signs it, so NotBefore plus clockSkew is the signing
+// IssuedAt relies on this: every issuer sets NotBefore to exactly clockSkew before the signing
 // time.
 func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
 	made := now.Add(-2 * time.Hour)
@@ -686,8 +684,8 @@ func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
 	}
 }
 
-// TestIssuedAtUnderAYoungerCA checks the one exception to the backdating: a signer whose clock
-// lags the CA's maker starts the certificate with its CA, and IssuedAt is the CA's signing time.
+// The one exception to the backdating: if the signer's clock is behind that of the CA's creator,
+// the certificate starts with its CA, and IssuedAt is the CA's signing time.
 func TestIssuedAtUnderAYoungerCA(t *testing.T) {
 	ca := newTestCA(t)
 	caCert, _, _ := ca.Parse()

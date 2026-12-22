@@ -15,9 +15,9 @@ import (
 	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 )
 
-// Local runs a checker in this process: Check is the function chalkd check runs, which Local calls
-// with the image's system below the directory that holds Store and with a facts socket of its own.
-// Input and result pass as protobuf JSON, as through the sandbox.
+// Local runs a checker in this process. Check is the function behind chalkd check. Local calls it
+// with the image's system below the directory that contains Store and with a facts socket of its
+// own. The input and the result are passed as protobuf JSON, like through the sandbox.
 type Local struct {
 	Check func(ctx context.Context, system, socket, dir string, stdin io.Reader, stdout io.Writer) error
 }

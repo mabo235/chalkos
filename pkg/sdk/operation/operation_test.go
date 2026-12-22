@@ -40,8 +40,8 @@ import (
 
 var now = time.Date(2026, 12, 4, 9, 14, 0, 0, time.UTC)
 
-// membersFacts lists a member's voter before its name, so its table's columns, in the order of the
-// fields, are not in the order of their names.
+// membersFacts has voter before name, so that the field order of the table's columns differs from
+// alphabetical order.
 type membersFacts struct {
 	Members []struct {
 		Voter bool   `json:"voter"`
@@ -49,7 +49,7 @@ type membersFacts struct {
 	} `json:"members"`
 }
 
-// hooks are acmedb's hooks: members reads, settle writes, refuse denies.
+// hooks returns acmedb's hooks: members reads, settle writes, refuse denies.
 func hooks(t *testing.T) []byte {
 	t.Helper()
 	entries := map[string]any{}
@@ -111,7 +111,7 @@ func bundle(t *testing.T) *orchestration.Bundle {
 	return b
 }
 
-// node answers HookService.Run with answer, counting the calls.
+// node answers HookService.Run with answer and counts the calls.
 type node struct {
 	hookv1connect.UnimplementedHookServiceHandler
 	mu     sync.Mutex
@@ -126,7 +126,7 @@ func (n *node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRespon
 	return n.answer(req)
 }
 
-// dialer reaches the nodes given, and fails to reach any other.
+// dialer connects to the given nodes and fails for any other.
 func dialer(nodes map[string]*node) func(context.Context, string) (*client.Conn, error) {
 	return func(_ context.Context, name string) (*client.Conn, error) {
 		n, ok := nodes[name]
@@ -160,7 +160,8 @@ func documents() map[string][]config.Document {
 	return map[string][]config.Document{"cp0": {endpoint}, "cp1": {endpoint}, "w1": {endpoint}}
 }
 
-// The first coordinator does not answer, the next does: its facts print as a table.
+// When the first coordinator does not answer, the step runs on the next one. Its facts print as a
+// table.
 func TestRunHookStep(t *testing.T) {
 	var out, log bytes.Buffer
 	cp1 := &node{answer: ok(map[string]any{"members": []any{map[string]any{"name": "cp1", "voter": true}}}, "1 member")}
@@ -175,7 +176,7 @@ func TestRunHookStep(t *testing.T) {
 	if want := "VOTER  NAME\ntrue   cp1\n"; out.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), want)
 	}
-	// The step is named once, after the word hook, as issue and render name theirs.
+	// The step's name appears once, after the word hook, as in the lines of issue and render.
 	last := res.Trail[len(res.Trail)-1]
 	if !strings.HasPrefix(last, "hook    members on cp1 ") || !strings.HasSuffix(last, "OK  1 member") || !strings.HasPrefix(res.Trail[0], "hook    members on cp0 ") {
 		t.Errorf("trail %q", res.Trail)
@@ -202,8 +203,8 @@ func secrets(t *testing.T) clustersecrets.Secrets {
 	return s
 }
 
-// renderRequest is a request of the operation credential, which issues alice a certificate and
-// renders it into the text output kubeconfig, from s.
+// renderRequest runs the operation credential with the secrets s. It issues a certificate for alice
+// and renders it into the text output kubeconfig.
 func renderRequest(t *testing.T, s clustersecrets.Secrets) Request {
 	return Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
@@ -211,7 +212,7 @@ func renderRequest(t *testing.T, s clustersecrets.Secrets) Request {
 	}
 }
 
-// recorded keeps what an operation's outputs were written as.
+// recorded is a Sink that keeps what was written to it.
 type recorded struct {
 	got    map[string]string
 	failed []string
@@ -226,7 +227,7 @@ func (r *recorded) Write(o orchestration.Output, text string, failed bool) (stri
 	return "the test's " + o.Name, nil
 }
 
-// An operation hands each output to its Sink, and the trail names where it went.
+// Each output goes to the Sink, and the trail says where it was written.
 func TestOutputsGoToTheSink(t *testing.T) {
 	sink := &recorded{got: map[string]string{}}
 	var log strings.Builder
@@ -274,7 +275,7 @@ func TestRunIssueAndRender(t *testing.T) {
 	if cert.Subject.CommonName != "alice" || strings.Join(cert.Subject.Organization, ",") != "ops" || cert.NotAfter.Sub(cert.NotBefore) != 8*time.Hour+pki.ClockSkew {
 		t.Errorf("certificate %v, %v to %v", cert.Subject, cert.NotBefore, cert.NotAfter)
 	}
-	// base64 encodes a value as standard base64, as a kubeconfig's *-data fields take PEM.
+	// The base64 function uses standard base64, which the *-data fields of a kubeconfig expect.
 	_, keyData, _ := strings.Cut(text, "key-data: ")
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(keyData))
 	if err != nil || !strings.HasPrefix(string(key), "-----BEGIN ") || !strings.Contains(string(key), "PRIVATE KEY-----") {
@@ -292,7 +293,7 @@ func TestRunIssueAndRender(t *testing.T) {
 		t.Errorf("a credential reached the trail or stdout: %q, %q", res.Trail, out.String())
 	}
 
-	// A file is not replaced without --overwrite; - writes to standard output.
+	// An existing file is replaced only with --overwrite. The path - writes to standard output.
 	_, err = Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
 		Args: map[string]any{"user": "alice"}, Sink: Files{Paths: map[string]string{"kubeconfig": path}, Out: &out},
@@ -332,9 +333,9 @@ func TestDeniedStepEndsTheOperation(t *testing.T) {
 	}
 }
 
-// An on.each step's text output on standard output is each node's message, which the trail then
-// leaves out, so every message prints once; a RETRY's message stays in the trail. Written to a
-// file, the output leaves the trail its messages.
+// The text output of an on.each step contains each node's message. When it goes to standard output,
+// the trail leaves these messages out, so that each prints only once. The message of a RETRY stays
+// in the trail. When the output goes to a file, the trail keeps all messages.
 func TestEachTextOutputOnce(t *testing.T) {
 	testwait.Bubble(t, testEachTextOutputOnce)
 }
@@ -383,7 +384,7 @@ func testEachTextOutputOnce(t *testing.T) {
 	}
 }
 
-// cancelOn cancels the run once the trail has a line holding the text.
+// cancelOn is a log that cancels the run once a line contains the text.
 type cancelOn struct {
 	bytes.Buffer
 	text   string
@@ -397,8 +398,8 @@ func (c *cancelOn) Write(p []byte) (int, error) {
 	return c.Buffer.Write(p)
 }
 
-// A run cancelled after an on.each step's last answer, before its text output, still prints the
-// nodes' messages, which the trail leaves to the output.
+// A run can be cancelled after the last answer of an on.each step but before its text output. It
+// still prints the nodes' messages, since the trail left them out.
 func TestCancelledAfterStepPrintsItsText(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -413,7 +414,8 @@ func TestCancelledAfterStepPrintsItsText(t *testing.T) {
 	}
 }
 
-// RETRY asks again after its delay, on every node of an on.each step, until the context ends.
+// After RETRY the hook is asked again once its delay has passed, on every node of an on.each step,
+// until the context ends.
 func TestRetryUntilTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		retries := 0
@@ -448,7 +450,7 @@ func TestRetryUntilTimeout(t *testing.T) {
 	})
 }
 
-// An operation whose time is up runs no further step and writes no output.
+// Once an operation's time is up, it runs no further step and writes no output.
 func TestCancelledOperationDoesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -465,7 +467,8 @@ func TestCancelledOperationDoesNothing(t *testing.T) {
 	}
 }
 
-// A hook step whose output is a credential keeps its message, the credential, out of the trail.
+// If the output of a hook step is a credential, its message is the credential and stays out of the
+// trail.
 func TestCredentialHookMessageRedacted(t *testing.T) {
 	b, err := orchestration.Load([]byte(strings.Replace(descriptor, `"output": {"name": "members", "type": "table"}`,
 		`"output": {"name": "members", "type": "credential", "file": {"default": "members"}}`, 1)), hooks(t))
@@ -493,7 +496,8 @@ func TestCredentialHookMessageRedacted(t *testing.T) {
 	}
 }
 
-// materials.<name>.trust holds the certificates nodes accept for a CA besides its current one.
+// During a rotation, materials.<name>.trust also has the certificates that nodes accept for a CA
+// besides its current one.
 func TestMaterialTrust(t *testing.T) {
 	s := secrets(t)
 	ca := s.Materials["ca"]
@@ -510,8 +514,8 @@ func TestMaterialTrust(t *testing.T) {
 	}
 }
 
-// materials.<name>.trust trusts the next CA only once every node accepts it, as leaves are
-// issued from it from then on; before, a rendered file trusts the old CA alone.
+// materials.<name>.trust includes the next CA only once every node accepts it, because leaves are
+// issued from it from then on. Before that, a rendered file trusts only the old CA.
 func TestTrustFollowsIssuerOf(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", now)
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), now); err != nil {
@@ -535,8 +539,8 @@ func TestTrustFollowsIssuerOf(t *testing.T) {
 	}
 }
 
-// A run of an operation with derivesFrom returns the versions of those materials as it read
-// them and when the first leaf it issued expires; a failed run returns neither.
+// A run of an operation with derivesFrom returns the versions of those materials and the earliest
+// expiry of the leaves it issued. A failed run returns neither.
 func TestRunRecordsVersionsAndExpiry(t *testing.T) {
 	r := renderRequest(t, secrets(t))
 	r.Sink, r.Args["validity"] = &recorded{got: map[string]string{}}, "2h"
@@ -574,7 +578,8 @@ func TestRunWithoutDerivesFrom(t *testing.T) {
 	}
 }
 
-// Files records the absolute path each output went to; one written to Out is not recorded.
+// Files records the absolute path of each output written to a file. Outputs written to Out are not
+// recorded.
 func TestFilesRecordsWhereOutputsWent(t *testing.T) {
 	t.Chdir(t.TempDir())
 	f := Files{Paths: map[string]string{"kubeconfig": "admin.kubeconfig", "members": "-"}, Out: io.Discard, Written: map[string]string{}}

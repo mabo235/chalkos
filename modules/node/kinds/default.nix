@@ -1,8 +1,8 @@
 # Config kinds: the documents an image accepts at runtime, declared in chalkos.kinds. Each kind
-# becomes a JSON Schema in /etc/chalkos/schemas and the image directory's schemas/, against which
-# chalkctl and chalkd validate config, and gets a get function that builds chalkcfg commands. The
-# image builds only when chalkos-rules accepts the rules of its kinds, facts, outputs, effects and
-# diagnostics.
+# becomes a JSON Schema in /etc/chalkos/schemas and in schemas/ of the image directory, which
+# chalkctl and chalkd use to validate config. Each kind also gets a get function that builds
+# chalkcfg commands. The image only builds if chalkos-rules accepts its rules, facts, outputs,
+# effects and diagnostics.
 {
   chalkosLib,
   config,
@@ -16,7 +16,7 @@ let
   inherit (pkgs.chalkos) chalkcfg chalkos-rules;
   cfg = config.chalkos.kinds;
 
-  # A change rule, of a kind or, in the same shape, of a field.
+  # A change rule of a kind. The rules of a field have the same shape.
   ruleModule = {
     options = {
       rule = lib.mkOption {
@@ -59,8 +59,8 @@ let
     };
   };
 
-  # A kind's tuple of spec fields that no two documents share; the schema converter checks the
-  # fields and normalisers against the kind's spec.
+  # A tuple of spec fields that no two documents of a kind may share. The schema converter checks
+  # the fields and normalisers against the kind's spec.
   uniqueModule = {
     options = {
       by = lib.mkOption {
@@ -96,8 +96,8 @@ let
     };
   };
 
-  # The files of the image chalkos-rules checks, laid out as it reads them; units holds every
-  # systemd unit of the image, the upstream ones among them.
+  # The image's files that chalkos-rules checks, in the layout it reads. units has every systemd
+  # unit of the image, including the upstream ones.
   rulesImage = pkgs.linkFarm "chalkos-rules-image" (
     {
       inherit schemas;
@@ -109,7 +109,7 @@ let
       "diagnostics.json" = config.system.build.chalkosDiagnostics;
       units = config.environment.etc."systemd/system".source;
     }
-    # The platform the tests translate their configs for.
+    # The tests translate their configs for this platform.
     // lib.optionalAttrs (config.chalkos.platform.name != null) {
       platform = pkgs.writeText "platform" config.chalkos.platform.name;
     }
@@ -120,11 +120,15 @@ let
       "status-files.json" = config.system.build.chalkosStatusFiles;
     }
   );
-  # The image builds only when every rule of its schemas and of its effects compiles, within the
-  # cost limit, and reads facts the image declares, its effects act on units and outputs it
-  # defines, each output and validator is a program of the image's store that reads kinds the
-  # image gives its programs, and chalkd can run each of its diagnostics. The tests of
-  # chalkos.tests render the outputs and run the validators.
+  # The image only builds if:
+  #
+  # - every rule of its schemas and effects compiles within the cost limit and reads only facts that
+  #   the image declares,
+  # - its effects act on units and outputs that it defines,
+  # - each output and validator is a program from the image's store that reads kinds programs may read,
+  # - chalkd can run each of its diagnostics.
+  #
+  # The tests of chalkos.tests render the outputs and run the validators.
   rulesCheck = pkgs.runCommand "chalkos-rules-check" { nativeBuildInputs = [ chalkos-rules ]; } ''
     chalkos-rules check ${rulesImage}
     touch $out
@@ -317,7 +321,7 @@ let
   chalkosGroups = lib.filter (kind: !cfg.${kind}.builtin && api.coreGroup cfg.${kind}.group) (
     lib.attrNames cfg
   );
-  # What is wrong with the kinds' names and groups.
+  # Problems with the names and groups of the kinds.
   nameProblems =
     map (
       kind: "chalkos.kinds.${kind}: a kind's name must match [A-Z][A-Za-z0-9]*, as Kubernetes kinds do"

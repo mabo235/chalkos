@@ -12,20 +12,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 )
 
-// dialer opens a connection, as net.Dialer.DialContext does; tests replace it.
+// dialer opens a connection, like net.Dialer.DialContext. Tests replace it.
 type dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
-// dial is the dialer of a real connect.
+// dial opens real connections.
 var dial dialer = (&net.Dialer{}).DialContext
 
-// timeoutStatus is tcp-connect's exit status when no connection came within its timeout, as
-// coreutils' timeout exits.
+// timeoutStatus is tcp-connect's exit status after a timeout. It is the same as that of coreutils'
+// timeout.
 const timeoutStatus = 124
 
 // TCPConnect opens a TCP connection to address and port with dial, closes it again, and prints
-// "connected to <address> port <port>" to stdout. A connect that does not succeed within timeout
-// prints why to stderr and fails with exit status 124; one that fails otherwise, such as one that
-// is refused, prints why and fails with status 1.
+// "connected to <address> port <port>" to stdout. If it fails, it prints the reason to stderr. The
+// exit status is 124 after a timeout and 1 for any other error, such as a refused connection.
 func TCPConnect(ctx context.Context, dial dialer, address, port string, timeout time.Duration, stdout, stderr io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -39,8 +38,8 @@ func TCPConnect(ctx context.Context, dial dialer, address, port string, timeout 
 		fmt.Fprintf(stderr, "no connection to %s port %s within %d seconds\n", address, port, int(timeout/time.Second))
 		return cli.Status(timeoutStatus)
 	}
-	// The system call's error alone, such as "connection refused": the address and port are said
-	// already.
+	// Print only the system call's error, such as "connection refused". The full error would repeat
+	// the address and port.
 	if se, ok := errors.AsType[*os.SyscallError](err); ok {
 		err = se.Err
 	}

@@ -19,8 +19,9 @@ import (
 	secretsourcekube "github.com/chalkos-dev/chalkos/pkg/sdk/secretsource/kube"
 )
 
-// The export of the objects an import made gives files that build every node with the same config
-// version, and an import of those files gives the same objects again, the image pinned.
+// Importing files, exporting the objects and importing the exported files again changes nothing:
+// every node keeps its config version, and the second import makes the same objects, with the image
+// pinned.
 func TestFilesRoundTrip(t *testing.T) {
 	fc := importFixture(t)
 	im, err := FromCluster(fc, "chalkos", fileValues{})
@@ -82,8 +83,8 @@ func TestFilesRoundTrip(t *testing.T) {
 	}
 }
 
-// The exported Cluster names the MachineConfig of the Endpoint objects first and leaves out the
-// fields only the controller reads; a MachineConfig the cluster does not name is not written.
+// The exported Cluster names the MachineConfig of the Endpoint objects first and omits the fields
+// only the controller reads. A MachineConfig the cluster does not name is not written.
 func TestFilesEndpointsAndControllerFields(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
@@ -132,8 +133,8 @@ func TestFilesEndpointsAndControllerFields(t *testing.T) {
 	}
 }
 
-// A MachineConfig the cluster names that has the name of the Endpoint objects' MachineConfig is
-// refused.
+// Export refuses a cluster that names a MachineConfig with the name reserved for its Endpoint
+// objects.
 func TestFilesRefuseTheEndpointsName(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
@@ -145,14 +146,14 @@ func TestFilesRefuseTheEndpointsName(t *testing.T) {
 	}
 }
 
-// An image the controller has not resolved is refused.
+// Export refuses an image the controller has not resolved.
 func TestFilesNeedsPinnedImages(t *testing.T) {
 	if _, err := objects().Files("c.age", "age://values.age", nil); err == nil || !strings.Contains(err.Error(), "has not resolved the image img") {
 		t.Fatalf("err %v", err)
 	}
 }
 
-// jsonValues resolves file://<file>#/<pointer> sources, relative to the file that names them.
+// jsonValues resolves file://<file>#/<pointer> sources, relative to the file that contains them.
 type jsonValues struct{}
 
 func (jsonValues) Value(uri, file string) (string, error) {
@@ -192,7 +193,7 @@ func writeTestFile(t *testing.T, path string, data []byte) {
 	}
 }
 
-// objectNamesOf are the kind/name of the objects of im, sorted.
+// objectNamesOf returns the sorted kind/name of the objects in im.
 func objectNamesOf(im Import) []string {
 	var out []string
 	for _, o := range im.Create() {

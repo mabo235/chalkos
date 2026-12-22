@@ -7,26 +7,27 @@ import (
 	"strings"
 )
 
-// FormatVersion is the version of cluster files this chalkctl reads, which their guard names.
+// FormatVersion is the version of the cluster file format that this chalkctl reads. The guard names
+// it.
 const FormatVersion = 1
 
 // guardDirective starts the guard line.
 const guardDirective = "%CHALKOS"
 
-// Guard is the line a cluster file may start with, followed by ---: kubectl and the Go YAML
-// parsers refuse the unknown directive, so kubectl applies no object of the file. chalkctl strips
-// it.
+// Guard is the line a cluster file may start with, followed by ---. kubectl and the Go YAML parsers
+// refuse the unknown directive, so kubectl does not apply any object from the file. chalkctl strips
+// the line.
 var Guard = guardDirective + " " + strconv.Itoa(FormatVersion)
 
-// StripGuard is the cluster file data with its guard blanked, so that parse errors keep the
-// file's line numbers, and whether it had one. The guard goes on the first line that is neither
-// blank nor a comment, and --- must follow it. StripGuard refuses a guard of a newer format and
-// %CHALKOS on any other line.
+// StripGuard blanks the guard in a cluster file and reports whether there was one. Blanking keeps
+// the line numbers in parse errors correct. The guard must be the first line that is neither blank
+// nor a comment, and --- must follow it. StripGuard refuses a guard of a newer format and %CHALKOS
+// on any other line.
 func StripGuard(data []byte) ([]byte, bool, error) {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	guard := -1
-	// started is set from the first line that is neither blank nor a comment; followed once ---
-	// followed the guard.
+	// started is true from the first line that is neither blank nor a comment. followed is true
+	// once --- followed the guard.
 	started, followed := false, false
 	for i, raw := range lines {
 		line := strings.TrimRight(string(raw), "\r\n")
@@ -64,8 +65,8 @@ func StripGuard(data []byte) ([]byte, bool, error) {
 	return append(out[:start], out[end:]...), true, nil
 }
 
-// startsWithGuard reports whether the first line of data that is neither blank nor a comment is
-// a guard.
+// startsWithGuard reports whether the first line of data that is neither blank nor a comment is a
+// guard.
 func startsWithGuard(data []byte) bool {
 	for line := range strings.Lines(string(data)) {
 		if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "#") {
@@ -81,7 +82,7 @@ func isGuard(line string) bool {
 	return ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
 }
 
-// guardVersion checks the format version the guard line names.
+// guardVersion checks the format version in the guard line.
 func guardVersion(line string) error {
 	fields := strings.Fields(line)
 	if len(fields) != 2 {

@@ -107,7 +107,8 @@ func TestIdentitiesFromEachSource(t *testing.T) {
 			t.Setenv(KeyEnv, "# comment\n"+key.String()+"\n")
 		}},
 		{"SOPS_AGE_KEY_CMD", func(t *testing.T, home string, key *age.HybridIdentity) {
-			// The command is split as a shell would split it: the quoted path holds a space.
+			// The quoted path contains a space, so this also tests that the command is split like a
+			// shell command.
 			file := write(t, filepath.Join(home, "with space", "key"), key.String()+"\n")
 			t.Setenv(KeyCmdEnv, `cat "`+file+`"`)
 		}},
@@ -162,7 +163,7 @@ func TestIdentitiesFromSSHKeys(t *testing.T) {
 	}
 }
 
-// As SOPS does, every source adds its identities: none hides another.
+// The identities of all sources are combined, as in SOPS.
 func TestIdentitiesCombineSources(t *testing.T) {
 	home := lookupEnv(t)
 	var want []string
@@ -190,7 +191,7 @@ func TestIdentitiesCombineSources(t *testing.T) {
 	}
 }
 
-// A named --identity is the only source: SOPS's places are not read.
+// With --identity, the places where SOPS looks are not read.
 func TestIdentitiesNamedFilesWin(t *testing.T) {
 	home := lookupEnv(t)
 	t.Setenv(KeyEnv, newKey(t).String())
@@ -216,8 +217,8 @@ func TestIdentitiesNothingFound(t *testing.T) {
 	}
 }
 
-// As in SOPS, a source that fails or holds no identity is a warning and is skipped: another
-// source may still decrypt the file. A default file that is missing is skipped silently.
+// As in SOPS, a source that fails or has no identity is skipped with a warning, because another
+// source may still decrypt the file. A missing default file is skipped silently.
 func TestIdentitiesSourceErrorsAreWarnings(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -294,7 +295,8 @@ func TestIdentitiesCommandCancelled(t *testing.T) {
 	}
 }
 
-// A legacy identity still decrypts, and warns each time it does; a post-quantum one is silent.
+// A legacy identity still decrypts and warns each time it does. A post-quantum identity never
+// warns.
 func TestLegacyIdentitiesWarn(t *testing.T) {
 	home := lookupEnv(t)
 	//lint:ignore SA1019 the test needs a file encrypted to a legacy X25519 key

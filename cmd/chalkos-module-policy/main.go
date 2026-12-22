@@ -1,7 +1,7 @@
-// Command chalkos-module-policy loads the image's signed IPE policy in the initrd, so the kernel
-// loads modules from the image's verity store and initrd alone. It records what happened in
-// /run/chalkos/module-policy.json for chalkd and never fails the boot: a node without Secure
-// Boot, or whose db lacks the key, boots without the policy and reports it.
+// Command chalkos-module-policy loads the image's signed IPE policy in the initrd. With the policy,
+// the kernel loads modules only from the image's verity store and the initrd. The result goes to
+// /run/chalkos/module-policy.json for chalkd. The command never fails the boot: a node without
+// Secure Boot, or whose db lacks the key, boots without the policy and reports it.
 package main
 
 import (

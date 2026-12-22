@@ -2,11 +2,15 @@
 //
 // Source: chalkos/check/v1/check.proto
 
-// What chalkd and an image's checker exchange when an image that does not run checks config for
-// itself: chalkd runs the image's `chalkd check` in a sandbox, writes it an Input as
-// protobuf JSON on standard input and reads a Result from its standard output, and serves it the
-// node's facts over a Unix socket through FactsService. The checker never sees a Secret's value:
-// every document carries its secret values hashed, as config.Redact hashes them.
+// The messages chalkd exchanges with an image's checker, to check config for an image the node does
+// not run.
+//
+// chalkd runs the image's `chalkd check` in a sandbox. It writes an Input as protobuf JSON to the
+// checker's standard input and reads a Result from its standard output. It serves the node's facts
+// through FactsService over a Unix socket.
+//
+// The checker never sees a Secret's value: config.Redact replaces the secret values in every
+// document with their hashes.
 package checkv1connect
 
 import (
@@ -45,7 +49,7 @@ var (
 
 // FactsServiceClient is a client for the chalkos.check.v1.FactsService service.
 type FactsServiceClient interface {
-	// Fact loads one fact for a check whose command facts read input.
+	// Fact loads one fact. The request carries the input for facts that are commands.
 	Fact(context.Context, *v1.FactRequest) (*v1.FactResponse, error)
 }
 
@@ -57,7 +61,7 @@ func NewFactsServiceClient(client *connect.Client) FactsServiceClient {
 
 // FactsServiceHandler is an implementation of the chalkos.check.v1.FactsService service.
 type FactsServiceHandler interface {
-	// Fact loads one fact for a check whose command facts read input.
+	// Fact loads one fact. The request carries the input for facts that are commands.
 	Fact(context.Context, *v1.FactRequest) (*v1.FactResponse, error)
 }
 

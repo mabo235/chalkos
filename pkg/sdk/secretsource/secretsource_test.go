@@ -15,14 +15,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// fakeResolver reads values from a map and takes vault:// sources for placeholders. It records
-// each source it read, with the file it was given.
+// fakeResolver reads values from a map and treats vault:// sources as placeholders. It records each
+// source it read, with the file.
 type fakeResolver struct {
 	values map[string]string
 	read   []string
 }
 
-// errNoSource is fakeResolver's error for a source it holds no value for.
+// errNoSource is fakeResolver's error for an unknown source.
 var errNoSource = errors.New("no source")
 
 func (f *fakeResolver) Value(uri, file string) (string, error) {
@@ -56,8 +56,8 @@ func spec(t *testing.T, nc *fleet.NodeConfig) map[string]any {
 	return s
 }
 
-// TestResolveFillsDataFromSources checks that a Secret's sources become its data, read through
-// the Resolver, and that the node's own documents keep their sources.
+// TestResolveFillsDataFromSources checks that the Resolver's values end up in a Secret's data, and
+// that the original documents keep their sources.
 func TestResolveFillsDataFromSources(t *testing.T) {
 	nc := node(t, secret+"spec: {data: {literal: keep}, sources: {password: 'k8s://ns/s#p'}}\n")
 	r := &fakeResolver{values: map[string]string{"k8s://ns/s#p": "s3cret"}}
@@ -79,8 +79,8 @@ func TestResolveFillsDataFromSources(t *testing.T) {
 	}
 }
 
-// TestResolveGivesTheDocumentsFile checks that the Resolver gets the file that holds the Secret, so
-// that it resolves a relative path against that file's directory.
+// TestResolveGivesTheDocumentsFile checks that the Resolver gets the file of the Secret. It needs
+// the file to resolve relative paths.
 func TestResolveGivesTheDocumentsFile(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -131,8 +131,8 @@ spec:
 	}
 }
 
-// TestResolvePlaceholders checks that with placeholders a source the Resolver takes for one is
-// not read: its key holds the URI, and encrypted names the keys.
+// TestResolvePlaceholders checks that a placeholder source is not read. Its key gets the URI, and
+// encrypted lists the key.
 func TestResolvePlaceholders(t *testing.T) {
 	nc := node(t, secret+"spec: {sources: {password: 'vault://bgp#p', other: 'vault://bgp#o', plain: 'k8s://ns/s#p'}}\n")
 	r := &fakeResolver{values: map[string]string{"k8s://ns/s#p": "v"}}
@@ -152,8 +152,8 @@ func TestResolvePlaceholders(t *testing.T) {
 	}
 }
 
-// TestResolveRefuses checks the refusals of a Secret's sources. Without placeholders a source the
-// Resolver takes for a placeholder is read like any other.
+// TestResolveRefuses checks which sources are refused. Without placeholders, a source that could be
+// a placeholder is read like any other.
 func TestResolveRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spec string
@@ -182,8 +182,8 @@ func TestResolveRefuses(t *testing.T) {
 	}
 }
 
-// TestResolveLeavesOtherDocuments checks that documents without sources pass unchanged, without
-// a Resolver.
+// TestResolveLeavesOtherDocuments checks that documents without sources stay unchanged and need no
+// Resolver.
 func TestResolveLeavesOtherDocuments(t *testing.T) {
 	nc := node(t, secret+"spec: {data: {p: a}}\n---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: up}\nspec: {}\n")
 	got, _, err := secretsource.Resolve(nc, nil, false)

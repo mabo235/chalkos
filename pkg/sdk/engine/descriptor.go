@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// contractOf reads the orchestration bundle and the flavor facts of the image the node runs, or,
-// with staged, of the one in its inactive slot, on conn.
+// contractOf reads the orchestration bundle and the flavor facts of an image on the node behind
+// conn. This is the running image or, with staged, the one in the inactive slot.
 func (e *Engine) contractOf(ctx context.Context, conn *client.Conn, staged bool) (*orchestration.Bundle, map[string]any, error) {
 	which := "runs"
 	if staged {
@@ -36,8 +36,8 @@ func (e *Engine) contractOf(ctx context.Context, conn *client.Conn, staged bool)
 	return b, imageFacts(resp.FlavorFacts), nil
 }
 
-// imageFacts are an image's flavor-facts.json as a descriptor's node.image reads them, numbers
-// kept exact; nil without facts, or for facts that are no JSON object.
+// imageFacts decodes an image's flavor-facts.json into the form that descriptors see as node.image.
+// Numbers stay exact. It returns nil without facts, or if they are not a JSON object.
 func imageFacts(data []byte) map[string]any {
 	if data == nil {
 		return nil
@@ -51,7 +51,7 @@ func imageFacts(data []byte) map[string]any {
 	return m
 }
 
-// compiled is the bundle with its expressions compiled, once per digest.
+// compiled returns the bundle with its expressions compiled. Each digest is compiled once.
 func (e *Engine) compiled(b *orchestration.Bundle) (*orchestration.Compiled, error) {
 	e.seenMu.Lock()
 	defer e.seenMu.Unlock()
@@ -69,8 +69,8 @@ func (e *Engine) compiled(b *orchestration.Bundle) (*orchestration.Compiled, err
 	return c, nil
 }
 
-// factsOf calls the facts hook of the bundle's descriptor on the node conn reaches, called name,
-// and returns its facts; nil for a descriptor without one.
+// factsOf calls the facts hook of the bundle's descriptor on the node called name and returns the
+// facts. It returns nil if the descriptor has no facts hook.
 func (e *Engine) factsOf(ctx context.Context, conn *client.Conn, name string, b *orchestration.Bundle) (map[string]any, error) {
 	d := b.Descriptor
 	if d == nil || d.Facts == nil {
@@ -88,7 +88,7 @@ func (e *Engine) factsOf(ctx context.Context, conn *client.Conn, name string, b 
 	return resp.Facts.AsMap(), nil
 }
 
-// runID is the run's ID, empty before Start names it.
+// runID returns the run's ID, or "" before Start.
 func (e *Engine) runID() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -98,11 +98,17 @@ func (e *Engine) runID() string {
 	return e.rec.ID
 }
 
-// follow decides, per flavor of the run's nodes, which orchestration bundle the run follows, and
-// gives each flavor whose bundle has a descriptor a descriptorPolicy in place of its Go policy.
-// An upgrade follows its target images' bundle, which must be one per flavor; a rollback the one
-// of the image it boots; a reboot or delivery the one the flavor's nodes run, which must be one
-// across the cluster. obs are the run's nodes as observed. A recovering run follows none.
+// follow decides which orchestration bundle the run follows for each flavor of its nodes. If the
+// bundle has a descriptor, the flavor gets a descriptorPolicy in place of its Go policy.
+//
+//   - An upgrade follows the bundle of its target images. They must agree for each flavor.
+//   - A rollback follows the bundle of the image it boots.
+//   - A reboot or a delivery follows the bundle the flavor's nodes run. The whole cluster must
+//     agree on it.
+//   - Nodes of different architectures agree if their bundles are one policy, see onePolicy.
+//   - A recovering run follows none.
+//
+// obs holds what was observed of the run's nodes.
 func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 	e.selected = make(map[string]PolicySelection)
 	if e.req.Recover {
@@ -111,33 +117,29 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		return nil
 	}
-	// byFlavor are the bundles' digests, by flavor, with the nodes and the name of what carries
-	// each, an image's name or "".
-	type carrier struct {
-		nodes []string
-		name  string
-	}
+	// byFlavor maps each flavor to the carriers of its bundles, by digest.
 	byFlavor := map[string]map[string]*carrier{}
-	bundles := map[string]*orchestration.Bundle{}
-	add := func(fl, node, name string, b *orchestration.Bundle) {
+	add := func(fl, node, name, architecture string, b *orchestration.Bundle) {
 		if fl == "" {
 			return
 		}
-		// A bundle without a descriptor, a hook table alone, orchestrates nothing.
+		// A bundle with only a hook table and no descriptor orchestrates nothing.
 		digest := ""
 		if b != nil && b.Descriptor != nil {
 			digest = b.Digest
-			bundles[digest] = b
+		} else {
+			b = nil
 		}
 		if byFlavor[fl] == nil {
 			byFlavor[fl] = map[string]*carrier{}
 		}
 		c := byFlavor[fl][digest]
 		if c == nil {
-			c = &carrier{name: name}
+			c = &carrier{bundle: b, name: name, architectures: map[string]bool{}}
 			byFlavor[fl][digest] = c
 		}
 		c.nodes = append(c.nodes, node)
+		c.architectures[architecture] = true
 	}
 	source := "running"
 	running := false
@@ -152,7 +154,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", e.req.Images[name].Name(), err)
 			}
-			add(fl, name, e.req.Images[name].Name(), b)
+			add(fl, name, e.req.Images[name].Name(), e.req.Images[name].Header().GetArchitecture(), b)
 		case KindRollback:
 			if rollback == nil {
 				var err error
@@ -160,14 +162,15 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 					return err
 				}
 			}
-			add(fl, name, "", rollback[name])
+			add(fl, name, "", e.rollbackTo.architectures[name], rollback[name])
 		default:
 			running = running || o.Bundle != nil && o.Bundle.Descriptor != nil
 		}
 		e.selected[fl] = PolicySelection{Source: source}
 	}
 	if running {
-		// A reboot or a delivery follows what the flavor's nodes run, over the whole cluster.
+		// A reboot or a delivery follows what all nodes of the flavor run, so the whole cluster
+		// must be read.
 		if err := e.observeAll(ctx); err != nil {
 			return err
 		}
@@ -177,15 +180,15 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		for _, name := range slices.Sorted(maps.Keys(e.seen)) {
 			if o := e.seen[name]; o.Info != nil && flavors[o.Info.GetFlavor()] {
-				add(o.Info.GetFlavor(), name, "", o.Bundle)
+				add(o.Info.GetFlavor(), name, "", e.architectureOf(name, o.Info), o.Bundle)
 			}
 		}
 	}
 	for _, fl := range slices.Sorted(maps.Keys(byFlavor)) {
 		digests := byFlavor[fl]
-		if len(digests) > 1 {
+		if !onePolicy(digests) {
 			var parts []string
-			// In the order of their first nodes, which are in name order.
+			// Sort by the first node of each. The nodes are already in name order.
 			order := slices.SortedFunc(maps.Keys(digests), func(a, b string) int {
 				return strings.Compare(digests[a].nodes[0], digests[b].nodes[0])
 			})
@@ -202,20 +205,18 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 			}
 			return fmt.Errorf("the nodes of the %s flavor run different orchestration descriptors: %s; finish the upgrade first: chalkctl upgrade", fl, strings.Join(parts, ", "))
 		}
-		for digest := range digests {
-			b := bundles[digest]
-			if b == nil || b.Descriptor == nil {
-				continue
-			}
-			c, err := e.compiled(b)
-			if err != nil {
-				return err
-			}
-			selection := e.selected[fl]
-			selection.APIVersion, selection.Digest = b.Descriptor.APIVersion, b.Digest
-			e.selected[fl] = selection
-			e.policies[fl] = newDescriptorPolicy(e, fl, c)
+		selection, b := selectionOf(e.selected[fl].Source, digests)
+		if b == nil {
+			continue
 		}
+		c, err := e.compiled(b)
+		if err != nil {
+			return err
+		}
+		e.selected[fl] = selection
+		p := newDescriptorPolicy(e, fl, c)
+		p.digests = slices.Collect(maps.Keys(digests))
+		e.policies[fl] = p
 	}
 	if len(e.descriptors()) == 0 {
 		return nil
@@ -223,7 +224,8 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 	return e.observeAll(ctx)
 }
 
-// shortDigest is a bundle's digest cut to its first 12 hex digits; "none" without a bundle.
+// shortDigest cuts a bundle's digest to its first 12 hex digits. It returns "none" for an empty
+// digest.
 func shortDigest(digest string) string {
 	if digest == "" {
 		return "none"
@@ -232,13 +234,35 @@ func shortDigest(digest string) string {
 	return "sha256:" + hex[:min(len(hex), 12)] + "…"
 }
 
-// rollbackBundles are the bundles of the image a rollback boots, by node of obs: the one a node
-// of the cluster runs that runs that image already, else the one staged in a node's inactive slot.
-// A node whose slot serves no staged contract, as chalkd serves none of the previous image an
-// inactive slot keeps, follows another node's staged one, else the bundle it runs, as a reboot
-// does.
+// rollbackBundles returns, for each node of obs, the bundle of the image that the rollback boots. The
+// source is running if the bundles of an architecture could not be read. See rollbackBundlesOf.
 func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
-	target := e.rollbackTo.GetRootHash()
+	out, source := map[string]*orchestration.Bundle{}, "rollback"
+	for a, img := range e.rollbackTo.images {
+		group := map[string]Observation{}
+		for name, o := range obs {
+			if e.rollbackTo.architectures[name] == a {
+				group[name] = o
+			}
+		}
+		bundles, from, err := e.rollbackBundlesOf(ctx, img.GetRootHash(), group)
+		if err != nil {
+			return nil, "", err
+		}
+		maps.Copy(out, bundles)
+		if from == "running" {
+			source = from
+		}
+	}
+	return out, source, nil
+}
+
+// rollbackBundlesOf returns the bundles for the nodes of obs, which all boot the image target. If a
+// node of the cluster already runs that image, its bundle is used for all. Otherwise each
+// node's inactive slot is asked for its staged contract. chalkd serves none if the slot only keeps
+// the previous image. Such a node uses the staged bundle of another node or, if there is none, the
+// bundle it runs, as for a reboot.
+func (e *Engine) rollbackBundlesOf(ctx context.Context, target []byte, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
 	all := func(b *orchestration.Bundle) map[string]*orchestration.Bundle {
 		out := map[string]*orchestration.Bundle{}
 		for name := range obs {
@@ -259,8 +283,8 @@ func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation
 	if b, ok := runner(); ok {
 		return all(b), "rollback", nil
 	}
-	// The rest of the cluster is read only when a node runs a descriptor, which the run would
-	// then follow.
+	// Read the rest of the cluster only if a node runs a descriptor, because only then can the run
+	// follow one.
 	if slices.ContainsFunc(slices.Collect(maps.Values(obs)), func(o Observation) bool { return o.Bundle != nil && o.Bundle.Descriptor != nil }) {
 		if err := e.observeAll(ctx); err != nil {
 			return nil, "", err
@@ -307,7 +331,7 @@ func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation
 	return out, "rollback", nil
 }
 
-// descriptors are the run's descriptor policies, by flavor.
+// descriptors returns the run's descriptor policies by flavor.
 func (e *Engine) descriptors() map[string]*descriptorPolicy {
 	out := map[string]*descriptorPolicy{}
 	for fl, p := range e.policies {
@@ -318,11 +342,11 @@ func (e *Engine) descriptors() map[string]*descriptorPolicy {
 	return out
 }
 
-// observeAll observes every node of the cluster the run has not observed yet, with their roles, as
-// a descriptor's cluster reads them, and again a node observed without the inputs of the
-// descriptor the run follows for its flavor, as one whose image carries none yet. A node of the run
-// that cannot be observed fails the plan; any other is left out of the cluster the descriptor
-// sees.
+// observeAll observes the nodes of the cluster that the run has not observed yet, including their
+// roles. A descriptor's cluster variable needs them. A node is read again if its inputs were not
+// read for the descriptor the run follows, for example because its image has no descriptor yet. If
+// a node of the run cannot be observed, the plan fails. Any other such node is left out of the
+// cluster variable.
 func (e *Engine) observeAll(ctx context.Context) error {
 	for _, name := range e.clusterNames() {
 		run := slices.Contains(e.req.Nodes, name)
@@ -336,7 +360,7 @@ func (e *Engine) observeAll(ctx context.Context) error {
 				continue
 			}
 		}
-		// What the front end read may be of another descriptor's inputs too.
+		// The front end may also have read the node for another descriptor's inputs.
 		if !readFor(e.inputsOf(o.Info.GetFlavor(), o.Bundle), o) {
 			continue
 		}
@@ -344,29 +368,30 @@ func (e *Engine) observeAll(ctx context.Context) error {
 			if run {
 				return err
 			}
-			// A node read for another descriptor is left out rather than shown with its inputs.
+			// Leave the node out, so that the descriptor does not see inputs read for another one.
 			e.unsee(name)
 		}
 	}
 	return nil
 }
 
-// clusterNames are the cluster's nodes and the run's, by name.
+// clusterNames returns the names of the cluster's nodes and the run's nodes, sorted and without
+// duplicates.
 func (e *Engine) clusterNames() []string {
 	names := slices.Concat(e.req.All, e.req.Nodes)
 	slices.Sort(names)
 	return slices.Compact(names)
 }
 
-// readFor reports whether the node o observed must be read again for the inputs of b's descriptor:
-// b is set, and o was read for another bundle's, or none.
+// readFor reports whether the node must be read again because o was not read for the descriptor of
+// b. It is false if b is nil.
 func readFor(b *orchestration.Bundle, o Observation) bool {
 	return b != nil && o.inputs != b.Digest
 }
 
-// inputsOf is the bundle whose descriptor's config and facts a node of the flavor fl that runs the
-// bundle running is read for: the descriptor the run follows for the flavor, else the one the
-// node runs; nil for neither.
+// inputsOf returns the bundle whose descriptor decides which config and facts are read of a node of
+// the flavor fl. This is the bundle the run follows for the flavor, or else running, the one the
+// node runs. It returns nil if neither has a descriptor.
 func (e *Engine) inputsOf(fl string, running *orchestration.Bundle) *orchestration.Bundle {
 	if d, ok := e.policies[fl].(*descriptorPolicy); ok {
 		return d.c.Bundle
@@ -377,8 +402,9 @@ func (e *Engine) inputsOf(fl string, running *orchestration.Bundle) *orchestrati
 	return nil
 }
 
-// refresh observes the cluster's nodes again, as the facts of each wave's step are read once, also
-// those no read reached before; a node that cannot be read keeps what was read of it before.
+// refresh observes all nodes of the cluster again, because each wave needs fresh facts. It also
+// tries nodes that could not be read before. If a node cannot be read now, its earlier observation
+// is kept.
 func (e *Engine) refresh(ctx context.Context) {
 	if len(e.descriptors()) == 0 {
 		return
@@ -388,7 +414,7 @@ func (e *Engine) refresh(ctx context.Context) {
 	}
 }
 
-// see keeps what was read of the node, which the descriptors' variables are made of.
+// see stores what was read of the node. The descriptors' variables are built from it.
 func (e *Engine) see(name string, o Observation) {
 	e.seenMu.Lock()
 	defer e.seenMu.Unlock()
@@ -403,7 +429,7 @@ func (e *Engine) see(name string, o Observation) {
 	}
 }
 
-// unread are the nodes of the cluster the run could not read, by name.
+// unread returns the names of the cluster's nodes that the run could not read.
 func (e *Engine) unread() []string {
 	e.seenMu.Lock()
 	defer e.seenMu.Unlock()
@@ -416,14 +442,14 @@ func (e *Engine) unread() []string {
 	return names
 }
 
-// readUnread reads the nodes of the cluster the run could not read once more.
+// readUnread tries once more to read the nodes of the cluster that the run could not read.
 func (e *Engine) readUnread(ctx context.Context) {
 	for _, name := range e.unread() {
 		e.Observe(ctx, name, true)
 	}
 }
 
-// unsee forgets what was read of the node, which the descriptors' cluster then leaves out.
+// unsee forgets what was read of the node, so the descriptors' cluster variable leaves it out.
 func (e *Engine) unsee(name string) {
 	e.seenMu.Lock()
 	defer e.seenMu.Unlock()
@@ -435,7 +461,7 @@ func (e *Engine) unsee(name string) {
 	}
 }
 
-// seenAs is what was read of the node; false without.
+// seenAs returns what was read of the node, and false if it was not read.
 func (e *Engine) seenAs(name string) (Observation, bool) {
 	e.seenMu.Lock()
 	defer e.seenMu.Unlock()
@@ -443,7 +469,8 @@ func (e *Engine) seenAs(name string) (Observation, bool) {
 	return o, ok
 }
 
-// answerWord is a hook's answer without the enum's prefix, with a denial's reason.
+// answerWord returns a hook's result without the enum prefix. A retry includes its delay and a
+// denial its reason.
 func answerWord(resp *hookv1.RunResponse) string {
 	word := strings.TrimPrefix(resp.Result.String(), "RESULT_")
 	switch resp.Result {

@@ -13,22 +13,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 )
 
-// changeWait is how long Reboot and Shutdown wait for a change of the node to end before they
+// changeWait is how long Reboot and Shutdown wait for a running change of the node before they
 // refuse.
 const changeWait = 5 * time.Second
 
-// changeHolder names the change that holds one of the locks of the node's changes, for the
-// refusals of Reboot, Shutdown and Drain.
+// changeHolder records which change holds one of the node's change locks. Reboot, Shutdown and
+// Drain use it in their refusals.
 type changeHolder struct{ what atomic.Pointer[string] }
 
-// hold names what as the lock's holder until the returned func is called, which the holder defers
-// once it took the lock.
+// hold records what as the lock's holder. The holder calls it after taking the lock and defers the
+// returned function, which clears the record.
 func (h *changeHolder) hold(what string) (release func()) {
 	h.what.Store(&what)
 	return func() { h.what.Store(nil) }
 }
 
-// runningChange names the change that holds s.upgrading or s.mu, as far as it named itself.
+// runningChange describes the change that holds s.upgrading or s.mu, if the change recorded itself.
 func (s *Server) runningChange() string {
 	for _, h := range []*changeHolder{&s.upgradingBy, &s.muBy} {
 		if what := h.what.Load(); what != nil {
@@ -38,12 +38,12 @@ func (s *Server) runningChange() string {
 	return "a change of the node"
 }
 
-// errGoingDown is the refusal of lockChanges once the node goes down.
+// errGoingDown is returned by lockChanges when the node is going down.
 var errGoingDown = errors.New("the node goes down")
 
-// lockChanges takes s.upgrading and s.mu once no change of the node holds them, trying until ctx
-// ends or the node goes down. It only tries the locks, as handlers that hold s.mu try
-// s.upgrading, so it cannot deadlock with them.
+// lockChanges takes s.upgrading and s.mu once no change holds them. It gives up when ctx ends or
+// the node goes down. It only uses TryLock: handlers that hold s.mu try s.upgrading, so blocking
+// could deadlock.
 func (s *Server) lockChanges(ctx context.Context) (unlock func(), err error) {
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
@@ -68,11 +68,11 @@ func (s *Server) lockChanges(ctx context.Context) (unlock func(), err error) {
 	}
 }
 
-// afterChanges calls f, which starts to reboot or shut down the node (verb), once the response
-// has had time to reach the client and no change of the node runs. It waits up to changeWait for
-// the changes' locks and keeps them once f started, so no change starts before the node goes
-// down; f's failure releases them. A change that runs longer refuses the call with ABORTED.
-// force calls f without waiting, which interrupts the change.
+// afterChanges calls f, which starts the reboot or shutdown (verb), when no change of the node runs
+// and the response has had time to reach the client. It waits up to changeWait for the locks, and
+// refuses with ABORTED if a change runs longer. It keeps the locks after f started, so no change
+// can begin before the node goes down. If f fails, the locks are released. With force it calls f
+// without waiting, which interrupts a running change.
 func (s *Server) afterChanges(ctx context.Context, force bool, verb string, f func() error) error {
 	if force {
 		if err := rpc.FenceStill(ctx); err != nil {
@@ -115,10 +115,11 @@ func goDown(verb string, f func() error) error {
 	return err
 }
 
-// Drain waits, until ctx ends, for the changes of the node that run. chalkd drains once it serves
-// no more calls, so what may start a change then, the trial's deadline and the flavor's loops, ends
-// with chalkd's context; holding the locks would keep the loops from ending. Once the node goes
-// down, a reboot or shutdown holds the locks and no change runs.
+// Drain waits until no change of the node is running, or ctx ends. chalkd calls it when it no
+// longer serves calls. The trial's deadline and the flavor's loops could still start a change then,
+// but they end with chalkd's context. Drain releases the locks at once, because holding them would
+// keep those loops from ending. If the node is going down, a reboot or shutdown holds the locks and
+// no change runs.
 func (s *Server) Drain(ctx context.Context) error {
 	unlock, err := s.lockChanges(ctx)
 	if errors.Is(err, errGoingDown) {

@@ -44,8 +44,8 @@ func TestParseBundle(t *testing.T) {
 	}
 }
 
-// TestVerifyNodeAgainstBundle checks that a node certificate verifies against a bundle holding its
-// cluster CA among others, as nodes trust the cluster CAs while one rotates.
+// A node certificate verifies against a bundle that has its cluster CA among others. Nodes trust
+// several cluster CAs during a rotation.
 func TestVerifyNodeAgainstBundle(t *testing.T) {
 	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	otherOS, otherNodeIssuer := newTestNodeIssuer(t)
@@ -97,7 +97,7 @@ func TestBundleLeavesOutRepeats(t *testing.T) {
 	}
 }
 
-// TestValidateClusterCABundle checks that a bundle of cluster CAs holds self-signed roots alone.
+// A bundle of cluster CAs may contain only self-signed roots.
 func TestValidateClusterCABundle(t *testing.T) {
 	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	other, _ := newTestNodeIssuer(t)
@@ -115,7 +115,7 @@ func TestValidateClusterCABundle(t *testing.T) {
 	}
 }
 
-// TestParseCABundle checks that a bundle of CAs holds CA certificates alone, self-signed or not.
+// A bundle of CAs may contain only CA certificates, self-signed or not.
 func TestParseCABundle(t *testing.T) {
 	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	if certs, err := ParseCABundle(Bundle(clusterCA.Certificate, nodeIssuer.Certificate)); err != nil || len(certs) != 2 {

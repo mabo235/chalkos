@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// script writes an executable shell script and returns its path; it reads its input on stdin and
-// the directory to write as $OUT.
+// script writes an executable shell script and returns its path. The script gets its input on stdin
+// and the directory to write in $OUT.
 func script(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script")
@@ -29,7 +29,8 @@ func script(t *testing.T, body string) string {
 	return path
 }
 
-// def is an output of the Demo kind that the test's user owns, with the renderer and check given.
+// def returns an output of the Demo kind, owned by the test's user, with the given renderer and
+// check.
 func def(t *testing.T, root, render, check string) Definition {
 	t.Helper()
 	return Definition{
@@ -76,8 +77,8 @@ func renderer(t *testing.T) Renderer {
 	return Renderer{Root: t.TempDir(), Run: Direct{}}
 }
 
-// A renderer reads the node's name and the documents of its kinds, sorted by name, without any
-// Secret; its files get the output's mode, and swapping them in links the output's dir to them.
+// A renderer reads the node's name and the documents of its kinds, sorted by name and without
+// Secrets. Its files get the output's mode. After the swap, the output's dir links to them.
 func TestRenderAndSwap(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `cat > "$OUT/input.json"; mkdir "$OUT/sub"; echo hi > "$OUT/sub/file"`), "")
@@ -125,7 +126,7 @@ func TestRenderAndSwap(t *testing.T) {
 	}
 }
 
-// A second swap replaces the link in one rename and removes the files the first one linked to.
+// A second swap replaces the link with one rename and removes the files of the first render.
 func TestSwapReplacesTheOldFiles(t *testing.T) {
 	r := renderer(t)
 	render := func(text string) string {
@@ -154,7 +155,7 @@ func TestSwapReplacesTheOldFiles(t *testing.T) {
 	}
 }
 
-// A dir that a directory holds, as one a tmpfiles rule made, becomes a link too.
+// If dir is a directory, for example from a tmpfiles rule, the swap replaces it with a link.
 func TestSwapReplacesADirectory(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `echo new > "$OUT/file"`), "")
@@ -173,9 +174,9 @@ func TestSwapReplacesADirectory(t *testing.T) {
 	}
 }
 
-// A dir that holds another program's files, a directory with files in it or a link to anything
-// but an earlier render, stays as it is and fails the swap, unless the output may replace it; the
-// staged files go with Discard.
+// The swap fails and leaves dir unchanged if it has another program's files. That is a directory
+// with files, or a link to anything but an earlier render. Replace allows it anyway. Discard
+// removes the staged files.
 func TestSwapLeavesAnotherProgramsFiles(t *testing.T) {
 	for name, tc := range map[string]struct {
 		make    func(dir string) error
@@ -235,8 +236,8 @@ func TestSwapLeavesAnotherProgramsFiles(t *testing.T) {
 	}
 }
 
-// A renderer or a check that fails is a failure that names its exit status, while what it wrote
-// to standard error goes to the log alone; a failed output is not staged, and the others are.
+// The failure of a renderer or a check includes its exit status, but its standard error goes only
+// to the log. A failed output is not staged. The other outputs are.
 func TestRenderFailures(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
@@ -248,7 +249,7 @@ func TestRenderFailures(t *testing.T) {
 		"refused": def(t, r.Root, ok, script(t, `echo "bad file" >&2; exit 1`)),
 		"link":    def(t, r.Root, script(t, `ln -s /etc/passwd "$OUT/passwd"`), ""),
 		"big":     def(t, r.Root, script(t, `head -c 16777217 /dev/zero > "$OUT/big"`), ""),
-		// A check is a program with its arguments, with $OUT in its environment.
+		// A check is a program with arguments and gets $OUT in its environment.
 		"fine": def(t, r.Root, ok, script(t, `grep -q "$2" "$OUT/$1"`)+" file fine"),
 	}
 	for name, d := range defs {
@@ -269,7 +270,7 @@ func TestRenderFailures(t *testing.T) {
 		if f.Error() != want[i] {
 			t.Errorf("failure %d = %q, want %q", i, f.Error(), want[i])
 		}
-		// Off the node, the failures name no journal.
+		// Off the node, a failure does not mention the journal.
 		if off := f.OffNode(); off != strings.TrimSuffix(want[i], "; see the node's journal") || strings.Contains(off, "journal") {
 			t.Errorf("failure %d off the node = %q", i, off)
 		}
@@ -297,7 +298,7 @@ func TestRenderFailures(t *testing.T) {
 }
 
 // An output's state changes with its files and with the values of the Secrets its documents
-// reference, and not with other Secrets.
+// reference. Other Secrets do not change it.
 func TestStates(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `echo same > "$OUT/file"`), "")
@@ -330,8 +331,8 @@ spec: {name: first}
 	}
 }
 
-// Live hashes the files an output's dir serves as Render hashed them, and nothing when it has
-// none yet.
+// Live returns the same hash of the served files as Render, and an empty hash if there are none
+// yet.
 func TestLive(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `echo hi > "$OUT/file"`), "")
@@ -348,8 +349,8 @@ func TestLive(t *testing.T) {
 	}
 }
 
-// Read refuses programs that are no absolute paths, a dir outside /run, in chalkos's own
-// directories or in another output's, and a mode that is no octal number.
+// Read refuses programs without an absolute path and modes that are not octal numbers. It also
+// refuses a dir outside /run, in chalkos's own directories, or in another output's dir.
 func TestRead(t *testing.T) {
 	for name, tc := range map[string]struct{ json, want string }{
 		"fine":          {`{"a": {"inputs": [], "render": ["/nix/store/x/bin/r", "a"], "dir": "/run/a", "user": "root", "group": "root", "mode": "0644"}}`, ""},
@@ -389,8 +390,8 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// A check reads the files as the renderer wrote them, before they get the output's owner and
-// mode, which may leave the sandbox's user unable to read them.
+// A check reads the files before they get the output's owner and mode, because afterwards the
+// sandbox's user may not be able to read them.
 func TestCheckReadsTheRenderersFiles(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `echo hi > "$OUT/file"`), script(t, `grep -q hi "$OUT/file"`))
@@ -407,7 +408,7 @@ func TestCheckReadsTheRenderersFiles(t *testing.T) {
 	}
 }
 
-// A program that does not finish within the renderer's timeout fails its output.
+// An output fails if a program does not finish within the renderer's timeout.
 func TestRenderTimeout(t *testing.T) {
 	r := renderer(t)
 	r.Timeout = 100 * time.Millisecond
@@ -418,8 +419,8 @@ func TestRenderTimeout(t *testing.T) {
 	}
 }
 
-// A unit is named after its definition and its directory's suffix, and a long name is cut so the
-// unit name stays within the 255 bytes systemd allows.
+// A unit is named after its definition and the suffix of its directory. A long name is cut so that
+// the unit name fits in the 255 bytes systemd allows.
 func TestUnitOf(t *testing.T) {
 	if got := unitOf("/run/chalkos/outputs/.staging/bird-conf.1234"); got != "chalkos-render-bird-conf-1234.service" {
 		t.Fatalf("unitOf = %q", got)
@@ -431,17 +432,20 @@ func TestUnitOf(t *testing.T) {
 	}
 }
 
-// A renderer runs as the unprivileged user in command.Hardened, without capabilities or devices
-// and with STATE, /var and all of /run/chalkos but $OUT hidden; it may write $OUT alone and open
-// Unix sockets alone, and prints its report of refusals into a file of chalkd's, which the manager
-// opens. A check may write nothing, prints nowhere, and may open netlink sockets too. No file
-// either writes grows past MaxSize, either has its memory and tasks capped, and systemd stops
-// either at its timeout.
+// The sandbox of a renderer:
+//   - It runs as the unprivileged user in command.Hardened, without capabilities or devices.
+//   - STATE, /var and /run/chalkos are hidden, except $OUT, the only place it can write to.
+//   - It can open only Unix sockets.
+//   - Its report goes to a file of chalkd's, which the manager opens.
+//
+// A check cannot write anywhere, its standard output is discarded, and it can also open netlink
+// sockets. For both, the size of files is limited to MaxSize, memory and tasks are limited, and
+// systemd stops the program at its timeout.
 func TestSandboxArgs(t *testing.T) {
 	p := Program{Argv: []string{"/nix/store/x/bin/r", "a", "$OUT/file"}, Out: "/run/chalkos/outputs/.staging/demo.1", Write: true, Report: true, Timeout: 30 * time.Second}
 	args := strings.Join(sandboxArgs("chalkos-render-1.service", p, "/in", "/out"), "\n")
 	for _, want := range []string{
-		// The program gets $OUT in its arguments as it is, as Direct passes it.
+		// The program gets the literal $OUT in its arguments, as with Direct.
 		"--expand-environment=no",
 		"--property=User=chalkos-render",
 		"--property=CapabilityBoundingSet=",
@@ -479,25 +483,25 @@ func TestSandboxArgs(t *testing.T) {
 	if strings.Contains(args, "BindPaths") || !strings.Contains(args+"\n", "--property=BindReadOnlyPaths=/run/chalkos/outputs/.staging/demo.1\n") {
 		t.Errorf("a check may write, or cannot read:\n%s", args)
 	}
-	// No property names a directory of a flavor: command.Hardened hides /run/chalkos whole, and
-	// the unit binds back $OUT alone.
+	// command.Hardened hides all of /run/chalkos, and the unit binds back only $OUT. The properties
+	// must not mention a flavor's directory.
 	for _, p := range sandbox {
 		if strings.Contains(p, "/run/chalkos/") {
 			t.Errorf("the sandbox names %s", p)
 		}
 	}
-	// What a check prints goes nowhere.
+	// The standard output of a check is discarded.
 	if !strings.Contains(args+"\n", "--property=StandardOutput=null\n") {
 		t.Errorf("a check prints somewhere:\n%s", args)
 	}
-	// A check talks netlink, as nft --check does; a renderer does not.
+	// A check may use netlink, which nft --check needs. A renderer may not.
 	if !strings.Contains(args+"\n", "--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK\n") {
 		t.Errorf("a check may not talk netlink:\n%s", args)
 	}
 }
 
-// An input read back redacted, as a check receives it, renders the files and states of the input
-// Redact gave: reading it back hides nothing again, and the state takes the hashes as they are.
+// An input that was redacted, written and read back, as a check receives it, renders the same files
+// and states as the original. Reading it back must not hash the redacted values a second time.
 func TestRenderReadBack(t *testing.T) {
 	r := renderer(t)
 	d := def(t, r.Root, script(t, `cat > "$OUT/stdin.json"`), "")
@@ -520,8 +524,8 @@ func TestRenderReadBack(t *testing.T) {
 	}
 }
 
-// Direct runs a check, which may not write $OUT on a node, on read-only files: a check that writes
-// them fails as on the node.
+// A check may not write $OUT on a node. Direct makes the files read-only, so a check that writes
+// them fails there too.
 func TestDirectCheckCannotWrite(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes despite the modes")
@@ -550,7 +554,7 @@ func TestDirectCheckCannotWrite(t *testing.T) {
 	}
 }
 
-// Direct gives $OUT and the files below it their modes back after a program without Write.
+// After a program without Write, Direct restores the modes of $OUT and the files below it.
 func TestDirectRestoresModes(t *testing.T) {
 	out := t.TempDir()
 	if err := os.Mkdir(filepath.Join(out, "sub"), 0o750); err != nil {
@@ -570,7 +574,7 @@ func TestDirectRestoresModes(t *testing.T) {
 	}
 }
 
-// Direct reports a mode it cannot give back, as of a file a program without Write removes.
+// Direct reports a mode it cannot restore, for example because the program removed the file.
 func TestDirectReportsRestoreFailure(t *testing.T) {
 	out := t.TempDir()
 	if err := os.WriteFile(filepath.Join(out, "file"), nil, 0o640); err != nil {
@@ -582,15 +586,17 @@ func TestDirectReportsRestoreFailure(t *testing.T) {
 	}
 }
 
-// failsInUnit is a runner that runs no program and fails each as the sandbox's unit would.
+// failsInUnit is a runner that runs nothing and fails every program as if it had failed in a
+// sandbox unit.
 type failsInUnit struct{}
 
 func (failsInUnit) Run(_ context.Context, p Program) ([]byte, error) {
 	return nil, &ProgramError{Status: "exit 1", Unit: unitOf(p.Out)}
 }
 
-// A program that fails in the sandbox names its unit, after the output and unique to the run, and
-// the command that shows its journal on the node; off the node the failure names neither.
+// The failure of a sandboxed program includes its unit, which is named after the output and unique
+// to the run, and the command that shows the unit's journal. Off the node the failure includes
+// neither.
 func TestFailureNamesUnit(t *testing.T) {
 	r := Renderer{Root: t.TempDir(), Run: failsInUnit{}}
 	_, failures := r.Render(context.Background(), map[string]Definition{"web-conf": def(t, r.Root, "/nix/store/x/bin/render", "")}, input(t, demos))

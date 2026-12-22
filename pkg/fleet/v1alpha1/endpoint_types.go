@@ -4,16 +4,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// EndpointSpec is an Endpoint object's spec: an Endpoint document of its cluster's config, which
-// fields such as a Kubernetes Cluster's endpoint reference with an endpointRef.
+// EndpointSpec is an Endpoint object's spec. It becomes an Endpoint document in its cluster's
+// config. Fields such as the endpoint of a Kubernetes Cluster refer to it with an endpointRef.
 type EndpointSpec struct {
-	// ClusterRef names the cluster whose config holds the document.
+	// ClusterRef names the cluster whose config gets the document.
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="clusterRef is immutable"
 	ClusterRef LocalRef `json:"clusterRef"`
 	// Name is the Endpoint document's name in the cluster's config.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
 	Name string `json:"name"`
-	// Host is the endpoint's DNS name, which URLs name; every dial uses the addresses.
+	// Host is the endpoint's DNS name, for use in URLs. Connections always use the addresses.
 	// +optional
 	Host string `json:"host,omitempty"`
 	// Addresses are the endpoint's IP addresses.
@@ -32,7 +32,7 @@ type EndpointSpec struct {
 
 // EndpointPort is a named port of an Endpoint.
 type EndpointPort struct {
-	// Name of the port, which an endpointRef's port names.
+	// Name of the port, for use in an endpointRef's port.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
@@ -42,9 +42,9 @@ type EndpointPort struct {
 	Port int32 `json:"port"`
 }
 
-// Endpoint is an Endpoint document of a cluster's config held as an object, such as the address
-// a load balancer got. Its cluster's nodes get it next to the documents of the cluster's files; a
-// document of the same name in those files is refused.
+// Endpoint is an Endpoint document of a cluster's config in the form of an object, for example with
+// the address a load balancer got. The cluster's nodes get it together with the documents of the
+// cluster's files. A document of the same name in those files is refused.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:shortName=cep,categories=chalkos

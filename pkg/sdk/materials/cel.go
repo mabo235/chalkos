@@ -11,9 +11,9 @@ import (
 // rolePattern finds the roles an expression names, as role.<name>.
 var rolePattern = regexp.MustCompile(`\brole\.([A-Za-z_][A-Za-z0-9_]*)`)
 
-// env is the CEL environment of shares and leaves: node, the node's name and static addresses,
-// and role, true for each of the node's roles and coordinator when it is one, false for any other
-// the expression names.
+// env is the CEL environment for the expressions of shares and leaves. node has the node's name and
+// static addresses. role is true for each of the node's roles, and for coordinator when the node is
+// a coordinator. It is false for any other role the expression mentions.
 func env() (*cel.Env, error) {
 	return cel.NewEnv(
 		cel.Variable("node", cel.MapType(cel.StringType, cel.DynType)),
@@ -21,7 +21,8 @@ func env() (*cel.Env, error) {
 	)
 }
 
-// eval evaluates expr at path, such as "shares[0].to", for the node.
+// eval evaluates expr for the node. path says where expr stands, such as "shares[0].to", for
+// errors.
 func eval(e *cel.Env, path, expr string, n Node) (ref.Val, error) {
 	ast, iss := e.Compile(expr)
 	if iss.Err() != nil {

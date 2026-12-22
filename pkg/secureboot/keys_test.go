@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// TestNewKeys writes PK, KEK and db for their owner alone and reads them back, and refuses a
-// directory that holds files already.
+// TestNewKeys writes PK, KEK and db so that only their owner can read them, and reads them back. A
+// directory that already contains files is refused.
 func TestNewKeys(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "keys")
 	if err := NewKeys(dir, "lab"); err != nil {
@@ -48,7 +48,7 @@ func TestNewKeys(t *testing.T) {
 		t.Errorf("NewKeys into a directory that holds keys = %v", err)
 	}
 
-	// An empty directory that exists takes the keys, and becomes its owner's alone.
+	// An existing empty directory is accepted. Afterwards only its owner can access it.
 	empty := t.TempDir()
 	if err := os.Chmod(empty, 0o755); err != nil {
 		t.Fatal(err)
@@ -61,8 +61,8 @@ func TestNewKeys(t *testing.T) {
 	}
 }
 
-// TestLoadEnrolmentKeys reads PK and KEK with their keys and db without its key, which stays
-// with whoever signs images.
+// TestLoadEnrolmentKeys reads PK and KEK with their keys, and db without its key, which stays with
+// whoever signs images.
 func TestLoadEnrolmentKeys(t *testing.T) {
 	dir := t.TempDir()
 	if err := NewKeys(dir, "lab"); err != nil {
@@ -89,7 +89,7 @@ func TestLoadEnrolmentKeys(t *testing.T) {
 	}
 }
 
-// TestLoadKeysNamesTheFile names the file it cannot read.
+// TestLoadKeysNamesTheFile checks that the error includes the file that cannot be read.
 func TestLoadKeysNamesTheFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := NewKeys(dir, "lab"); err != nil {

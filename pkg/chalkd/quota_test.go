@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 )
 
-// peerContext is the context of a call of the client certificate raw.
+// peerContext returns the context of a call with the client certificate raw.
 func peerContext(raw string) context.Context {
 	return rpc.WithPeer(context.Background(), &x509.Certificate{Raw: []byte(raw)})
 }
@@ -30,8 +30,8 @@ func fill(t *testing.T, q *quota, ctx context.Context, l limits, n int) []func()
 	return releases
 }
 
-// One client certificate opens half the network's log streams, another the rest; the console
-// opens its own once the network's are taken, and a released slot opens again.
+// One client certificate can open half of the network's log streams, and another one the rest. The
+// console can still open its own when the network's are used up. A released slot can be used again.
 func TestQuota(t *testing.T) {
 	var q quota
 	a, b := peerContext("a"), peerContext("b")
@@ -48,7 +48,7 @@ func TestQuota(t *testing.T) {
 	if _, err := q.take(console, logLimits); rpc.CodeOf(err) != connect.CodeResourceExhausted || !strings.Contains(err.Error(), "2 log streams are open on the console already") {
 		t.Errorf("the console's third stream: err = %v", err)
 	}
-	// A release counts once, however often it is called.
+	// Calling release again has no effect.
 	released[0]()
 	released[0]()
 	if n := q.running(); n != maxLogStreams-1+logLimits.console {
@@ -58,7 +58,7 @@ func TestQuota(t *testing.T) {
 	if _, err := q.take(a, logLimits); rpc.CodeOf(err) != connect.CodeResourceExhausted {
 		t.Errorf("a's fifth stream after a release: err = %v", err)
 	}
-	// A call without a certificate counts against the network's slots alone.
+	// A call without a certificate counts only against the network's limit.
 	var anon quota
 	fill(t, &anon, context.Background(), diagnosticLimits, maxDiagnosticRuns)
 	if _, err := anon.take(context.Background(), diagnosticLimits); rpc.CodeOf(err) != connect.CodeResourceExhausted || !strings.Contains(err.Error(), "4 diagnostics run already; wait for one to end") {

@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// commands returns the simple commands of a line, including those in command substitutions,
-// $(…) or backticks, within double quotes.
+// commands returns the simple commands of a line. These include the commands in command
+// substitutions, $(…) or backticks, also within double quotes.
 func commands(line string) [][]string {
 	cmds := simpleCommands(words(line))
 	for _, inner := range quotedSubstitutions(line) {
@@ -16,23 +16,25 @@ func commands(line string) [][]string {
 	return cmds
 }
 
-// operators end a simple command; redirections end its arguments. A placeholder, a word such as
-// <node>, is an argument, though a shell would read it as a redirection.
+// operators end a simple command; redirections end its arguments. A placeholder such as <node>
+// counts as an argument, although a shell would read it as a redirection.
 var (
 	operators    = []string{"|", "||", "&&", ";", "&", "(", ")"}
 	redirections = regexp.MustCompile(`^[0-9]*(>|>>|<|<<|>&|<&|&>)`)
 	placeholder  = regexp.MustCompile(`^<[A-Za-z0-9._-]+>$`)
 )
 
-// substitution stands in a command for a command substitution, which is a command of its own.
+// substitution replaces a command substitution in the command around it. The substitution's own
+// command is listed separately.
 const substitution = "$(…)"
 
-// simpleCommands splits words at shell operators and command substitutions, and drops
-// redirections and the comment that words ends with.
+// simpleCommands splits words at shell operators and command substitutions. It drops redirections
+// and a comment at the end.
 func simpleCommands(ws []string) [][]string {
 	var cmds [][]string
 	var cur []string
-	// outer holds the commands that open substitutions interrupted, and opened how they opened.
+	// outer are the commands interrupted by a substitution that is still open, and opened how each
+	// substitution was opened.
 	var outer [][]string
 	var opened []string
 	target := false
@@ -51,7 +53,7 @@ func simpleCommands(ws []string) [][]string {
 		case slices.Contains(operators, w):
 			cmds, cur = append(cmds, cur), nil
 		case redirections.MatchString(w) && !placeholder.MatchString(w):
-			// The redirection's target, when it is a word of its own, is no argument either.
+			// If the redirection's target is a separate word, it is not an argument either.
 			target = redirections.ReplaceAllString(w, "") == ""
 		case target:
 			target = false
@@ -63,9 +65,9 @@ func simpleCommands(ws []string) [][]string {
 	return append(cmds, outer...)
 }
 
-// words splits a command line as a shell does, roughly: quotes group, a backslash escapes, and
-// operators are words of their own. Expansions are left as they are written; a command
-// substitution within double quotes stays part of its word.
+// words splits a command line roughly like a shell: quotes group, a backslash escapes, and
+// operators are separate words. Expansions are not expanded. A command substitution within double
+// quotes stays part of its word.
 func words(line string) []string {
 	var ws []string
 	var cur strings.Builder
@@ -134,8 +136,8 @@ func words(line string) []string {
 	return ws
 }
 
-// closingQuote returns the index of the double quote that closes the one at open, skipping
-// escaped characters and command substitutions, or len(s) when none does.
+// closingQuote returns the index of the double quote that closes the one at open, or len(s) if
+// there is none. It skips escaped characters and command substitutions.
 func closingQuote(s string, open int) int {
 	for j := open + 1; j < len(s); j++ {
 		switch {
@@ -150,8 +152,8 @@ func closingQuote(s string, open int) int {
 	return len(s)
 }
 
-// closingParen returns the index of the parenthesis that closes the one at open, skipping quoted
-// text, or len(s) when none does.
+// closingParen returns the index of the parenthesis that closes the one at open, or len(s) if there
+// is none. It skips quoted text.
 func closingParen(s string, open int) int {
 	depth := 0
 	for j := open; j < len(s); j++ {
@@ -178,7 +180,8 @@ func closingParen(s string, open int) int {
 }
 
 // quotedSubstitutions returns the commands of the command substitutions, $(…) or backticks,
-// within double quotes of a line, outside its comment; words keeps them inside their words.
+// within double quotes of a line. They are collected separately because words keeps them inside
+// their words. A comment is ignored.
 func quotedSubstitutions(line string) []string {
 	var subs []string
 	for i := 0; i < len(line); i++ {

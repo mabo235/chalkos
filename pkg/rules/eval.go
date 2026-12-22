@@ -21,39 +21,40 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Facts gives the node's facts by name; nil when it has none, as on a node that does not declare
-// the fact. A node loads each fact once, on the first rule that reads it.
+// Facts returns the node's facts by name. A fact is nil if the node has none, for example because
+// it does not declare the fact. A node loads each fact once, when the first rule reads it.
 type Facts interface {
 	Fact(name string) (any, error)
 }
 
-// Input is what rules are evaluated against: the config delivered and the config it replaces,
-// each with its schema defaults, the node's name and the node's facts.
+// Input is what rules are evaluated against.
 type Input struct {
-	// Documents are the config delivered.
+	// Documents is the delivered config with its schema defaults.
 	Documents config.Redacted
-	// Old is the running image's config; empty without one, as at an install, where field rules
-	// that read oldSelf do not run and the rules of kinds see no oldDocuments.
+	// Old is the config it replaces, with its schema defaults. It is empty if there is none, as in
+	// an install. Field rules that read oldSelf then do not run, and the rules of kinds see no
+	// oldDocuments.
 	Old config.Redacted
-	// Node is the node's name, which rules read as node.name: the cluster files' name of the
-	// node, which its node certificate carries. Rules read the static addresses of Documents as
-	// node.addresses.
+	// Node is the node's name in the cluster files, which is also in its node certificate. Rules
+	// read it as node.name. node.addresses comes from the static addresses in Documents.
 	Node string
-	// Facts is nil where no facts can be read, as in chalkctl: rules that read facts do not run.
+	// Facts is nil where facts cannot be read, as in chalkctl. Rules that read facts then do not
+	// run.
 	Facts Facts
 }
 
-// Failure is a rule the delivered config does not meet: the refusal it makes and what the change
-// takes. A field's rule refuses its field, by its document's Name and its Path; a kind's rule
-// names neither, and its message says what it is about.
+// Failure is a rule that the delivered config does not meet, with the refusal and what the change
+// needs instead. The refusal of a field's rule has the document's Name and the field's Path. The
+// refusal of a kind's rule has neither, so its message must say what it is about.
 type Failure struct {
 	refusals.Refusal
 	Takes schema.Takes
-	// Reason is the reason the rule names, which the refusal carries to the client; zero for none.
+	// Reason is the rule's reason, which the client gets with the refusal. It is zero if the rule
+	// has none.
 	Reason reason.Reason
 }
 
-// FactError is a fact a rule reads that could not be loaded; it refuses the delivery.
+// FactError is a fact that a rule reads but that could not be loaded. The delivery is then refused.
 type FactError struct {
 	Name string
 	Err  error
@@ -64,8 +65,8 @@ func (e *FactError) Error() string {
 }
 func (e *FactError) Unwrap() error { return e.Err }
 
-// Evaluate returns the rules of the set that the config in does not meet, in the set's order. A
-// rule that cannot be evaluated or a fact that cannot be loaded is an error, refusing the delivery.
+// Evaluate returns the rules that the config in does not meet, in the order of the set. If a rule
+// cannot be evaluated or a fact cannot be loaded, it returns an error, and the delivery is refused.
 func (s *Set) Evaluate(in Input) ([]Failure, error) {
 	next, old := in.Documents.Documents(), in.Old.Documents()
 	cfg, oldCfg := ConfigOf(in.Documents), ConfigOf(in.Old)
@@ -110,9 +111,9 @@ func (s *Set) Evaluate(in Input) ([]Failure, error) {
 	return failures, nil
 }
 
-// nodeOf is the node as rules read it: node.name, its name, and node.addresses, the static
-// addresses of docs that are IP addresses, as its node certificate names them, so ip() takes
-// every one.
+// nodeOf returns the variable node. node.name is the node's name. node.addresses are the static
+// addresses of docs that are IP addresses, as in the node certificate, so ip() accepts every one of
+// them.
 func nodeOf(name string, docs config.Documents) map[string]any {
 	addresses := []any{}
 	for _, a := range config.StaticAddresses(docs) {
@@ -123,9 +124,9 @@ func nodeOf(name string, docs config.Documents) map[string]any {
 	return map[string]any{"name": name, "addresses": addresses}
 }
 
-// bindFacts binds <ident>.<name> in vars for each of the names to a function that loads the fact
-// from facts when evaluation first reads it; nil facts reads every fact as null. The first fact
-// that cannot be loaded is kept in factErr.
+// bindFacts sets <ident>.<name> in vars for each of the names. The value is a function that loads
+// the fact when evaluation first reads it. If facts is nil, every fact is null. factErr gets the
+// first fact that cannot be loaded.
 func bindFacts(vars map[string]any, ident string, names []string, facts Facts, factErr *error) {
 	for _, name := range names {
 		vars[ident+"."+name] = func() ref.Val {
@@ -144,10 +145,10 @@ func bindFacts(vars map[string]any, ident string, names []string, facts Facts, f
 	}
 }
 
-// evalBool evaluates prg, the check of a rule, with vars. A fact the rule reads that could not be
-// loaded, which bindFacts keeps in factErr, is the error then, whatever the rule yields without
-// it; else the error says why rule, which names the rule, yields no bool, naming the one of
-// fields it lacks.
+// evalBool evaluates prg, the check of a rule, with vars. If bindFacts stored an error in factErr,
+// that error is returned, whatever the result of the rule. If the rule gives no bool, the error
+// says why. rule describes the rule in this error. If a key is missing, it is named only if it is
+// one of fields.
 func evalBool(prg cel.Program, vars map[string]any, rule string, fields []string, factErr *error) (bool, error) {
 	out, _, err := prg.Eval(vars)
 	if *factErr != nil {
@@ -163,7 +164,8 @@ func evalBool(prg cel.Program, vars map[string]any, rule string, fields []string
 	return bool(ok), nil
 }
 
-// evaluate runs the program with the variables given; doc is the document of a field's rule.
+// evaluate runs the program with the given variables. doc is the name of the document if the rule
+// belongs to a field, and empty otherwise.
 func (p *Program) evaluate(vars map[string]any, cfg, oldCfg, node map[string]any, facts Facts, doc string) ([]Failure, error) {
 	vars["config"], vars["oldConfig"], vars["node"] = cfg, oldCfg, node
 	vars[documentConfig] = cfg
@@ -174,7 +176,7 @@ func (p *Program) evaluate(vars map[string]any, cfg, oldCfg, node map[string]any
 		where = refusals.Refusal{Kind: p.Kind.Kind, Name: doc, Path: strings.Join(p.Path, ".")}.Where()
 	}
 	ok, err := evalBool(p.check, vars, p.named(), p.checkFields, &factErr)
-	// A fact that could not be loaded is returned as it is, outside the cannot-check wrap.
+	// Return a fact error unchanged, without "cannot check".
 	if factErr != nil {
 		return nil, factErr
 	}
@@ -208,8 +210,8 @@ func (p *Program) evaluate(vars map[string]any, cfg, oldCfg, node map[string]any
 	return []Failure{f}, nil
 }
 
-// messageError is what a failure says of a messageExpression that yields msg and err: the kind
-// of error, or the type it yields instead of a string.
+// messageError explains why a messageExpression gave no string. That is the kind of its error err,
+// or the type of its result msg.
 func messageError(msg ref.Val, err error, fields []string) string {
 	if err != nil {
 		return evalError(err, fields)
@@ -220,14 +222,14 @@ func messageError(msg ref.Val, err error, fields []string) string {
 	return fmt.Sprintf("it yields %s, not a string", msg.Type().TypeName())
 }
 
-// FactInput is what command facts read of a check of next against old: both as rules see them,
-// as config and oldConfig.
+// FactInput returns what command facts read when next is checked against old. Both have the form
+// that rules see, as config and oldConfig.
 func FactInput(next, old config.Redacted) map[string]any {
 	return map[string]any{"config": ConfigOf(next), "oldConfig": ConfigOf(old)}
 }
 
-// ConfigOf is a config set as rules see it and command facts read it: objects by apiVersion, kind
-// and name, with their secret values hidden.
+// ConfigOf returns a config set in the form that rules and command facts read. Objects are keyed by
+// apiVersion, kind and name, and their secret values are hidden.
 func ConfigOf(docs config.Redacted) map[string]any {
 	out := map[string]any{}
 	for _, d := range docs.Documents() {
@@ -246,7 +248,7 @@ func ConfigOf(docs config.Redacted) map[string]any {
 	return out
 }
 
-// documentsOf is the documents of the program's kind by name.
+// documentsOf returns the documents of the program's kind by name.
 func documentsOf(docs []config.Document, p *Program) map[string]any {
 	out := map[string]any{}
 	for _, d := range kindDocuments(docs, p) {
@@ -266,9 +268,9 @@ func kindDocuments(docs []config.Document, p *Program) []config.Document {
 	return out
 }
 
-// oldDocument is the running config's document a field's rule compares with: the one of the same
-// name, or for a kind a node has once, that one whatever its name, so renaming the document does
-// not escape the rule.
+// oldDocument returns the document of the running config that a field's rule compares with. It is
+// the one with the same name. If a node can have only one document of the kind, the name does not
+// matter, so that renaming the document does not bypass the rule.
 func oldDocument(old []config.Document, p *Program, name string) (config.Document, bool) {
 	docs := kindDocuments(old, p)
 	if !p.Kind.Multiple {
@@ -285,7 +287,7 @@ func oldDocument(old []config.Document, p *Program, name string) (config.Documen
 	return config.Document{}, false
 }
 
-// valueAt is the value at path in obj, which must exist.
+// valueAt returns the value at path in obj, and false if there is none.
 func valueAt(obj map[string]any, path []string) (any, bool) {
 	var v any = obj
 	for _, key := range path {
@@ -300,11 +302,11 @@ func valueAt(obj map[string]any, path []string) (any, bool) {
 	return celValue(v), true
 }
 
-// celValue converts JSON as documents and facts hold it for CEL: a json.Number becomes an int
-// when it is one, else a double, as CEL compares ints with ints.
+// celValue converts JSON from documents and facts for CEL. A number becomes an int if it is whole,
+// and a double otherwise, because CEL compares ints only with ints.
 func celValue(v any) any { return schema.MapJSON(v, celLeaf) }
 
-// celLeaf converts a value celValue reaches that is neither an object nor an array.
+// celLeaf converts a value for celValue that is neither an object nor an array.
 func celLeaf(v any) any {
 	switch v := v.(type) {
 	case json.Number:
@@ -322,9 +324,9 @@ func celLeaf(v any) any {
 	return v
 }
 
-// Refusal says what the failures of a config's rules take, the most a change takes first: a
-// refusal, whose message says what to do instead, a reinstall of the node, or chalkctl storage
-// reset. Each rule's message names the change and its remedy.
+// Refusal returns the message for the failures of a config's rules. It starts with the strongest
+// consequence: a refusal, then a reinstall of the node, then chalkctl storage reset. The message of
+// each rule follows and says what the change is and what to do.
 func Refusal(failures []Failure, node string) string {
 	takes := func(t schema.Takes) bool {
 		return slices.ContainsFunc(failures, func(f Failure) bool { return f.Takes == t })
@@ -339,12 +341,12 @@ func Refusal(failures []Failure, node string) string {
 	return head + ": " + strs.Join(failures, "; ")
 }
 
-// maxErrorText bounds the error a refusal shows of a fact that cannot be loaded.
+// maxErrorText limits the length in bytes of a fact's loading error in a refusal.
 const maxErrorText = 512
 
-// evalErrors maps how a CEL evaluation error starts to what a refusal says of it. CEL's errors
-// show the value they are about, which can be one a rule read, so a refusal names only the kind
-// of error, and nothing for one not listed.
+// evalErrors maps the start of a CEL evaluation error to the text shown in a refusal. CEL's errors
+// contain the value they are about, and a rule may have read that value from a secret or a fact. A
+// refusal therefore shows only the kind of error, and nothing for an error not listed here.
 var evalErrors = []struct{ prefix, says string }{
 	{"no such key: ", "no such key"},
 	{"index out of bounds: ", "index out of bounds"},
@@ -364,17 +366,18 @@ var evalErrors = []struct{ prefix, says string }{
 	{"an ip does not convert", "conversion error"},
 }
 
-// invalidInput is the error of an extension function given an argument it does not take, as
-// join given a list that holds something other than strings: "join: invalid input: <value>".
+// invalidInput matches the error of an extension function that got an unsuitable argument: "join:
+// invalid input: <value>". An example is join with a list that contains something other than
+// strings.
 var invalidInput = regexp.MustCompile(`^[A-Za-z.]+: invalid input: `)
 
-// libraryErrors are the errors of chalkos's functions, which hold no value.
+// libraryErrors are the errors of chalkos's own functions. They contain no values and can be shown.
 var libraryErrors = []string{errNotCIDR, errNotIP, errNotSize, errNegativeIndex, errPastRange, errNotPortRange}
 
-// evalError is what a refusal says of err, the error of a rule or a messageExpression that cannot
-// be evaluated: the kind of error, or nothing for one evalErrors does not know. A missing key that
-// is one of fields, the schema's fields the expression reads, is named: a field's name comes from
-// the schema, not from a value.
+// evalError returns the text for a refusal if a rule or a messageExpression fails with err. It is
+// the kind of error, or empty if evalErrors does not list it. A missing key is named only if it is
+// in fields, the schema fields the expression reads. Such a name comes from the schema and not from
+// a value.
 func evalError(err error, fields []string) string {
 	text := err.Error()
 	if slices.Contains(libraryErrors, text) {
@@ -394,8 +397,8 @@ func evalError(err error, fields []string) string {
 	return ""
 }
 
-// cannotEvaluate is the error of rule, which names a rule that cannot be evaluated, with what
-// evalError says of err.
+// cannotEvaluate returns the error text for a rule that cannot be evaluated because of err. rule
+// describes the rule.
 func cannotEvaluate(rule string, err error, fields []string) string {
 	if says := evalError(err, fields); says != "" {
 		return rule + " cannot be evaluated: " + says
@@ -403,12 +406,12 @@ func cannotEvaluate(rule string, err error, fields []string) string {
 	return rule + " cannot be evaluated"
 }
 
-// namedLength is the most runes of a rule's text that named quotes.
+// namedLength is the maximum number of runes that named quotes from a rule.
 const namedLength = 80
 
-// named names the rule in the errors and default refusals of its evaluation: by its description,
-// or else by its text with its white space collapsed, cut to namedLength runes. Both come from
-// the image, not from the config.
+// named describes the rule in errors and default refusals. It uses the rule's description. Without
+// one it uses the text of the rule, with white space collapsed and cut to namedLength runes. Both
+// come from the image, not from the config.
 func (p *Program) named() string {
 	text := p.Description
 	if text == "" {
@@ -420,7 +423,7 @@ func (p *Program) named() string {
 	return fmt.Sprintf("the rule %q", text)
 }
 
-// bounded is s cut to maxErrorText bytes, at a character's start.
+// bounded returns s cut to at most maxErrorText bytes, without splitting a character.
 func bounded(s string) string {
 	if len(s) <= maxErrorText {
 		return s
@@ -432,9 +435,9 @@ func bounded(s string) string {
 	return s[:cut] + "…"
 }
 
-// ruleReason is the reason a rule of the kind of apiVersion names: domain/NAME as it is, a bare
-// NAME in the kind's API group; none for an empty name. The schema refused a malformed name, and
-// one in chalkos.dev, when the image was built.
+// ruleReason returns the reason of a rule. A bare NAME gets the API group of the rule's kind, taken
+// from apiVersion. An empty name means no reason. The schema already refused malformed names and
+// reasons in chalkos.dev when the image was built.
 func ruleReason(name, apiVersion string) reason.Reason {
 	if name == "" {
 		return reason.Reason{}
@@ -449,8 +452,8 @@ func ruleReason(name, apiVersion string) reason.Reason {
 	return r
 }
 
-// Applies reports whether a rule has a target in the proposed documents.
-// Kind rules run even when their set of documents is empty.
+// Applies reports whether the rule applies to the documents. A field's rule needs a document with
+// that field. A kind's rule always applies, even without documents of its kind.
 func (p *Program) Applies(next config.Documents) bool {
 	if p.Path == nil {
 		return true

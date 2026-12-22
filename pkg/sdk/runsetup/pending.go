@@ -12,9 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// RunPending runs the cluster's pending revocations under the fence ctx carries, as a command of
-// the cluster does first, and has ClearPending drop those that succeed from the secrets store. One
-// that fails again stays pending, with a warning: it does not stop the run.
+// RunPending runs the cluster's pending revocations under the fence in ctx, which a command does
+// first. It calls ClearPending to remove the successful ones from the secrets store. A revocation
+// that fails again stays pending with a warning and does not stop the run.
 func (s *Setup) RunPending(ctx context.Context) {
 	if s.Secrets == nil || s.Cluster.Partial() {
 		return
@@ -43,9 +43,9 @@ func (s *Setup) RunPending(ctx context.Context) {
 	}
 }
 
-// RevokeEntry runs the revoke phase of the descriptor of the cluster's images for the revocation
-// of name, on the cluster's nodes, under the fence ctx carries, and says what each action
-// answered. A cluster whose descriptor has no revoke phase does nothing.
+// RevokeEntry runs the revoke phase of the flavor's descriptor for the revocation of name, under
+// the fence in ctx. It reports the answer of each action. It does nothing if the descriptor has no
+// revoke phase.
 func (s *Setup) RevokeEntry(ctx context.Context, secrets clustersecrets.Secrets, name string, retired bool) error {
 	if s.Cluster.Partial() {
 		return nil
@@ -61,8 +61,8 @@ func (s *Setup) RevokeEntry(ctx context.Context, secrets clustersecrets.Secrets,
 	return s.RunActions(ctx, b, "revoke", fmt.Sprintf("revoke-%s-%d", name, time.Now().UnixNano()), orchestration.PlaceRevoke, "", map[string]any{"entry": entry})
 }
 
-// RunActions runs the actions of the descriptor's phase on the cluster's nodes, under the fence
-// ctx carries, as the run of the ID, and says each answer as "<flavor> (<cluster>): <phase>
+// RunActions runs the actions of the descriptor's phase ph on the cluster's nodes, under the fence
+// in ctx and with the run ID run. It reports each answer as "<flavor> (<cluster>): <phase>
 // <answer>".
 func (s *Setup) RunActions(ctx context.Context, b *orchestration.Bundle, ph, run string, place orchestration.Place, target string, extra map[string]any) error {
 	comp, err := orchestration.Compile(b)

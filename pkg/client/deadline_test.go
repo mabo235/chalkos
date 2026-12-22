@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// silentHandler accepts every Status call and never answers it.
+// silentHandler accepts Status calls and never answers them.
 type silentHandler struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 }
@@ -26,8 +26,8 @@ func (silentHandler) Status(ctx context.Context, _ *nodev1.StatusRequest) (*node
 	return nil, ctx.Err()
 }
 
-// earlyHandler answers every Status call at once as the node does when its deadline, the call's
-// rounded down to whole milliseconds, ends before the caller's.
+// earlyHandler answers Status calls at once with deadline_exceeded. A node does this when its
+// deadline, rounded down to whole milliseconds, ends before the caller's.
 type earlyHandler struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 }
@@ -58,7 +58,8 @@ func serveNode(t *testing.T, handler nodev1connect.NodeServiceHandler) string {
 	return srv.Listener.Addr().String()
 }
 
-// A unary call to a node that never answers fails at the call timeout, naming the node.
+// A unary call to a node that never answers fails after the call timeout, with an error that names
+// the node.
 func TestCallWithoutAnswerEndsAtTheCallTimeout(t *testing.T) {
 	addr := serveNode(t, silentHandler{})
 	c, err := Dial(addr, Options{Verify: AnyCertificate()})
@@ -73,7 +74,7 @@ func TestCallWithoutAnswerEndsAtTheCallTimeout(t *testing.T) {
 	}
 }
 
-// A call's own deadline and an Unbounded context replace the call timeout.
+// The call timeout does not apply if the call has its own deadline or an Unbounded context.
 func TestCallTimeoutGivesWay(t *testing.T) {
 	addr := serveNode(t, silentHandler{})
 	c, err := Dial(addr, Options{Verify: AnyCertificate()})
@@ -99,8 +100,8 @@ func TestCallTimeoutGivesWay(t *testing.T) {
 	}
 }
 
-// The node's deadline_exceeded, arriving before the call timeout ends the call's own context, still
-// names the node as not answering.
+// If the node's deadline_exceeded arrives before the call's own context ends, the error still says
+// that the node did not answer.
 func TestNodesDeadlineNamesTheNode(t *testing.T) {
 	addr := serveNode(t, earlyHandler{})
 	c, err := Dial(addr, Options{Verify: AnyCertificate()})

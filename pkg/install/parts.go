@@ -18,11 +18,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// FromParts installs the node onto the target disk from the node's image's parts, continuing
-// where an earlier, interrupted attempt stopped. Until the boot loader is written, firmware finds
-// nothing to boot on the target, so an interrupted install never boots a node half installed. A
-// config the image's checker refuses leaves the target so, with nothing of the node on STATE; an
-// install of the image with config it accepts continues on the disk.
+// FromParts installs the node onto the target disk from the parts of the node's image. It continues
+// an earlier interrupted attempt. The firmware finds nothing to boot on the target until the boot
+// loader is written, so a partly installed node never boots.
+//
+// If the image's checker refuses the config, the target stays in this state, without any of the
+// node's data on STATE. Another install of the image with a valid config continues from there.
 func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	if err := req.validate(); err != nil {
 		return err
@@ -61,8 +62,8 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	if err := i.refuseBootDisk(target); err != nil {
 		return err
 	}
-	// An install that a crashed chalkd left behind holds the target's STATE, its ESP and the store
-	// of slot A it checked.
+	// If chalkd crashed during an install, the target's STATE, its ESP and the store in slot A may
+	// still be in use.
 	if err := i.closeState(ctx); err != nil {
 		return err
 	}
@@ -72,12 +73,12 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	if err := i.releaseStore(ctx); err != nil {
 		return err
 	}
-	// From here on the steps change the disk: a client that goes away must not kill a tool while
-	// it writes. Its stream ends, which stops the install between steps.
+	// The following steps change the disk. A client that disconnects must not kill a tool while it
+	// writes. Its stream ends, which stops the install between steps.
 	ctx = context.WithoutCancel(ctx)
 	err = i.fromParts(ctx, target, l, req, firmware)
 	if err != nil {
-		// Leave the target free, so the install can run again.
+		// Release the target, so that the install can run again.
 		if cerr := i.closeState(ctx); cerr != nil {
 			return fmt.Errorf("%w; releasing the target's STATE failed too: %v", err, cerr)
 		}
@@ -138,11 +139,13 @@ func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l r
 	return i.markInstalled()
 }
 
-// checkConfig mounts slot A's store through dm-verity and has the image's checker check the
-// node's config with req.Check. The checker's identity must give the storage section the target
-// was laid out by, as the installer laid it out with its own code before the image could check
-// the config. Every refusal says that nothing boots the target; an installer built with the image
-// may lay the target out otherwise and need --wipe-disk.
+// checkConfig mounts the store in slot A through dm-verity and lets the image's checker check the
+// node's config with req.Check. The storage section in the checker's identity must be the same as
+// the one used to lay out the target. The installer had to do that with its own code, before the
+// image could check the config.
+//
+// Every error says that the target cannot boot. If the sections differ, an installer built with the
+// image is needed. It may lay out the target differently and then needs --wipe-disk.
 func (i *Installer) checkConfig(ctx context.Context, slot storeslot.Slot, system string, req PartsRequest) (Checked, error) {
 	const continues = "the target disk boots nothing, and an install of the image continues on it"
 	var checked Checked
@@ -167,9 +170,9 @@ func (i *Installer) checkConfig(ctx context.Context, slot storeslot.Slot, system
 	return checked, nil
 }
 
-// sectionDifference names the parts in which the storage sections differ: the encryption policy,
-// the fallback, and disks and volumes by name. A part missing from one section and empty in the
-// other is no difference.
+// sectionDifference lists the parts in which two storage sections differ: the encryption policy,
+// the fallback, and disks and volumes by name. A part that is missing in one section and empty in
+// the other does not count as different.
 func sectionDifference(a, b storage.Section) []string {
 	var diff []string
 	if a.Encryption != b.Encryption {
@@ -195,7 +198,7 @@ func sectionDifference(a, b storage.Section) []string {
 	return diff
 }
 
-// union holds the keys of both maps.
+// union returns the keys of both maps.
 func union[V any](a, b map[string]V) map[string]bool {
 	keys := map[string]bool{}
 	for k := range a {
@@ -207,11 +210,12 @@ func union[V any](a, b map[string]V) map[string]bool {
 	return keys
 }
 
-// storeDir is where the store of slot A is mounted while the image's checker checks the config.
+// storeDir returns the directory where the store in slot A is mounted while the image's checker
+// runs.
 func (i *Installer) storeDir() string { return filepath.Join(i.WorkDir, "store") }
 
-// releaseStore unmounts the store of slot A and closes its dm-verity device where a crashed chalkd
-// left them during a check, which keep the target in use.
+// releaseStore unmounts the store in slot A and closes its dm-verity device, if chalkd crashed
+// during a check. The target would otherwise still be in use.
 func (i *Installer) releaseStore(ctx context.Context) error {
 	return hostops.Release(ctx, i.Ops, "the checked store", i.storeDir(), upgrade.StoreMapping, i.Ops.CloseVerity)
 }

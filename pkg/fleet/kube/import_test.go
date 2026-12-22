@@ -40,7 +40,7 @@ func TestConfigObjectName(t *testing.T) {
 		{"lab", "/lab/cluster/cluster.yaml", "lab-cluster-cluster", ""},
 		{"lab", "/lab/BGP_Fabric.v2.yml", "lab-bgp-fabric-v2", ""},
 		{"lab", "/shared/time.yaml", "lab-shared-time", ""},
-		// Export writes <cluster>/<name without its prefix>.yaml: a round trip keeps the name.
+		// Export writes <cluster>/<name without its prefix>.yaml, so a round trip keeps the name.
 		{"edge", "/lab/edge/router-router.yaml", "edge-router-router", ""},
 		{"lab", "/lab/" + strings.Repeat("a", 260) + ".yaml", "", "object name"},
 	} {
@@ -57,7 +57,7 @@ func TestConfigObjectName(t *testing.T) {
 	}
 }
 
-// fileValues resolves the file:// sources of the fixture, relative to the file that names them.
+// fileValues resolves the fixture's file:// sources, relative to the file that contains them.
 type fileValues struct{}
 
 func (fileValues) Value(uri, file string) (string, error) {
@@ -71,13 +71,13 @@ func (fileValues) Value(uri, file string) (string, error) {
 
 func (fileValues) Placeholder(string) bool { return false }
 
-// importFixture loads the cluster lab of testdata/import.
+// importFixture loads the cluster lab from testdata/import.
 func importFixture(t *testing.T) *fleet.Cluster {
 	t.Helper()
 	return loadLab(t, "testdata/import/chalkos.yaml")
 }
 
-// loadLab loads the cluster lab of the cluster files path.
+// loadLab loads the cluster lab from the cluster files at path.
 func loadLab(t *testing.T, path string) *fleet.Cluster {
 	t.Helper()
 	docs, err := fleet.Load(t.Context(), path, fleet.Options{})
@@ -91,8 +91,8 @@ func loadLab(t *testing.T, path string) *fleet.Cluster {
 	return c
 }
 
-// nodeVersion is the version of the config of the node of c, its Secret sources resolved by r, as
-// chalkctl and the controller compute it.
+// nodeVersion returns the config version of a node of c as chalkctl and the controller compute it.
+// r resolves its Secret sources.
 func nodeVersion(t *testing.T, c *fleet.Cluster, node string, r secretsource.Resolver) string {
 	t.Helper()
 	nc, err := c.Node(node)
@@ -110,8 +110,8 @@ func nodeVersion(t *testing.T, c *fleet.Cluster, node string, r secretsource.Res
 	return e.Version
 }
 
-// The objects FromCluster makes build every node's config with the version the files give it, the
-// Secret values read from the Secrets it makes: the config version does not change.
+// The objects from FromCluster give every node the same config version as the files do, with the
+// Secret values read from the Secrets it makes.
 func TestFromClusterKeepsEveryNodesConfigVersion(t *testing.T) {
 	fc := importFixture(t)
 	im, err := FromCluster(fc, "chalkos", fileValues{})
@@ -138,10 +138,10 @@ func TestFromClusterKeepsEveryNodesConfigVersion(t *testing.T) {
 	}
 }
 
-// FromCluster makes a paused Cluster that names its secrets store and its MachineConfigs, those of
-// the files after its own, a pool with its inline machines, a Machine for the standalone one, a
-// MachineConfig per file and per MachineConfig of the files, and a values Secret per MachineConfig
-// with values, every object labelled with the cluster.
+// FromCluster makes a paused Cluster that names its secrets store and its MachineConfigs, with
+// those of config files after its own. It also makes a pool with its inline machines, a Machine for
+// the standalone one, a MachineConfig per file and per MachineConfig in the files, and a Secret per
+// MachineConfig with values. Every object is labelled with the cluster.
 func TestFromClusterObjects(t *testing.T) {
 	im, err := FromCluster(importFixture(t), "chalkos", fileValues{})
 	if err != nil {
@@ -253,7 +253,7 @@ func TestFromClusterRefuses(t *testing.T) {
 	}
 }
 
-// copyFixture copies testdata/import into a directory of the test.
+// copyFixture copies testdata/import into a temporary directory.
 func copyFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -274,7 +274,7 @@ func copyFile(t *testing.T, from, to string) {
 	}
 }
 
-// sedFile applies each s|re|repl| of edit, split on ";", to the file.
+// sedFile applies each s|re|repl| in edit, separated by ";", to the file.
 func sedFile(t *testing.T, file, edit string) {
 	t.Helper()
 	data, err := os.ReadFile(file)
@@ -294,8 +294,9 @@ func sedFile(t *testing.T, file, edit string) {
 	}
 }
 
-// A bootstrap client of a file becomes a kubernetes.io/tls Secret of its certificate and key,
-// which the Cluster names in its place; one of a Secret stays as it is.
+// A bootstrap client from a file becomes a kubernetes.io/tls Secret with its certificate and key,
+// and the Cluster refers to that Secret. A bootstrap client that already is a Secret stays as it
+// is.
 func TestFromClusterBootstrapClientFile(t *testing.T) {
 	dir := copyFixture(t)
 	sedFile(t, filepath.Join(dir, "chalkos.yaml"), "s|  rotationPolicy: \\{auto: true\\}|  rotationPolicy: {auto: true}\n  bootstrapClients: [{file: {path: bootstrap.pem}}, {secretRef: {name: lab-ops}}]|")
@@ -321,7 +322,7 @@ func TestFromClusterBootstrapClientFile(t *testing.T) {
 		t.Fatalf("Secret %s: type %s, labels %v, keys %v", s.Name, s.Type, s.Labels, slices.Sorted(maps.Keys(s.Data)))
 	}
 
-	// A file without a key is refused, naming it.
+	// A file without a key is refused, and the error names the file.
 	if err := os.WriteFile(filepath.Join(dir, "bootstrap.pem"), certPEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +331,7 @@ func TestFromClusterBootstrapClientFile(t *testing.T) {
 	}
 }
 
-// bootstrapPEM is a self-signed client certificate and its key, in PEM.
+// bootstrapPEM returns a self-signed client certificate and its key, in PEM.
 func bootstrapPEM(t *testing.T) (cert, key []byte) {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

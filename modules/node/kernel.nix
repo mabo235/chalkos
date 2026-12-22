@@ -1,14 +1,18 @@
-# The kernel modules of an image: a filtered copy of nixpkgs's prebuilt module tree, so the
-# kernel and the binary cache stay as they are. Groups name directories of the tree where they
-# can, so a kernel update brings a subsystem's new drivers along; module names fill the gaps.
-# The copy also holds the modules of boot.extraModulePackages, as files of its own, so it is the
-# image's one module tree: the running system's, the initrd's and the one /lib/modules shows
-# containers, which need no store to read it.
-# Modules need no signatures: they live in the dm-verity store, whose root hash the signed UKI
-# pins, and the module policy (base/module-policy.nix) lets the kernel load modules from that
-# store and the initrd alone. The groups of the hardware an image may run on are declared here;
-# the modules of a feature, such as the base firewall or a flavor, declare theirs and add them
+# The kernel modules of an image: a filtered copy of nixpkgs's prebuilt module tree. The kernel
+# itself does not change, so it still comes from the binary cache.
+#
+# Groups list directories of the tree where possible, so that a kernel update adds a subsystem's new
+# drivers. Module names cover the rest. This file declares the groups for the hardware that an image
+# may run on. A feature, such as the base firewall or a flavor, declares its own group and adds it
 # while the feature is on.
+#
+# The copy also contains the modules of boot.extraModulePackages, as files. It is the image's only
+# module tree: the running system and the initrd use it, and containers see it in /lib/modules.
+# Containers do not need the store to read it.
+#
+# Modules need no signatures. They are in the dm-verity store, whose root hash is fixed in the
+# signed UKI. The module policy in base/module-policy.nix only lets the kernel load modules from
+# that store and the initrd.
 {
   chalkosLib,
   config,
@@ -55,7 +59,8 @@ let
         "net/xfrm"
         "net/key"
         "net/tls"
-        # The queueing disciplines and filters of networkd's Network documents, such as CAKE.
+        # The queueing disciplines and filters that networkd's Network documents can use, such as
+        # CAKE.
         "net/sched"
       ];
       modules = [
@@ -123,8 +128,8 @@ let
       ];
       modules = [
         "ext2"
-        # These can be built in, as they are on arm64. Look them up by name, since
-        # built-in modules leave no directory in the loadable module tree.
+        # These can be built in, as on arm64. List them by name, because built-in modules have no
+        # directory in the tree of loadable modules.
         "ext4"
         "efivarfs"
         "autofs4"
@@ -141,7 +146,7 @@ let
         "drivers/watchdog"
         "drivers/edac"
         "drivers/hwmon"
-        # SMBus, which watchdogs such as iTCO_wdt, IPMI over SSIF and sensors use.
+        # SMBus, used by watchdogs such as iTCO_wdt, by IPMI over SSIF and by sensors.
         "drivers/i2c/busses"
         "drivers/acpi"
         "drivers/firmware"
@@ -206,8 +211,8 @@ let
     "platform"
   ];
 
-  # Group names as the option descriptions list them: `a`, `b` and `c`; `a` for one, and none for
-  # an empty list.
+  # Formats group names for the option descriptions, such as "`a`, `b` and `c`". An empty list gives
+  # an empty string.
   listed =
     list:
     let
@@ -218,13 +223,14 @@ let
     else
       lib.concatStringsSep ", " (lib.init quoted) + " and " + lib.last quoted;
 
-  # A name chalkos.kernel.groups lacks fails the evaluation of the tree, which builds without
-  # the system's assertions; with allModules, which filters nothing, it goes unreported.
+  # An unknown group name must fail the evaluation of the tree itself, because the tree builds
+  # without the system's assertions. With allModules nothing is filtered, so an unknown name is not
+  # reported.
   unknown = lib.filter (name: !cfg.groups ? ${name}) (lib.unique cfg.moduleGroups);
   selected = chalkosLib.internal.refuse (lib.optional (unknown != [ ])
     "chalkos.kernel.moduleGroups names ${lib.concatStringsSep ", " unknown}, which chalkos.kernel.groups does not declare; it declares ${lib.concatStringsSep ", " (lib.attrNames cfg.groups)}"
   ) (map (name: cfg.groups.${name}) (lib.unique cfg.moduleGroups));
-  # With allModules, . is every directory of the tree.
+  # With allModules, "." selects every directory of the tree.
   directories =
     if cfg.allModules then [ "." ] else lib.unique (lib.concatMap (g: g.directories or [ ]) selected);
   names =
@@ -250,7 +256,7 @@ let
           ${lib.escapeShellArgs extras}
       '';
 
-  # What the image loads by name, which the tree must hold.
+  # The modules that the image loads by name. The tree must contain them.
   loaded = lib.unique (
     config.boot.kernelModules
     ++ config.boot.initrd.kernelModules
@@ -335,17 +341,16 @@ in
   config = {
     chalkos.kernel.groups = groups;
     chalkos.kernel.moduleGroups = baseGroups;
-    # NixOS joins the trees of the list into one of links; with the one tree, its links lead to
-    # the tree's files.
+    # NixOS merges the trees of this list into a tree of links. With only one tree, the links lead
+    # to its files.
     system.modulesTree = lib.mkForce [ tree ];
-    # A module the image loads that its tree lacks, or one a module of the tree depends on, fails
-    # the build, not the boot.
-    # A container loads no module of its own.
+    # Fail the build, not the boot, if the tree lacks a module that the image loads, or a dependency
+    # of one of the tree's modules. A container loads no modules itself.
     chalkos.imageDirectory.checks = lib.mkIf (!config.boot.isContainer) [ check ];
     system.build.chalkosKernelModules = tree;
     system.build.chalkosKernelModulesCheck = check;
-    # NixOS links the arm64 kernel's device trees into the system, which pulls in the whole kernel
-    # package. UEFI describes the hardware, so the images do without them.
+    # NixOS links the arm64 kernel's device trees into the system, which would add the whole kernel
+    # package. The images do not need them, because UEFI describes the hardware.
     hardware.deviceTree.enable = lib.mkDefault false;
   };
 }

@@ -38,7 +38,7 @@ func fixtureProgram() hooktest.Program {
 
 func TestConformance(t *testing.T) { hooktest.Conform(t, fixtureProgram()) }
 
-// badHandlers describe the bad program's hooks; it answers them itself.
+// badHandlers describes the hooks of the bad program, which answers them itself.
 func badHandlers() []hook.Handler {
 	none := func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") }
 	return []hook.Handler{
@@ -53,8 +53,8 @@ const (
 	chatty  = "starting\n" + `{"run":{"result":"RESULT_OK","message":"done"}}` + "\n"
 )
 
-// serveBad is a program that breaks the protocol: it ignores deadlines, exits 1 for a hook it
-// lacks, writes two documents or text to standard output, and denies with a reason it does not
+// serveBad is a program that breaks the protocol. It ignores deadlines, exits with 1 for an unknown
+// hook, writes two documents or text to standard output, and denies with a reason that it does not
 // declare.
 func serveBad() int {
 	data, err := io.ReadAll(os.Stdin)
@@ -89,7 +89,7 @@ func serveBad() int {
 	return 0
 }
 
-// TestConformanceFindsBreaches: Check names each breach of the bad program.
+// TestConformanceFindsBreaches checks that Check reports every violation of the bad program.
 func TestConformanceFindsBreaches(t *testing.T) {
 	p := hooktest.Program{Path: os.Args[0], Env: []string{"HOOKTEST_FIXTURE=bad"}, Calls: []hooktest.Call{
 		{Hook: "two-docs", Want: "RESULT_OK"},

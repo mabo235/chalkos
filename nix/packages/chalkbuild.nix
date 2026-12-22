@@ -1,6 +1,6 @@
-# chalkbuild, which runs no other program. The flake's package and each image's oci build it
-# the same way, from the chalkos scope of the nixpkgs at hand, as they build chalkd. It takes only
-# the packages it imports, so other Go changes do not rebuild the oci outputs.
+# chalkbuild, which runs no other program. The flake's package and each image's oci output build it
+# from the chalkos scope of their nixpkgs, like chalkd. The source only has the packages it imports,
+# so that other Go changes do not rebuild the oci outputs.
 {
   buildGoProgram,
 }:

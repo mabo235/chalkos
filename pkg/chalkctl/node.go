@@ -50,9 +50,9 @@ func (a *app) disks(ctx context.Context, f nodePinFlags, output flavor.Output, p
 	case len(pos) == 0 && n.Address.Named():
 		return cli.Usagef("disks without a node reaches the one --address ADDR names; NODE=ADDR goes with a node")
 	case len(pos) == 0 && n.Address.Bare() != "":
-		// A node not in the cluster files yet: only maintenance mode, with the bootstrap clients
-		// and a certificate when a secrets file or a client file is given, for an image with a
-		// Bootstrap CA.
+		// This node is not in the cluster files yet, so it can only be reached in maintenance mode.
+		// Offer the bootstrap clients, and the certificate of a given secrets file or client file,
+		// in case its image has a Bootstrap CA.
 		m, err := a.addressClients(ctx, n.NodeFlags, p)
 		if err != nil {
 			return err
@@ -82,11 +82,12 @@ type logsFlags struct {
 	follow bool
 	unit   string
 	lines  uint32
-	// linesFlag is --lines, which tells whether it was given.
+	// linesFlag is --lines, kept to find out whether it was given.
 	linesFlag *pflag.Flag
 }
 
-// followLines is how many of the boot's last entries logs --follow starts with unless --lines says.
+// followLines is how many of the boot's last entries logs --follow starts with if --lines is not
+// given.
 const followLines = 100
 
 func (a *app) logsCommand() *cobra.Command {

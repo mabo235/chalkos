@@ -20,8 +20,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// writeStore lays out an image's store as its erofs holds it under root: the system x, whose
-// etc links into the store with an absolute link and a relative one, as NixOS's etc does.
+// writeStore creates the content of an image's store under root. It contains the system x, whose
+// etc links into the store with an absolute and a relative link, like NixOS's etc.
 func writeStore(t *testing.T, root string) {
 	t.Helper()
 	store := filepath.Join(root, "nix", "store")
@@ -46,8 +46,8 @@ func writeStore(t *testing.T, root string) {
 	}
 }
 
-// TestStoreFollowsTheImagesLinks: a path of the image resolves within the mounted store, its
-// absolute links naming the image's paths, never the running system's.
+// TestStoreFollowsTheImagesLinks checks that a path of the image resolves within the mounted store.
+// Absolute links refer to the image's paths, never to the running system's.
 func TestStoreFollowsTheImagesLinks(t *testing.T) {
 	root := t.TempDir()
 	writeStore(t, root)
@@ -74,8 +74,9 @@ func TestStoreFollowsTheImagesLinks(t *testing.T) {
 	}
 }
 
-// fakeStore has the node open and mount the store an upgrade checks on a fake host, each mount
-// laying the store out anew as writeStore does. Its runner records what the host ran.
+// fakeStore makes the node open and mount the store on a fake host when an upgrade checks it. Each
+// mount creates the store's content again with writeStore. The returned runner records the commands
+// the host ran.
 func (l *lab) fakeStore() (*hostopstest.Fake, *tooltest.Runner) {
 	r := &tooltest.Runner{}
 	f := hostopstest.New(r)
@@ -95,10 +96,10 @@ func failMounts(r *tooltest.Runner) {
 	r.Rules = []tooltest.Rule{{Prefix: "mount ", Err: errors.New("wrong fs type")}}
 }
 
-// TestTheImageIsCheckedBeforeItBoots: the caller checks the written store, opened through
-// dm-verity with the image's root hash, before the image becomes the next boot. A refusal leaves
-// the running image the next boot and nothing of the image on the ESP; an accepted image is
-// activated, and the store is closed either way.
+// TestTheImageIsCheckedBeforeItBoots checks that the caller can check the written store before the
+// image becomes the next boot. The store is opened through dm-verity with the image's root hash. If
+// the image is refused, the running image stays the next boot and nothing of the image is left on
+// the ESP. If it is accepted, it is activated. The store is closed in both cases.
 func TestTheImageIsCheckedBeforeItBoots(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -117,7 +118,7 @@ func TestTheImageIsCheckedBeforeItBoots(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "does not suit") {
 		t.Fatalf("install = %v, want the check's refusal", err)
 	}
-	// The image was written, not found staged.
+	// The image was newly written, so this is not a StagedRetiredError.
 	if _, ok := errors.AsType[*StagedRetiredError](err); ok {
 		t.Errorf("install = %v, a StagedRetiredError", err)
 	}
@@ -150,9 +151,9 @@ func TestTheImageIsCheckedBeforeItBoots(t *testing.T) {
 	l.boots(img, 2)
 }
 
-// TestALeftOpenStoreIsClosedFirst: a store an earlier check left open, as when chalkd was stopped
-// during it, holds the slot's partitions; the next upgrade closes it before it writes the slot,
-// and stops there while it stays busy.
+// TestALeftOpenStoreIsClosedFirst checks that an upgrade closes a store that an earlier check left
+// open, for example because chalkd was stopped. Such a store keeps the slot's partitions busy. The
+// upgrade closes it before it writes the slot, and stops there if the store is still busy.
 func TestALeftOpenStoreIsClosedFirst(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -168,7 +169,7 @@ func TestALeftOpenStoreIsClosedFirst(t *testing.T) {
 		}
 		return partitions(p, write)
 	}
-	// A store that stays busy stops the upgrade before it writes the slot.
+	// If the store is still busy, the upgrade stops before it writes the slot.
 	r.Rules = []tooltest.Rule{{Prefix: "umount", Err: errors.New("target is busy"), Times: 1}}
 	if _, err := l.install(img); err == nil || !strings.Contains(err.Error(), "unmount the checked store: target is busy") {
 		t.Fatalf("install = %v, want the unmount's error", err)
@@ -186,8 +187,8 @@ func TestALeftOpenStoreIsClosedFirst(t *testing.T) {
 	}
 }
 
-// TestAStoreThatDoesNotMountIsClosed:when the opened store does not mount, its dm-verity device
-// is closed, and nothing is unmounted.
+// TestAStoreThatDoesNotMountIsClosed checks that the dm-verity device is closed if the opened store
+// cannot be mounted, and that nothing is unmounted.
 func TestAStoreThatDoesNotMountIsClosed(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -207,9 +208,9 @@ func TestAStoreThatDoesNotMountIsClosed(t *testing.T) {
 	}
 }
 
-// TestAStagedStoreThatDoesNotMountIsNoRefusal: a recheck of the staged image whose store does not
-// mount retires the image as a refusal does, but its error holds no CheckError: the check never
-// ran, so the image's config was not refused.
+// TestAStagedStoreThatDoesNotMountIsNoRefusal checks the staged image again when its store cannot
+// be mounted. The image is retired as after a refusal, but the error contains no CheckError. The
+// check never ran, so the image's config was not refused.
 func TestAStagedStoreThatDoesNotMountIsNoRefusal(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -232,9 +233,13 @@ func TestAStagedStoreThatDoesNotMountIsNoRefusal(t *testing.T) {
 	}
 }
 
-// TestARecheckThatDidNotRunKeepsTheImage: a recheck whose client goes away runs to its end, as the
-// check gets a context the client does not cancel; a check that fails to run, as when the image's
-// checker does not finish, refused nothing, so the image stays staged and boots next.
+// TestARecheckThatDidNotRunKeepsTheImage checks two cases in which the image stays staged and boots
+// next:
+//
+//   - The client goes away during a recheck. The check still runs to its end, because the client
+//     cannot cancel its context.
+//   - The check fails to run, for example because the image's checker does not finish. This is not
+//     a refusal.
 func TestARecheckThatDidNotRunKeepsTheImage(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -289,9 +294,9 @@ func TestToplevel(t *testing.T) {
 	}
 }
 
-// TestAStagedImageIsCheckedAgain: installing the image that boots next already checks it again,
-// as the config may have changed since. Accepted, nothing changes; refused, the slot and the entry
-// are retired, and the running image boots next.
+// TestAStagedImageIsCheckedAgain installs the image that already boots next. It is checked again,
+// because the config may have changed. If it is accepted, nothing changes. If it is refused, the
+// slot and the entry are retired and the running image boots next.
 func TestAStagedImageIsCheckedAgain(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -317,7 +322,7 @@ func TestAStagedImageIsCheckedAgain(t *testing.T) {
 	l.boots(img, 2)
 
 	refusal = &CheckError{Err: errors.New("the config does not suit the image")}
-	// A refusal whose retirement fails says the image still boots next.
+	// If the image is refused but cannot be retired, the error says that it still boots next.
 	l.node.Change = func(what string) error {
 		if strings.HasPrefix(what, "remove ") {
 			return errCrash
@@ -346,9 +351,10 @@ func TestAStagedImageIsCheckedAgain(t *testing.T) {
 	}
 }
 
-// TestReadImage reads the store of an image the inactive slot holds, as a check of a staged
-// config does after the upgrade: through dm-verity, with the system the image's UKI names, closed
-// again afterwards. The running image and one the slot does not hold are refused.
+// TestReadImage reads the store of an image in the inactive slot, like a check of a staged config
+// after the upgrade does. The store is opened through dm-verity, with the system from the image's
+// UKI, and closed again afterwards. The running image and an image that is not in the slot are
+// refused.
 func TestReadImage(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -358,7 +364,7 @@ func TestReadImage(t *testing.T) {
 	if _, err := l.node.Install(context.Background(), img.header, img.Stream()); err != nil {
 		t.Fatal(err)
 	}
-	// The image is read while it is staged, through its staged UKI, and once it is active.
+	// The image is read through its staged UKI while it is staged, and again once it is active.
 	for _, state := range []string{"staged", "active"} {
 		if state == "active" {
 			if _, err := l.node.Activate(context.Background(), img.Root); err != nil {
@@ -388,10 +394,11 @@ func TestReadImage(t *testing.T) {
 	}
 }
 
-// TestOnlyARecheckRetiresTheStagedImage: an install of the staged image that fails before the
-// recheck, or whose slot no longer holds the image so it is written anew, returns no
-// StagedRetiredError, though the image may be gone after the second; the caller only says the
-// staged image was retired with its refused config when the recheck retired it.
+// TestOnlyARecheckRetiresTheStagedImage installs the staged image again in two cases that must not
+// return a StagedRetiredError: the install fails before the recheck, or the slot no longer has the
+// image, so it is written again. In the second case the image may be gone afterwards. The caller
+// must only report that the staged image was retired with its refused config if the recheck retired
+// it.
 func TestOnlyARecheckRetiresTheStagedImage(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
@@ -412,15 +419,15 @@ func TestOnlyARecheckRetiresTheStagedImage(t *testing.T) {
 	}
 	l.boots(img, 2)
 
-	// Another program changed the slot's UUIDs, so the image is written anew and checked then.
+	// Another program changed the slot's UUIDs, so the image is written again and then checked.
 	l.setUUID(5, gpt.NewUUID())
 	if _, err := l.install(img); !errors.Is(err, refusal) || errors.As(err, &retired) {
 		t.Errorf("install into a changed slot = %v, want the check's refusal without a StagedRetiredError", err)
 	}
 }
 
-// TestARecheckRetiresAStagedImage: an image staged and not activated is checked again when it is
-// installed again, and stays staged once the check passes; a refusal retires it with its staged
+// TestARecheckRetiresAStagedImage installs an image again that is staged but not activated. It is
+// checked again and stays staged if the check passes. A refusal retires it together with its staged
 // UKI, and the disk boots the running image.
 func TestARecheckRetiresAStagedImage(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)

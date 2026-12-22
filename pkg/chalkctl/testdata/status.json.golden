@@ -39,7 +39,8 @@
       "state": "MODULE_POLICY_STATE_ENFORCED",
       "version": "0.5.0"
     },
-    "chalkosVersion": "unknown"
+    "chalkosVersion": "unknown",
+    "architecture": "x86-64"
   },
   "status": {
     "disks": [

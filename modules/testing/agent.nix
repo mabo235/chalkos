@@ -1,11 +1,14 @@
-# The chalktest flavor's service, as a flavor out of tree runs one on a stock chalkd: chalktest-agent
-# of test/fixtures/agent, granted the node's certificate, which it serves node peers with on port
-# 50100, and the withheld Manifest documents, whose embedded objects it alone reads. chalkd reloads
-# it on a new Greeting, the boot's health check waits for it, and Status reports its own
-# certificate. Its output chalktest-facts holds the image's flavor facts and the Greetings'
-# messages. The flavor's material chalktestToken goes to every node, which the hook
-# material-digest reads; the node issuer goes, with its key, to c1 alone, through whose chalkd the
-# other nodes renew their certificates, at the Endpoint issuer.
+# The service of the test flavor chalktest: chalktest-agent of test/fixtures/agent. It shows how a
+# flavor from another repository runs a service on an unmodified chalkd.
+#
+# - The agent is granted the node's certificate and serves peers with it on port 50100.
+# - It is granted the withheld Manifest documents and is the only one to read their objects.
+# - chalkd reloads it on a new Greeting, the boot's health check waits for it, and Status reports its
+#   certificate.
+# - Its output chalktest-facts has the image's flavor facts and the messages of the Greetings.
+# - Every node gets the flavor's material chalktestToken, which the hook material-digest reads.
+# - Only c1 gets the node issuer with its key. The other nodes renew their certificates through c1's
+#   chalkd, at the Endpoint issuer.
 {
   chalkosLib,
   config,
@@ -67,9 +70,9 @@ in
   systemd.services.chalktest-agent = {
     description = "The chalktest flavor's agent";
     wantedBy = [ "multi-user.target" ];
-    # The Manifests, as credentials.
+    # Gives the agent the Manifests as credentials.
     chalkos.kinds = [ "Manifest" ];
-    # It talks TCP to other nodes' agents, on an unprivileged port.
+    # It connects to the agents of other nodes over TCP, on an unprivileged port.
     serviceConfig = chalkosLib.sandbox.hardened // {
       RestrictAddressFamilies = [
         "AF_UNIX"

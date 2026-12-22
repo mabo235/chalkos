@@ -14,7 +14,7 @@ func TestDefinitionMatchesNix(t *testing.T) {
 	if got != want {
 		t.Errorf("definition =\n%s\nwant\n%s", got, want)
 	}
-	// A VAR without a size fills the disk: no size keys at all.
+	// A VAR without a size fills the disk, so there are no size keys.
 	got = definition("var", "ext4", nil, "tpm2", nil)
 	want = "[Partition]\nEncrypt=tpm2\nFormat=ext4\nLabel=var\nTPM2PCRs=7\nType=65f335d7-a1f7-f6df-b954-a97d9a5db9e6\n"
 	if got != want {
@@ -144,7 +144,7 @@ func TestOwnDiskDefinitionMatchesNix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The homelab worker's longhorn definition.
+	// The longhorn definition of the homelab worker.
 	want := "[Partition]\nEncrypt=tpm2\nFormat=xfs\nLabel=longhorn\nTPM2PCRs=7\nType=4e6bd13b-2e2a-03b6-3fc9-fc66eae45cba\n"
 	if got := sec.Disks["longhorn"].Repart; len(got) != 1 || got["10-longhorn.conf"] != want {
 		t.Errorf("repart = %q, want 10-longhorn.conf = %q", got, want)
@@ -160,14 +160,14 @@ func TestDefinitionEscapesEqualsInKeys(t *testing.T) {
 	}
 }
 
-// TestStorageRefusesNamesMountPointsAndKeys refuses volume names that cannot name a partition or
-// that chalkos's own partitions hold, mount points outside the paths a volume may take, and the
-// repart keys the typed fields set, each with its own error, and takes what lies within.
+// TestStorageRefusesNamesMountPointsAndKeys refuses volume names that are not valid for a partition
+// or are used by chalkos's own partitions, mount points outside the allowed paths, and repart keys
+// that the typed fields set. Each has its own error. Valid values are accepted.
 func TestStorageRefusesNamesMountPointsAndKeys(t *testing.T) {
 	vol := func(name, spec string) string {
 		return "---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: \"" + name + "\"}\nspec: " + spec + "\n"
 	}
-	// check translates the volume and wants an error holding want, or none for "".
+	// check translates the volume and expects an error containing want, or no error if want is "".
 	check := func(label, extra, want string) {
 		t.Helper()
 		s, err := parseSet(t, minimal+extra)
@@ -181,7 +181,7 @@ func TestStorageRefusesNamesMountPointsAndKeys(t *testing.T) {
 			t.Errorf("%s: err = %v, want one mentioning %q", label, err, want)
 		}
 	}
-	// The schema refuses what cannot be a document's name at all.
+	// The schema refuses names that no document can have.
 	for _, name := range []string{"Data", "-data"} {
 		check(name, vol(name, "{size: 1G}"), "does not match pattern")
 	}
@@ -205,8 +205,8 @@ func TestStorageRefusesNamesMountPointsAndKeys(t *testing.T) {
 	}
 }
 
-// TestStorageEncryptionModes encrypts VAR as the node's SystemDisk says unless VAR's own mode
-// says otherwise, and a volume as its own mode says.
+// TestStorageEncryptionModes checks that VAR is encrypted according to the SystemDisk's mode unless
+// VAR sets its own, and that each volume uses its own mode.
 func TestStorageEncryptionModes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		systemDisk, extra   string

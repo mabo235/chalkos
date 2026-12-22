@@ -33,10 +33,11 @@ import (
 )
 
 // TestUpgrade installs the signed test image under Secure Boot and upgrades it step by step to the
-// upgrade image, which the node pulls through a Mirror whose endpoint asks for credentials. It
-// then rolls back, takes an operator's upgrade with a pending config, and falls back from an image
-// that never turns healthy. Another machine then installs the upgrade image in place from the
-// registry.
+// upgrade image. The node pulls it through a Mirror whose endpoint requires credentials.
+//
+// The node then rolls back, takes an operator's upgrade with a pending config, and falls back from
+// an image that never becomes healthy. Finally, another machine installs the upgrade image in place
+// from the registry.
 func TestUpgrade(t *testing.T) {
 	requireEnv(t, append(secureBootEnv, append(chalkdEnv, "CHALKLAB_UPGRADE_IMAGE_DIR", "CHALKLAB_UNHEALTHY_IMAGE_DIR", "CHALKLAB_OUTSIDE_MODULE")...)...)
 	base, nextHash, badHash := rootHash(t, "CHALKLAB_IMAGE_DIR"), rootHash(t, "CHALKLAB_UPGRADE_IMAGE_DIR"), rootHash(t, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
@@ -63,17 +64,21 @@ func TestUpgrade(t *testing.T) {
 		"var_boots":       "1",
 	})
 	waitForNode(t, n, "chalklab")
-	// The chalktest flavor's section comes from its status hooks, status-admin's too: the
-	// secrets file grants the admin role.
+	// The chalktest flavor's section comes from its status hooks. That includes status-admin,
+	// because the secrets file grants the admin role.
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "image "+base[:12]+", booted from chalkos_1.efi\n") ||
 		!strings.Contains(out, "fixture: answering on chalklab\nhooks:\n") || !strings.Contains(out, "credentials: the fixture holds none\n") {
 		t.Errorf("status after the install: %v\n%s", err, out)
 	}
 	t.Logf("installed after %v", time.Since(start).Round(time.Second))
-	// The chalktest flavor's agent runs as a flavor out of tree runs its service: the boot's health
-	// check waited for it, it holds the node's certificate and the Manifest, withheld from the
-	// config every unit reads, and its output holds the image's flavor facts and the Greeting.
-	// Status reports its own certificate, and material-digest reads the token its unit is granted.
+	// The chalktest flavor's agent runs like the service of a flavor from another repository:
+	//
+	// - The boot's health check waited for it.
+	// - It has the node's certificate and the Manifest, which is withheld from the config that every unit
+	//   can read.
+	// - Its output has the image's flavor facts and the Greeting.
+	// - Status reports its own certificate.
+	// - material-digest reads the token that its unit is granted.
 	agent := agentStatus(t, "chalklab="+n.Addr, fleetPath("base"))
 	if agent.Node != "chalklab" || !slices.Equal(agent.Manifests, []string{"web"}) || agent.Facts.Image != "test" || !slices.Equal(agent.Facts.Greetings, []string{"hello"}) {
 		t.Errorf("the agent after the install: %+v", agent)
@@ -81,7 +86,7 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !agentCertificate.MatchString(out) {
 		t.Errorf("status does not report the agent's certificate: %v\n%s", err, out)
 	}
-	// An install delivers no materials: config apply --materials delivers the token.
+	// An install delivers no materials. config apply --materials delivers the token.
 	if out, err := chalkctl(t, n, "base", "config", "apply", "chalklab", "--materials"); err != nil {
 		t.Fatalf("config apply --materials: %v\n%s", err, out)
 	}
@@ -111,16 +116,16 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "", "status", "chalklab", "--file", pullFleet); err != nil || !strings.Contains(out, "upgrade to "+nextHash[:12]+" staged; node activate makes it boot next\n") {
 		t.Errorf("status with the image staged: %v", err)
 	}
-	// Config for the running image goes to the staged one too, which checks it with its own chalkd,
-	// so it must suit both: the cluster files' without the Farewell the test image lacks, and
-	// with another Greeting.
+	// Config for the running image is also delivered to the staged one, which checks it with its
+	// own chalkd. It must therefore suit both images: remove the Farewell, which the test image
+	// does not have, and change the Greeting.
 	both := bothImagesDocs(t, pullFleet)
 	out, err = chalkctl(t, n, "", "config", "apply", "chalklab", "--file", both)
 	delivered := runsConfig.FindStringSubmatch(out)
 	if err != nil || delivered == nil || !strings.Contains(out, "chalklab boots config "+delivered[1]+" with its staged image too\n") {
 		t.Fatalf("config apply with the image staged: %v", err)
 	}
-	// The new Greeting reloads the agent, through the image's effect, and its output follows it.
+	// The new Greeting reloads the agent through the image's effect, and its output changes too.
 	if again := agentStatus(t, "chalklab="+n.Addr, both); again.Reloads <= agent.Reloads || !slices.Equal(again.Facts.Greetings, []string{"hello both"}) {
 		t.Errorf("the agent after a new Greeting: %+v, before it %+v", again, agent)
 	}
@@ -131,7 +136,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("reboot into %s: %v", nextHash[:12], err)
 	}
 	t.Logf("pulled and upgraded to %s in %v", nextHash[:12], time.Since(upgraded).Round(time.Second))
-	// Slot B, under Secure Boot, with the TPM unsealing STATE and VAR as before.
+	// The node runs from slot B under Secure Boot, and the TPM still unseals STATE and VAR.
 	assertFacts(t, readFacts(t, n.VM, time.Minute), map[string]string{
 		"secureboot":      "1",
 		"usr_verity":      "verified",
@@ -143,10 +148,10 @@ func TestUpgrade(t *testing.T) {
 		"state_boots":     "3",
 		"var_boots":       "2",
 	})
-	// The test images carry the fixture hook program as the chalktest flavor. Its hooks run
-	// through chalkd in transient units, whose journal lines node hook follows by the call's ID. A
-	// hook unit runs without capabilities and with STATE hidden behind an empty tmpfs, unless its
-	// sandbox widens that: peek's adds nothing to chalkd's floor.
+	// The test images have the fixture hook program as the chalktest flavor. chalkd runs its hooks
+	// in transient units, whose journal node hook follows by the call's ID. A hook unit has no
+	// capabilities and sees an empty tmpfs instead of STATE, unless its sandbox allows more. peek's
+	// sandbox adds nothing.
 	called := time.Now()
 	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "echo", "--arg", "message=hello", "--file", pullFleet, "--address", "chalklab="+n.Addr)
 	if err != nil || !strings.Contains(out, `chalklab  echo  OK  "echoed \"hello\""`) || !strings.Contains(out, "echo attempt 1:") {
@@ -158,18 +163,18 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
 	}
 	t.Logf("a hook unit under chalkd's floor alone:\n%s", out)
-	// systemd hides the credentials of the node's services, chalktest-agent's among them, from a
-	// hook granted none.
+	// systemd hides the credentials of the node's services, including chalktest-agent, from a hook
+	// without grants.
 	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "peek", "--arg", "path=/run/credentials", "--file", pullFleet, "--address", "chalklab="+n.Addr)
 	if err != nil || !strings.Contains(out, `"entries": []`) {
 		t.Errorf("node hook peek: a hook unit sees the services' credentials: %v\n%s", err, out)
 	}
-	// The output follows the image too: the upgrade image's flavor facts name it.
+	// The output changes with the image, whose name is in its flavor facts.
 	if upgraded := agentStatus(t, "chalklab="+n.Addr, pullFleet); upgraded.Facts.Image != "upgrade" {
 		t.Errorf("the agent on the upgrade image: %+v", upgraded)
 	}
-	// The image's descriptor names the chalktest flavor's commands: its operation greet calls
-	// echo through chalkctl, which finds the flavor in the descriptor of the fleet's image.
+	// chalkctl finds the chalktest flavor and its commands in the descriptor of the cluster's
+	// image. The operation greet calls echo.
 	out, err = chalkctl(t, nil, "", "chalktest", "greet", "--text", "e2e", "--file", pullFleet, "--address", "chalklab="+n.Addr)
 	if err != nil || !strings.Contains(out, `echoed "e2e"`) || !strings.Contains(out, "echo on chalklab") {
 		t.Fatalf("chalktest greet: %v\n%s", err, out)
@@ -180,8 +185,8 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "", "status", "chalklab", "--file", both); err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_2.efi\n") || !strings.Contains(out, "config "+delivered[1]+" (the cluster files')\n") {
 		t.Errorf("status after the upgrade: %v", err)
 	}
-	// The commands of the upgrade fenced the node: an older token and none are refused, and
-	// nothing changes.
+	// The upgrade's commands fenced the node, so it refuses calls with an older token or without
+	// one.
 	fenced := dialNode(t, n, "chalklab", clientCertificate(t, pki.RoleOperator))
 	defer fenced.Close()
 	fctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -198,8 +203,8 @@ func TestUpgrade(t *testing.T) {
 		t.Errorf("Reboot without a token: %v, want FENCE_REQUIRED", err)
 	}
 
-	// The test image is still in slot A with its UKI and config: a rollback boots it again as
-	// generation 3, counted, since the upgrade image's boot was found healthy.
+	// Slot A still has the test image with its UKI and config. A rollback boots it as generation 3,
+	// with boot tries, because the upgrade image's boot was found healthy.
 	rolled := time.Now()
 	out, err = chalkctl(t, nil, "base", "upgrade", "chalklab", "--rollback", "--address", "chalklab="+n.Addr, "--timeout", "10m")
 	if err != nil || !strings.Contains(out, "chalklab: rolling back to "+base[:12]) || !strings.Contains(out, "chalklab: "+base[:12]+" boots next as chalkos_3+3.efi\n") ||
@@ -210,11 +215,13 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !strings.Contains(out, "image "+base[:12]+", booted from chalkos_3.efi\n") || !strings.Contains(out, "previous image "+nextHash[:12]) {
 		t.Errorf("status after the rollback to %s: %v", base[:12], err)
 	}
-	// Without a staged image, config apply --staged holds the config pending, unchecked. An
-	// operator's upgrade, which carries no config, gives it to the upgrade image, which checks it
-	// with its own chalkd before it is staged: its output farewell refuses a Farewell that stays,
-	// which its schema accepts, so chalkctl's check of the config passes and the node refuses the
-	// upgrade, naming the pending config. Nothing is staged, and the pending config stays.
+	// Without a staged image, config apply --staged stores the config as pending and does not check
+	// it. An operator's upgrade has no config of its own, so it gives the pending one to the
+	// upgrade image, whose chalkd checks it before the image is staged.
+	//
+	// The image's output farewell refuses the Farewell with the message stay, which its schema
+	// accepts. chalkctl's check of the config therefore passes, but the node refuses the upgrade
+	// and mentions the pending config. No image is staged, and the config is still pending.
 	operator := filepath.Join(dir, "operator.json")
 	if _, err := chalkctl(t, nil, "", "client", "new", "--cluster", "test", "--name", "ops", "--role", "operator", "--out", operator); err != nil {
 		t.Fatal(err)
@@ -233,8 +240,8 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || strings.Contains(out, "staged") || strings.Contains(out, "it boots next") || !strings.Contains(out, "pending config "+stay[1]+" (unchecked, since ") {
 		t.Errorf("status after the refused upgrade: %v\n%s", err, out)
 	}
-	// Another config apply --staged replaces the pending config with the cluster files', which
-	// the next operator upgrade gives the upgrade image: it boots it as chalkos_4 from slot B.
+	// Another config apply --staged replaces the pending config with that of the cluster files. The
+	// next operator upgrade gives it to the upgrade image, which boots as chalkos_4 from slot B.
 	out, err = chalkctl(t, n, "", "config", "apply", "--staged", "chalklab", "--file", pullFleet)
 	pending := pendingHeld.FindStringSubmatch(out)
 	if err != nil || pending == nil || pending[1] == stay[1] {
@@ -258,10 +265,10 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("upgrade to %s: %v", badHash[:12], err)
 	}
 	t.Logf("fell back from %s in %v", badHash[:12], time.Since(failed).Round(time.Second))
-	// One boot of the unhealthy image from slot A, then the upgrade image again.
+	// The unhealthy image boots once from slot A, then the upgrade image boots again.
 	assertFacts(t, readFacts(t, n.VM, time.Minute), map[string]string{"store_label": "store_" + badHash[:16], "store_partition": "3", "state_boots": "6"})
 	assertFacts(t, readFacts(t, n.VM, time.Minute), map[string]string{"store_label": "store_" + nextHash[:16], "store_partition": "5", "state_boots": "7", "var_boots": "6"})
-	// The upgrade image runs the config the upgrade gave it, not the one sent with the unhealthy
+	// The upgrade image runs the config of its own upgrade, not the one sent with the unhealthy
 	// image.
 	out, err = chalkctl(t, n, "", "status", "chalklab", "--file", pullFleet)
 	if err != nil || !strings.Contains(out, "image "+nextHash[:12]+", booted from chalkos_4.efi\n") || !strings.Contains(out, "upgrade to "+badHash[:12]+" failed: rolled back to "+nextHash[:12]) ||
@@ -269,10 +276,11 @@ func TestUpgrade(t *testing.T) {
 		t.Errorf("status after the fallback: %v", err)
 	}
 
-	// Another machine boots the test image's disk in maintenance mode and installs in place the
-	// upgrade image from the registry through the SDK, as a Cluster API provider does: the node
-	// pulls it through the Mirror of the config, the upgrade image's checker passes the Farewell,
-	// a kind the test image does not have, and the node boots the upgrade image from slot B.
+	// Another machine boots the test image's disk in maintenance mode. It installs the upgrade
+	// image in place from the registry through the SDK, like a Cluster API provider does. The node
+	// pulls the image through the config's Mirror. The upgrade image's checker accepts the
+	// Farewell, whose kind the test image does not have. The node then boots the upgrade image from
+	// slot B.
 	n.VM.Stop()
 	placed := time.Now()
 	placedDir := vmDir(t)
@@ -290,10 +298,9 @@ func TestUpgrade(t *testing.T) {
 		"state_tpm2":      "1",
 	})
 	waitForNode(t, m, "chalklab")
-	// The node activated the pulled image as an upgrade does, with its boot counted, so its entry
-	// is not blessed right away; wait for the health check to find it healthy before status reads
-	// a plain chalkos_2.efi, as chalkctl upgrade and chalkctl node reboot wait for earlier in this
-	// test.
+	// The node activated the pulled image like an upgrade does, with boot tries. Its entry only
+	// becomes a plain chalkos_2.efi after the health check found the boot healthy. chalkctl upgrade
+	// and chalkctl node reboot wait for this themselves, but the SDK's install does not.
 	waitFor(t, 5*time.Minute, "the installed image's boot to be found healthy", func() error {
 		out, err = chalkctl(t, m, "", "status", "chalklab", "--file", pullFleet)
 		if err != nil {
@@ -311,13 +318,13 @@ func TestUpgrade(t *testing.T) {
 	t.Logf("the test took %v", time.Since(start).Round(time.Second))
 }
 
-// agentFacts is the output chalktest-facts, as the agent reads it.
+// agentFacts is the output chalktest-facts, which the agent reads.
 type agentFacts struct {
 	Image     string   `json:"image"`
 	Greetings []string `json:"greetings"`
 }
 
-// agentState is what the hook agent-status answers of the chalktest agent.
+// agentState is the chalktest agent's answer to the hook agent-status.
 type agentState struct {
 	Node      string     `json:"node"`
 	Reloads   int        `json:"reloads"`
@@ -325,12 +332,12 @@ type agentState struct {
 	Facts     agentFacts `json:"facts"`
 }
 
-// agentStatus reads the chalktest agent's status on chalklab, at address, through the hook
-// agent-status, with the cluster files at fleetFile.
+// agentStatus reads the status of the chalktest agent on chalklab through the hook agent-status,
+// with the given address and cluster files.
 func agentStatus(t *testing.T, address, fleetFile string) agentState {
 	t.Helper()
 	out, err := chalkctl(t, nil, "", "node", "hook", "chalklab", "agent-status", "--file", fleetFile, "--address", address)
-	// The facts follow the answer's line, as indented JSON.
+	// The facts are indented JSON after the line with the answer.
 	start := strings.Index(out, "\n{")
 	if err != nil || start < 0 {
 		t.Fatalf("node hook agent-status: %v\n%s", err, out)
@@ -342,11 +349,11 @@ func agentStatus(t *testing.T, address, fleetFile string) agentState {
 	return st
 }
 
-// agentCertificate is status's line of the agent's own certificate.
+// agentCertificate matches the line of chalkctl status for the agent's own certificate.
 var agentCertificate = regexp.MustCompile(`(?m)^  agent +expires `)
 
-// tokenDigest is the start of the SHA-256 of the test secrets' chalktestToken, in hex, as the
-// hook material-digest answers it.
+// tokenDigest returns the start of the SHA-256 of the test secrets' chalktestToken in hex, like the
+// hook material-digest does.
 func tokenDigest(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
@@ -367,13 +374,14 @@ func tokenDigest(t *testing.T) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// installFromRegistry installs chalklab, the node n in maintenance mode, in place with the image
-// ref names in a registry, through the SDK, as a Cluster API provider installs a machine, with the
-// documents the cluster files give chalklab, filtered as chalkctl filters them. ref is resolved
-// to its digest first, with the default keychain. The test reads the image in its own process at
-// the address the node pulls it from, which the host reaches only through reg as its HTTP proxy, as
-// chalkctl does. HTTP_PROXY does not do here: net/http reads the proxy environment once per
-// process, before publish set it.
+// installFromRegistry installs an image from a registry in place on n, a node in maintenance mode,
+// as chalklab. It uses the SDK, like a Cluster API provider does, and the documents that the
+// cluster files have for chalklab. It first resolves ref to its digest with the default keychain.
+//
+// The test reads the image in its own process, at the address from which the node pulls it. Like
+// chalkctl, the host only reaches this address with reg as its HTTP proxy. Setting HTTP_PROXY has
+// no effect here, because net/http reads the proxy variables once per process, and did so before
+// publish set them.
 func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, ref string) {
 	t.Helper()
 	ctx := context.Background()
@@ -416,15 +424,17 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	}
 }
 
-// fleetConfig is status's line of a node that runs the config of the cluster files it was given.
+// fleetConfig matches the line of chalkctl status for a node that runs the config of the given
+// cluster files.
 var fleetConfig = regexp.MustCompile(`(?m)^config [0-9a-f]{64} \(the cluster files'\)$`)
 
-// runsConfig is config apply's line of a node that runs the config delivered, with its version.
+// runsConfig matches the line of chalkctl config apply for a node that runs the delivered config,
+// and captures the config's version.
 var runsConfig = regexp.MustCompile(`(?m)^chalklab runs config ([0-9a-f]{64})$`)
 
-// bothImagesDocs writes, beside the cluster files at path, one that gives chalklab its config
-// without the Farewell and with a Greeting of another message, which the test image and the
-// upgrade image both accept, and returns its path.
+// bothImagesDocs writes a cluster file next to path that gives chalklab a config without the
+// Farewell and with another Greeting message, and returns its path. The test image and the upgrade
+// image both accept this config.
 func bothImagesDocs(t *testing.T, path string) string {
 	t.Helper()
 	dir := filepath.Dir(path)
@@ -435,11 +445,12 @@ func bothImagesDocs(t *testing.T, path string) string {
 	return deriveDocs(t, path, "upgrade-both.yaml", "nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml", "nodes/chalklab/greeting-both.yaml")
 }
 
-// pendingHeld is config apply's line of a node that holds the config pending, with its version.
+// pendingHeld matches the line of chalkctl config apply for a node that stored the config as
+// pending, and captures the config's version.
 var pendingHeld = regexp.MustCompile(`(?m)^chalklab holds config ([0-9a-f]{64}) pending, unchecked; the next upgrade checks it against its image$`)
 
-// deriveDocs writes, beside the cluster files at base, the cluster files out with each pair of
-// old and new text replaced once, and returns its path.
+// deriveDocs copies the cluster files base to the file out next to it, replaces each pair of old
+// and new text once, and returns the new path.
 func deriveDocs(t *testing.T, base, out string, pairs ...string) string {
 	t.Helper()
 	data, err := os.ReadFile(base)
@@ -457,7 +468,7 @@ func deriveDocs(t *testing.T, base, out string, pairs ...string) string {
 	return path
 }
 
-// replaceOnce replaces the one old in s, failing the test when s does not hold it once.
+// replaceOnce replaces the only occurrence of old in s. The test fails if there is not exactly one.
 func replaceOnce(t *testing.T, s, old, new string) string {
 	t.Helper()
 	if strings.Count(s, old) != 1 {
@@ -466,35 +477,35 @@ func replaceOnce(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
-// ociDocs says how publish derives, from one of the fixtures' cluster files, cluster files
-// that names an image in the registry.
+// ociDocs tells publish how to derive cluster files with an image in the registry from the
+// fixtures' cluster files.
 type ociDocs struct {
-	// base names the fixtures' cluster files, as fleetFiles names them, and out the file
-	// publish writes beside it.
+	// base is the short name of the fixtures' cluster files in fleetFiles. out is the file that
+	// publish writes next to it.
 	base, out string
-	// directory is the image directory whose source the image in the registry replaces, and repo
-	// the repository the image is pushed to, as repo:v1.
+	// directory is the image directory in the cluster files that is replaced by the image in the
+	// registry. The image is pushed to repo:v1.
 	directory, repo string
-	// files is the last file of the node's list, which registry, the file publish writes the
-	// Registry and its Secret to, follows; both are relative to the cluster files.
+	// files is the last file in the node's list. publish adds registry after it, the file to which
+	// it writes the Registry and its Secret. Both paths are relative to the cluster files.
 	files, registry string
-	// mirror, when set, is the registry host the cluster files name the image by, which the node
-	// reaches only through a Mirror whose endpoint is the registry; empty names the registry.
+	// mirror is the registry host in the image's reference. The node only reaches it through a
+	// Mirror whose endpoint is the registry. If it is empty, the reference has the registry itself.
 	mirror string
 }
 
-// mirroredGuest is a registry host no guest forward serves: a node reaches its images only
-// through a Mirror. chalkctl on the host reaches it through the proxy, as it reaches
-// registryGuest.
+// mirroredGuest is a registry host without a guest forward, so a node only reaches its images
+// through a Mirror. chalkctl on the host reaches it through the proxy, like registryGuest.
 const mirroredGuest = "10.0.2.101:5000"
 
-// publish pushes the image directory to the registry and writes the cluster files o describes.
-// The node gets a Registry with the registry's credentials, which allows plain HTTP to it, and, for
-// o.mirror, a Mirror of that host whose endpoint is the registry. chalkctl on the host reaches the
-// registry at the node's address of it through the registry itself as its HTTP proxy, as the host
-// has no route to 10.0.2.100, through the Mirror as the node does, and authenticates with a docker
-// config. It returns the fleet documents and the digests of the image's store and
-// boot-loader layers.
+// publish pushes the image directory to the registry and writes the cluster files that o describes.
+// It returns their path and the digests of the image's store and boot-loader layers.
+//
+// The node gets a Registry with the registry's credentials, which allows plain HTTP. If o.mirror is
+// set, it also gets a Mirror of that host with the registry as its endpoint.
+//
+// The host has no route to 10.0.2.100. chalkctl therefore uses the registry itself as its HTTP
+// proxy. It reads through the Mirror like the node does, and authenticates with a docker config.
 func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (string, map[types.MediaType]string) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), imageDir)
@@ -523,8 +534,8 @@ func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (stri
 	auth := base64.StdEncoding.EncodeToString([]byte("e2e:" + reg.password))
 	auths := `"` + host + `": {"auth": "` + auth + `"}`
 	if o.mirror != "" {
-		// chalkctl reads through the Mirror as the node pulls, and authenticates to its endpoint
-		// with the keychain, as the Registry's password is a Secret's value.
+		// chalkctl reads through the Mirror like the node does. It authenticates to the endpoint
+		// with the keychain, because the Registry's password is in a Secret.
 		auths += `, "` + registryGuest + `": {"auth": "` + auth + `"}`
 	}
 	if err := os.WriteFile(filepath.Join(docker, "config.json"), []byte(`{"auths": {`+auths+`}}`), 0o600); err != nil {
@@ -553,9 +564,9 @@ spec: {data: {password: "` + reg.password + `"}}
 	return deriveDocs(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
 }
 
-// moduleDisk writes the kernel module from outside the image, CHALKLAB_OUTSIDE_MODULE, to a disk
-// of the serial chalktest-module, which the test image's chalktest-module-load reads, and returns
-// the disk and the module's size in bytes.
+// moduleDisk writes the kernel module CHALKLAB_OUTSIDE_MODULE, which is not part of the image, to a
+// disk with the serial chalktest-module. The test image's chalktest-module-load reads it from
+// there. It returns the disk and the module's size in bytes.
 func moduleDisk(t *testing.T, dir string) (lab.VMDisk, int) {
 	t.Helper()
 	ko, err := os.ReadFile(os.Getenv("CHALKLAB_OUTSIDE_MODULE"))
@@ -573,17 +584,16 @@ func moduleDisk(t *testing.T, dir string) (lab.VMDisk, int) {
 	return lab.VMDisk{Path: path, Serial: "chalktest-module"}, len(ko)
 }
 
-// moduleOutsideRE is chalktest-module-load's fact: whether the kernel loaded the module from
-// outside the image, and whether IPE's audit record names the denial.
+// moduleOutsideRE matches the fact of chalktest-module-load: whether the kernel loaded the module
+// from outside the image, and whether IPE's audit record has the denial.
 var moduleOutsideRE = regexp.MustCompile(`CHALKTEST module_outside=(\S+)(?: module_outside_ipe=(\d))?`)
 
-// modulePolicy checks the node's module policy: the host's attempt, as root, to load the module
-// from outside the image is refused by IPE, and chalkctl status shows the policy as enforced.
-// Every boot tries once, the maintenance mode's too.
+// modulePolicy checks that IPE refuses to load the module from outside the image, even for root on
+// the host, and that chalkctl status shows the policy as enforced. Every boot tries to load it
+// once, including the one in maintenance mode.
 func modulePolicy(t *testing.T, n *node) {
 	t.Helper()
-	// The fact may have passed on the console before the test reads it, so the console's log is
-	// searched from its start.
+	// The console may already have printed the fact, so search its log from the start.
 	var m []string
 	waitFor(t, 3*time.Minute, "the node's attempt to load the module from outside the image", func() error {
 		log, err := os.ReadFile(n.VM.Config.ConsolePath())

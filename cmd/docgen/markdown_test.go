@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A block in a list keeps its lines relative to its fence and knows its language and title.
+// A block in a list keeps its lines relative to its fence and has the right language and title.
 func TestCodeBlocks(t *testing.T) {
 	blocks, err := codeBlocks("testdata/snippets/docs/page.md", "yaml")
 	if err != nil {
@@ -22,8 +22,8 @@ func TestCodeBlocks(t *testing.T) {
 	}
 }
 
-// The Markdown files of a directory are those below it, in lexical order, but not those under its
-// superpowers directory; a file names itself.
+// markdownFiles returns the files below a directory in lexical order, without those under
+// superpowers. Given a file, it returns that file.
 func TestMarkdownFiles(t *testing.T) {
 	for dir, want := range map[string]string{
 		"testdata/docs":          "testdata/docs/guides/bad.md testdata/docs/index.md",

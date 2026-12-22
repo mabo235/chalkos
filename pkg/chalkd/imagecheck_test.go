@@ -21,11 +21,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// recording runs the checker as run does and keeps the input of each run.
+// recording runs the checker with run and records the input of each run.
 type recording struct {
 	run    imagecheck.Runner
 	inputs []*checkv1.Input
-	// answer, when set, replaces the result.
+	// answer can change the result if set.
 	answer func(*checkv1.Result)
 }
 
@@ -38,7 +38,7 @@ func (r *recording) Run(ctx context.Context, img imagecheck.Image, in *checkv1.I
 	return res, err
 }
 
-// withOutputs gives the image of st the outputs defs, as its system's outputs.json declares them.
+// withOutputs declares the outputs defs in the outputs.json of the image of st.
 func withOutputs(t *testing.T, st dirStore, defs map[string]outputs.Definition) {
 	t.Helper()
 	data, err := json.Marshal(defs)
@@ -48,8 +48,8 @@ func withOutputs(t *testing.T, st dirStore, defs map[string]outputs.Definition) 
 	write(t, filepath.Join(string(st), "nix/store/x/etc/chalkos/outputs.json"), string(data))
 }
 
-// An upgrade's config is checked by the image's renderers, which the running image lacks: the
-// image refuses a Demo its renderer fails on, and its slot is not written.
+// An upgrade's config is checked with the new image's renderers, which the running image does not
+// have. If a renderer fails on a Demo, the config is refused and the slot is not written.
 func TestStageConfigRunsTheImagesRenderers(t *testing.T) {
 	s, _ := configServer(t)
 	st := imageWith(t, s, fixtureSchemas(t), "")
@@ -69,8 +69,8 @@ func TestStageConfigRunsTheImagesRenderers(t *testing.T) {
 	}
 }
 
-// The checker gets the config with its secret values hashed, the delivered and the running
-// config alike, and the slot keeps the delivered values.
+// The checker gets both the delivered and the running config with hashed secret values. The slot
+// keeps the delivered values.
 func TestImageCheckGetsNoSecretValue(t *testing.T) {
 	s, _ := configServer(t)
 	rec := &recording{run: s.CheckImage}
@@ -94,8 +94,8 @@ func TestImageCheckGetsNoSecretValue(t *testing.T) {
 	}
 }
 
-// The checker compares the config with the running slot's documents as they were delivered,
-// without the running image's defaults, such as the Demo's mode: the image fills in its own.
+// The checker gets the running slot's documents as they were delivered, without the running image's
+// defaults, such as the Demo's mode. The checking image fills in its own.
 func TestImageCheckComparesWithTheRunningConfigAsDelivered(t *testing.T) {
 	s, _ := configServer(t)
 	rec := &recording{run: s.CheckImage}
@@ -119,7 +119,7 @@ func TestImageCheckComparesWithTheRunningConfigAsDelivered(t *testing.T) {
 	}
 }
 
-// A checker whose documents carry other secret values than were delivered is refused.
+// A result is refused if its documents have other secret values than the delivered ones.
 func TestImageCheckRefuses(t *testing.T) {
 	s, _ := configServer(t)
 	s.CheckImage = &recording{run: s.CheckImage, answer: func(res *checkv1.Result) {
@@ -136,8 +136,8 @@ func TestImageCheckRefuses(t *testing.T) {
 	}
 }
 
-// The checker's facts are those the image declares, which chalkd loads, with an override in place
-// of what the node holds.
+// The checker gets the facts the image declares, loaded by chalkd. An override replaces the node's
+// value.
 func TestStagedFacts(t *testing.T) {
 	s, _ := configServer(t)
 	st := imageWith(t, s, nil, "")
@@ -160,8 +160,8 @@ func TestStagedFacts(t *testing.T) {
 	}
 }
 
-// A dry run for the staged image has the image check the config and plans the versions and the
-// storage changes, and changes nothing: neither the machine nor the staged slot.
+// A dry run for the staged image has that image check the config. It plans the versions and storage
+// changes, but changes neither the machine nor the staged slot.
 func TestApplyConfigStagedDryRun(t *testing.T) {
 	s, r := stagedServer(t, fixtureSchemas(t))
 	r.Rules = volumeRules(s)
@@ -181,15 +181,15 @@ func TestApplyConfigStagedDryRun(t *testing.T) {
 	if changed := withoutChecks(r.Calls); len(changed) != 0 {
 		t.Errorf("a dry run ran %v", changed)
 	}
-	// A refusal is a delivery's.
+	// The dry run is refused in the same way as a delivery.
 	_, err = s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: strings.Replace(baseConfig, "{disk: {path: /dev/vda}}", "{disk: {path: /dev/vda}, var: {size: 1G}}", 1), Staged: true, DryRun: true})
 	if codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "only a reinstall of") {
 		t.Errorf("err = %v", err)
 	}
 }
 
-// The warnings of the staged image's check reach the answer to config apply --staged, a dry run's
-// too.
+// The warnings of the staged image's check are in the response to config apply --staged, including
+// a dry run.
 func TestApplyConfigStagedWarns(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
 	s.CheckImage = &recording{run: s.CheckImage, answer: func(res *checkv1.Result) { res.Warnings = []string{"effect demo: cannot evaluate"} }}
@@ -201,16 +201,16 @@ func TestApplyConfigStagedWarns(t *testing.T) {
 	}
 }
 
-// unfinished is an image's checker that does not finish, as when its client went away.
+// unfinished is an image checker that does not finish, as when the client disconnects.
 type unfinished struct{}
 
 func (unfinished) Run(ctx context.Context, _ imagecheck.Image, _ *checkv1.Input, _ imagecheck.Facts) (*checkv1.Result, error) {
 	return nil, fmt.Errorf("the image's checker did not finish: %w", context.Canceled)
 }
 
-// An upgrade's check of an image refuses config the image refuses, or that does not parse, with an
-// upgrade.CheckError, which retires an image staged already. A checker that could not check or did
-// not finish refused nothing, so the check failed to run, which keeps the image.
+// If the image refuses the config or the config does not parse, an upgrade's check returns an
+// upgrade.CheckError. That retires an image that is already staged. If the checker could not check
+// or did not finish, the error is a different one and the image is kept.
 func TestOnlyARefusalIsACheckError(t *testing.T) {
 	s, _ := configServer(t)
 	st := imageWith(t, s, fixtureSchemas(t), "")
@@ -230,7 +230,7 @@ func TestOnlyARefusalIsACheckError(t *testing.T) {
 	} else if _, ok := errors.AsType[*upgrade.CheckError](err); !ok {
 		t.Errorf("the image's refusal: %v, want a CheckError", err)
 	}
-	// A checker that could not check, as when it cannot build its system, refused nothing.
+	// This checker could not check, for example because it cannot build its system.
 	s.CheckImage = &recording{run: run, answer: func(res *checkv1.Result) {
 		res.Reset()
 		res.Error = "build the image's system: no such file"

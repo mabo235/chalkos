@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
-// endpointTimeout bounds each step of an endpoint check: the TCP connection and the TLS
-// handshake.
+// endpointTimeout limits the TCP connection and the TLS handshake of an endpoint check, each on its
+// own.
 const endpointTimeout = 5 * time.Second
 
 // Endpoint is an Endpoint document's name and spec.
@@ -28,27 +28,27 @@ type Endpoint struct {
 	config.Endpoint
 }
 
-// EndpointCheck is the check of one port at one address of an Endpoint, as chalkctl status
-// --endpoints prints it and -o json lists it.
+// EndpointCheck is the result of checking one port at one address of an Endpoint. chalkctl status
+// --endpoints prints it, and -o json lists it.
 type EndpointCheck struct {
 	Cluster  string `json:"cluster"`
 	Endpoint string `json:"endpoint"`
 	Address  string `json:"address"`
 	PortName string `json:"portName"`
 	Port     uint16 `json:"port"`
-	// TCP is ok, refused, timeout or the error of the connection.
+	// TCP is ok, refused, timeout or the connection error.
 	TCP string `json:"tcp"`
-	// TLS is ok or the error of the handshake; - when no connection was made.
+	// TLS is ok or the handshake error. It is - when no connection was made.
 	TLS string `json:"tls"`
-	// host is the Endpoint's host, which the handshake names; empty without one.
+	// host is the Endpoint's host, sent as the server name in the handshake. It may be empty.
 	host string
 }
 
 // OK reports whether the port answered both TCP and TLS.
 func (e EndpointCheck) OK() bool { return e.TCP == "ok" && e.TLS == "ok" }
 
-// ClusterEndpoints reads the Endpoint documents of the cluster's first node, in the order of
-// their names: every node of a cluster holds the same ones.
+// ClusterEndpoints reads the Endpoint documents of the cluster's first node, sorted by name. Every
+// node of a cluster has the same ones.
 func ClusterEndpoints(c *deliver.Cluster) ([]Endpoint, error) {
 	names := c.NodeNames()
 	if len(names) == 0 {
@@ -70,10 +70,10 @@ func ClusterEndpoints(c *deliver.Cluster) ([]Endpoint, error) {
 	return out, nil
 }
 
-// CheckEndpoints checks every port of every address of the endpoints side by side: a TCP
-// connection, then a TLS handshake that verifies nothing, as a check of reachability. It dials the
-// addresses alone, never an Endpoint's host, so the check needs no DNS. It returns the checks in
-// the order of the endpoints, their addresses and their ports.
+// CheckEndpoints checks every port of every address of the endpoints in parallel. It opens a TCP
+// connection and then does a TLS handshake that verifies nothing, because this only tests
+// reachability. It dials the addresses and never an Endpoint's host, so it needs no DNS. The
+// results are in the order of the endpoints, their addresses and their ports.
 func CheckEndpoints(ctx context.Context, cluster string, endpoints []Endpoint) []EndpointCheck {
 	var checks []EndpointCheck
 	for _, e := range endpoints {
@@ -94,10 +94,10 @@ func CheckEndpoints(ctx context.Context, cluster string, endpoints []Endpoint) [
 	return checks
 }
 
-// checkPort connects to the port at addr and runs a TLS handshake that verifies no certificate and
-// names host, when given, as its server name, for a listener that picks its certificate by it.
-// A server that asks for a client certificate, as chalkd and the API server do, spoke TLS, so the
-// handshake counts as ok whether or not the server then ends it for lack of one.
+// checkPort connects to the port at addr and does a TLS handshake that verifies no certificate.
+// host, if given, is sent as the server name, for a listener that chooses its certificate by it. If
+// the server asks for a client certificate, as chalkd and the API server do, the handshake counts
+// as ok even if the server then closes it because there is none.
 func checkPort(ctx context.Context, addr netip.Addr, port uint16, host string) (tcp, handshake string) {
 	dialCtx, cancel := context.WithTimeout(ctx, endpointTimeout)
 	defer cancel()
@@ -109,7 +109,7 @@ func checkPort(ctx context.Context, addr netip.Addr, port uint16, host string) (
 	defer conn.Close()
 	asked := false
 	tc := tls.Client(conn, &tls.Config{
-		// The check is one of reachability, not of identity.
+		// This checks reachability, not identity.
 		InsecureSkipVerify: true, //nolint:gosec
 		ServerName:         host,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -125,7 +125,7 @@ func checkPort(ctx context.Context, addr netip.Addr, port uint16, host string) (
 	return "ok", "ok"
 }
 
-// dialFailure says why a connection failed: refused, timeout or the error.
+// dialFailure describes why a connection failed: refused, timeout or the error text.
 func dialFailure(err error) string {
 	var ne net.Error
 	switch {

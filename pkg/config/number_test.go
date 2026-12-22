@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
-// A number of an integer value takes its integer spelling wherever it is; a fraction, plain
-// digits, a string and a number whose exponent would spell it in too many digits stay as written.
+// A whole number gets its integer spelling wherever it occurs. Fractions, plain digits, strings,
+// and numbers with an exponent that would need too many digits stay as written.
 func TestIntegral(t *testing.T) {
 	n := func(s string) json.Number { return json.Number(s) }
 	for _, c := range []struct {
@@ -35,7 +35,7 @@ func TestIntegral(t *testing.T) {
 			t.Errorf("%s: Integral(%v) = %#v, want %#v", c.name, c.in, got, c.want)
 		}
 	}
-	// Integral copies, so the value it is given, such as a schema's default, stays as written.
+	// Integral returns a copy. The value passed in, such as a schema's default, does not change.
 	in := map[string]any{"a": []any{n("1e2")}}
 	Integral(in)
 	if want := (map[string]any{"a": []any{n("1e2")}}); !reflect.DeepEqual(in, want) {
@@ -43,8 +43,8 @@ func TestIntegral(t *testing.T) {
 	}
 }
 
-// A Demo's replicas written 100.0 or 1e2 are 100 in the set, and a document read back from a
-// slot's JSON is too.
+// A Demo's replicas written as 100.0 or 1e2 are 100 in the set, and also in a document read back
+// from a slot's JSON.
 func TestSetHoldsIntegersInPlainDigits(t *testing.T) {
 	s := schematest.Load(t, schematest.Builtin, schematest.Image)
 	for _, replicas := range []string{"100.0", "1e2"} {

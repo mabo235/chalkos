@@ -15,29 +15,30 @@ import (
 )
 
 const (
-	// StoreKey is the key of the Secret that holds the cluster's plaintext secrets file.
+	// StoreKey is the key of the Secret under which the cluster's plaintext secrets file is stored.
 	StoreKey = "secrets.json"
-	// StoreType is the type of the Secret the store creates for a cluster.
+	// StoreType is the type of the Secrets that this package creates for clusters.
 	StoreType corev1.SecretType = "fleet.chalkos.dev/secrets"
 )
 
-// Errors of the store. They name the Secret and what is wrong with it, never a value it holds.
+// Errors of the store. They say which Secret is wrong and why, and never include a value from it.
 var (
-	// ErrStoreNotFound is LoadStore's error for a Secret that does not exist.
+	// ErrStoreNotFound is returned by LoadStore if the Secret does not exist.
 	ErrStoreNotFound = errors.New("the cluster's secrets store does not exist")
-	// ErrStoreInvalid is LoadStore's error for a Secret without the key, whose secrets file chalkos
-	// does not read or is another cluster's, or, for a managed store, that the store did not
-	// create for the cluster.
+	// ErrStoreInvalid is returned by LoadStore if the Secret lacks the key, or if its secrets file
+	// is unreadable or belongs to another cluster. It is also returned for a managed store that
+	// this package did not create for the cluster.
 	ErrStoreInvalid = errors.New("the Secret holds no secrets file of the cluster chalkos reads")
-	// ErrStoreConflict is the error of a write over a Secret that changed since it was read, of a
-	// CreateStore of a Secret that exists, and of Unchanged for a store that moved on.
+	// ErrStoreConflict is returned by a write if the Secret changed since it was read, by
+	// CreateStore if the Secret exists, and by Unchanged if the store has another version.
 	ErrStoreConflict = errors.New("the cluster's secrets store changed since it was read")
 )
 
-// Managed reports whether the store creates the cluster's Secret itself: the Cluster names none.
+// Managed reports whether the cluster's Secret is created by CreateStore. That is the case if the
+// Cluster does not refer to one.
 func Managed(c *v1.Cluster) bool { return c.Spec.Secrets == nil || c.Spec.Secrets.SecretRef == nil }
 
-// StoreName is the name of the cluster's Secret: the one spec.secrets.secretRef names, else
+// StoreName returns the name of the cluster's Secret: the one in spec.secrets.secretRef, or else
 // <cluster>-secrets.
 func StoreName(c *v1.Cluster) string {
 	if !Managed(c) {
@@ -46,18 +47,19 @@ func StoreName(c *v1.Cluster) string {
 	return c.Name + "-secrets"
 }
 
-// Store is a cluster's secrets store as it was read: the secrets and the Secret that holds them,
-// whose resourceVersion Save writes over.
+// Store is a cluster's secrets store as it was read. It has the secrets and their Secret, whose
+// resourceVersion lets Save detect a conflict.
 type Store struct {
 	Secrets clustersecrets.Secrets
 	secret  *corev1.Secret
 }
 
-// Name is the name of the store's Secret.
+// Name returns the name of the store's Secret.
 func (st *Store) Name() string { return st.secret.Name }
 
-// LoadStore reads the cluster's store through r, which reads past any cache, such as a manager's
-// API reader. Other errors than ErrStoreNotFound and ErrStoreInvalid are the API server's.
+// LoadStore reads the cluster's store through r. r must not use a cache, so pass a manager's API
+// reader, for example. Errors other than ErrStoreNotFound and ErrStoreInvalid come from the API
+// server.
 func LoadStore(ctx context.Context, r client.Reader, c *v1.Cluster) (*Store, error) {
 	key := client.ObjectKey{Namespace: c.Namespace, Name: StoreName(c)}
 	var sec corev1.Secret
@@ -67,8 +69,8 @@ func LoadStore(ctx context.Context, r client.Reader, c *v1.Cluster) (*Store, err
 	case err != nil:
 		return nil, fmt.Errorf("read the secrets store %s/%s: %w", key.Namespace, key.Name, err)
 	}
-	// A managed store is the store's alone: a Secret of the name that someone else wrote is
-	// neither read nor written over.
+	// Neither read nor overwrite a Secret that has a managed store's name but was created by
+	// someone else.
 	if Managed(c) && (sec.Type != StoreType || sec.Labels[v1.LabelCluster] != c.Name) {
 		return nil, fmt.Errorf("the Secret %s/%s is not of the type %s with the label %s=%s: it was not created for the Cluster %s: %w",
 			key.Namespace, key.Name, StoreType, v1.LabelCluster, c.Name, c.Name, ErrStoreInvalid)
@@ -87,9 +89,9 @@ func LoadStore(ctx context.Context, r client.Reader, c *v1.Cluster) (*Store, err
 	return &Store{Secrets: s, secret: &sec}, nil
 }
 
-// CreateStore creates the cluster's managed store with s, the cluster's secrets, at store version
-// 1, the file's first write. Nothing owns the Secret: deleting the Cluster keeps the CA its
-// installed nodes trust. A Secret of the name that exists already is ErrStoreConflict.
+// CreateStore creates the cluster's managed store with the secrets s, at store version 1. The
+// Secret has no owner, so deleting the Cluster keeps the CA that its installed nodes trust. If the
+// Secret exists, CreateStore fails with ErrStoreConflict.
 func CreateStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
 	if err := s.CheckCluster(cl.Name); err != nil {
 		return nil, err
@@ -98,9 +100,9 @@ func CreateStore(ctx context.Context, c client.Client, cl *v1.Cluster, s cluster
 	return createStore(ctx, c, cl, s)
 }
 
-// ImportStore creates the Secret the Cluster names, else <cluster>-secrets, with s, a secrets file
-// chalkctl cluster import reads, keeping its store version, of type StoreType with the cluster
-// label. A Secret of the name that exists already is ErrStoreConflict.
+// ImportStore creates the cluster's Secret (see StoreName) from s, the secrets file that chalkctl
+// cluster import reads. It keeps the store version of s. The Secret has the type StoreType and the
+// cluster label. If the Secret exists, ImportStore fails with ErrStoreConflict.
 func ImportStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
 	if err := s.CheckCluster(cl.Name); err != nil {
 		return nil, err
@@ -108,7 +110,8 @@ func ImportStore(ctx context.Context, c client.Client, cl *v1.Cluster, s cluster
 	return createStore(ctx, c, cl, s)
 }
 
-// ImportSecret is the Secret ImportStore creates, for chalkctl cluster import --out to write.
+// ImportSecret returns the Secret that ImportStore would create. chalkctl cluster import --out
+// writes it to a file.
 func ImportSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, error) {
 	if err := s.CheckCluster(cl.Name); err != nil {
 		return nil, err
@@ -116,7 +119,7 @@ func ImportSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, err
 	return storeSecret(cl, s)
 }
 
-// storeSecret is the store's Secret with s as it is.
+// storeSecret returns the Secret of the cluster's store with s unchanged.
 func storeSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, error) {
 	data, err := s.Encode()
 	if err != nil {
@@ -129,7 +132,7 @@ func storeSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, erro
 	}, nil
 }
 
-// createStore creates the store's Secret with s as it is.
+// createStore creates the Secret of the cluster's store with s unchanged.
 func createStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
 	sec, err := storeSecret(cl, s)
 	if err != nil {
@@ -144,9 +147,9 @@ func createStore(ctx context.Context, c client.Client, cl *v1.Cluster, s cluster
 	return &Store{Secrets: s, secret: sec}, nil
 }
 
-// Save writes next in place of the store's secrets at the next store version, unless the Secret
-// changed since it was read: then the error wraps ErrStoreConflict and st stays as it was. The
-// Secret's other keys stay as they are.
+// Save replaces the store's secrets with next, at the next store version. Other keys of the Secret
+// are kept. If the Secret changed since it was read, the error wraps ErrStoreConflict and st does
+// not change.
 func (st *Store) Save(ctx context.Context, c client.Client, next clustersecrets.Secrets) error {
 	next.StoreVersion = st.Secrets.StoreVersion + 1
 	data, err := next.Encode()
@@ -165,9 +168,9 @@ func (st *Store) Save(ctx context.Context, c client.Client, next clustersecrets.
 	return nil
 }
 
-// Unchanged reads the cluster's store again through r and refuses with ErrStoreConflict when its
-// store version moved on since st was read, as a sync or a rotation moves it: material cut from st
-// would be from before.
+// Unchanged reads the cluster's store again through r. If its store version changed since st was
+// read, for example through a sync or a rotation, it fails with ErrStoreConflict. Material taken
+// from st would then be out of date.
 func (st *Store) Unchanged(ctx context.Context, r client.Reader, c *v1.Cluster) error {
 	now, err := LoadStore(ctx, r, c)
 	if err != nil {

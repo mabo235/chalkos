@@ -1,9 +1,11 @@
-// Package container runs a node of the container platform in Docker: chalkctl node state writes
-// its state, the test image's OCI image, which its stream loads, runs it unprivileged, or privileged when
-// CHALKOS_CONTAINER_PRIVILEGED is 1, and chalkctl operates it until chalkd refuses what a container
-// cannot do. The flake's app container-test runs it with CHALKOS_CONTAINER_IMAGE, the output of
-// the test image of the container platform, CHALKLAB_CHALKCTL and CHALKLAB_SECRETS; without them
-// the test is skipped.
+// Package container tests a node of the container platform in Docker. chalkctl node state writes
+// the node's state. The test loads the OCI image from the test image's stream and runs it
+// unprivileged, or privileged if CHALKOS_CONTAINER_PRIVILEGED is 1. It then operates the node with
+// chalkctl and checks that chalkd refuses what a container cannot do.
+//
+// The flake's app container-test runs it. It sets CHALKOS_CONTAINER_IMAGE, the output of the
+// container platform's test image, CHALKLAB_CHALKCTL and CHALKLAB_SECRETS. Without an image the
+// test is skipped.
 package container
 
 import (
@@ -31,8 +33,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// clusterFiles name n1 of the cluster test, whose secrets CHALKLAB_SECRETS holds, on the test
-// image; the test passes its address.
+// clusterFiles defines n1 of the cluster test, whose secrets are in CHALKLAB_SECRETS, with the test
+// image. The test passes its address.
 const clusterFiles = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}
@@ -56,7 +58,7 @@ func TestContainerNode(t *testing.T) {
 		t.Skip("CHALKOS_CONTAINER_IMAGE names no image of the container platform; nix run .#container-test runs this test")
 	}
 	privileged := os.Getenv("CHALKOS_CONTAINER_PRIVILEGED") == "1"
-	// chalkctl's runs and contexts stay out of the user's.
+	// Keep the runs and contexts of this test's chalkctl separate from the user's.
 	t.Setenv("CHALKOSRUNSDIR", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("CHALKOSCONTEXT", "")
@@ -81,7 +83,7 @@ func TestContainerNode(t *testing.T) {
 		t.Fatalf("node state: %v", err)
 	}
 	c := start(t, filepath.Join(image, "stream"), state, privileged)
-	// The image's config names its name and root hash for docker inspect.
+	// The image's config has its name and root hash as labels, which docker inspect shows.
 	data, err := os.ReadFile(filepath.Join(image, "image", "metadata.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +120,8 @@ func TestContainerNode(t *testing.T) {
 		t.Errorf("config rollback: %v", err)
 	}
 
-	// A restart of the container is its reboot: another boot ID, and a journal of this start alone.
+	// Restarting the container is a reboot of the node: the boot ID changes, and the journal only
+	// covers this start.
 	first := bootID(t, conn)
 	c.restart(t)
 	conn = c.dial(t)
@@ -128,13 +131,14 @@ func TestContainerNode(t *testing.T) {
 	if out, err := node("logs", "n1", "--unit", "chalkd.service"); err != nil || strings.Count(out, "normal mode;") != 1 {
 		t.Errorf("the journal of this start holds %d starts of chalkd: %v", strings.Count(out, "normal mode;"), err)
 	}
-	// The machine ID on STATE outlives the start, so journald keeps one directory on VAR.
+	// The machine ID is on STATE and survives a restart, so journald keeps using one directory on
+	// VAR.
 	if dirs := journalDirs(t, c.name); len(dirs) != 1 {
 		t.Errorf("/var/log/journal holds %q, want one machine's directory", dirs)
 	}
 
-	// TestContainerRefusals of chalkd covers every refusal; one call and two commands show them
-	// over the wire.
+	// chalkd's TestContainerRefusals covers every refusal. Check here with one call and two
+	// commands that they reach the client.
 	if _, err := conn.ResetVolume(context.Background(), &nodev1.ResetVolumeRequest{Volume: "var"}); !client.IsReason(err, reason.UnsupportedOnPlatform) {
 		t.Errorf("ResetVolume = %v, want UNSUPPORTED_ON_PLATFORM", err)
 	}
@@ -146,18 +150,19 @@ func TestContainerNode(t *testing.T) {
 	}
 
 	docker(t, "rm", "-f", c.name)
-	// A privileged container's VAR is removable too: /var/empty on it is not immutable.
+	// The VAR of a privileged container can also be removed, because its /var/empty is not
+	// immutable.
 	docker(t, "volume", "rm", c.name+"-var")
 	if after := hostState(t); !maps.Equal(before, after) {
 		t.Errorf("the container changed its host: %v, then %v", before, after)
 	}
 }
 
-// container is a started container: its name, and where chalkd is published on the host.
+// container is a started container, with its name and the host address of its chalkd.
 type container struct{ name, addr string }
 
-// start loads the OCI image the stream program writes and starts n1 from it with the state, in
-// volumes the test removes.
+// start loads the OCI image from the stream program and starts n1 from it with the given state. The
+// test removes the volumes.
 func start(t *testing.T, stream, state string, privileged bool) container {
 	t.Helper()
 	tag := load(t, stream)
@@ -165,8 +170,8 @@ func start(t *testing.T, stream, state string, privileged bool) container {
 	stateVolume, varVolume := name+"-state", name+"-var"
 	docker(t, "volume", "create", stateVolume)
 	t.Cleanup(func() { quiet("volume", "rm", "-f", stateVolume) })
-	// docker cp writes the state into the volume as root, who owns STATE in the container, through
-	// a container that writes nothing else; the node's own has a read-only root.
+	// The node's container has a read-only root. Use another container, so that docker cp can write
+	// the state into the volume. It writes as root, which owns STATE in the container.
 	copier := name + "-copy"
 	docker(t, "create", "--name", copier, "-v", stateVolume+":/state", tag)
 	docker(t, "cp", state+"/.", copier+":/state")
@@ -180,8 +185,8 @@ func start(t *testing.T, stream, state string, privileged bool) container {
 	if privileged {
 		args = append(args, "--privileged")
 	} else {
-		// Docker's AppArmor profile, on hosts that have AppArmor such as CI's Ubuntu runners, denies
-		// the mounts of container-init and systemd; elsewhere the option changes nothing.
+		// On hosts with AppArmor, such as CI's Ubuntu runners, Docker's profile denies the mounts
+		// of container-init and systemd. On other hosts the option has no effect.
 		args = append(args, "--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN", "--security-opt", "apparmor=unconfined")
 	}
 	docker(t, append(args, tag)...)
@@ -191,8 +196,8 @@ func start(t *testing.T, stream, state string, privileged bool) container {
 	return c
 }
 
-// restart starts the container, or stops and starts it again, and reads the port it publishes
-// chalkd on, which Docker picks again at each start.
+// restart starts or restarts the container and reads chalkd's published port, which Docker picks
+// again at each start.
 func (c *container) restart(t *testing.T) {
 	t.Helper()
 	docker(t, "restart", c.name)
@@ -225,7 +230,7 @@ func bootID(t *testing.T, conn *client.Conn) string {
 	return st.GetBoot().GetBootId()
 }
 
-// journalDirs are the directories in the container's /var/log/journal, one for each machine ID.
+// journalDirs returns the directories in the container's /var/log/journal, one per machine ID.
 func journalDirs(t *testing.T, name string) []string {
 	t.Helper()
 	out, err := exec.Command("docker", "cp", name+":/var/log/journal", "-").Output()
@@ -248,7 +253,7 @@ func journalDirs(t *testing.T, name string) []string {
 	}
 }
 
-// load runs the stream program into docker load and returns the image's name and tag.
+// load pipes the stream program into docker load and returns the image's name and tag.
 func load(t *testing.T, stream string) string {
 	t.Helper()
 	cmd := exec.Command(stream)
@@ -263,7 +268,7 @@ func load(t *testing.T, stream string) string {
 	load := exec.Command("docker", "load")
 	load.Stdin = pipe
 	out, err := load.CombinedOutput()
-	// A docker load that read none of the stream leaves the program blocked on the pipe.
+	// If docker load did not read the stream, the program would block on the pipe.
 	pipe.Close()
 	if werr := cmd.Wait(); err != nil || werr != nil {
 		t.Fatalf("docker load: %v, %v: %s", err, werr, out)
@@ -277,7 +282,7 @@ func load(t *testing.T, stream string) string {
 	return tag
 }
 
-// hostState is what a privileged container could change of its host's kernel: the core pattern
+// hostState returns what a privileged container could change in its host's kernel: the core pattern
 // and the state of each hardware watchdog.
 func hostState(t *testing.T) map[string]string {
 	t.Helper()
@@ -314,7 +319,7 @@ func docker(t *testing.T, args ...string) string {
 	return string(out)
 }
 
-// quiet runs docker for a cleanup, whose failure leaves something behind and fails nothing.
+// quiet runs docker for a cleanup and ignores a failure.
 func quiet(args ...string) { _ = exec.Command("docker", args...).Run() }
 
 func randomHex(t *testing.T) string {

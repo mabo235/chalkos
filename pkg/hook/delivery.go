@@ -8,54 +8,56 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// DeliveryAPIVersion is the version of the arguments a delivery check takes.
+// DeliveryAPIVersion is the version of a delivery check's arguments.
 const DeliveryAPIVersion = "delivery.chalkos.dev/v1"
 
-// MaxDeliveryTimeout bounds a delivery check's timeout: chalkd holds the node's change lock while
-// it runs.
+// MaxDeliveryTimeout is the longest timeout of a delivery check. chalkd has the node's change lock
+// while the check runs.
 const MaxDeliveryTimeout = 2 * time.Minute
 
-// The phases of a delivery, as a delivery check is told of them.
+// The phases of a delivery, for Delivery.Phase.
 const (
-	// PhaseApply is a delivery to the running image: ApplyConfig, or its dry run.
+	// PhaseApply is a delivery to the running image: ApplyConfig or its dry run.
 	PhaseApply = "apply"
-	// PhaseStaged is config for an image that does not run yet: the image staged in the inactive
-	// slot, or the image an upgrade writes.
+	// PhaseStaged is config for an image that is not running yet. This is the image staged in the
+	// inactive slot, or the one that an upgrade writes.
 	PhaseStaged = "staged"
-	// PhaseInstall is the config, materials and trust an install writes.
+	// PhaseInstall is the config, materials and trust that an install writes.
 	PhaseInstall = "install"
 )
 
-// Delivery is what a delivery check is told of a delivery before the node changes. Documents are
-// redacted as the image's rules see them: a Secret value, and the data of an embedded Secret, is
-// its SHA-256. Materials carry their public parts alone.
+// Delivery is the information that a delivery check gets before the node changes. Documents are
+// redacted in the same way as for the image's rules: the values of a Secret and the data of an
+// embedded Secret are replaced by their SHA-256. Materials only have their public parts.
 type Delivery struct {
 	// APIVersion is DeliveryAPIVersion.
 	APIVersion string `json:"apiVersion"`
 	// Phase is PhaseApply, PhaseStaged or PhaseInstall.
 	Phase string `json:"phase"`
-	// DryRun is set for a dry run of a delivery to the running image, which changes nothing.
+	// DryRun is set for a dry run of a delivery to the running image. It changes nothing.
 	DryRun bool `json:"dryRun"`
-	// Config is the config the node runs once the delivery is applied; nil for a delivery that
-	// keeps the node's config, such as one of materials alone.
+	// Config is the config that the node will run after the delivery. It is nil if the delivery
+	// keeps the node's config, for example because it only has materials.
 	Config *DeliveryConfig `json:"config"`
-	// Running is the config the node runs now; nil when it runs none, as at an install.
+	// Running is the config that the node runs now. It is nil if there is none, as during an
+	// install.
 	Running *DeliveryConfig `json:"running"`
-	// Materials are the materials the delivery carries; nil without.
+	// Materials are the materials in the delivery, or nil.
 	Materials *DeliveryMaterials `json:"materials"`
-	// Trust is what the node trusts once the delivery is applied.
+	// Trust is what the node will trust after the delivery.
 	Trust DeliveryTrust `json:"trust"`
 	// NodeCertificate is set when the delivery replaces the node's certificate.
 	NodeCertificate bool `json:"nodeCertificate"`
 }
 
-// DeliveryConfig is a config: its version and its documents, with their defaults, redacted.
+// DeliveryConfig is a config with its version and its redacted documents. The documents include
+// their defaults.
 type DeliveryConfig struct {
 	Version   string           `json:"version"`
 	Documents []map[string]any `json:"documents"`
 }
 
-// Document is the document of the kind and name, as Documents holds it; false without one.
+// Document returns the document with the kind and name from Documents, and false if there is none.
 func (c *DeliveryConfig) Document(apiVersion, kind, name string) (map[string]any, bool) {
 	if c == nil {
 		return nil, false
@@ -70,7 +72,7 @@ func (c *DeliveryConfig) Document(apiVersion, kind, name string) (map[string]any
 	return nil, false
 }
 
-// DeliveryMaterials are the materials of a delivery by name, for the cluster they are of.
+// DeliveryMaterials are the materials in a delivery, by name, and the cluster they belong to.
 type DeliveryMaterials struct {
 	Cluster string                      `json:"cluster"`
 	Items   map[string]DeliveryMaterial `json:"items"`
@@ -80,40 +82,41 @@ type DeliveryMaterials struct {
 type DeliveryMaterial struct {
 	// Type is x509-ca, signing-key, named-symmetric-key, random or leaf.
 	Type string `json:"type"`
-	// Digest is the material's digest, as the node's status reports it.
+	// Digest is the material's digest, the same as in the node's status.
 	Digest string `json:"digest"`
-	// Certificate is an x509-ca's or a leaf's PEM certificate; empty for the other types.
+	// Certificate is the PEM certificate of an x509-ca or a leaf. It is empty for the other types.
 	Certificate string `json:"certificate,omitempty"`
-	// WithKey is set for a material the node receives with its key.
+	// WithKey is set if the node gets the material with its key.
 	WithKey bool `json:"withKey"`
 }
 
 // DeliveryTrust is what a node trusts.
 type DeliveryTrust struct {
-	// Cluster is the cluster the node belongs to; empty for a node that trusts no node issuer.
+	// Cluster is the node's cluster. It is empty for a node that trusts no node issuer.
 	Cluster string `json:"cluster"`
-	// Replaced is set when the delivery replaces the cluster CAs and node issuers the node trusts.
+	// Replaced is set if the delivery replaces the cluster CAs and node issuers that the node
+	// trusts.
 	Replaced bool `json:"replaced"`
-	// ClusterCA is the cluster CAs, PEM, the one that issues first.
+	// ClusterCA has the cluster CAs in PEM. The issuing one is first.
 	ClusterCA string `json:"clusterCA"`
 }
 
-// DeliveryFacts are a delivery check's answer besides its result: warnings the delivery's
-// response carries to the client.
+// DeliveryFacts are the facts of a delivery check. Its warnings are part of the response to the
+// client.
 type DeliveryFacts struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// DeliveryCheck is the hook an image names as its delivery check (chalkos.nodeHooks.deliveryCheck):
-// a read hook chalkd calls before a delivery changes the node. OK lets the delivery go on, Denied
-// refuses it, Retry refuses it as busy, which the caller tries again after the delay. Its timeout
-// is at most MaxDeliveryTimeout.
+// DeliveryCheck returns the hook for an image's delivery check (chalkos.nodeHooks.deliveryCheck).
+// This is a read hook that chalkd calls before a delivery changes the node. OK allows the delivery,
+// and Denied refuses it. Retry refuses it as busy, and the caller tries again after the delay. The
+// timeout is at most MaxDeliveryTimeout.
 func DeliveryCheck(name string, fn func(ctx context.Context, c Call, d Delivery) Result[DeliveryFacts], opts ...Option) Handler {
 	return Read(name, fn, opts...)
 }
 
-// DeliverySchema is the argument schema of every delivery check, which an image's build compares
-// a hook's with.
+// DeliverySchema returns the argument schema of every delivery check. An image's build compares a
+// hook's schema with it.
 func DeliverySchema() *structpb.Struct {
 	s, _, err := schemaOf(reflect.TypeFor[Delivery](), "/args")
 	if err != nil {

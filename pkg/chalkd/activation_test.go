@@ -122,15 +122,16 @@ func TestActivationStatusAfterDaemonOrBootRestart(t *testing.T) {
 	}
 }
 
-// TestDeliveryGoesOnWithoutTheActivationRecord: a record chalkd cannot write fails no delivery,
-// and the delivery after one that failed before its slot takes its effects.
+// TestDeliveryGoesOnWithoutTheActivationRecord proves that a delivery succeeds when chalkd cannot
+// write the record. If a delivery fails before it writes its slot, the next one still takes its
+// effects.
 func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
 	}
 	s, r := configServer(t)
 	writeContract(t, s, contract.EffectsFile, `{"demo": {"outputs": ["demo"], "restart": ["demo.service"]}}`)
-	// A directory that is not empty takes no record in its place.
+	// A directory that is not empty cannot be replaced by the record.
 	write(t, filepath.Join(s.activationPath(), "in-the-way"), "")
 	slots := filepath.Dir(slotOf(t, s))
 	if err := os.Chmod(slots, 0o555); err != nil {
@@ -152,9 +153,10 @@ func TestDeliveryGoesOnWithoutTheActivationRecord(t *testing.T) {
 	}
 }
 
-// TestActivationStatusOfADeliveryThatFinishesDuringTheRead: a delivery that finishes between the
-// read of its running record and that of the live attempt is read again, not reported interrupted,
-// also when it started during the read, so the live attempt is zero before and after it.
+// TestActivationStatusOfADeliveryThatFinishesDuringTheRead proves that Status reads again when a
+// delivery finishes between the read of its record and the read of the live attempt. It must not
+// report the delivery as interrupted. One case also starts the delivery during the read, so the
+// live attempt is zero both before and after.
 func TestActivationStatusOfADeliveryThatFinishesDuringTheRead(t *testing.T) {
 	for _, started := range []bool{false, true} {
 		var l liveActivation
@@ -167,7 +169,7 @@ func TestActivationStatusOfADeliveryThatFinishesDuringTheRead(t *testing.T) {
 			if reads > 1 {
 				return activationRecord{Attempt: 41, State: activationComplete}, nil
 			}
-			// The delivery finishes once its running record was read.
+			// The delivery finishes after its running record was read.
 			if started {
 				l.set(41)
 			}
@@ -181,9 +183,9 @@ func TestActivationStatusOfADeliveryThatFinishesDuringTheRead(t *testing.T) {
 	}
 }
 
-// TestActivationStatusWithARecordItCouldNotWrite: a live delivery whose record chalkd could not
-// write, nor remove, is in progress, not the interrupted delivery the record tells of, and the
-// status says the record could not be written.
+// TestActivationStatusWithARecordItCouldNotWrite covers a live delivery whose record chalkd could
+// neither write nor remove. Status reports it as in progress and says that the record could not be
+// written. It does not report the interrupted delivery from the old record.
 func TestActivationStatusWithARecordItCouldNotWrite(t *testing.T) {
 	s, _ := configServer(t)
 	dir := slotOf(t, s)
@@ -199,8 +201,8 @@ func TestActivationStatusWithARecordItCouldNotWrite(t *testing.T) {
 	}
 }
 
-// TestRefusedDeliveryRecordsNoActivation: a delivery refused before it changes the node, here
-// because it cannot record its attempt, leaves the activation of the config before it as it was.
+// TestRefusedDeliveryRecordsNoActivation proves that a delivery refused before it changes the node
+// leaves the previous config's activation as it was. Here chalkd cannot record the attempt.
 func TestRefusedDeliveryRecordsNoActivation(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
@@ -214,7 +216,7 @@ func TestRefusedDeliveryRecordsNoActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A baseline an earlier delivery left is read, and the attempt cannot be added to it.
+	// This baseline of an earlier delivery can be read, but the attempt cannot be added to it.
 	write(t, s.Paths.EffectsBaseline, `{"documents":[],"facts":{}}`)
 	dir := filepath.Dir(s.Paths.EffectsBaseline)
 	if err := os.Chmod(dir, 0o500); err != nil {

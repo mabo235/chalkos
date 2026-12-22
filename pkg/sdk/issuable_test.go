@@ -7,7 +7,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
-// TestIssuableName refuses a retired name and a name whose cutoff lies ahead, and passes others.
+// TestIssuableName proves that a retired name and a name with a cutoff in the future are refused,
+// and that other names pass.
 func TestIssuableName(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	s := secretstest.Cluster(t, "lab", now)

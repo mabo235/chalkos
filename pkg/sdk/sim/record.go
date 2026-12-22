@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// loadRecord reads a run record, as chalkctl keeps it in its run directory.
+// loadRecord reads a run record from a file, in the format of chalkctl's run directory.
 func loadRecord(path string) (*engine.Record, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -29,8 +29,8 @@ func loadRecord(path string) (*engine.Record, error) {
 	return &rec, nil
 }
 
-// recordImages are the images an upgrade's record stages, as scenario images: by name, with the
-// root hash the record gives.
+// recordImages returns the images that an upgrade's record stages, with their names and root
+// hashes.
 func recordImages(rec *engine.Record) []Image {
 	var images []Image
 	for _, name := range slices.Sorted(maps.Keys(rec.Inputs.Images)) {
@@ -39,7 +39,7 @@ func recordImages(rec *engine.Record) []Image {
 	return images
 }
 
-// imageOf is the image the record's upgrade gives node, "" for none.
+// imageOf returns the image that the record's upgrade gives node, or "" if there is none.
 func imageOf(rec *engine.Record, node string) string {
 	for name, img := range rec.Inputs.Images {
 		if slices.Contains(img.Nodes, node) {
@@ -49,9 +49,9 @@ func imageOf(rec *engine.Record, node string) string {
 	return ""
 }
 
-// fromRecord sets the nodes as the record left them, before New serves them: each node holds
-// the record's fence; an upgrade's node runs its image once Done, keeps it staged once Staged or
-// held, and staged and activated from its activation on.
+// fromRecord sets the nodes to the state in which the record left them, before New serves them.
+// Each node gets the record's fence. In an upgrade, a finished node runs its image. A node that is
+// Staged or held has it staged. From the activation on, a node has it staged and activated.
 func fromRecord(nodes []*simnode.Node, rec *engine.Record, images map[string]Image) {
 	states := map[string]engine.NodeState{}
 	for _, st := range rec.Plan {
@@ -80,9 +80,9 @@ func fromRecord(nodes []*simnode.Node, rec *engine.Record, images map[string]Ima
 	}
 }
 
-// expand completes the scenario from the run records its clusters start from: their images join
-// the scenario's, and a run that resumes a cluster's record takes from it what it does not set.
-// It gives the records by cluster.
+// expand completes the scenario from the run records that its clusters start from, and returns
+// these records by cluster. The images of the records are added to the scenario's. A run that
+// resumes a cluster's record takes the settings it lacks from the record.
 func (sc Scenario) expand() (Scenario, map[string]*engine.Record, error) {
 	records := map[string]*engine.Record{}
 	for i, c := range sc.Clusters {
@@ -117,8 +117,8 @@ func (sc Scenario) expand() (Scenario, map[string]*engine.Record, error) {
 	return sc, records, nil
 }
 
-// resumeOf completes a run that resumes cluster c's record from it: its executor, kind, image,
-// nodes and flags are the record's unless it sets them.
+// resumeOf fills in what the run r does not set from the record it resumes: the executor, kind,
+// nodes and most flags, and the image if the record has exactly one.
 func resumeOf(r Run, rec *engine.Record) Run {
 	r.Executor = cmpOr(r.Executor, rec.Executor)
 	if r.Kind == "" {

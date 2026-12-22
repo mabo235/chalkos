@@ -1,9 +1,10 @@
-// Package contexts reads and writes chalkctl's contexts: named entries of the user's config file,
-// $XDG_CONFIG_HOME/chalkos/config.yaml, each naming the cluster files, the cluster and the client
-// file or secrets file a command uses. The file holds names and paths, never key material; client
-// files chalkctl writes for a context go to clients/<context>.json beside it.
+// Package contexts reads and writes chalkctl's contexts. These are named entries in the user's
+// config file, $XDG_CONFIG_HOME/chalkos/config.yaml. Each entry says which cluster files, cluster,
+// and client file or secrets file a command uses. The config file contains names and paths, never
+// key material. The client files chalkctl writes for contexts are beside it, at
+// clients/<context>.json.
 //
-// chalkctl and chalklab share this package, so both agree on the format and the file modes.
+// chalkctl and chalklab share this package, so that both use the same format and file modes.
 package contexts
 
 import (
@@ -25,42 +26,43 @@ import (
 const (
 	// Version is the version of the config file this package reads and writes.
 	Version = 1
-	// Env names the environment variable that names the context of a shell.
+	// Env is the environment variable that selects the context of a shell.
 	Env = "CHALKOSCONTEXT"
 	// FileName is the config file's name in its directory.
 	FileName = "config.yaml"
-	// ClientsDir is the directory beside the config file that holds the client files chalkctl
-	// writes for contexts.
+	// ClientsDir is the directory beside the config file for the client files chalkctl writes for
+	// contexts.
 	ClientsDir = "clients"
 )
 
-// Context selects a cluster of some cluster files and the credentials for it. Every field may be
+// Context selects a cluster in some cluster files and the credentials for it. Every field may be
 // empty.
 type Context struct {
-	// File is the cluster files, a file or a folder, as an absolute path.
+	// File is the absolute path of the cluster files, which are a file or a folder.
 	File string `yaml:"file,omitempty" json:"file,omitempty"`
-	// Cluster is the cluster of those files.
+	// Cluster is the name of the cluster in those files.
 	Cluster string `yaml:"cluster,omitempty" json:"cluster,omitempty"`
-	// Client is a client file; a relative path is relative to the config file's directory.
+	// Client is the path of a client file. A relative path starts at the config file's directory.
 	Client string `yaml:"client,omitempty" json:"client,omitempty"`
-	// Secrets is a secrets file or provider URI, as chalkctl's --secrets takes it, but never -.
+	// Secrets is a secrets file or provider URI, like chalkctl's --secrets, except that "-" is not
+	// allowed.
 	Secrets string `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 }
 
-// Config is the config file: the contexts by name and the current one.
+// Config is the config file: the contexts by name, and the current context.
 type Config struct {
 	Version int `yaml:"version"`
-	// Current is the context in effect when neither --context nor $CHALKOSCONTEXT names one.
+	// Current is the context in effect unless --context or $CHALKOSCONTEXT selects another.
 	Current  string              `yaml:"current,omitempty"`
 	Contexts map[string]*Context `yaml:"contexts,omitempty"`
 
 	dir string
 }
 
-// namePattern is what a context's name looks like.
+// namePattern matches the valid names of contexts.
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 
-// ValidName refuses a name that is no context's.
+// ValidName returns an error if name is not a valid context name.
 func ValidName(name string) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("%q is no context name: use lowercase letters, digits, dots and dashes, starting with a letter or digit", name)
@@ -68,8 +70,8 @@ func ValidName(name string) error {
 	return nil
 }
 
-// Dir is the directory of the config file: $XDG_CONFIG_HOME/chalkos, else ~/.config/chalkos;
-// empty when neither is known.
+// Dir returns the directory of the config file: $XDG_CONFIG_HOME/chalkos, or else
+// ~/.config/chalkos. It is empty when neither is known.
 func Dir() string {
 	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
 		return filepath.Join(x, "chalkos")
@@ -80,7 +82,8 @@ func Dir() string {
 	return ""
 }
 
-// Load reads the config file in dir. A missing file is an empty config, which Save creates.
+// Load reads the config file in dir. If the file is missing, it returns an empty config, and Save
+// creates the file.
 func Load(dir string) (*Config, error) {
 	c := &Config{Version: Version, dir: dir}
 	if dir == "" {
@@ -129,7 +132,7 @@ func (c *Config) decode(data []byte) error {
 	return nil
 }
 
-// check refuses a context chalkctl could not use.
+// check returns an error for a context chalkctl could not use.
 func (x *Context) check() error {
 	if x.Secrets == "-" {
 		return errors.New("secrets can't be -: a later command can't read standard input in its place")
@@ -140,16 +143,16 @@ func (x *Context) check() error {
 	return nil
 }
 
-// Dir is the directory of the config file.
+// Dir returns the directory of the config file.
 func (c *Config) Dir() string { return c.dir }
 
-// Path is the config file's path.
+// Path returns the path of the config file.
 func (c *Config) Path() string { return filepath.Join(c.dir, FileName) }
 
-// Names are the contexts' names, sorted.
+// Names returns the names of the contexts, sorted.
 func (c *Config) Names() []string { return slices.Sorted(maps.Keys(c.Contexts)) }
 
-// Get is the context of the name; a name the file does not hold is an error that says so.
+// Get returns the context with the name, or an error if the file has none.
 func (c *Config) Get(name string) (*Context, error) {
 	x := c.Contexts[name]
 	if x == nil {
@@ -158,7 +161,7 @@ func (c *Config) Get(name string) (*Context, error) {
 	return x, nil
 }
 
-// Set creates or replaces the context of the name. The first context of the file becomes the
+// Set creates or replaces the context with the name. The first context in the file becomes the
 // current one.
 func (c *Config) Set(name string, x Context) error {
 	if err := ValidName(name); err != nil {
@@ -177,8 +180,9 @@ func (c *Config) Set(name string, x Context) error {
 	return nil
 }
 
-// Delete deletes the context of the name and the client file it owns, which it returns; empty
-// when it owns none. Deleting the current context clears Current. The config file changes at Save.
+// Delete removes the context with the name. It also deletes the client file the context owns and
+// returns its path, or an empty string if there is none. Deleting the current context clears
+// Current. The config file itself changes only at Save.
 func (c *Config) Delete(name string) (string, error) {
 	x, err := c.Get(name)
 	if err != nil {
@@ -198,8 +202,8 @@ func (c *Config) Delete(name string) (string, error) {
 	return path, nil
 }
 
-// ClientPath is the absolute path of a context's client file, which may be relative to the config
-// file's directory.
+// ClientPath returns the absolute path of a context's client file. A relative path starts at the
+// config file's directory.
 func (c *Config) ClientPath(client string) string {
 	if client == "" || filepath.IsAbs(client) {
 		return client
@@ -207,20 +211,20 @@ func (c *Config) ClientPath(client string) string {
 	return filepath.Join(c.dir, client)
 }
 
-// Owned reports whether the client file is one chalkctl wrote for a context, under clients/,
-// which deleting the context deletes.
+// Owned reports whether chalkctl wrote the client file for a context, under clients/. Such a file
+// is deleted with its context.
 func (c *Config) Owned(client string) bool {
 	rel, err := filepath.Rel(filepath.Join(c.dir, ClientsDir), c.ClientPath(client))
 	return err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !strings.Contains(rel, string(filepath.Separator))
 }
 
-// OwnedClient is where the client file chalkctl writes for the context of the name goes, relative
-// to the config file's directory, as a context's Client holds it.
+// OwnedClient returns the path of the client file chalkctl writes for the context with the name. It
+// is relative to the config file's directory, like Context.Client.
 func OwnedClient(name string) string { return filepath.Join(ClientsDir, name+".json") }
 
-// WriteClient replaces the client file chalkctl keeps for the context of the name with data, mode
-// 0600 in directories it creates 0700, and returns its path relative to the config file's
-// directory, for the context's Client.
+// WriteClient writes data to the client file chalkctl keeps for the context with the name. The file
+// has mode 0600, and new directories get mode 0700. It returns the path for Context.Client,
+// relative to the config file's directory.
 func (c *Config) WriteClient(name string, data []byte) (string, error) {
 	if err := ValidName(name); err != nil {
 		return "", err
@@ -238,13 +242,14 @@ func (c *Config) WriteClient(name string, data []byte) (string, error) {
 	return rel, nil
 }
 
-// Encode returns the config file.
+// Encode returns the content of the config file.
 func (c *Config) Encode() ([]byte, error) {
 	c.Version = Version
 	return yaml.Dump(c, yaml.WithLineWidth(-1))
 }
 
-// Save writes the config file in one step, mode 0600 in a directory it creates 0700.
+// Save writes the config file atomically with mode 0600. It creates a missing directory with mode
+// 0700.
 func (c *Config) Save() error {
 	if c.dir == "" {
 		return errors.New("there is no config directory: set $XDG_CONFIG_HOME or $HOME")

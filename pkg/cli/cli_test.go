@@ -11,8 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// tree is a root with a group and leaves that take one argument, a required flag, and fail, one
-// of them after cobra's own check of its arguments.
+// tree returns a root command with a group and several leaves. The leaves take one argument, need a
+// flag, or fail, and one fails after cobra has checked its arguments.
 func tree(stderr *bytes.Buffer) *cobra.Command {
 	root := Root(&cobra.Command{Use: "tool", TraverseChildren: true})
 	group := Group(&cobra.Command{Use: "group"})
@@ -69,7 +69,7 @@ func TestExecuteMessages(t *testing.T) {
 	}
 }
 
-// An error after the context ended exits with 130 when the tree is interruptible.
+// In an interruptible tree, an error after the context has ended exits with 130.
 func TestExecuteInterrupted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -90,7 +90,7 @@ func TestExecuteInterrupted(t *testing.T) {
 	}
 }
 
-// A Status ends the command with its exit status and prints nothing.
+// A Status sets the exit status and prints nothing.
 func TestExecuteStatus(t *testing.T) {
 	var stderr bytes.Buffer
 	root := tree(&stderr)
@@ -125,8 +125,7 @@ func TestEnum(t *testing.T) {
 	}
 }
 
-// With SplitJoined, each error a failed command joins is printed on a line of its own; a usage
-// error stays on one line.
+// With SplitJoined, joined errors are printed on separate lines. A usage error stays on one line.
 func TestExecuteSplitJoined(t *testing.T) {
 	for _, c := range []struct {
 		args string
@@ -147,8 +146,8 @@ func TestExecuteSplitJoined(t *testing.T) {
 	}
 }
 
-// An Exit ends with its own status and prints each error it joins on a line of its own, unless
-// the command was interrupted.
+// An Exit sets its own exit status, unless the command was interrupted. Its joined errors are
+// printed on separate lines.
 func TestExecuteExit(t *testing.T) {
 	for _, c := range []struct {
 		interrupted bool
@@ -172,7 +171,7 @@ func TestExecuteExit(t *testing.T) {
 	}
 }
 
-// Hint's text follows the error it has a hint for, on a line of its own; a usage error gets none.
+// The hint for an error is printed on the line after it. A usage error gets no hint.
 func TestExecuteHint(t *testing.T) {
 	hint := func(err error) string {
 		if strings.Contains(err.Error(), "failed") || strings.Contains(err.Error(), "usage") {

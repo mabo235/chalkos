@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// writeHandover writes a run record of the test cluster lab that says the controller at
-// kubernetes://admin@lab/chalkos runs it, in runs/ beside the test's secrets file.
+// writeHandover writes a run record for the test cluster lab to runs/ beside the test's secrets
+// file. According to it, the controller at kubernetes://admin@lab/chalkos runs the cluster.
 func writeHandover(t *testing.T, ta *testApp) {
 	t.Helper()
 	saveRecord(t, ta, &engine.Record{APIVersion: engine.APIVersion, Cluster: "lab",
@@ -33,9 +33,8 @@ func saveRecord(t *testing.T, ta *testApp, rec *engine.Record) {
 	}
 }
 
-// A command that runs the cluster is refused once the controller runs it, and --take-over lets
-// it through.
-// install, which takes no run lock, is refused too.
+// Once the controller runs the cluster, a command that would run it is refused, unless --take-over
+// is given. install is refused too, although it takes no run lock.
 func TestHandoverRefusesRuns(t *testing.T) {
 	for _, cmd := range [][]string{{"node", "reboot", "n1", "-c", "lab"}, {"install", "n1", "-c", "lab", "--insecure"}} {
 		t.Run(cmd[0], func(t *testing.T) {
@@ -59,8 +58,8 @@ func TestHandoverRefusesRuns(t *testing.T) {
 	}
 }
 
-// A command that only reads warns and goes on. validate, which takes no secrets file, finds the
-// run record through $CHALKOSRUNSDIR here.
+// A command that only reads the cluster warns and goes on. validate takes no secrets file, so it
+// finds the run record here through $CHALKOSRUNSDIR.
 func TestHandoverWarnsOnReads(t *testing.T) {
 	for _, args := range [][]string{{"status", "-c", "lab", "--address", "127.0.0.1:1"}, {"validate", "-c", "lab"}} {
 		t.Run(args[0], func(t *testing.T) {
@@ -75,7 +74,7 @@ func TestHandoverWarnsOnReads(t *testing.T) {
 	}
 }
 
-// runs describe names the handover.
+// runs describe shows the handover.
 func TestRunsDescribeShowsTheHandover(t *testing.T) {
 	ta := newTestApp(t)
 	writeHandover(t, ta)

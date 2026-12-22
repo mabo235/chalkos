@@ -7,26 +7,25 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// Nodes reaches a cluster's installed nodes, dialling each call anew: a flavor.Nodes.
+// Nodes is a flavor.Nodes that dials an installed node anew for each call.
 type Nodes struct {
 	Of flavor.Cluster
-	// Check refuses a node before it is dialled, as one the cluster lacks; its error is returned
-	// as it is. Nil refuses none.
+	// Check, when set, can refuse a node before it is dialled, such as one that is not in the
+	// cluster. Its error is returned unchanged.
 	Check func(node string) error
 	// Dial connects to an installed node.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
-	// Hints are what client.Describe adds to the errors of calls.
+	// Hints are passed to client.Describe, which words the errors of calls.
 	Hints client.Hints
 }
 
 var _ flavor.Nodes = Nodes{}
 
-// Cluster is the cluster the nodes are of.
+// Cluster returns the cluster that the nodes belong to.
 func (n Nodes) Cluster() flavor.Cluster { return n.Of }
 
-// Call runs fn on a connection to the node and closes the connection. Its error, the
-// connection's or fn's, as client.Describe words it, names the node; a connection that failed
-// sent nothing.
+// Call runs fn on a connection to the node and closes the connection. The error includes the node's
+// name and is worded by client.Describe. If the connection failed, the error is marked as not sent.
 func (n Nodes) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
 	if n.Check != nil {
 		if err := n.Check(node); err != nil {
@@ -35,14 +34,14 @@ func (n Nodes) Call(ctx context.Context, node string, fn func(conn *client.Conn)
 	}
 	conn, err := n.Dial(ctx, node)
 	if err != nil {
-		// fn never ran: nothing reached the node.
+		// fn never ran, so nothing reached the node.
 		return flavor.Named(node, client.Unsent(err))
 	}
 	defer conn.Close()
 	return flavor.Named(node, client.Describe(fn(conn), n.Hints))
 }
 
-// ViaFirst calls fn on the first of the nodes named that answers, as flavor.ViaFirst does.
+// ViaFirst calls fn on the first of the named nodes that answers. See flavor.ViaFirst.
 func (n Nodes) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
 	return flavor.ViaFirst(ctx, n.Call, names, next, fn)
 }

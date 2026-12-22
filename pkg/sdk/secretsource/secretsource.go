@@ -1,7 +1,7 @@
-// Package secretsource resolves the sources of Secret documents: the values a Secret's
-// spec.sources names by provider URI, which a Resolver reads, such as chalkctl's file://,
-// sops:// and age:// or a controller's kubernetes://. The package walks a node's documents and
-// names no provider itself.
+// Package secretsource resolves the sources of Secret documents. A Secret's spec.sources refers to
+// values by provider URI, and a Resolver reads them. chalkctl has a Resolver for file://, sops://
+// and age://, the controller one for kubernetes://. The package itself goes through a node's
+// documents and knows no provider.
 package secretsource
 
 import (
@@ -15,27 +15,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Resolver reads the values Secret documents' sources name. A Resolver is bound to the command
-// or the reconcile that made it, whose context ends its reads, and may keep what it read for
-// every node that names the same source.
+// Resolver reads the values that the sources of Secret documents refer to. It belongs to one
+// command or reconcile, whose context ends its reads. It may cache values for other nodes that use
+// the same source.
 type Resolver interface {
-	// Value is the value the source uri names, of a Secret declared in file, the fleet
-	// documents' file that holds it: a relative path resolves against that file's directory.
-	// file is empty for documents that come from no file.
+	// Value returns the value for the source uri. file is the fleet file that declares the Secret,
+	// and relative paths resolve against its directory. It is empty for documents that do not come
+	// from a file.
 	Value(uri, file string) (string, error)
-	// Placeholder reports whether a validation that decrypts nothing leaves the source uri unread
-	// and takes uri for its value, as chalkctl does for sops:// and age:// sources.
+	// Placeholder reports whether a validation that decrypts nothing should use uri itself as the
+	// value, without reading the source. chalkctl does this for sops:// and age:// sources.
 	Placeholder(uri string) bool
 }
 
-// ErrNoResolver is Resolve's error for a Secret that takes values from sources when no Resolver
-// reads them.
+// ErrNoResolver is returned by Resolve if a Secret has sources but there is no Resolver.
 var ErrNoResolver = errors.New("the Secret documents take values from sources, and no resolver reads them")
 
-// Resolve is nc with the sources of its Secret documents resolved into their spec.data by r; nc
-// itself is not changed. With placeholders it reads no source r takes a placeholder for: such a
-// key gets the source's URI as its value, and encrypted names the keys of each Secret that hold
-// one, as "Secret bgp keys other and password".
+// Resolve returns a copy of nc in which r has resolved the sources of the Secret documents into
+// their spec.data. nc is not changed.
+//
+// With placeholders, sources that r.Placeholder accepts are not read. Their keys get the source's
+// URI as the value. encrypted lists these keys for each Secret, as "Secret bgp keys other and
+// password".
 func Resolve(nc *fleet.NodeConfig, r Resolver, placeholders bool) (_ *fleet.NodeConfig, encrypted []string, _ error) {
 	resolved := *nc
 	resolved.Documents = slices.Clone(nc.Documents)

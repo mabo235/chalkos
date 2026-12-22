@@ -12,25 +12,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// modelState is a cluster's model state under simulation, which only the holder of the
-// cluster's lock reads and writes.
+// modelState is the model state of a cluster during a simulation. The cluster's lock guards it.
 type modelState struct {
 	cluster map[string]any
 	nodes   map[string]map[string]any
-	// faulted are the nodes an injected fault took down; run is the cluster's run under way.
+	// faulted are the nodes that an injected fault took down. run is the cluster's current run.
 	faulted map[string]bool
 	run     map[string]any
-	// events counts the cluster's events, the place of the next one in its history; version
-	// counts the changes of the state, snapped the version of the last snapshot, and snapshots
-	// keep the state after each change.
+	// events is the number of the cluster's events, and so the index of the next one in its
+	// history. version counts the changes of the state. snapped is the version of the last
+	// snapshot. snapshots has the state after each change.
 	events, version, snapped int
 	snapshots                []snapshot
-	// broke are the invariants that broke already.
+	// broke are the invariants that already broke.
 	broke map[string]bool
 }
 
-// snapshot is a cluster's model state after a change: after the history's event at index, at a
-// virtual time.
+// snapshot is a cluster's model state after a change. index is the position in the history of the
+// event that it follows, at is the virtual time.
 type snapshot struct {
 	index   int
 	at      time.Time
@@ -38,7 +37,8 @@ type snapshot struct {
 	nodes   []any
 }
 
-// newModelState is c's model state: the model's defaults, then the scenario's.
+// newModelState returns the initial model state of c: the model's defaults, overridden by the
+// scenario's values.
 func newModelState(m *Model, c Cluster) *modelState {
 	ms := &modelState{cluster: maps.Clone(m.State.Cluster), nodes: map[string]map[string]any{}, faulted: map[string]bool{},
 		run: map[string]any{"state": "", "kind": ""}, broke: map[string]bool{}}
@@ -67,7 +67,7 @@ func newModelState(m *Model, c Cluster) *modelState {
 	return ms
 }
 
-// snap keeps the state as of the event at index.
+// snap saves the state after the event at index.
 func (ms *modelState) snap(index int, at time.Time) {
 	var nodes []any
 	for _, name := range slices.Sorted(maps.Keys(ms.nodes)) {
@@ -78,7 +78,8 @@ func (ms *modelState) snap(index int, at time.Time) {
 	ms.snapshots = append(ms.snapshots, snapshot{index: index, at: at, cluster: maps.Clone(ms.cluster), nodes: nodes})
 }
 
-// view is node n of cl as a model's expressions see it: its state and the built-ins.
+// view returns the node name of cl as a model's expressions see it: its state and the built-in
+// fields.
 func (rt *runtime) view(cl *simnode.Cluster, ms *modelState, name string) map[string]any {
 	v := maps.Clone(ms.nodes[name])
 	if v == nil {
@@ -97,8 +98,8 @@ func (rt *runtime) view(cl *simnode.Cluster, ms *modelState, name string) map[st
 	return v
 }
 
-// vars are the variables of a model's expressions on cluster for node and target, with the
-// call's arguments and attempt.
+// vars returns the variables for a model's expressions about node and target in cluster. args and
+// attempt come from call, if it is set.
 func (rt *runtime) vars(cluster, node, target string, call *simnode.Call) map[string]any {
 	cl, ms := rt.clusters[cluster], rt.models[cluster]
 	var nodes []any
@@ -118,7 +119,7 @@ func (rt *runtime) vars(cluster, node, target string, call *simnode.Call) map[st
 	return vars
 }
 
-// problem reports a problem of the simulation once.
+// problem records a problem of the simulation, unless it was already recorded.
 func (rt *runtime) problem(format string, args ...any) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -128,8 +129,8 @@ func (rt *runtime) problem(format string, args ...any) {
 	}
 }
 
-// set evaluates every expression of s with vars, then sets the fields, of cluster's state, of
-// node's or of target's. The cluster's lock is held.
+// set evaluates all expressions of s with vars, and then sets the fields of the cluster, node or
+// target. The caller must hold the cluster's lock.
 func (rt *runtime) set(cluster, path string, s map[string]string, node, target string, vars map[string]any) error {
 	ms := rt.models[cluster]
 	values := map[string]any{}
@@ -161,8 +162,9 @@ func (rt *runtime) set(cluster, path string, s map[string]string, node, target s
 	return nil
 }
 
-// modelAnswer is the model's answer to call on cluster, whose lock is held: the first rule of
-// the hook that holds, which may set state and the hook's facts.
+// modelAnswer returns the model's answer to call on cluster. It comes from the hook's first rule
+// whose condition is true. The rule may also set state and the hook's facts. The caller must hold
+// the cluster's lock.
 func (rt *runtime) modelAnswer(cluster string, call simnode.Call) (string, bool) {
 	rules := rt.w.model.m.Hooks[call.Hook]
 	for i, r := range rules {
@@ -185,7 +187,7 @@ func (rt *runtime) modelAnswer(cluster string, call simnode.Call) (string, bool)
 			}
 			msg, _ := v.(types.String)
 			if word, _, _ := strings.Cut(answer, " "); word == "RETRY" && !strings.Contains(answer, " ") {
-				// A RETRY's message follows its delay.
+				// The message of a RETRY comes after its delay, so add one.
 				answer += " 0s"
 			}
 			answer += " " + string(msg)
@@ -215,15 +217,15 @@ func (rt *runtime) modelAnswer(cluster string, call simnode.Call) (string, bool)
 	return "", false
 }
 
-// react applies the model's reactions to e on cluster, whose lock is held; a reaction with
-// After happens later, its When then. The state settles after each change.
+// react applies the model's reactions to the event e. A reaction with After runs later and checks
+// its When at that time. settle runs after each change. The caller must hold the cluster's lock.
 func (rt *runtime) react(cluster string, e simnode.Event) {
 	ms := rt.models[cluster]
 	ms.events++
 	switch {
 	case e.Kind == KindRun && e.Run != "":
-		// The run is the last that changed its state, its kind and state together; a wave, a
-		// stage, a hand-over or a save leaves it be.
+		// run is the run that last changed its state. Waves, stages, hand-overs and saves do not
+		// change it.
 		if state, ok := runState(e.Detail); ok {
 			ms.run["state"], ms.run["kind"] = state, rt.runKinds[e.Run]
 		}
@@ -256,8 +258,8 @@ func (rt *runtime) react(cluster string, e simnode.Event) {
 	rt.settle(cluster, fmt.Sprintf("%q", e))
 }
 
-// runState is the state of a run after the event of detail, as a run's record names it, and
-// whether detail is a change of state.
+// runState returns the state of a run after an event with this detail, as in the run's record. The
+// second result is false if the event does not change the state.
 func runState(detail string) (string, bool) {
 	switch detail {
 	case "started", "resumed":
@@ -278,8 +280,8 @@ func runState(detail string) (string, bool) {
 	return "", false
 }
 
-// settle checks the model's invariants after a change of cluster, whose lock is held, and keeps
-// the state when it changed.
+// settle saves the state of cluster if it changed, and checks the model's invariants. The caller
+// must hold the cluster's lock.
 func (rt *runtime) settle(cluster, after string) {
 	ms := rt.models[cluster]
 	if ms.version != ms.snapped {

@@ -1,5 +1,5 @@
-// Package atomicfile replaces files in one step, so a crash leaves the old content or the new,
-// never part of either, and locks files against other processes.
+// Package atomicfile replaces files in one step and locks files against other processes. After a
+// crash, a replaced file has either its old or its new content, never a part of either.
 package atomicfile
 
 import (
@@ -12,9 +12,9 @@ import (
 	"syscall"
 )
 
-// WriteFile replaces path with data and perm, creating its directory as MkdirAll does, and syncs
-// the file and the directory, so the new content survives a crash once WriteFile returns. A failure after path was
-// replaced is a ReplacedError.
+// WriteFile replaces path with data and perm. It creates a missing directory with MkdirAll. It
+// syncs the file and the directory, so the new content survives a crash once WriteFile returns. A
+// failure after path was replaced is a ReplacedError.
 func WriteFile(path string, data []byte, perm fs.FileMode) error {
 	if err := Replace(path, data, perm); err != nil {
 		return err
@@ -25,16 +25,16 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 	return nil
 }
 
-// ReplacedError is the failure of a write after its target was replaced: readers find the new
-// content, and Err is what failed after, such as the sync of the directory.
+// ReplacedError is a write that failed after its target was replaced. Readers already see the new
+// content. Err is the later failure, such as syncing the directory.
 type ReplacedError struct{ Err error }
 
 func (e *ReplacedError) Error() string { return e.Err.Error() }
 func (e *ReplacedError) Unwrap() error { return e.Err }
 
-// Replace replaces path with data and perm, creating its directory as MkdirAll does, and syncs the
-// file but not the directory. It suits callers that write several files and sync their
-// directories once.
+// Replace replaces path with data and perm, and creates a missing directory with MkdirAll. It syncs
+// the file but not the directory, for callers that write several files and then sync each directory
+// once.
 func Replace(path string, data []byte, perm fs.FileMode) error {
 	if err := MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -50,8 +50,8 @@ func Replace(path string, data []byte, perm fs.FileMode) error {
 	return nil
 }
 
-// Stage writes data with perm to a synced temporary file in path's directory and returns its
-// name, for the caller to rename over path or remove. On an error no temporary file is left.
+// Stage writes data with perm to a temporary file in path's directory, syncs it and returns its
+// name. The caller renames it over path or removes it. After an error, no temporary file remains.
 func Stage(path string, data []byte, perm fs.FileMode) (name string, err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
@@ -78,8 +78,8 @@ func Stage(path string, data []byte, perm fs.FileMode) (name string, err error) 
 	return f.Name(), nil
 }
 
-// WriteNew writes data with perm to a new file at path, which must not exist yet, and syncs it.
-// A file it cannot write completely is removed again, so no partial file is left behind.
+// WriteNew writes data with perm to a new file at path and syncs it. path must not exist yet. If
+// the write fails, WriteNew removes the partial file.
 func WriteNew(path string, data []byte, perm fs.FileMode) error {
 	return createNew(path, perm, func(w io.Writer) error {
 		_, err := w.Write(data)
@@ -87,8 +87,8 @@ func WriteNew(path string, data []byte, perm fs.FileMode) error {
 	})
 }
 
-// createNew creates a file that must not exist yet with what write writes, and removes it again
-// when it cannot be written completely.
+// createNew creates a file at path, which must not exist yet, and fills it with write. If that
+// fails, it removes the partial file.
 func createNew(path string, perm fs.FileMode, write func(w io.Writer) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -108,16 +108,18 @@ func createNew(path string, perm fs.FileMode, write func(w io.Writer) error) err
 	return nil
 }
 
-// MkdirAll creates dir with perm and the directories missing above it, as os.MkdirAll does, and
-// syncs the parent of each directory it creates, so the new directories survive a crash once it
-// returns. A directory that existed before the call is taken as durable and costs no sync; one
-// another process creates meanwhile has its parent synced, since that process may not have yet.
-// On an error MkdirAll removes the directories it created, so a retry creates and syncs them again.
+// MkdirAll creates dir and its missing parents with perm, like os.MkdirAll. It also syncs the
+// parent of each directory it creates, so the new directories survive a crash once it returns.
+//
+// A directory that existed before the call is assumed to be durable and is not synced. If another
+// process creates one of the directories during the call, its parent is synced too, because that
+// process may not have done so yet. On an error MkdirAll removes the directories it created, so
+// that a retry creates and syncs them again.
 func MkdirAll(dir string, perm fs.FileMode) error {
 	return mkdirAll(dir, perm, SyncDir)
 }
 
-// mkdirAll is MkdirAll with sync syncing the parents.
+// mkdirAll is MkdirAll with a replaceable sync function.
 func mkdirAll(dir string, perm fs.FileMode, sync func(dir string) error) error {
 	var created []string
 	err := mkdirMissing(dir, perm, sync, &created)
@@ -129,7 +131,7 @@ func mkdirAll(dir string, perm fs.FileMode, sync func(dir string) error) error {
 	return err
 }
 
-// mkdirMissing creates dir and the directories missing above it, adding each it creates to
+// mkdirMissing creates dir and its missing parents, and appends each directory it creates to
 // created.
 func mkdirMissing(dir string, perm fs.FileMode, sync func(dir string) error, created *[]string) error {
 	if info, err := os.Stat(dir); err == nil {
@@ -138,8 +140,8 @@ func mkdirMissing(dir string, perm fs.FileMode, sync func(dir string) error, cre
 		}
 		return nil
 	}
-	// Like os.MkdirAll, take the parent textually, without cleaning, so "x/../leaf" creates x. A
-	// single name has / or the working directory as its parent.
+	// Like os.MkdirAll, split off the parent without cleaning the path, so that "x/../leaf" creates
+	// x. The parent of a single name is / or the working directory.
 	i := len(dir) - 1
 	for i >= 0 && os.IsPathSeparator(dir[i]) {
 		i--
@@ -157,7 +159,7 @@ func mkdirMissing(dir string, perm fs.FileMode, sync func(dir string) error, cre
 		}
 	}
 	if err := os.Mkdir(dir, perm); err != nil {
-		// Another process may have created it meanwhile, without having synced its parent yet.
+		// Another process may have created the directory meanwhile and not synced its parent yet.
 		if info, serr := os.Lstat(dir); serr == nil && info.IsDir() {
 			return sync(parent)
 		}
@@ -167,7 +169,7 @@ func mkdirMissing(dir string, perm fs.FileMode, sync func(dir string) error, cre
 	return sync(parent)
 }
 
-// SyncDir syncs a directory, so the names of the files renamed into it last survive a crash.
+// SyncDir syncs a directory, so that files created in it or renamed into it survive a crash.
 func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {

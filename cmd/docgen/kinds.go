@@ -16,10 +16,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// kindsDescription is the description of the page of config kinds.
+// kindsDescription is the description of the config kinds page.
 const kindsDescription = "The fields of the config kinds of chalkos's images, of cluster files and of the lab file"
 
-// kindsIntro opens the page of config kinds, after its front matter.
+// kindsIntro is the start of the config kinds page after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
 	"This page is for operators who write a node's config documents, cluster files or a lab file.\n" +
 	"It lists the config kinds that every image accepts, by API group, and the fields of the cluster\n" +
@@ -34,13 +34,13 @@ const kindsIntro = "# Config kinds\n\n" +
 	"set, and `—` means it has no default. A field the tables do not list is refused, except within an\n" +
 	"object whose type reads \"object, any fields\".\n"
 
-// kindsSources closes the page of config kinds.
+// kindsSources is the end of the config kinds page.
 const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of an image\n" +
 	"[build](image-layout.md#outputs-of-an-image-build) without a flavor, from\n" +
 	"`modules/node/kinds/builtin/` and the tables of the image's systemd-networkd, and the schemas\n" +
 	"of cluster files in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
 
-// groupIntros open the sections of chalkos's API groups.
+// groupIntros are the introductions of the sections of chalkos's API groups.
 var groupIntros = map[string]string{
 	"chalkos.dev":          "The kinds of `chalkos.dev` set the node's host name and hold the secrets and the endpoints that other documents name.",
 	"networkd.chalkos.dev": "The kinds of `networkd.chalkos.dev` are the .link, .netdev and .network files of the image's systemd as documents. Their schemas are generated from that systemd, so they accept the sections and keys it reads.",
@@ -49,7 +49,7 @@ var groupIntros = map[string]string{
 	"time.chalkos.dev":     "The kinds of `time.chalkos.dev` set how the node synchronises its clock.",
 }
 
-// filesHeading and filesIntro open the section of the files given to writeKinds.
+// filesHeading and filesIntro start the section for the schema files passed to writeKinds.
 const (
 	filesHeading = "Cluster files and lab files"
 	filesAnchor  = "cluster-files-and-lab-files"
@@ -62,15 +62,15 @@ type kindSchema struct {
 	// decl is the kind as its schema declares it.
 	decl           schema.Kind
 	group, version string
-	// file tells that the kind is one of chalkctl's or chalklab's own files rather than a
-	// document of a node's config.
+	// file is true for the kinds of chalkctl's and chalklab's own files, which are not part of a
+	// node's config.
 	file bool
-	// description is the root's, the sentence that opens the kind's section.
+	// description is the description of the schema's root. It opens the kind's section.
 	description string
 	schemas     *schema.Schemas
-	// rules is the number of rules the kind has, as rules.Compile compiles them.
+	// rules is the number of the kind's rules after rules.Compile.
 	rules int
-	// anchor is the kind's anchor on the page, kindAnchor's.
+	// anchor is the kind's anchor on the page; see kindAnchor.
 	anchor string
 }
 
@@ -79,10 +79,10 @@ type row struct {
 	path, typ, def, desc string
 }
 
-// writeKinds writes the page of config kinds to page: a section per API group of the kinds whose
-// schemas are in dir, an image's schemas directory, chalkos.dev's first and the others by name,
-// with the kinds of each by name, then a section of the kinds of the schema files given,
-// chalkctl's and chalklab's own, in their order.
+// writeKinds writes the config kinds page to page. dir is an image's schemas directory. Its kinds
+// get a section per API group, chalkos.dev's first and the others by name, with the kinds sorted by
+// name. A last section has the kinds of the schema files in files, those of chalkctl and chalklab,
+// in the given order.
 func writeKinds(page, dir string, files []string) error {
 	s, err := schema.LoadSchemas(dir)
 	if err != nil {
@@ -115,9 +115,9 @@ func writeKinds(page, dir string, files []string) error {
 	for _, k := range kinds {
 		anchors[groupAnchor(k.group)] = true
 	}
-	// The anchors of the images' kinds are those the page of built-ins links to, so the kinds of
-	// the files given take theirs apart: a name an image's kind carries too, such as Cluster, is
-	// followed by the first label of the file's group, as cluster-fleet.
+	// The built-ins page links to the anchors of the images' kinds, so these must not change. If a
+	// kind from files has the same name as an image's kind, such as Cluster, its anchor also gets
+	// the first label of its group: cluster-fleet.
 	var decls []schema.Kind
 	for _, k := range kinds {
 		if !k.file {
@@ -165,8 +165,8 @@ func writeKinds(page, dir string, files []string) error {
 	return os.WriteFile(page, []byte(b.String()), 0o644)
 }
 
-// sharedKindNames are the kind names that kinds of more than one API group carry, whose anchors
-// tell them apart by group.
+// sharedKindNames returns the kind names used by more than one API group. Their anchors include the
+// group.
 func sharedKindNames(kinds ...[]schema.Kind) map[string]bool {
 	groups := map[string]map[string]bool{}
 	for _, ks := range kinds {
@@ -186,9 +186,8 @@ func sharedKindNames(kinds ...[]schema.Kind) map[string]bool {
 	return shared
 }
 
-// kindAnchor is a kind's anchor on the page of config kinds: its name in lower case, followed,
-// for a name kinds of several API groups share, by its group's first label, such as
-// volume-demo.
+// kindAnchor returns a kind's anchor on the config kinds page: its name in lower case. If kinds of
+// several API groups share the name, the first label of the group follows, as in volume-demo.
 func kindAnchor(k schema.Kind, shared map[string]bool) string {
 	a := strings.ToLower(k.Kind)
 	if shared[k.Kind] {
@@ -198,12 +197,12 @@ func kindAnchor(k schema.Kind, shared map[string]bool) string {
 	return a
 }
 
-// groupAnchor is the anchor of an API group's section: its name with hyphens for its dots, which
-// no kind's anchor can be, as kind names have neither.
+// groupAnchor returns the anchor of an API group's section: its name with hyphens instead of dots.
+// It cannot clash with a kind's anchor, because kind names have neither.
 func groupAnchor(group string) string { return strings.ReplaceAll(group, ".", "-") }
 
-// kindSchemas are the kinds s declares, those of the schema files in dir, each with the number of
-// rules the evaluator compiles for it.
+// kindSchemas returns the kinds that s declares, each with the number of rules the evaluator
+// compiles for it. The schema files are in dir.
 func kindSchemas(s *schema.Schemas, dir string) ([]kindSchema, error) {
 	set, err := rules.Compile(s)
 	if err != nil {
@@ -227,9 +226,9 @@ func kindSchemas(s *schema.Schemas, dir string) ([]kindSchema, error) {
 	return kinds, nil
 }
 
-// writeKind writes a kind's section: its purpose, its apiVersion, how many documents of it a
-// node's config may hold, how many change rules it has, and its fields, or a networkd kind's
-// sections.
+// writeKind writes a kind's section: its purpose, its apiVersion, how many documents of it a node's
+// config may have, the number of its change rules, and its fields. For a networkd kind it writes
+// the unit's sections instead of the fields.
 func writeKind(b *strings.Builder, k kindSchema) {
 	fmt.Fprintf(b, "\n### %s { #%s }\n\n%s\n\n`apiVersion: %s/%s`\n\n",
 		k.decl.Kind, k.anchor, k.description, k.group, k.version)
@@ -244,14 +243,14 @@ func writeKind(b *strings.Builder, k kindSchema) {
 			counts = append(counts, "The kind is [withheld](../how-it-works/node/config.md#withheld-kinds-stay-out-of-run): no service reads its documents, and chalkcfg prints none.")
 		}
 	}
-	// The page of built-ins lists the rules of each kind under #rules-<anchor>.
+	// The built-ins page lists the rules of each kind under #rules-<anchor>.
 	if k.rules == 1 {
 		counts = append(counts, fmt.Sprintf("It has a [change rule](builtins.md#rules-%s).", k.anchor))
 	} else if k.rules > 1 {
 		counts = append(counts, fmt.Sprintf("It has %d [change rules](builtins.md#rules-%s).", k.rules, k.anchor))
 	}
 	s := walkSpec(k)
-	// A kind's own declarations mark its spec, each a tuple of the spec's fields.
+	// Uniqueness declarations on the spec itself use a tuple of its fields.
 	for _, d := range s.unique {
 		counts = append(counts, "No two documents share "+keyFields(d)+".")
 	}
@@ -272,30 +271,30 @@ func writeKind(b *strings.Builder, k kindSchema) {
 	}
 }
 
-// spec is what a kind's section shows of its spec: the spec's own uniqueness declarations, a row
-// for each field, and, for a networkd kind, whose fields are the sections of its unit, the
-// systemd spelling of each section and of each section's keys.
+// spec is what a kind's section shows of its spec: the spec's own uniqueness declarations and a row
+// for each field. For a networkd kind the fields are the sections of its unit, and spec also has
+// the systemd spelling of each section and key.
 type spec struct {
 	unique   []schema.Unique
 	rows     []row
 	sections []section
 }
 
-// section is a networkd section: its field of the spec, its systemd spelling, and its keys, each
-// with its spelling, by field.
+// section is a section of a networkd unit: its field in the spec, its systemd spelling, and the
+// systemd spelling of its keys by field.
 type section struct {
 	field, name string
 	keys        map[string]string
 }
 
-// walkSpec walks the spec of k's schema. A field has a row of its own, in the order of the walk,
-// which is by path, and the fields within it follow it: an object's fields, the fields of a
-// map's values at <name> and those of a list's items at []. An object that only groups its
-// fields has their rows alone; the fields of a secret or endpoint reference have none.
+// walkSpec walks the spec of k's schema and returns a row per field, sorted by path. The fields
+// inside a field follow it: those of an object, those of a map's values at <name>, and those of a
+// list's items at []. An object that only groups its fields gets no row of its own. The fields of a
+// secret or endpoint reference are not listed.
 func walkSpec(k kindSchema) spec {
 	var s spec
-	// required are the required fields of each object, by its path, which an anyOf and each of
-	// its branches share.
+	// required has the required fields of each object by the object's path. An anyOf and its
+	// branches share a path.
 	required := map[string]map[string]bool{}
 	seen := map[string]bool{}
 	sections := map[string]*section{}
@@ -347,8 +346,8 @@ func walkSpec(k kindSchema) spec {
 	return s
 }
 
-// fieldRow is the row of the field n, or none for an object that only groups its fields: one that
-// may be left out and has no description of its own would add nothing to the rows of its fields.
+// fieldRow returns the row of the field n. It returns none for an optional object without a
+// description, because such an object only groups its fields.
 func fieldRow(k kindSchema, n schema.Node, required bool) (row, bool) {
 	kw := n.Keywords()
 	def := defaultOf(kw, required)
@@ -365,7 +364,8 @@ func fieldRow(k kindSchema, n schema.Node, required bool) (row, bool) {
 	return row{path: n.Path, typ: tableCell(typeOf(kw, n.Schema)), def: tableCell(def), desc: desc}, true
 }
 
-// typeOf describes the values a schema accepts: sch, $ref followed, of the keywords s.
+// typeOf describes the values a schema accepts. s are the schema's keywords, and sch is the schema
+// with $ref followed.
 func typeOf(s map[string]any, sch *jsonschema.Schema) string {
 	a := schema.AnnotationsOf(sch)
 	switch {
@@ -436,8 +436,7 @@ func typeOf(s map[string]any, sch *jsonschema.Schema) string {
 	return "any"
 }
 
-// formatNames name the strings of the formats the kinds' schemas assert, as pkg/schema checks
-// them.
+// formatNames are the words for the string formats that pkg/schema checks.
 var formatNames = map[string]string{
 	"ip":                        "IP address",
 	"cidr":                      "address range",
@@ -461,7 +460,8 @@ func rangeOf(s map[string]any) string {
 	return ""
 }
 
-// defaultOf is a field's default as JSON, "required" for a required field without one, or "—".
+// defaultOf returns a field's default as JSON, "required" for a required field without one, or
+// "—".
 func defaultOf(s map[string]any, required bool) string {
 	if d, ok := s["default"]; ok {
 		data, _ := json.Marshal(d)
@@ -473,7 +473,7 @@ func defaultOf(s map[string]any, required bool) string {
 	return "—"
 }
 
-// display is a value as a table shows it: a string as it is, anything else as JSON.
+// display returns a value as a table shows it: a string as it is, anything else as JSON.
 func display(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -482,8 +482,8 @@ func display(v any) string {
 	return string(data)
 }
 
-// writeSections writes the sections of a networkd kind: each field of its spec is a section of
-// the unit, whose keys are networkd's in camelCase, with the spelling networkd reads.
+// writeSections writes the sections of a networkd kind. Each field of the spec is a section of the
+// unit. Its keys are networkd's in camelCase, shown with the spelling networkd reads.
 func writeSections(b *strings.Builder, s spec) {
 	b.WriteString("Each field of `spec` is a section of the unit: an object, or a list of objects for a\n" +
 		"section written more than once. Each key of a section is networkd's key in camelCase and takes\n" +
@@ -499,13 +499,13 @@ func writeSections(b *strings.Builder, s spec) {
 	}
 }
 
-// text is a description as one line of a table cell.
+// text returns a description as one line for a table cell.
 func text(v any) string {
 	s, _ := v.(string)
 	return tableCell(strings.Join(strings.Fields(s), " "))
 }
 
-// normaliserText is how a field's values compare under each normaliser.
+// normaliserText describes how each normaliser compares a field's values.
 var normaliserText = map[string]string{
 	"ip":    "as addresses",
 	"cidr":  "as masked ranges",
@@ -513,9 +513,9 @@ var normaliserText = map[string]string{
 	"lower": "in lower case",
 }
 
-// uniqueNote says what a field's x-chalkos-unique declares, a sentence for each declaration: the
-// values or list items that must not repeat, among all documents of the kind or within one list,
-// and the fields of the key and how they compare.
+// uniqueNote describes a field's x-chalkos-unique, with a sentence per declaration. A sentence says
+// which values or list items must not repeat, whether among all documents of the kind or within one
+// list, and which fields form the key and how they compare.
 func uniqueNote(kind string, kw map[string]any, sch *jsonschema.Schema) string {
 	t := kw
 	for _, branch := range sch.AnyOf {
@@ -544,7 +544,7 @@ func uniqueNote(kind string, kw map[string]any, sch *jsonschema.Schema) string {
 	return strings.Join(notes, " ")
 }
 
-// keyFields lists the fields of a declaration's key, each with how it compares.
+// keyFields lists the fields of a declaration's key and how each one compares.
 func keyFields(d schema.Unique) string {
 	var fields []string
 	for _, f := range d.By {
@@ -563,12 +563,12 @@ func keyFields(d schema.Unique) string {
 	return strings.Join(fields[:len(fields)-1], ", ") + " and " + fields[len(fields)-1]
 }
 
-// refType describes a reference to a document: the kind it names, after an before a vowel as
-// AddressSet takes it, and the names it reserves, which the field takes as they are.
+// refType describes a reference to a document: the referenced kind, with the right article, and the
+// reserved names the field also accepts.
 func refType(ref *schema.Ref) string {
 	kind := ref.Kind
-	// The first letter alone picks the article, which suits the kinds there are; a kind spoken
-	// otherwise, such as one starting with a U said as "you", would take the wrong one.
+	// The article depends only on the first letter. That is right for the existing kinds, but would
+	// be wrong for a kind whose name starts with a U spoken as "you".
 	article := "a "
 	if kind != "" && strings.ContainsRune("AEIOU", rune(kind[0])) {
 		article = "an "
@@ -589,7 +589,7 @@ func asSlice(v any) []any {
 	return s
 }
 
-// compareGroupKind orders kinds by group and kind, chalkos.dev's first.
+// compareGroupKind orders kinds by group and then by kind, with chalkos.dev first.
 func compareGroupKind(ga, ka, gb, kb string) int {
 	if (ga == "chalkos.dev") != (gb == "chalkos.dev") {
 		if ga == "chalkos.dev" {

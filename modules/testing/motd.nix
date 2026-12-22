@@ -1,5 +1,5 @@
-# Test-only, for the container platform's test: a config kind, an output rendered from it and a
-# unit that logs it, all without a shell. chalkd restarts the unit when the output changes.
+# Test-only, for the test of the container platform: a config kind, an output rendered from it and a
+# unit that logs the output, all without a shell. chalkd restarts the unit when the output changes.
 {
   chalkosLib,
   config,
@@ -33,7 +33,7 @@ in
     unitConfig.ConditionPathExists = file;
     serviceConfig = {
       Type = "oneshot";
-      # Active after it ran, so chalkd's try-restart runs it again.
+      # Keeps the unit active after it ran, so that chalkd's try-restart runs it again.
       RemainAfterExit = true;
       ExecStart = "${pkgs.coreutils}/bin/cat ${file}";
     };

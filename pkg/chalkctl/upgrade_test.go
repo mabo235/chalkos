@@ -54,19 +54,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// testUpgradeImage builds a metal disk image of the name as chalkos images are laid out: an
-// ESP holding systemd-boot and the UKI, the store's hash tree and the store, described by
-// repart-output.json. The label seeds the store, so images of different labels or names differ
-// in their root hashes, and the fake nodes say which image they run by it.
+// testUpgradeImage builds a metal disk image called imageName with the layout of chalkos images. It
+// has an ESP with systemd-boot and the UKI, the store's hash tree, and the store, all described by
+// repart-output.json.
+//
+// The label seeds the store, so images with different labels or names have different root hashes.
+// The fake nodes identify the image they run by that hash.
 func testUpgradeImage(t *testing.T, imageName, label string) string {
 	t.Helper()
 	return testImageOf(t, imageName, "metal", label, 512, nil)
 }
 
-// testImageNames names the test images by their root hashes.
+// testImageNames maps the root hashes of the test images to their names.
 var testImageNames sync.Map
 
-// rootOf is the root hash of a test image's store, as its directory's metadata.json names it.
+// rootOf returns the root hash of a test image's store from the metadata.json in its directory.
 func rootOf(t *testing.T, dir string) []byte {
 	t.Helper()
 	md, err := schema.ReadMetadata(dir)
@@ -80,21 +82,21 @@ func rootOf(t *testing.T, dir string) []byte {
 	return root
 }
 
-// shortOf is the name chalkctl gives a test image, which names no revision or tag.
+// shortOf returns the name chalkctl prints for a test image, which has no revision or tag.
 func shortOf(t *testing.T, dir string) string {
 	t.Helper()
 	return statusview.ImageName(rootOf(t, dir), "", "")
 }
 
-// testImageOf builds a test image whose UKI's os-release edit changes, when given, from what
-// chalkos's images name, with an empty IMAGE_VERSION.
+// testImageOf builds a test image. The UKI's os-release has the values of chalkos's images and an
+// empty IMAGE_VERSION. If edit is not nil, it can change them.
 func testImageOf(t *testing.T, imageName, platform, label string, blockSize int, edit func(osRelease map[string]string)) string {
 	t.Helper()
 	imgDir := filepath.Join(t.TempDir(), "image")
 	root := imagetest.Write(t, imgDir, imagetest.Image{Name: imageName, Platform: platform, Seed: label, BlockSize: blockSize, Edit: edit})
 	testImageNames.Store(string(root), label)
-	// The contract chalkctl checks a node's config against, and the metadata it reads the image's
-	// root hash from: the upgrade lab's images cp-*, w-* and all-* carry the chalktest flavor.
+	// Write the contract that chalkctl checks a node's config against, and the metadata with the
+	// image's root hash. The upgrade lab's images cp-*, w-* and all-* have the chalktest flavor.
 	schematest.Copy(t, filepath.Join(imgDir, "schemas"), sdktest.Schemas...)
 	flavor := ""
 	if flavored(imageName) {
@@ -105,70 +107,72 @@ func testImageOf(t *testing.T, imageName, platform, label string, blockSize int,
 	return imgDir
 }
 
-// upgradeFake answers chalkctl upgrade as chalkd does, keeping in memory what the node's disk and
-// the cluster would: the image it runs, one installed beside it, one it fell back from, each by
-// its test name and root hash, and whether its flavor holds it.
+// upgradeFake answers chalkctl upgrade like chalkd. It keeps the state of the node's disk and
+// cluster in memory: the image it runs, an image staged beside it, an image it fell back from, and
+// whether its flavor holds it. Images are stored as their test name and root hash.
 type upgradeFake struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	lab                       *upgradeLab
 	name, imageName, platform string
-	// cert is the node certificate the node serves.
+	// cert is the certificate the node serves.
 	cert *chalkd.NodeCertificate
-	// certStatus is the node certificate as Status reports it; nil reports none, so no run renews
-	// it.
+	// certStatus is the node certificate that Status reports. If nil, none is reported and no run
+	// renews it.
 	certStatus *nodev1.CertificateStatus
-	// flavor is the flavor of the image the node runs, as Info reports it.
+	// flavor is the flavor of the running image, as reported by Info.
 	flavor string
 
 	mu sync.Mutex
-	// fence is the token the node accepted last; nil before any.
+	// fence is the last token the node accepted, or nil if there was none.
 	fence                 *nodev1.Fence
 	image, staged, failed string
-	// root, stagedRoot and failedRoot are the root hashes of the stores of image, staged and
-	// failed, and generation the generation of the entry the node booted image from.
+	// root, stagedRoot and failedRoot are the root hashes of image, staged and failed. generation
+	// is the generation of the boot entry that image was booted from.
 	root, stagedRoot, failedRoot []byte
 	generation                   uint64
-	// active is set while the staged image boots next; an image staged alone waits for
-	// ActivateImage and a reboot boots the running image again.
+	// active is set if the staged image boots next. Otherwise it waits for ActivateImage, and a
+	// reboot boots the running image again.
 	active bool
-	// boots counts the node's reboots, which name its boot's ID.
+	// boots counts the node's reboots and is part of its boot ID.
 	boots int
-	// config and stagedConfig are the config the node runs and the one kept for the staged image, as
-	// delivered.
+	// config is the config the node runs, and stagedConfig is the one stored for the staged image.
+	// Both are kept as delivered.
 	config, stagedConfig string
-	// pending is the config the node holds pending for its next upgrade, as config apply --staged
-	// keeps it without a staged image; empty without one.
+	// pending is the config kept for the node's next upgrade, or empty. config apply --staged
+	// stores it if no image is staged.
 	pending string
-	// secret is the fallback secret the last upgrade sent.
+	// secret is the fallback secret from the last upgrade.
 	secret string
-	// stagedStoreSize and stagedVeritySize are the bytes of store and hash tree staged.
+	// stagedStoreSize and stagedVeritySize are the sizes in bytes of the staged store and hash
+	// tree.
 	stagedStoreSize, stagedVeritySize uint64
-	// rebooting makes the node unreachable, as while it reboots.
+	// rebooting makes the node unreachable, as during a reboot.
 	rebooting bool
-	// rebootIn counts the requests until a reboot the node was asked for: it answers the first
-	// as before, as chalkd does until the reboot stops it, and boots as it fails the second.
+	// rebootIn counts the requests until a requested reboot happens. The node still answers the
+	// first request, like chalkd until the reboot stops it. The second request fails, and the node
+	// boots.
 	rebootIn int
-	// alreadyStaged makes the node answer an upgrade as one that found the image staged already,
-	// though its status did not say so, as when another run staged it in between.
+	// alreadyStaged makes the node answer an upgrade as if the image was staged already, although
+	// its status did not say so. This happens if another run stages the image in between.
 	alreadyStaged bool
-	// keepPending makes the node keep its pending config through an upgrade, as one that stages the
-	// known-good image a rollback left with the config it last ran.
+	// keepPending makes the node keep its pending config during an upgrade. A real node does this
+	// if the upgrade stages the known-good image that a rollback left with the config it last ran.
 	keepPending bool
-	// header is the header the last upgrade sent.
+	// header is the header of the last upgrade.
 	header *nodev1.UpgradeHeader
-	// previous, previousRoot and previousConfig are the image an upgrade replaced, which the node
-	// can roll back to, and its config.
+	// previous, previousRoot and previousConfig describe the image that an upgrade replaced and its
+	// config. The node can roll back to it.
 	previous       string
 	previousRoot   []byte
 	previousConfig string
-	// rolledBackTo is the root hash of the image the last rollback rolled back to, as chalkd records
-	// it; an upgrade that stages an image removes it.
+	// rolledBackTo is the root hash of the image from the last rollback, as recorded by chalkd. An
+	// upgrade that stages an image clears it.
 	rolledBackTo []byte
-	// trial is the config on trial the node's status shows; nil without one. trialPrevious is the
-	// config a rollback of it restores.
+	// trial is the config on trial in the node's status, or nil. trialPrevious is the config that
+	// rolling it back restores.
 	trial         *nodev1.ConfigTrial
 	trialPrevious string
-	// materials are the materials the node holds, as its status reports them; nil without any.
+	// materials are the materials reported in the node's status, or nil if it has none.
 	materials *nodev1.MaterialsStatus
 }
 
@@ -176,90 +180,91 @@ type upgradeFake struct {
 type upgradeLab struct {
 	t  *testing.T
 	ta *testApp
-	// schemas are the fixture schemas the nodes' contracts hold.
+	// schemas are the fixture schemas in the nodes' contracts.
 	schemas map[string][]byte
-	// declarations are the materials the lab's flavored images declare, as their contracts'
-	// secrets.json; none when nil.
+	// declarations are the materials that the lab's flavored images declare, as the secrets.json in
+	// their contracts. If nil, they declare none.
 	declarations []byte
 	nodes        map[string]*upgradeFake
 	addrs        map[string]string
-	// fleetFile is the lab's cluster files once useFleet wrote it.
+	// fleetFile is the path of the lab's cluster files, once useFleet has written them.
 	fleetFile string
 
 	mu sync.Mutex
-	// events records what the nodes were asked, in order.
+	// events records the requests to the nodes, in order.
 	events []string
-	// unhealthy images never become healthy, so their nodes fall back.
+	// unhealthy lists images that never become healthy. Nodes that boot one fall back.
 	unhealthy map[string]bool
-	// sick holds why the boots of an image are not healthy while the nodes run it, as a node's
-	// check of its boot finds it; the boot loader counts none of them, so none falls back.
+	// sick maps an image to the reason why its boots are not healthy, as found by a node's own
+	// check. The boot loader does not count these boots, so the nodes do not fall back.
 	sick map[string]string
-	// settling makes the nodes report their boots as still starting, so a boot that is not
-	// healthy may still become so.
+	// settling makes the nodes report that they are still starting, so an unhealthy boot may still
+	// become healthy.
 	settling bool
-	// flaky is the number of checks of a boot's health, of any node, that find it settled and
-	// unhealthy before the lab answers as it would, as when a service answers late.
+	// flaky is how many health checks, on any node, first report a settled but unhealthy boot. This
+	// happens if a service answers late. After that the checks report the normal result.
 	flaky int
-	// unblessed makes the nodes report the boots they run as not blessed yet, as before chalkd found
+	// unblessed makes the nodes report their boots as not blessed yet, as before chalkd has found
 	// them healthy.
 	unblessed bool
-	// noBootID makes the nodes report no boot ID, as a chalkd that cannot read it.
+	// noBootID makes the nodes report no boot ID, like a chalkd that cannot read it.
 	noBootID bool
-	// hangHealth makes the nodes never answer a look that checks the health of their boot, as a
-	// chalkd whose flavor hangs.
+	// hangHealth makes status requests that check the boot's health hang, like a chalkd whose
+	// flavor hangs.
 	hangHealth bool
-	// healthChecked holds the IDs of the boots whose health each node was asked to check, in order.
+	// healthChecked maps each node to the IDs of the boots whose health was checked, in order.
 	healthChecked map[string][]string
-	// held holds the nodes the chalktest flavor holds, and whether a run marked them so.
+	// held contains the nodes that the chalktest flavor holds. The value is true if a run held the
+	// node.
 	held map[string]bool
-	// refuseUpgrade makes the node refuse its next upgrade, as if the transfer broke.
+	// refuseUpgrade is a node that refuses its next upgrade, as if the transfer broke.
 	refuseUpgrade string
-	// refuseActivate makes the node refuse its next activation, as if Secure Boot would refuse the
+	// refuseActivate is a node that refuses its next activation, as if Secure Boot would refuse the
 	// staged UKI.
 	refuseActivate string
-	// activateLost makes the node fail its next activation after it made the image boot next, as
-	// when syncing the ESP after the rename fails.
+	// activateLost is a node whose next activation returns an error although the image boots next.
+	// This happens if syncing the ESP fails after the rename.
 	activateLost string
-	// takeOver has another executor raise the fence of a node to the cluster's generation 100
-	// just before the node's next change of the kind named, as "w1 activate"; takenOver is the
-	// node, which then refuses every change with an older token, as chalkd does.
+	// takeOver makes another executor take over a node just before its next change of a given kind,
+	// for example "w1 activate". It raises the node's fence to generation 100 of the cluster.
+	// takenOver is that node, which then refuses every change with an older token, like chalkd.
 	takeOver, takenOver string
-	// refuseReboot makes the node refuse its next reboot, as while a change of the node runs.
+	// refuseReboot is a node that refuses its next reboot, as while another change is running.
 	refuseReboot string
-	// refuseRollback makes the node refuse its next rollback, as if its UKI could not be renamed.
+	// refuseRollback is a node that refuses its next rollback, as if its UKI could not be renamed.
 	refuseRollback string
-	// uncountedRollback makes the nodes stage a rollback's image without tries, as chalkd does while
-	// the boot a node runs was not found healthy.
+	// uncountedRollback makes the nodes stage a rollback's image without a boot counter. chalkd
+	// does this if the running boot was not found healthy.
 	uncountedRollback bool
-	// notReady holds the nodes the chalktest flavor does not find ready.
+	// notReady contains the nodes that the chalktest flavor does not find ready.
 	notReady map[string]bool
-	// configDenied makes the nodes refuse GetConfig, as for a role below admin.
+	// configDenied makes the nodes refuse GetConfig, as they do for roles below admin.
 	configDenied bool
-	// configErrs makes single nodes fail GetConfig with the error.
+	// configErrs maps nodes to the error their GetConfig returns.
 	configErrs map[string]error
 	// configAsked counts the GetConfig calls of each node.
 	configAsked map[string]int
-	// refuseConfig makes the node refuse its next delivery of config.
+	// refuseConfig is a node that refuses its next delivery of config.
 	refuseConfig string
-	// dropAfterDelivery makes the node unreachable for that many calls after its next delivery of
-	// config, as a config that restarts its network does.
+	// dropAfterDelivery maps a node to the number of calls it does not answer after its next
+	// delivery of config, as if the config restarted its network.
 	dropAfterDelivery map[string]int
-	// unreachable counts the calls the node does not answer yet.
+	// unreachable maps a node to the number of calls it still leaves unanswered.
 	unreachable map[string]int
-	// hangAfterDelivery makes the chalktest flavor's check of the node hang, once it was delivered
-	// config, until the caller gives up, as a flavor's service that does not answer.
+	// hangAfterDelivery is a node on which the chalktest flavor's check hangs after a delivery of
+	// config, until the caller gives up. This simulates a flavor's service that does not answer.
 	hangAfterDelivery string
-	// hanging is the node whose check hangs.
+	// hanging is the node whose check hangs now.
 	hanging string
-	// flavorFails holds the nodes whose chalktest flavor's checks fail, as while its service does
-	// not answer.
+	// flavorFails contains the nodes on which the chalktest flavor's checks fail, as if its service
+	// did not answer.
 	flavorFails map[string]bool
-	// releaseAfter holds the release of a node until the node it names was held, a minute at
-	// most, so the nodes of a batch upgrade together however late one of them starts.
+	// releaseAfter maps a node to another node that must be held before the first is released,
+	// waiting a minute at most. The nodes of a batch then overlap, however late one of them starts.
 	releaseAfter map[string]string
 }
 
-// asked returns how often each node was asked for its config.
+// asked returns how often each node's config was requested.
 func (l *upgradeLab) asked() map[string]int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -272,8 +277,8 @@ func (l *upgradeLab) record(format string, args ...any) {
 	l.events = append(l.events, fmt.Sprintf(format, args...))
 }
 
-// awaitHeld waits a minute at most until the node releaseAfter names for node was held, and logs
-// a wait that ran out, as when the nodes of a batch did not upgrade together.
+// awaitHeld waits until the node in releaseAfter[node] has been held, a minute at most. If the wait
+// runs out, the nodes of the batch were not upgraded together, and it logs that.
 func (l *upgradeLab) awaitHeld(node string) {
 	if poll.Until(context.Background(), "", time.Minute, 5*time.Millisecond, func(context.Context) error {
 		l.mu.Lock()
@@ -322,9 +327,8 @@ func (n *upgradeFake) down() error {
 	return nil
 }
 
-// Fence accepts every token, as a node that no other executor fenced, and holds it for Status to
-// report. It takes no turn of the node's reboot or unreachability, so the calls the tests count
-// are the command's own.
+// Fence accepts every token, as if no other executor had fenced the node, and stores it for Status.
+// It does not count towards rebootIn or unreachable, so those only count the command's own calls.
 func (n *upgradeFake) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
 	info, _ := connect.CallInfoForServerContext(ctx)
 	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
@@ -362,7 +366,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 		n.lab.flaky--
 	}
 	n.lab.mu.Unlock()
-	// The boot IDs of the looks that checked health are recorded once the node is unlocked.
+	// The boot ID of a health check is recorded only after the node is unlocked.
 	var checked string
 	defer func() {
 		if req.GetCheckHealth() {
@@ -388,7 +392,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 		}
 		checked = fmt.Sprintf("boot-%d", n.boots)
 	}
-	// VAR, which every node has.
+	// Every node has VAR.
 	st.Volumes = []*nodev1.VolumeStatus{{Name: "var"}}
 	if n.certStatus != nil {
 		st.Certificates = []*nodev1.CertificateStatus{n.certStatus}
@@ -423,8 +427,8 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	return st, nil
 }
 
-// fenced refuses the change of the node called change once another executor took it over, as
-// chalkd refuses a token older than the one it accepted; see takeOver.
+// fenced refuses a change of the node once another executor has taken it over, like chalkd refuses
+// an outdated token. The takeover happens here if takeOver matches change.
 func (n *upgradeFake) fenced(ctx context.Context, change string) error {
 	n.lab.mu.Lock()
 	if n.lab.takeOver == n.name+" "+change {
@@ -505,13 +509,13 @@ func (n *upgradeFake) Upgrade(ctx context.Context, stream nodev1connect.NodeServ
 		return &nodev1.UpgradeResponse{AlreadyInstalled: true, Pending: n.pendingOutcome(nodev1.PendingFate_PENDING_FATE_KEPT)}, nil
 	}
 	name, _ := testImageNames.Load(string(h.RootHash))
-	// An image staged again stays active; another one is staged anew, and activated unless the
+	// If the same image is staged again, it stays active. A different image is activated unless the
 	// upgrade stops at staging.
 	n.active = n.active && bytes.Equal(n.stagedRoot, h.RootHash) || !header.GetStageOnly()
 	n.staged, n.stagedRoot, n.failed, n.failedRoot = name.(string), h.RootHash, "", nil
 	n.previous, n.previousRoot, n.previousConfig, n.rolledBackTo = "", nil, "", nil
-	// The image gets the pending config unless the upgrade carries config; either way the node
-	// drops it, and says so.
+	// If the upgrade has no config, the image gets the pending config. In both cases the node
+	// normally drops the pending config and reports what happened to it.
 	n.stagedConfig, n.secret = cmp.Or(header.GetConfig(), n.pending), header.GetFallbackSecret()
 	fate := nodev1.PendingFate_PENDING_FATE_TAKEN
 	switch {
@@ -530,7 +534,7 @@ func (n *upgradeFake) Upgrade(ctx context.Context, stream nodev1connect.NodeServ
 	return resp, nil
 }
 
-// entry is the file name of the staged image's UKI: its staged name, or its entry's while it is
+// entry returns the file name of the staged image's UKI, which depends on whether the image is
 // active.
 func (n *upgradeFake) entry() string {
 	if n.active {
@@ -539,7 +543,7 @@ func (n *upgradeFake) entry() string {
 	return fmt.Sprintf(".staged-chalkos_%d.efi", n.generation+1)
 }
 
-// ActivateImage makes the staged image boot next, as chalkd renames its UKI.
+// ActivateImage makes the staged image boot next, for which chalkd renames its UKI.
 func (n *upgradeFake) ActivateImage(ctx context.Context, req *nodev1.ActivateImageRequest) (*nodev1.ActivateImageResponse, error) {
 	if err := n.down(); err != nil {
 		return nil, err
@@ -579,7 +583,7 @@ func (n *upgradeFake) ActivateImage(ctx context.Context, req *nodev1.ActivateIma
 	return &nodev1.ActivateImageResponse{Entry: n.entry()}, nil
 }
 
-// pendingOutcome is the answer of an upgrade that left the pending config to fate; nil without one.
+// pendingOutcome returns what an upgrade reports about the pending config, or nil if there is none.
 func (n *upgradeFake) pendingOutcome(fate nodev1.PendingFate) *nodev1.PendingOutcome {
 	if n.pending == "" {
 		return nil
@@ -587,7 +591,8 @@ func (n *upgradeFake) pendingOutcome(fate nodev1.PendingFate) *nodev1.PendingOut
 	return &nodev1.PendingOutcome{Version: versionOf(n.pending), Fate: fate}
 }
 
-// Reboot has the node boot again as it fails its second request after this one; see rebootIn.
+// Reboot schedules the reboot. The node boots when its second request after this one fails, see
+// rebootIn.
 func (n *upgradeFake) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1.RebootResponse, error) {
 	if err := n.down(); err != nil {
 		return nil, err
@@ -611,8 +616,8 @@ func (n *upgradeFake) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nod
 	return &nodev1.RebootResponse{}, nil
 }
 
-// boot boots the staged image while it is active, which falls back after its tries when the lab
-// makes it unhealthy; a node whose image is staged alone boots the running image again.
+// boot boots the staged image if it is active, or else the running image again. If the staged image
+// is unhealthy in the lab, the node falls back to the running one.
 func (n *upgradeFake) boot() {
 	n.mu.Lock()
 	staged := n.staged
@@ -635,7 +640,7 @@ func (n *upgradeFake) boot() {
 	}
 }
 
-// RollbackImage stages the image an upgrade replaced and records it, as chalkd re-activates it.
+// RollbackImage stages the image that an upgrade replaced and records the rollback, like chalkd.
 func (n *upgradeFake) RollbackImage(_ context.Context, req *nodev1.RollbackImageRequest) (*nodev1.RollbackImageResponse, error) {
 	if err := n.down(); err != nil {
 		return nil, err
@@ -668,11 +673,12 @@ func (n *upgradeFake) RollbackImage(_ context.Context, req *nodev1.RollbackImage
 	return &nodev1.RollbackImageResponse{Entry: fmt.Sprintf(entry, n.generation+1)}, nil
 }
 
-// fakeRoleKey holds the role a fake node's client certificate grants.
+// fakeRoleKey is the context key for the role granted by the client certificate of a request to a
+// fake node.
 type fakeRoleKey struct{}
 
-// withRoles serves h with the role of each request's client certificate in its context, as chalkd
-// derives it from the certificate's Organization.
+// withRoles adds the role of the client certificate to each request's context. Like chalkd, it
+// takes the role from the certificate's Organization.
 func withRoles(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var role pki.Role
@@ -683,7 +689,7 @@ func withRoles(h http.Handler) http.Handler {
 	})
 }
 
-// needsAdmin refuses what only an admin may do, as chalkd does.
+// needsAdmin refuses requests without the admin role, like chalkd.
 func needsAdmin(ctx context.Context, what string) error {
 	if role, _ := ctx.Value(fakeRoleKey{}).(pki.Role); !role.Allows(pki.RoleAdmin) {
 		return connect.Errorf(connect.CodePermissionDenied, "%s needs the admin role", what)
@@ -691,11 +697,14 @@ func needsAdmin(ctx context.Context, what string) error {
 	return nil
 }
 
-// labPlugin is chalkctl's plugin of the chalktest flavor in an upgrade lab: the chalktest roles,
-// and a policy whose hooks act on the lab. A run holds each member through a coordinator before
-// its reboot, waits until it is ready, and releases it after; a trial waits until its node is
-// ready. Its constraint orders a delivery that changes the release the cluster's Endpoint release
-// names.
+// labPlugin is chalkctl's plugin for the chalktest flavor in an upgrade lab. It has the chalktest
+// roles and a policy whose hooks act on the lab:
+//
+//   - Before a member's reboot, a run holds it through a coordinator. It then waits until the
+//     member is ready and releases it.
+//   - A trial waits until its node is ready.
+//   - The policy's constraint orders deliveries that change the release in the cluster's Endpoint
+//     release.
 type labPlugin struct{ l *upgradeLab }
 
 func (p labPlugin) Flavor() sdkflavor.Flavor { return labFlavor{l: p.l} }
@@ -710,8 +719,8 @@ var _ engine.Orchestrated = labFlavor{}
 
 func (f labFlavor) Policy(engine.PolicyParams) engine.Policy { return labPolicy(f) }
 
-// DeclaredRole is the chalktest role of a node of the cluster files; a partial cluster declares
-// none.
+// DeclaredRole returns the chalktest role of a node in the cluster files. A partial cluster
+// declares no roles.
 func (f labFlavor) DeclaredRole(c sdkflavor.Cluster, node string) (sdkflavor.Role, error) {
 	if c.Partial() {
 		return sdkflavor.Role{}, nil
@@ -719,8 +728,8 @@ func (f labFlavor) DeclaredRole(c sdkflavor.Cluster, node string) (sdkflavor.Rol
 	return f.chalktestFlavor.DeclaredRole(c, node)
 }
 
-// ObservedRole is the chalktest role, read through the flavor's service, which fails while the lab
-// says it does not answer.
+// ObservedRole returns the chalktest role as read through the flavor's service. It fails while the
+// lab simulates a service that does not answer.
 func (f labFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (sdkflavor.Role, error) {
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 	if err != nil {
@@ -735,7 +744,7 @@ func (f labFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (sdkflav
 	return f.chalktestFlavor.ObservedRole(ctx, conn)
 }
 
-// labPolicy is the lab's chalktest flavor's part in a run.
+// labPolicy is what the lab's chalktest flavor contributes to a run.
 type labPolicy struct {
 	chalktestFlavor
 	l *upgradeLab
@@ -765,7 +774,7 @@ func (p labPolicy) Phase(ph engine.Phase) engine.PhaseSpec {
 	return engine.PhaseSpec{}
 }
 
-// hold holds the node through a coordinator, marking it held unless it was already.
+// hold holds the node through a coordinator. A node that is already held keeps its entry.
 func (p labPolicy) hold(ctx context.Context, x engine.Exec, name string) error {
 	_, err := x.Via(ctx, name, func(error) bool { return true }, func(*client.Conn) error {
 		p.l.record("%s hold", name)
@@ -780,13 +789,14 @@ func (p labPolicy) hold(ctx context.Context, x engine.Exec, name string) error {
 	return err
 }
 
-// release releases the node through a coordinator, once the node releaseAfter names was held.
+// release releases the node through a coordinator, after waiting for the node in releaseAfter to be
+// held.
 func (p labPolicy) release(ctx context.Context, x engine.Exec, name string) error {
 	_, err := x.Via(ctx, name, func(error) bool { return true }, func(*client.Conn) error {
 		p.l.awaitHeld(name)
 		p.l.mu.Lock()
 		defer p.l.mu.Unlock()
-		// A node an operator held stays held.
+		// A node that an operator held stays held.
 		if !p.l.held[name] {
 			return nil
 		}
@@ -798,7 +808,7 @@ func (p labPolicy) release(ctx context.Context, x engine.Exec, name string) erro
 	return err
 }
 
-// ready checks the node is ready: its flavor answers, does not hang, and finds it ready.
+// ready fails if the node's flavor hangs, does not answer, or finds the node not ready.
 func (p labPolicy) ready(ctx context.Context, x engine.Exec, name string) error {
 	return x.Call(ctx, name, func(*client.Conn) error {
 		p.l.mu.Lock()
@@ -817,8 +827,8 @@ func (p labPolicy) ready(ctx context.Context, x engine.Exec, name string) error 
 	})
 }
 
-// releaseOrder is the lab policy's constraint: a delivery that changes the release the Endpoint
-// release names goes to the coordinators first.
+// releaseOrder is the constraint of the lab's policy. If a delivery changes the release in the
+// Endpoint release, it goes to the coordinators first.
 type releaseOrder labPolicy
 
 func (releaseOrder) Name() string { return "release" }
@@ -841,7 +851,7 @@ func (releaseOrder) Changes(x engine.Exec, name string, running config.Redacted)
 	return fmt.Sprintf("the release from %s to %s", now, next), nil
 }
 
-// Summary says which nodes run which release, by the config the lab's nodes run.
+// Summary lists which nodes run which release, based on the configs of the lab's nodes.
 func (o releaseOrder) Summary(context.Context, engine.Exec) []string {
 	by := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(o.l.nodes)) {
@@ -860,10 +870,10 @@ func (o releaseOrder) Summary(context.Context, engine.Exec) []string {
 	return lines
 }
 
-// releaseTag reads the release from the host of the Endpoint release.
+// releaseTag extracts the release from the host of the Endpoint release.
 var releaseTag = regexp.MustCompile(`^release-([0-9]+)-([0-9]+)-([0-9]+)\.test$`)
 
-// releaseIn is the release the Endpoint release of docs names; "" without one.
+// releaseIn returns the release from the Endpoint release in docs, or "" if there is none.
 func releaseIn(docs []config.Document) string {
 	for _, d := range docs {
 		if d.Kind != "Endpoint" || d.Name != "release" {
@@ -878,7 +888,7 @@ func releaseIn(docs []config.Document) string {
 	return ""
 }
 
-// releaseYAML is the Endpoint release naming the release.
+// releaseYAML returns an Endpoint release for the given release.
 func releaseYAML(release string) string {
 	return "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: release}\nspec: {addresses: [10.0.0.10], host: release-" + strings.ReplaceAll(release, ".", "-") + ".test}\n"
 }
@@ -888,10 +898,10 @@ func newUpgradeLab(t *testing.T, coordinators int) *upgradeLab {
 	return newUpgradeLabOf(t, coordinators, []string{"w1", "w2", "w3"}, "cp-metal", "w-metal")
 }
 
-// newUpgradeLabOf runs a fake chalkd for each of the coordinators cp1 and on, running the image
-// cpImage, the members named, running wImage, which may be the same, and n1, a node running the
-// plain image plain-metal, and describes them in cluster files. chalkctl knows the chalktest
-// flavor as the lab's plugin gives it.
+// newUpgradeLabOf starts a fake chalkd for each node and writes cluster files for them. The nodes
+// are the coordinators, starting with cp1 and running cpImage, the members, running wImage, and n1,
+// running the plain image plain-metal. cpImage and wImage may be the same. chalkctl uses the lab's
+// plugin for the chalktest flavor.
 func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, wImage string) *upgradeLab {
 	t.Helper()
 	ta := newTestApp(t)
@@ -917,8 +927,8 @@ func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, 
 	return l
 }
 
-// serve serves the node with a node certificate of the secrets' node issuer, trusting their
-// cluster CA, at a new address.
+// serve serves the node at a new address. Its certificate comes from the node issuer in s, and it
+// trusts the cluster CA in s.
 func (l *upgradeLab) serve(t *testing.T, n *upgradeFake, s clustersecrets.Secrets) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
@@ -940,13 +950,14 @@ func (l *upgradeLab) serve(t *testing.T, n *upgradeFake, s clustersecrets.Secret
 	l.addrs[n.name] = sdktest.ServeTLS(t, withRoles(mux), chalkd.TLSConfig(nc.GetCertificate, nc.ClientCAs))
 }
 
-// upgrade runs chalkctl upgrade with the image and the lab's cluster files, confirmed with --yes.
+// upgrade runs chalkctl upgrade with the image and the lab's cluster files. It passes --yes to skip
+// the confirmation.
 func (l *upgradeLab) upgrade(img string, args ...string) error {
 	return l.run(append([]string{"upgrade", "--image", img, "--yes"}, args...)...)
 }
 
-// useFleet describes the lab's nodes in cluster files, which the lab's runs read from then on:
-// each node runs its image on metal, whose directory images gives by name.
+// useFleet writes cluster files for the lab's nodes, which later runs use. Each node keeps its
+// image, on metal. images maps image names to image directories.
 func (l *upgradeLab) useFleet(t *testing.T, images map[string]string) {
 	t.Helper()
 	var nodes []testNode
@@ -962,7 +973,7 @@ func (l *upgradeLab) run(args ...string) error {
 	return l.ta.run(context.Background(), append(append(args, "--file", l.fleetFile), l.addressArgs()...))
 }
 
-// execute runs chalkctl with the lab's cluster files as its main does, and returns its exit
+// execute runs chalkctl like its main function, with the lab's cluster files. It returns the exit
 // status and standard error.
 func (l *upgradeLab) execute(args ...string) (int, string) {
 	var stderr bytes.Buffer
@@ -974,7 +985,7 @@ func (l *upgradeLab) execute(args ...string) (int, string) {
 	return Execute(context.Background(), root), stderr.String()
 }
 
-// addressArgs are the --address flags of the nodes named, or of every node.
+// addressArgs returns the --address flags for the given nodes, or for every node if none are given.
 func (l *upgradeLab) addressArgs(names ...string) []string {
 	if len(names) == 0 {
 		names = slices.Collect(maps.Keys(l.addrs))
@@ -986,14 +997,16 @@ func (l *upgradeLab) addressArgs(names ...string) []string {
 	return args
 }
 
-// TestUpgradeGivesEachNodeItsImage upgrades each node to the image the cluster files name for it.
+// TestUpgradeGivesEachNodeItsImage checks that each node is upgraded to its image in the cluster
+// files.
 func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	images := map[string]string{
 		"cp-metal": testUpgradeImage(t, "cp-metal", "0.2.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.2.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0"),
 	}
 	l.useFleet(t, images)
-	// n1, of a plain image, is a cluster of its own, which an upgrade of its own runs first.
+	// n1 runs a plain image and is in its own cluster, which needs its own upgrade. Run that one
+	// first.
 	l.splitN1(t)
 	for _, cluster := range []string{"edge", "lab"} {
 		if err := l.runOn(cluster, "upgrade", "--max-unavailable", "4", "--yes"); err != nil {
@@ -1005,7 +1018,7 @@ func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 			t.Errorf("%s runs %s", name, v)
 		}
 	}
-	// The cluster edge, n1's, ran before lab's nodes.
+	// The cluster edge, with n1, was upgraded before lab's nodes.
 	events := l.takeEvents()
 	if i := slices.IndexFunc(events, func(e string) bool { return !strings.HasPrefix(e, "n1 ") }); i != 3 {
 		t.Errorf("events %q: n1's run did not come first", events)
@@ -1023,7 +1036,7 @@ func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 	}
 }
 
-// images names the image each node runs.
+// images maps each node to the image it runs.
 func (l *upgradeLab) images() map[string]string {
 	images := map[string]string{}
 	for name, n := range l.nodes {
@@ -1034,8 +1047,8 @@ func (l *upgradeLab) images() map[string]string {
 	return images
 }
 
-// TestUpgradeFromARegistry has the node pull the image by the digest chalkctl resolved from the
-// tag.
+// TestUpgradeFromARegistry checks that the node pulls the image by the digest that chalkctl
+// resolved from the tag.
 func TestUpgradeFromARegistry(t *testing.T) {
 	ctx := context.Background()
 	dir := testUpgradeImage(t, "plain-metal", "0.2.0")
@@ -1073,18 +1086,18 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	}
 }
 
-// TestUpgradeDoesNotRenewARevokedNode checks that an upgrade issues a node whose certificate was
-// issued before its cutoff no new one, though it is due: the renewer reads when the certificate
-// the node authenticates with was issued, not the dates its status reports, which here say it was
-// issued after the cutoff, and fails the node.
+// TestUpgradeDoesNotRenewARevokedNode checks that an upgrade fails for a revoked node instead of
+// renewing its certificate, even if the renewal is due. The issue time must be taken from the
+// certificate the node authenticates with. The status cannot be trusted for this, and here it
+// claims a time after the cutoff.
 func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0")})
-	// n1, of a plain image, is a cluster whose nodes chalkctl renews.
+	// n1 runs a plain image and is in its own cluster, where chalkctl renews the node certificates.
 	l.splitN1(t)
 	issued := pki.IssuedAt(l.nodes["n1"].cert.Current().Leaf)
-	// The reported issue time lies past the cutoff, the second after issued+1s, so only the
-	// certificate the node authenticates with refuses it.
+	// The cutoff is in the second after issued+1s. The reported issue time is later than that, so
+	// only the certificate the node authenticates with can cause the refusal.
 	l.nodes["n1"].certStatus = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old",
 		NotBefore: timestamppb.New(issued.Add(3*time.Second - pki.ClockSkew)), NotAfter: timestamppb.New(time.Now().Add(time.Minute))}
 	changeSecretsAt(t, filepath.Join(l.ta.dir, "edge.json"), func(s *clustersecrets.Secrets) error {
@@ -1101,7 +1114,8 @@ func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 	}
 }
 
-// TestUpgradeCoordinatorsInTurn upgrades one coordinator at a time, each held while it reboots.
+// TestUpgradeCoordinatorsInTurn checks that coordinators are upgraded one at a time and that each
+// is held while it reboots.
 func TestUpgradeCoordinatorsInTurn(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -1124,7 +1138,7 @@ func TestUpgradeCoordinatorsInTurn(t *testing.T) {
 		t.Errorf("output:\n%s", l.ta.stdout)
 	}
 
-	// Run again, it finds every coordinator upgraded.
+	// A second run finds that every coordinator is already upgraded.
 	if err := l.upgrade(img); err != nil {
 		t.Fatal(err)
 	}
@@ -1133,8 +1147,8 @@ func TestUpgradeCoordinatorsInTurn(t *testing.T) {
 	}
 }
 
-// TestUpgradeOneImageCoordinatorsFirst upgrades the coordinators before the other nodes running the
-// same image.
+// TestUpgradeOneImageCoordinatorsFirst checks that coordinators are upgraded before the other nodes
+// that run the same image.
 func TestUpgradeOneImageCoordinatorsFirst(t *testing.T) {
 	l := newUpgradeLabOf(t, 3, []string{"a1", "a2"}, "all-metal", "all-metal")
 	if err := l.upgrade(testUpgradeImage(t, "all-metal", "0.2.0")); err != nil {
@@ -1154,8 +1168,8 @@ func TestUpgradeOneImageCoordinatorsFirst(t *testing.T) {
 	}
 }
 
-// TestRunFlagsRefused refuses a --set value that is no FLAVOR.FLAG=VALUE, and --set for a
-// reboot without its flavor's hold, before it reaches a node.
+// TestRunFlagsRefused checks that two uses of --set are refused before any node is contacted: a
+// value that is not FLAVOR.FLAG=VALUE, and a reboot without its flavor's hold.
 func TestRunFlagsRefused(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -1165,7 +1179,7 @@ func TestRunFlagsRefused(t *testing.T) {
 	if events := l.takeEvents(); len(events) != 0 {
 		t.Errorf("the refused upgrade asked %q", events)
 	}
-	// A reboot without its flavor's hold follows no orchestration.
+	// A reboot without its flavor's hold involves no orchestration, so --set has no meaning.
 	if err := l.run("node", "reboot", "cp1", "--insecure", "--set", "acmedb.skipVacuum=true"); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "--set, --allow-disruption, --allow-degraded and --max-pause go with a reboot its flavor holds") {
 		t.Errorf("node reboot --insecure --set = %v", err)
 	}
@@ -1174,11 +1188,11 @@ func TestRunFlagsRefused(t *testing.T) {
 	}
 }
 
-// TestUpgradeMembersInBatches upgrades at most --max-unavailable members at once, a batch after the
-// one before is back.
+// TestUpgradeMembersInBatches checks that at most --max-unavailable members are upgraded at once.
+// The next batch starts after the previous one is back.
 func TestUpgradeMembersInBatches(t *testing.T) {
 	l := newUpgradeLab(t, 3)
-	// w1 and w2 form the first batch: each comes back only once the other was held.
+	// w1 and w2 are the first batch. Each is released only after the other was held.
 	l.releaseAfter = map[string]string{"w1": "w2", "w2": "w1"}
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "--max-unavailable", "2"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -1203,8 +1217,9 @@ func TestUpgradeMembersInBatches(t *testing.T) {
 	}
 }
 
-// TestUpgradeStopsAtARollback stops at the first node that falls back, naming the image it runs
-// again and what the failed boots logged; the node stays held.
+// TestUpgradeStopsAtARollback checks that the run stops at the first node that falls back, and that
+// the node stays held. The error says which image the node runs again and what the failed boots
+// logged.
 func TestUpgradeStopsAtARollback(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.unhealthy["0.3.0"] = true
@@ -1219,7 +1234,7 @@ func TestUpgradeStopsAtARollback(t *testing.T) {
 	if !l.held["w1"] {
 		t.Error("w1 was released")
 	}
-	// Run again, it stops at the same node before changing anything.
+	// A second run stops at the same node before it changes anything.
 	if err := l.upgrade(img); err == nil || !strings.Contains(err.Error(), "rolled back to 010101010101") {
 		t.Errorf("a second run = %v", err)
 	}
@@ -1228,8 +1243,8 @@ func TestUpgradeStopsAtARollback(t *testing.T) {
 	}
 }
 
-// TestUpgradeReleasesANodeWhoseActivationFails releases a held node whose image fails to
-// activate; a rerun reboots it.
+// TestUpgradeReleasesANodeWhoseActivationFails checks that a held node is released if its image
+// cannot be activated. Running the upgrade again reboots it.
 func TestUpgradeReleasesANodeWhoseActivationFails(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1251,8 +1266,8 @@ func TestUpgradeReleasesANodeWhoseActivationFails(t *testing.T) {
 	}
 }
 
-// TestUpgradeContinues resumes a stopped run where each node stopped and releases only the nodes
-// it held.
+// TestUpgradeContinues checks that a second run continues each node from the step where the first
+// run stopped. It releases only nodes that a run held.
 func TestUpgradeContinues(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1281,8 +1296,8 @@ func TestUpgradeContinues(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithoutReboot installs the image on every node running its name and makes it boot next
-// with --until activate, and leaves the nodes as they run, without holding them.
+// TestUpgradeWithoutReboot checks that --until activate installs the image on every node running
+// one of that name, and makes it boot next. The nodes are not held or rebooted.
 func TestUpgradeWithoutReboot(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
@@ -1300,8 +1315,8 @@ func TestUpgradeWithoutReboot(t *testing.T) {
 	}
 }
 
-// TestUpgradeUntilStage stops with the image staged; --until activate and node reboot then take the
-// nodes further.
+// TestUpgradeUntilStage checks that --until stage stops once the image is staged. --until activate
+// and node reboot can then continue.
 func TestUpgradeUntilStage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1342,8 +1357,8 @@ func TestUpgradeUntilStage(t *testing.T) {
 	}
 }
 
-// TestUpgradeUntilStageLeavesARunningNode leaves a node that runs the image, not yet found healthy,
-// as it runs: --until stage and --until activate do not wait for it or release it.
+// TestUpgradeUntilStageLeavesARunningNode checks a node that already runs the image but was not
+// found healthy yet. --until stage and --until activate neither wait for it nor release it.
 func TestUpgradeUntilStageLeavesARunningNode(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1366,8 +1381,8 @@ func TestUpgradeUntilStageLeavesARunningNode(t *testing.T) {
 	}
 }
 
-// TestNodeActivate makes the node boot the image the cluster files name for it next, which it
-// must have staged.
+// TestNodeActivate checks that node activate makes a node boot its image from the cluster files
+// next. The image must already be staged.
 func TestNodeActivate(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1397,8 +1412,8 @@ func TestNodeActivate(t *testing.T) {
 	}
 }
 
-// TestNodeActivateImage activates the image --image names, as upgrade --image staged it, also
-// without cluster files; without --image the command needs one, for the node's image.
+// TestNodeActivateImage checks that --image activates an image that upgrade --image staged, even
+// without cluster files. Without --image, the command needs cluster files to find the node's image.
 func TestNodeActivateImage(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img, other := testUpgradeImage(t, "w-metal", "0.2.0"), testUpgradeImage(t, "w-metal", "0.3.0")
@@ -1427,8 +1442,8 @@ func TestNodeActivateImage(t *testing.T) {
 	}
 }
 
-// TestNodeReboot reboots a node into the image it boots next, drained unless --no-drain, and stops
-// at a fallback.
+// TestNodeReboot checks that node reboot boots the image that is set to boot next, and fails if the
+// node falls back. The node is drained first unless --no-drain is given.
 func TestNodeReboot(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.run("node", "reboot", "w2", "--no-drain"); err != nil {
@@ -1440,11 +1455,12 @@ func TestNodeReboot(t *testing.T) {
 	if out := l.ta.stdout.String(); !strings.Contains(out, "w2: rebooting into 010101010101\n") || !strings.Contains(out, "w2: runs 010101010101, found healthy\n") {
 		t.Errorf("output:\n%s", out)
 	}
-	// The node answered for the boot before as it rebooted; the command waited for the next.
+	// While it was rebooting, the node still answered for its old boot. The command waited for the
+	// new one.
 	if n := l.nodes["w2"]; n.boots != 1 {
 		t.Errorf("node reboot returned after %d boots of w2", n.boots)
 	}
-	// The entry stays blessed, but the node's check of the new boot decides. While the boot is
+	// The boot entry stays blessed, but the node's check of the new boot decides. While the boot is
 	// still starting, the command waits for it to become healthy, until its timeout.
 	l.mu.Lock()
 	l.sick["0.1.0"], l.settling = "units failed: broken.service", true
@@ -1453,15 +1469,15 @@ func TestNodeReboot(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "w2: waiting for 010101010101 to be found healthy: its boot is not healthy yet: units failed: broken.service") || strings.Contains(err.Error(), "held") {
 		t.Errorf("node reboot into a boot that is not healthy yet = %v", err)
 	}
-	// Once the boot settled and stayed unhealthy for the grace period, its result is final: the
-	// command stops long before its timeout, and the node it held stays held.
+	// A boot that has settled and stays unhealthy for the grace period is a final failure. The
+	// command then stops long before its timeout, and the node it held stays held.
 	l.mu.Lock()
 	l.settling = false
 	l.mu.Unlock()
 	l.takeEvents()
 	start := time.Now()
 	err = l.run("node", "reboot", "w2", "--timeout", "1m")
-	// The node's error, then the line that names the run's record.
+	// The error contains the node's error, followed by the line with the run's record.
 	if err == nil || !strings.HasPrefix(err.Error(), "w2: its boot of 010101010101 settled and is not healthy: units failed: broken.service; it stays held by its flavor; run the command again to wait for it and release it\nrun lab-") {
 		t.Errorf("node reboot into a settled boot that is not healthy = %v", err)
 	}
@@ -1492,8 +1508,8 @@ func TestNodeReboot(t *testing.T) {
 	}
 }
 
-// TestNodeRebootRefusedStaysHeld leaves a held node held when it refuses the reboot, says so with
-// the remedy, and releases it when the command runs again.
+// TestNodeRebootRefusedStaysHeld checks that a held node stays held if it refuses the reboot. The
+// error says so and how to fix it. Running the command again releases the node.
 func TestNodeRebootRefusedStaysHeld(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -1514,8 +1530,8 @@ func TestNodeRebootRefusedStaysHeld(t *testing.T) {
 	}
 }
 
-// TestNodeRebootRefusesContainer refuses the reboot of a node of the container platform before its
-// flavor holds it.
+// TestNodeRebootRefusesContainer checks that a node on the container platform cannot be rebooted.
+// The command is refused before the flavor holds the node.
 func TestNodeRebootRefusesContainer(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.nodes["w2"].platform = "container"
@@ -1528,8 +1544,9 @@ func TestNodeRebootRefusesContainer(t *testing.T) {
 	}
 }
 
-// TestNodeRebootHeldTimesOut leaves a held node held when its boot is not found healthy within
-// --timeout, says so with the remedy, and releases it when the command runs again.
+// TestNodeRebootHeldTimesOut checks that a held node stays held if its boot is not found healthy
+// within --timeout. The error says so and how to fix it. Running the command again releases the
+// node.
 func TestNodeRebootHeldTimesOut(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -1554,7 +1571,8 @@ func TestNodeRebootHeldTimesOut(t *testing.T) {
 	}
 }
 
-// TestNodeRebootWaitsOutAnUnhealthyCheck waits out an unhealthy boot shorter than the grace period.
+// TestNodeRebootWaitsOutAnUnhealthyCheck checks that the command keeps waiting if the boot is
+// unhealthy for less than the grace period.
 func TestNodeRebootWaitsOutAnUnhealthyCheck(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -1576,8 +1594,8 @@ func TestNodeRebootWaitsOutAnUnhealthyCheck(t *testing.T) {
 	}
 }
 
-// TestNodeRebootWithoutTheBootBefore waits until the timeout when the node reports no boot ID,
-// since the old boot may still answer.
+// TestNodeRebootWithoutTheBootBefore checks that the command waits until its timeout if the node
+// reports no boot ID. The answers might still come from the old boot.
 func TestNodeRebootWithoutTheBootBefore(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -1593,8 +1611,8 @@ func TestNodeRebootWithoutTheBootBefore(t *testing.T) {
 	}
 }
 
-// TestNodeRebootBoundsAHangingStatus ends the wait at its timeout when the node never answers a
-// look at its boot.
+// TestNodeRebootBoundsAHangingStatus checks that the command stops at its timeout if the node never
+// answers a status request.
 func TestNodeRebootBoundsAHangingStatus(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -1610,8 +1628,8 @@ func TestNodeRebootBoundsAHangingStatus(t *testing.T) {
 	}
 }
 
-// TestUpgradeHoldsANodeWhoseImageBootsNextAfterAFailedActivation keeps a node held whose failed
-// activation left the image booting next.
+// TestUpgradeHoldsANodeWhoseImageBootsNextAfterAFailedActivation checks that a node stays held if
+// its activation returned an error but the image boots next anyway.
 func TestUpgradeHoldsANodeWhoseImageBootsNextAfterAFailedActivation(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1637,8 +1655,8 @@ func TestUpgradeHoldsANodeWhoseImageBootsNextAfterAFailedActivation(t *testing.T
 	}
 }
 
-// TestUpgradeReportsAStagedImage says so when a node answers that the image is staged already,
-// which its status did not say, and goes on as after an install.
+// TestUpgradeReportsAStagedImage checks a node that answers that the image is already staged,
+// although its status did not say so. chalkctl reports that and continues as after an install.
 func TestUpgradeReportsAStagedImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1654,29 +1672,30 @@ func TestUpgradeReportsAStagedImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeWith4KiBVerityBlocks sends the store of an image built with 4 KiB dm-verity blocks
-// and its hash tree, as long as the tree's superblock counts them.
+// TestUpgradeWith4KiBVerityBlocks sends an image with 4 KiB dm-verity blocks. The length of the
+// hash tree must match what its superblock says.
 func TestUpgradeWith4KiBVerityBlocks(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testImageOf(t, "cp-metal", "metal", "0.2.0", 4096, nil), "--until", "activate"); err != nil {
 		t.Fatal(err)
 	}
-	// 300 data blocks; the superblock's block, three of digests and their root.
+	// There are 300 data blocks. The hash tree has five: one for the superblock, three for digests
+	// and one for their root.
 	if n := l.nodes["cp1"]; n.staged != "0.2.0" || n.stagedStoreSize != 300*4096 || n.stagedVeritySize != 5*4096 {
 		t.Errorf("cp1 staged %s with %d bytes of store and %d of hash tree", n.staged, n.stagedStoreSize, n.stagedVeritySize)
 	}
 }
 
-// TestUpgradeWithAnOperatorClientFile upgrades without delivering config when the credentials
-// cannot deliver it.
+// TestUpgradeWithAnOperatorClientFile checks that an upgrade without the right to deliver config
+// still installs the image.
 func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	l := newUpgradeLab(t, 3)
-	// n1's plain image is of a cluster without a flavor.
+	// n1 runs a plain image and belongs to a cluster without a flavor.
 	l.splitN1(t)
 	config := l.ta.writeConfigOf(t, readSecretsAt(t, filepath.Join(l.ta.dir, "edge.json")), "ops", pki.RoleOperator, time.Hour, time.Now())
 	l.ta.withoutSecrets(t)
 	l.nodes["n1"].config = "{}"
-	// The cluster edge alone, with n1's address alone.
+	// Upgrade only the cluster edge, with only n1's address.
 	upgradeEdge := func(args ...string) error {
 		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--client", config, "--file", l.fleetFile}, args...)
 		return l.ta.run(context.Background(), append(args, l.addressArgs("n1")...))
@@ -1697,8 +1716,8 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	}
 }
 
-// declaringUpgradeImage is a w-metal image whose secrets.json declares the material newToken
-// besides the chalktest materials, which the lab's secrets file lacks.
+// declaringUpgradeImage returns a w-metal image whose secrets.json declares the chalktest materials
+// and newToken. The lab's secrets file lacks newToken.
 func declaringUpgradeImage(t *testing.T) string {
 	t.Helper()
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1712,9 +1731,10 @@ func declaringUpgradeImage(t *testing.T) string {
 	return img
 }
 
-// TestUpgradeWithAContextClientChecksMaterials refuses an upgrade with the client of a context
-// to an image that declares a material the secrets file lacks, as one with --secrets is refused:
-// chalkctl reads the context's secrets file, else the Cluster's, for the check.
+// TestUpgradeWithAContextClientChecksMaterials checks that the materials check also works with the
+// client of a context. If the image declares a material that the secrets file lacks, the upgrade is
+// refused, as with --secrets. chalkctl uses the context's secrets file for the check, or else the
+// Cluster's.
 func TestUpgradeWithAContextClientChecksMaterials(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := declaringUpgradeImage(t)
@@ -1732,7 +1752,7 @@ func TestUpgradeWithAContextClientChecksMaterials(t *testing.T) {
 	if err := upgrade(); err == nil || err.Error() != withSecrets.Error() || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("upgrade with the context's client = %v, want %q", err, withSecrets)
 	}
-	// Without secrets in the context, the Cluster's spec.secrets.file names them.
+	// If the context has no secrets, the Cluster's spec.secrets.file is used.
 	l.ta.setContext(t, "lab", contexts.Context{Client: operator})
 	data, err := os.ReadFile(l.fleetFile)
 	if err != nil {
@@ -1747,8 +1767,9 @@ func TestUpgradeWithAContextClientChecksMaterials(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped upgrades with the client of a
-// context when no secrets file is known, and says once that the materials check was skipped.
+// TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped checks an upgrade with the client of
+// a context when no secrets file is known. The upgrade works and prints one warning that the
+// materials check was skipped.
 func TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := declaringUpgradeImage(t)
@@ -1767,8 +1788,9 @@ func TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAnOperatorClientFileAlone upgrades a partial cluster as an operator: there is no
-// cluster files, so no config to withhold, and each node says it carries its own over.
+// TestUpgradeWithAnOperatorClientFileAlone checks an upgrade by an operator without cluster files.
+// There is no config to deliver, so chalkctl does not report any as withheld. It prints that each
+// node uses its own config.
 func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
@@ -1786,8 +1808,8 @@ func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAReaderClientFile refuses an upgrade below the operator role before any node is
-// asked anything, as the nodes would refuse it only once a node is held.
+// TestUpgradeWithAReaderClientFile checks that an upgrade without the operator role is refused
+// before any node is contacted. The nodes themselves would refuse it only after one is held.
 func TestUpgradeWithAReaderClientFile(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "viewer", pki.RoleReader, time.Hour, time.Now())
@@ -1801,8 +1823,8 @@ func TestUpgradeWithAReaderClientFile(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithholdsConfigANodeDoesNotShow sends no config to nodes that refuse to show theirs,
-// and says so once.
+// TestUpgradeWithholdsConfigANodeDoesNotShow checks that no config is sent to nodes that refuse to
+// show theirs. The message about it is printed once.
 func TestUpgradeWithholdsConfigANodeDoesNotShow(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.configDenied = true
@@ -1825,8 +1847,9 @@ func TestUpgradeWithholdsConfigANodeDoesNotShow(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithholdsConfigBeforeHolding withholds config before asking for passwords or holding
-// when the first node refuses to show it.
+// TestUpgradeWithholdsConfigBeforeHolding checks that chalkctl decides early not to deliver config
+// if the first node refuses to show its own. It then asks for no passwords, and the upgrade
+// continues without config.
 func TestUpgradeWithholdsConfigBeforeHolding(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.configDenied = true
@@ -1852,8 +1875,8 @@ func TestUpgradeWithholdsConfigBeforeHolding(t *testing.T) {
 	}
 }
 
-// TestUpgradeAsksTheFirstNodeItInstallsForItsConfig asks the first node that gets the image, not
-// one that runs it, for its config.
+// TestUpgradeAsksTheFirstNodeItInstallsForItsConfig checks that chalkctl requests the config of the
+// first node that will get the image, not of a node that already runs it.
 func TestUpgradeAsksTheFirstNodeItInstallsForItsConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1878,8 +1901,9 @@ func TestUpgradeAsksTheFirstNodeItInstallsForItsConfig(t *testing.T) {
 	}
 }
 
-// TestUpgradeStopsWhenTheFirstNodeCannotShowItsConfig stops the run when the first node it
-// installs cannot be asked for its config, before any password is asked for or any node held.
+// TestUpgradeStopsWhenTheFirstNodeCannotShowItsConfig checks that the run stops if the config of
+// the first node to be installed cannot be read. No password is requested and no node is held
+// before that.
 func TestUpgradeStopsWhenTheFirstNodeCannotShowItsConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1901,8 +1925,8 @@ func TestUpgradeStopsWhenTheFirstNodeCannotShowItsConfig(t *testing.T) {
 	}
 }
 
-// TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall asks no fallback password of a node that is not
-// sent the image nor, as it runs the fleet's config already, its config.
+// TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall checks that no fallback password is requested
+// for a node that gets neither the image nor a config, because it already has both.
 func TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1921,8 +1945,8 @@ func TestUpgradeAsksNoPasswordOfANodeItDoesNotInstall(t *testing.T) {
 	}
 }
 
-// withPasswordVolume gives the nodes' config a fallback password and an encrypted volume the
-// nodes do not have yet.
+// withPasswordVolume adds a fallback password and an encrypted volume to the config of the given
+// nodes. The nodes do not have that volume yet.
 func withPasswordVolume(t *testing.T, l *upgradeLab, names ...string) {
 	t.Helper()
 	volume := "apiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: data}\nspec: {size: 1G, format: ext4, mountPoint: /srv/data, encryption: {mode: tpm2}}\n"
@@ -1936,7 +1960,8 @@ func withPasswordVolume(t *testing.T, l *upgradeLab, names ...string) {
 	}
 }
 
-// recordPrompts records each prompt on the terminal as an event of the lab, and returns them all.
+// recordPrompts records each terminal prompt as an event of the lab. The slice it returns collects
+// them too.
 func recordPrompts(l *upgradeLab) *[]string {
 	var prompts []string
 	read := l.ta.readSecret
@@ -1950,8 +1975,8 @@ func recordPrompts(l *upgradeLab) *[]string {
 	return &prompts
 }
 
-// TestUpgradeAsksForPasswordsBeforeHolding asks each node's fallback password in turn before any
-// node is held.
+// TestUpgradeAsksForPasswordsBeforeHolding checks that the fallback password of each node is
+// requested, one after the other, before any node is held.
 func TestUpgradeAsksForPasswordsBeforeHolding(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	withPasswordVolume(t, l, "w1", "w2")
@@ -1978,8 +2003,8 @@ func TestUpgradeAsksForPasswordsBeforeHolding(t *testing.T) {
 	}
 }
 
-// TestUpgradeChecksTheConfigBeforeHolding refuses an image the cluster files' config does not
-// suit before any node changes.
+// TestUpgradeChecksTheConfigBeforeHolding checks that an image is refused before any node changes
+// if the cluster files' config does not suit it.
 func TestUpgradeChecksTheConfigBeforeHolding(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -1995,8 +2020,9 @@ func TestUpgradeChecksTheConfigBeforeHolding(t *testing.T) {
 	}
 }
 
-// TestUpgradeChecksEveryNodesConfigFirst: when the config of a later node does not suit the
-// image, no node is held or sent it, not even those before it.
+// TestUpgradeChecksEveryNodesConfigFirst checks that no node is held or receives the image if the
+// config of any node does not suit it. That includes the nodes before the one with the unsuitable
+// config.
 func TestUpgradeChecksEveryNodesConfigFirst(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	path := filepath.Join(l.ta.dir, "nodes", "w2.yaml")
@@ -2014,8 +2040,8 @@ func TestUpgradeChecksEveryNodesConfigFirst(t *testing.T) {
 	}
 }
 
-// TestUpgradeChecksTheImage refuses an image without a name or with an image version in its UKI
-// before any node changes.
+// TestUpgradeChecksTheImage checks that an image without a name, or with an image version in its
+// UKI, is refused before any node changes.
 func TestUpgradeChecksTheImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	for _, tc := range []struct {
@@ -2041,8 +2067,8 @@ func TestUpgradeChecksTheImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeRetriesAFailedImage installs an image a node fell back from again with
-// --retry-failed, once per run: a second fall back stops the run.
+// TestUpgradeRetriesAFailedImage checks that --retry-failed installs an image again that a node
+// fell back from. It does so once per run, so a second fallback stops the run.
 func TestUpgradeRetriesAFailedImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.unhealthy["0.3.0"] = true
@@ -2051,14 +2077,14 @@ func TestUpgradeRetriesAFailedImage(t *testing.T) {
 		t.Fatalf("upgrade = %v", err)
 	}
 	l.takeEvents()
-	// Still unhealthy: tried once more, then the run stops.
+	// The image is still unhealthy. It is tried once more, and then the run stops.
 	if err := l.upgrade(img, "--retry-failed"); err == nil || !strings.Contains(err.Error(), "w1: upgrade to "+shortOf(t, img)+" failed: rolled back to 010101010101") {
 		t.Fatalf("a retry of an image that stays unhealthy = %v", err)
 	}
 	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 upgrade", "w1 hold", "w1 activate", "w1 reboot"}) {
 		t.Errorf("events %q", got)
 	}
-	// Healthy now, as after a transient failure outside the image.
+	// The image is healthy now, as if the failure had a temporary cause outside the image.
 	l.unhealthy["0.3.0"] = false
 	if err := l.upgrade(img, "--retry-failed"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -2073,8 +2099,8 @@ func TestUpgradeRetriesAFailedImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeHoldsOnlyNodesOfTheFlavor neither holds nor releases a node of another flavor than the
-// policy's.
+// TestUpgradeHoldsOnlyNodesOfTheFlavor checks that the policy does not hold or release a node of
+// another flavor.
 func TestUpgradeHoldsOnlyNodesOfTheFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w1"].flavor = "other"
@@ -2090,8 +2116,8 @@ func TestUpgradeHoldsOnlyNodesOfTheFlavor(t *testing.T) {
 	}
 }
 
-// TestUpgradeAsksOnlyCoordinatorsOfTheFlavor holds through an --address coordinator only when it is
-// of the policy's flavor.
+// TestUpgradeAsksOnlyCoordinatorsOfTheFlavor checks that a coordinator from --address is used to
+// hold a node only if it has the policy's flavor.
 func TestUpgradeAsksOnlyCoordinatorsOfTheFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
@@ -2112,15 +2138,15 @@ func TestUpgradeAsksOnlyCoordinatorsOfTheFlavor(t *testing.T) {
 	}
 }
 
-// TestUpgradeContinuesOnceReady releases a node a run stopped at after it booted the image only
-// once its flavor finds it ready.
+// TestUpgradeContinuesOnceReady checks a node that booted the image but was still held when a run
+// stopped. The next run releases it only once its flavor finds it ready.
 func TestUpgradeContinuesOnceReady(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	if err := l.upgrade(img, "w1"); err != nil {
 		t.Fatal(err)
 	}
-	// The run stopped before it released w1, which is not ready.
+	// Simulate a run that stopped before it released w1, which is not ready.
 	l.held["w1"] = true
 	l.notReady["w1"] = true
 	l.takeEvents()
@@ -2139,8 +2165,8 @@ func TestUpgradeContinuesOnceReady(t *testing.T) {
 	}
 }
 
-// TestUpgradeComparesRootHashes sends the image to nodes that run or stage another build of its
-// name.
+// TestUpgradeComparesRootHashes checks that the image is sent to nodes that run or staged a
+// different build with the same name.
 func TestUpgradeComparesRootHashes(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2160,9 +2186,9 @@ func TestUpgradeComparesRootHashes(t *testing.T) {
 	}
 }
 
-// TestUpgradeSkipsOtherPlatforms installs an image on the nodes running its name on its platform
-// and names those running its name on another platform; a node named on another platform stops
-// the run.
+// TestUpgradeSkipsOtherPlatforms checks that an image is only installed on nodes of its platform.
+// Nodes that run an image of its name on another platform are skipped with a message. If such a
+// node is given on the command line, the run stops.
 func TestUpgradeSkipsOtherPlatforms(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w3"].platform = "kvm"
@@ -2185,8 +2211,8 @@ func TestUpgradeSkipsOtherPlatforms(t *testing.T) {
 	}
 }
 
-// TestUpgradeStopsAtAnotherPlatform stops without --image before any node is sent anything when a
-// node runs another platform than its image.
+// TestUpgradeStopsAtAnotherPlatform checks an upgrade without --image. If a node's platform differs
+// from that of its image in the cluster files, the run stops before any node receives anything.
 func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w2"].platform = "kvm"
@@ -2200,8 +2226,8 @@ func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAClientFileAlone upgrades the --address nodes running the image's name
-// without cluster files.
+// TestUpgradeWithAClientFileAlone checks an upgrade without cluster files. It upgrades the nodes
+// from --address that run an image of the same name.
 func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	config := l.ta.writeConfig(t, "ops", pki.RoleAdmin, time.Hour, time.Now())
@@ -2212,7 +2238,8 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	if err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config}); err == nil || !strings.Contains(err.Error(), "--address NODE=ADDR") {
 		t.Errorf("upgrade without cluster files or addresses = %v", err)
 	}
-	// A member is held through a coordinator, which only an address names.
+	// A member is held through a coordinator. Without cluster files, the coordinator is only known
+	// if --address includes it.
 	err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "--address", "w1=" + l.addrs["w1"]})
 	if err == nil || !strings.Contains(err.Error(), "give a coordinator's address with --address") {
 		t.Errorf("upgrade of a member without a coordinator's address = %v", err)
@@ -2231,8 +2258,9 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	}
 }
 
-// TestUpgradeNamedNodeOfAnotherImage gives a named node an image of another name: an upgrade
-// may change the image a node runs, and the node checks the config it gets against the image.
+// TestUpgradeNamedNodeOfAnotherImage checks that a node given on the command line can get an image
+// with another name. An upgrade may change which image a node runs, and the node checks its config
+// against the new image.
 func TestUpgradeNamedNodeOfAnotherImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "cp1"); err != nil {
@@ -2246,9 +2274,9 @@ func TestUpgradeNamedNodeOfAnotherImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeWithAnImageGivesItToTheNodesOfItsName installs the image on the nodes running an image
-// of its name, and leaves a node of the cluster files that runs another one; an image no node
-// runs is refused before any node is sent anything.
+// TestUpgradeWithAnImageGivesItToTheNodesOfItsName checks that an image is only installed on nodes
+// that run one of the same name. If no node runs one, the upgrade is refused before any node
+// receives anything.
 func TestUpgradeWithAnImageGivesItToTheNodesOfItsName(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w2"].imageName = "plain-metal"
@@ -2268,7 +2296,7 @@ func TestUpgradeWithAnImageGivesItToTheNodesOfItsName(t *testing.T) {
 	}
 }
 
-// versionOf is the version of config as delivered; empty for none.
+// versionOf returns the version of a delivered config, or "" for an empty one.
 func versionOf(text string) string {
 	if text == "" {
 		return ""
@@ -2281,7 +2309,7 @@ func versionOf(text string) string {
 	return v
 }
 
-// fleetConfig is the config the cluster files give the node, as chalkctl delivers it.
+// fleetConfig returns the node's config from the cluster files, in the form chalkctl delivers it.
 func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
 	set, err := fleet.Load(context.Background(), l.fleetFile, fleet.Options{})
@@ -2307,8 +2335,8 @@ func (l *upgradeLab) fleetConfig(name string) string {
 	return e.Text
 }
 
-// TestUpgradeSendsTheConfig sends each node the cluster files' config with the image, which the
-// node keeps for the image.
+// TestUpgradeSendsTheConfig checks that each node receives its config from the cluster files
+// together with the image. The node stores it for that image.
 func TestUpgradeSendsTheConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1", "--until", "activate"); err != nil {
@@ -2319,8 +2347,9 @@ func TestUpgradeSendsTheConfig(t *testing.T) {
 	}
 }
 
-// TestUpgradeSendsAStagedImageAgainForItsConfig sends a staged image again when the config kept
-// for it is not the cluster files', so the node replaces it, and leaves it when it is.
+// TestUpgradeSendsAStagedImageAgainForItsConfig checks a node that has already staged the image.
+// The image is sent again only if its stored config differs from the cluster files, so that the
+// node replaces it.
 func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2342,9 +2371,10 @@ func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 	}
 }
 
-// ApplyConfig keeps the config for the running image, or with staged for the staged one, which
-// a node without one holds pending. Config for the running image goes to the staged image too, or
-// replaces the pending config; a dry run of it plans both.
+// ApplyConfig stores the config for the running image, or with Staged for the staged image. If
+// Staged is set and no image is staged, the config becomes pending. Config for the running image
+// also replaces the config of the staged image, or the pending one. A dry run reports the plan for
+// both.
 func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	if err := needsAdmin(ctx, "ApplyConfig"); err != nil {
 		return nil, err
@@ -2369,7 +2399,7 @@ func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRe
 		n.lab.record("%s config apply pending", n.name)
 		return &nodev1.ApplyConfigResponse{Pending: &nodev1.PendingConfig{Version: versionOf(n.pending), Since: timestamppb.New(pendingSince)}}, nil
 	case req.Staged && req.DryRun:
-		// The staged image checks the config and plans its version; nothing is kept.
+		// The staged image checks the config and plans its version, but nothing is stored.
 		plan := &nodev1.Plan{Version: versionOf(req.Config), Replaces: versionOf(n.stagedConfig)}
 		return &nodev1.ApplyConfigResponse{Plan: plan, Changes: []*nodev1.StorageChange{{Volume: "extra", Reason: "new"}}}, nil
 	case req.DryRun:
@@ -2426,8 +2456,8 @@ func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRe
 	return &nodev1.ApplyConfigResponse{}, nil
 }
 
-// Contract is the contract of the image the node runs: the fixture schemas and, on the lab's
-// flavored images, the materials the lab declares.
+// Contract returns the contract of the running image. It has the fixture schemas and, for the lab's
+// flavored images, the materials that the lab declares.
 func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
 	resp := &nodev1.ContractResponse{Platform: n.platform, Schemas: n.lab.schemas}
 	if flavored(n.imageName) {
@@ -2436,28 +2466,29 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 	return resp, nil
 }
 
-// applyConfig runs chalkctl config apply on the lab's node with the args given.
+// applyConfig runs chalkctl config apply on the lab's node with the given args.
 func (l *upgradeLab) applyConfig(name string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
-	// The other nodes' addresses spare the run's fence waiting for the cluster files'.
+	// With the other nodes' addresses given, the run's fence does not wait for the addresses in the
+	// cluster files.
 	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--file", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
 }
 
-// otherAddresses are the --address flags of every node but those named.
+// otherAddresses returns the --address flags for every node except the given ones.
 func (l *upgradeLab) otherAddresses(names ...string) []string {
 	return l.addressArgs(slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return slices.Contains(names, n) })...)
 }
 
-// TestApplyConfigStaged delivers the cluster files' config for the staged image, checked against
-// the image the cluster files name.
+// TestApplyConfigStaged checks that config apply --staged delivers the cluster files' config for
+// the staged image. The config is checked against the image from the cluster files.
 func TestApplyConfigStaged(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
-	// The other nodes' images are built too, so the delivery warns of nothing.
+	// Build the other nodes' images too, so that the delivery prints no warnings about them.
 	l.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0"), "w-metal": img})
-	// n1, of a plain image, is a cluster of its own, which w1's fixed fields are not compared
-	// with.
+	// n1 runs a plain image and is moved to its own cluster, so that w1's fixed fields are not
+	// compared with it.
 	l.splitN1(t)
 	apply := func(args ...string) error {
 		l.ta.stdout.Reset()
@@ -2501,7 +2532,7 @@ func TestApplyConfigStaged(t *testing.T) {
 	}
 }
 
-// config apply --staged --dry-run prints the staged slot's diff and plan and changes nothing.
+// config apply --staged --dry-run prints the diff and plan of the staged slot and changes nothing.
 func TestApplyConfigStagedDryRun(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2521,8 +2552,9 @@ func TestApplyConfigStagedDryRun(t *testing.T) {
 	}
 }
 
-// config apply --staged checks the rules that compare the config with the node's against the
-// running image's config, as the node does, while its diff compares with the staged image's.
+// Some rules compare the new config with the node's current one. config apply --staged checks them
+// against the running image's config, as the node does. The diff it prints compares with the staged
+// image's config.
 func TestApplyConfigStagedChecksRulesAgainstTheRunningConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2557,8 +2589,8 @@ func TestApplyConfigStagedChecksRulesAgainstTheRunningConfig(t *testing.T) {
 	}
 }
 
-// GetConfig returns the config the node runs, or with staged the staged image's, redacted as
-// chalkd redacts it.
+// GetConfig returns the config of the running image, or with Staged that of the staged image. It is
+// redacted like in chalkd.
 func (n *upgradeFake) GetConfig(ctx context.Context, req *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
 	n.lab.mu.Lock()
 	denied, failure := n.lab.configDenied, n.lab.configErrs[n.name]
@@ -2601,8 +2633,8 @@ func (n *upgradeFake) GetConfig(ctx context.Context, req *nodev1.GetConfigReques
 	return &nodev1.GetConfigResponse{Documents: e.Text, Version: versionOf(text)}, nil
 }
 
-// TestApplyConfigPrintsWhatItChanges prints a line of what the config changes before it is
-// delivered, and with --diff the whole diff, delivering nothing.
+// TestApplyConfigPrintsWhatItChanges checks that config apply prints a one-line summary of the
+// changes before it delivers the config. With --diff it prints the whole diff and delivers nothing.
 func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
@@ -2613,8 +2645,8 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	if want := "w1: config 3 added, 0 removed, 0 changed\n"; !strings.Contains(l.ta.stdout.String(), want) {
 		t.Errorf("stdout = %q, want %q", l.ta.stdout, want)
 	}
-	// The cluster files' other nodes name images that are not built here: config apply delivers
-	// all the same and warns of each.
+	// The images of the other nodes in the cluster files are not built here. config apply warns
+	// about each and still delivers the config.
 	if want := "chalkctl: warning: w1: the image of node cp1 cannot be read, so chalkctl compared node w1 with it only on the fields w1's image marks: "; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
 	}
@@ -2636,8 +2668,8 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	}
 }
 
-// TestUpgradeDiff prints each node's diff against the config it runs and changes nothing; an
-// upgrade prints the line of it before it sends the image.
+// TestUpgradeDiff checks that --diff prints the difference from each node's running config and
+// changes nothing. A normal upgrade prints a one-line summary of it before sending the image.
 func TestUpgradeDiff(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2661,8 +2693,8 @@ func TestUpgradeDiff(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollsBack boots the nodes' previous image through the upgrade's steps, and a rerun
-// changes nothing.
+// TestUpgradeRollsBack checks that a rollback boots the nodes' previous image with the same steps
+// as an upgrade. A second run changes nothing.
 func TestUpgradeRollsBack(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2689,7 +2721,7 @@ func TestUpgradeRollsBack(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", line, l.ta.stdout)
 		}
 	}
-	// Run again: the nodes run the image a rollback got them to, so nothing changes.
+	// On the second run the nodes already run the image from the rollback, so nothing changes.
 	if err := l.run("upgrade", "--rollback", "w1", "w2"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -2699,7 +2731,8 @@ func TestUpgradeRollsBack(t *testing.T) {
 	if v := l.images()["w1"]; v != "0.1.0" {
 		t.Errorf("after a second run w1 runs %s, want 0.1.0", v)
 	}
-	// An upgrade undoes the rollback; a rollback then boots the image before it again.
+	// Another upgrade undoes the rollback. The next rollback then boots the image from before that
+	// upgrade.
 	if err := l.upgrade(img, "w1", "w2"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
@@ -2711,7 +2744,8 @@ func TestUpgradeRollsBack(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackContinues resumes a stopped rollback to the same image on the remaining nodes.
+// TestUpgradeRollbackContinues checks that running a stopped rollback again takes the remaining
+// nodes to the same image.
 func TestUpgradeRollbackContinues(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1", "w2"); err != nil {
@@ -2735,8 +2769,8 @@ func TestUpgradeRollbackContinues(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackSkipsNodesOnTheTarget leaves nodes alone that run the image a rollback goes
-// to.
+// TestUpgradeRollbackSkipsNodesOnTheTarget checks that nodes already running the rollback's image
+// are skipped.
 func TestUpgradeRollbackSkipsNodesOnTheTarget(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
@@ -2758,8 +2792,8 @@ func TestUpgradeRollbackSkipsNodesOnTheTarget(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackRefuses refuses a rollback without one previous image for all nodes, and its
-// conflicting flags.
+// TestUpgradeRollbackRefuses checks that a rollback is refused if the nodes do not all have the
+// same previous image, or if conflicting flags are given.
 func TestUpgradeRollbackRefuses(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.run("upgrade", "--rollback", "--yes"); err == nil || !strings.Contains(err.Error(), "no node keeps a previous image to roll back to") {
@@ -2791,8 +2825,8 @@ func TestUpgradeRollbackRefuses(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackWithoutAReboot stages the previous image with --until activate without
-// holding or rebooting.
+// TestUpgradeRollbackWithoutAReboot checks that a rollback with --until activate stages the
+// previous image without holding or rebooting the node.
 func TestUpgradeRollbackWithoutAReboot(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
@@ -2824,8 +2858,8 @@ func TestUpgradeRollbackWithoutAReboot(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackWithoutFleetDocuments rolls back the nodes --address names, as a partial
-// cluster: the rollback needs no cluster files, as it installs no image and delivers no config.
+// TestUpgradeRollbackWithoutFleetDocuments checks a rollback of the nodes from --address. It needs
+// no cluster files, because it installs no image and delivers no config.
 func TestUpgradeRollbackWithoutFleetDocuments(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
@@ -2847,8 +2881,8 @@ func TestUpgradeRollbackWithoutFleetDocuments(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackFallsBack stops at a node whose rollback image falls back after its tries,
-// with the image it fell back to and the node left held.
+// TestUpgradeRollbackFallsBack checks a node that falls back from the rollback's image. The run
+// stops there, the error says which image the node fell back to, and the node stays held.
 func TestUpgradeRollbackFallsBack(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2869,8 +2903,8 @@ func TestUpgradeRollbackFallsBack(t *testing.T) {
 	}
 }
 
-// TestUpgradeRollbackOfACoordinator rolls back a coordinator as an upgrade takes it down: held
-// before and released once back.
+// TestUpgradeRollbackOfACoordinator checks that a coordinator is held before its rollback and
+// released once it is back, as in an upgrade.
 func TestUpgradeRollbackOfACoordinator(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	if err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "cp1"); err != nil {
@@ -2888,8 +2922,8 @@ func TestUpgradeRollbackOfACoordinator(t *testing.T) {
 	}
 }
 
-// TestUpgradeRefusesANodeOnTrial stops before anything changes when a selected node runs a config
-// on trial, for an upgrade and a rollback alike.
+// TestUpgradeRefusesANodeOnTrial checks that upgrades and rollbacks stop before any change if a
+// selected node runs a config on trial.
 func TestUpgradeRefusesANodeOnTrial(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w2"].trial = &nodev1.ConfigTrial{Version: "v2", PreviousVersion: "v1", Deadline: timestamppb.New(time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC))}
@@ -2905,7 +2939,8 @@ func TestUpgradeRefusesANodeOnTrial(t *testing.T) {
 	}
 }
 
-// eventOrder returns where each event is in events; a missing one fails the test.
+// eventOrder returns a function that gives the position of an event in events. It fails the test if
+// the event is missing.
 func eventOrder(t *testing.T, events []string) func(string) int {
 	return func(e string) int {
 		t.Helper()
@@ -2917,7 +2952,8 @@ func eventOrder(t *testing.T, events []string) func(string) int {
 	}
 }
 
-// inOrder reports whether the node was upgraded, held, activated, rebooted and released in turn.
+// inOrder reports whether the node was upgraded, held, activated, rebooted and released in this
+// order.
 func inOrder(at func(string) int, node string) bool {
 	prev := -1
 	for _, step := range []string{"upgrade", "hold", "activate", "reboot", "release"} {
@@ -2930,15 +2966,15 @@ func inOrder(at func(string) int, node string) bool {
 	return true
 }
 
-// flavored says whether a test image of the name carries the chalktest flavor: the upgrade lab's
-// images cp-*, w-* and all-* do.
+// flavored reports whether the test image called imageName has the chalktest flavor. In the upgrade
+// lab these are the images cp-*, w-* and all-*.
 func flavored(imageName string) bool {
 	kind, _, _ := strings.Cut(imageName, "-")
 	return kind == "cp" || kind == "w" || kind == "all"
 }
 
-// TestNodeRebootSaysEachWaitState prints a line each time the state of the wait for the node's
-// boot changes, and one line for a state that several looks find.
+// TestNodeRebootSaysEachWaitState checks that node reboot prints a line each time the state it
+// waits on changes. A state seen several times in a row is printed once.
 func TestNodeRebootSaysEachWaitState(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.mu.Lock()
@@ -2950,8 +2986,9 @@ func TestNodeRebootSaysEachWaitState(t *testing.T) {
 	golden.Check(t, "testdata/reboot-wait.golden", l.ta.stdout.String())
 }
 
-// An upgrade and a node reboot leave the record of their run beside the secrets file: its
-// kind, how it ended, also when it failed, each node's state and the trail's last line.
+// An upgrade and a node reboot write a record of their run beside the secrets file. It has the
+// run's kind, how it ended, each node's state and the last line of the trail. A failed run has a
+// record too.
 func TestRunsLeaveTheirRecord(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	read := func() *engine.Record {
@@ -2977,7 +3014,7 @@ func TestRunsLeaveTheirRecord(t *testing.T) {
 	if next.Kind != engine.KindUpgrade || next.State != engine.Stopped || next.Reason != "until" || next.Fence.Generation <= rec.Fence.Generation || next.Plan[0].Nodes["w1"].State != engine.Done {
 		t.Errorf("the upgrade's record: %+v", next)
 	}
-	// A run that fails, here as its node falls back, ends Failed.
+	// This run fails because its node falls back, so its record ends as Failed.
 	l.mu.Lock()
 	l.unhealthy["0.3.0"] = true
 	l.mu.Unlock()
@@ -2989,9 +3026,9 @@ func TestRunsLeaveTheirRecord(t *testing.T) {
 	}
 }
 
-// A run another executor takes over ends at the node that refused it: the node's refusal is
-// printed, then one line naming the newer fence, the command exits with status 75 and the
-// record ends Fenced.
+// If another executor takes over a run, the run ends at the node that refuses it. chalkctl prints
+// the node's refusal and one line about the newer fence, and exits with status 75. The record ends
+// as Fenced.
 func TestRunsEndWhenTakenOver(t *testing.T) {
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	for _, tc := range []struct {
@@ -3011,7 +3048,8 @@ func TestRunsEndWhenTakenOver(t *testing.T) {
 			if status != 75 {
 				t.Errorf("status %d, want 75:\n%s", status, stderr)
 			}
-			// The node's own refusal, then the line that names the newer fence, once.
+			// The output has the node's own refusal, and then the line about the newer fence
+			// exactly once.
 			node := strings.Fields(tc.takeOver)[0]
 			refusal := regexp.MustCompile(`(?m)^chalkctl: ` + node + `: fence lab/\d+ is older than lab/100, which ` + node + ` accepted at 12:00:00`)
 			took := "chalkctl: another run took over this cluster (fence lab/100); this run sent nothing else.\n  chalkctl runs describe --cluster lab --secrets " + filepath.Join(l.ta.dir, "secrets.json") + " shows what it did\n"

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// machine is the machine object a nodeTemplate reads, of a machine of the pool workers.
+// machine returns the object a nodeTemplate reads, for a machine of the pool workers.
 func machine(name string, facts map[string]any) map[string]any {
 	return map[string]any{
 		"metadata": map[string]any{"name": name},
@@ -61,7 +61,7 @@ func TestTemplateRendersWholeAndInlineExpressions(t *testing.T) {
 	}
 }
 
-// TestTemplateIntegerArithmetic multiplies an integer fact, which Load gives as an int64.
+// TestTemplateIntegerArithmetic multiplies an integer fact, which Load returns as an int64.
 func TestTemplateIntegerArithmetic(t *testing.T) {
 	tpl, err := compileTemplate("MachinePool workers", []any{
 		map[string]any{"kind": "X", "metadata": map[string]any{"name": "x"}, "spec": map[string]any{"count": "${machine.spec.facts.disks * 2}"}},

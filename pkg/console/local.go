@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// journal follows the journal of the boot, or of unit, as chalkd's Logs does, for the time chalkd
-// does not answer.
+// journal follows the journal of the current boot, or only that of unit, like chalkd's Logs. It is
+// used while chalkd does not answer.
 func journal(ctx context.Context, unit string, line func(string)) error {
 	args := []string{"--boot", "--follow", "--no-pager", "--output=short-iso", fmt.Sprintf("--lines=%d", replayLines)}
 	if unit != "" {
@@ -38,7 +38,7 @@ func journal(ctx context.Context, unit string, line func(string)) error {
 	return err
 }
 
-// activeUnits lists the active services, which the logs' filter offers.
+// activeUnits lists the active services for the filter of the logs.
 func activeUnits(ctx context.Context) ([]string, error) {
 	out, err := exec.CommandContext(ctx, "systemctl", "list-units", "--type=service", "--state=active", "--plain", "--no-legend").Output()
 	if err != nil {
@@ -53,7 +53,7 @@ func activeUnits(ctx context.Context) ([]string, error) {
 	return units, nil
 }
 
-// uptime is how long the machine has run, from /proc/uptime.
+// uptime returns how long the machine has been running, from /proc/uptime.
 func uptime() (time.Duration, error) {
 	data, err := os.ReadFile("/proc/uptime")
 	if err != nil {
@@ -67,10 +67,10 @@ func uptime() (time.Duration, error) {
 	return time.Duration(s * float64(time.Second)), err
 }
 
-// resolvedServers is where systemd-resolved lists the DNS servers it asks.
+// resolvedServers is the file in which systemd-resolved lists the DNS servers it uses.
 const resolvedServers = "/run/systemd/resolve/resolv.conf"
 
-// dnsServers lists the DNS servers the node asks, as systemd-resolved lists them.
+// dnsServers lists the DNS servers that systemd-resolved uses.
 func dnsServers() ([]string, error) {
 	data, err := os.ReadFile(resolvedServers)
 	if err != nil {

@@ -43,12 +43,13 @@ const (
 	w1SystemDisk = "apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {serial: chalk-target}}\n"
 	w1Network    = "apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.21/24]}}\n"
 	w1Host       = "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: w1.lab}\n"
-	// w1Demo is a Demo, which the test flavor gives coordinators alone.
+	// w1Demo is a Demo document. The test flavor gives these only to coordinators.
 	w1Demo = "apiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: monitoring}\nspec: {name: monitoring}\n"
 )
 
-// An install in place sends the node its certificate, the cluster CA bundle, its fallback secret,
-// its materials and the documents its flavor gives a worker, without the Demo documents.
+// TestInstallInPlaceSendsWhatTheNodeNeeds proves that an install in place sends the node its
+// certificate, the cluster CA bundle, its fallback secret and the documents a worker
+// gets from its flavor. It sends no Demo documents and no materials.
 func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
@@ -88,7 +89,7 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 			t.Errorf("the worker gets the Demo %s", d.Name)
 		}
 	}
-	// An install delivers no materials: the node gets them with its first config apply.
+	// An install delivers no materials. The node gets them with its first config apply.
 	if len(got.State) != 0 {
 		t.Errorf("%d writers of STATE, want none", len(got.State))
 	}
@@ -134,8 +135,8 @@ func TestInstallTwiceContinues(t *testing.T) {
 	}
 }
 
-// TestInstallSendsThePassword installs a node whose storage falls back to a password, which it
-// refuses without one and enrolls as the fallback secret with one.
+// TestInstallSendsThePassword installs a node whose storage falls back to a password. The install
+// is refused without a password; with one, the node gets it as its fallback secret.
 func TestInstallSendsThePassword(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
@@ -173,8 +174,8 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 	return secrets
 }
 
-// dialInstall serves s, a node in maintenance mode whose image trusts the cluster CA of secrets,
-// and dials it with an admin certificate of that CA.
+// dialInstall serves s as a node in maintenance mode whose image trusts the cluster CA of secrets.
+// It dials the node with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
 	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", nil)
@@ -190,7 +191,8 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 	return conn
 }
 
-// installRequest installs w1 with docs and the test flavor, issued at the time it is sent.
+// installRequest returns a request that installs w1 with docs and the test flavor. Now is left
+// unset.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
 		Node: "w1", Documents: docs, Secrets: secrets,
@@ -198,8 +200,8 @@ func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.
 	}
 }
 
-// workerFlavor is the chalktest flavor as a client knows it: every node is a worker, which gets
-// no Demo documents.
+// workerFlavor is the chalktest flavor as a client knows it. Every node is a worker and gets no
+// Demo documents.
 type workerFlavor struct{}
 
 func (workerFlavor) Name() string { return secretstest.Flavor }
@@ -222,8 +224,8 @@ func (workerFlavor) ObservedRole(context.Context, *client.Conn) (sdkflavor.Role,
 	return sdkflavor.Role{Names: []string{"worker"}}, nil
 }
 
-// An install cuts the node's materials only by the declarations the request carries, read from
-// the image by the caller: a node that declares materials the request lacks, or others, gets
+// TestInstallCutsOnlyByTheRequestsDeclarations proves that only the declarations in the request
+// decide which materials a node gets. A node that declares other materials than the request gets
 // nothing.
 func TestInstallCutsOnlyByTheRequestsDeclarations(t *testing.T) {
 	secrets := generateSecrets(t)
@@ -245,7 +247,7 @@ func TestInstallCutsOnlyByTheRequestsDeclarations(t *testing.T) {
 			r := installRequest(secrets, docs)
 			r.Declarations = tc.declared
 			if name == "others" {
-				// The node claims declarations that give it the CA's key.
+				// The node claims declarations that would give it the CA's key.
 				data, err := json.Marshal(greedy)
 				if err != nil {
 					t.Fatal(err)
@@ -269,8 +271,8 @@ func parseDocuments(t *testing.T, docs ...string) []config.Document {
 	return parsed
 }
 
-// declaringImage gives the node s, as in maintenance mode, a running image that declares the
-// chalktest materials.
+// declaringImage makes the node s, in maintenance mode, run an image that declares the chalktest
+// materials.
 func declaringImage(t *testing.T, s *chalkd.Server) {
 	t.Helper()
 	declared, err := json.Marshal(secretstest.Declarations())
@@ -280,11 +282,11 @@ func declaringImage(t *testing.T, s *chalkd.Server) {
 	sdktest.WriteContract(t, s, imagecontract.SecretsFile, string(declared))
 }
 
-// TestInstallFromAnOCIImageSendsTheSource installs in place from an image in a registry: the
-// config is checked against the image's contract layer, whose schemas take a Network that the
-// running image's do not, and the header the node receives describes the image without the boot
-// loader the node keeps and names it by its digest. A reference by tag and an image that carries
-// another cluster CA than the secrets' are refused before the node gets anything.
+// TestInstallFromAnOCIImageSendsTheSource installs in place from a registry image. The config is
+// checked against that image's contract layer: its schemas accept a Network, which the running
+// image's do not. The header the node gets names the image by digest and leaves out the boot
+// loader, because the node keeps its own. A reference by tag, and an image with another cluster CA
+// than the secrets', are refused before the node gets anything.
 func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	secrets := generateSecrets(t)
 	host := ocitest.Registry(t)
@@ -318,8 +320,8 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	if err := sdk.Install(context.Background(), conn, r); !errors.Is(err, sdk.ErrBootstrapRefused) || got != nil {
 		t.Fatalf("install of an image of another Bootstrap CA = %v, sent %v; want ErrBootstrapRefused before the node gets anything", err, got)
 	}
-	// A bootstrap client of the image's Bootstrap CA among the connection's certificates lets the
-	// install go ahead.
+	// The install goes ahead when one of the connection's certificates is a bootstrap client of the
+	// image's Bootstrap CA.
 	r.ClientCertificates = []tls.Certificate{bootstrapClient(t, other.CA.Current.CertKey(), "prod-installer")}
 	if err := sdk.Install(context.Background(), conn, r); err != nil || got == nil {
 		t.Fatalf("install with a bootstrap client of the image's Bootstrap CA = %v, sent %v", err, got)
@@ -340,8 +342,8 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	if !strings.Contains(got.GetConfig(), `"kind":"Network"`) {
 		t.Errorf("config = %q, want the Network the image's schemas take", got.GetConfig())
 	}
-	// The image of a registry the client cannot reach is read from the mirror Sources name, and
-	// the node gets its reference as the request names it.
+	// If the client cannot reach the image's registry, it reads the image from the mirror in
+	// Sources. The node still gets the reference as the request has it.
 	_, digest, _ := strings.Cut(ref, "@")
 	r.Image, got = "registry.invalid/lab/test-metal@"+digest, nil
 	r.Sources = []ociimage.Source{{Endpoint: "http://" + host, Auth: authn.Anonymous, Insecure: true}, {Auth: authn.Anonymous}}
@@ -353,7 +355,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	}
 }
 
-// fakeInstall answers Install as a node that installed, and keeps the header it received.
+// fakeInstall answers Install like a node that installed, and keeps the header it received.
 type fakeInstall struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	got **nodev1.InstallHeader
@@ -368,9 +370,9 @@ func (f fakeInstall) Install(_ context.Context, stream nodev1connect.NodeService
 	return &nodev1.InstallResponse{}, nil
 }
 
-// serveFakeInstall serves s, a node in maintenance mode whose image trusts the cluster CA of
-// secrets, with Install answered by fakeInstall, which keeps the header in got, and dials it with
-// an admin certificate of that CA.
+// serveFakeInstall serves s as a node in maintenance mode whose image trusts the cluster CA of
+// secrets. It dials the node with an admin certificate of that CA. fakeInstall answers Install and
+// stores the header in got.
 func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, got **nodev1.InstallHeader) *client.Conn {
 	t.Helper()
 	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", func(h http.Handler) http.Handler {
@@ -395,10 +397,10 @@ func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Sec
 	return conn
 }
 
-// TestInstallOntoTheInstallersDisk installs from a registry image onto the system disk the config
-// names, as on a node that runs the installer: the header targets that disk and describes the
-// image with its boot loader. Without an image it refuses before the node gets anything. The SDK
-// takes the target from the request, so the node's own kind does not matter to it.
+// TestInstallOntoTheInstallersDisk installs a registry image onto the system disk that the config
+// names, as on a node that runs the installer. The header targets that disk and includes the
+// image's boot loader. Without an image the install is refused before the node gets anything. The
+// SDK takes the target from the request and does not look at the node's own kind.
 func TestInstallOntoTheInstallersDisk(t *testing.T) {
 	secrets := generateSecrets(t)
 	root := strings.Repeat("cd", 32)
@@ -440,7 +442,8 @@ func TestInstallOntoTheInstallersDisk(t *testing.T) {
 	}
 }
 
-// A node's refusal because it reboots into an accepted install is told by its reason alone.
+// TestInstalledAndReboots proves that only the reason identifies a node's refusal because it is
+// rebooting into an accepted install.
 func TestInstalledAndReboots(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error

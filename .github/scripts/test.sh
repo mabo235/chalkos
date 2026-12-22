@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Tests dco.sh, pr-title.sh, vulnix-issue.sh and retried.sh: dco.sh on the commits of a repository
-# made for the test, pr-title.sh on titles that pass and titles that fail, vulnix-issue.sh on
-# reports made for the test, and retried.sh on build logs made for the test. The workflows check runs it.
+# Tests dco.sh, pr-title.sh, vulnix-issue.sh and retried.sh on commits, titles, reports and logs
+# made for the test. The workflows check runs it.
 set -euo pipefail
 
 scripts=$(cd "$(dirname "$0")" && pwd)
 failures=0
 
-# expect pass|fail DESCRIPTION COMMAND...: runs the command and counts a failure when its outcome
-# is not the one expected.
+# expect pass|fail DESCRIPTION COMMAND... runs the command and counts a failure when the outcome is
+# not the expected one.
 expect() {
   local want=$1 what=$2 got
   shift 2
@@ -31,12 +30,12 @@ git config commit.gpgsign false
 git commit -q --allow-empty -m "chore: start"
 base=$(git rev-parse HEAD)
 
-# commit AUTHOR MESSAGE: an empty commit by AUTHOR, "Name <email>", with MESSAGE.
+# commit AUTHOR MESSAGE makes an empty commit. AUTHOR is "Name <email>".
 commit() {
   git commit -q --allow-empty --author="$1" -m "$2"
   git rev-parse HEAD
 }
-# dco BASE HEAD: dco.sh on the commits of BASE..HEAD.
+# dco BASE HEAD runs dco.sh on the commits of BASE..HEAD.
 dco() {
   bash "$scripts/dco.sh" "$1" "$2"
 }
@@ -123,8 +122,8 @@ for title in \
   expect fail "the title '$title'" bash "$scripts/pr-title.sh" "$title"
 done
 
-# vulnix-issue.sh on reports made for the test: a high-score match is new until the previous body
-# lists it, and a low score, a match without a score or a whitelisted CVE never counts.
+# vulnix-issue.sh: a high-score match is new until the previous body lists it. A low score, a match
+# without a score and a whitelisted CVE never count.
 vulnix=$(mktemp -d)
 mkdir "$vulnix/reports"
 cat >"$vulnix/reports/node-kvm.json" <<'JSON'
@@ -134,8 +133,8 @@ cat >"$vulnix/reports/node-kvm.json" <<'JSON'
   "cvssv3_basescore": {"CVE-2026-0001": 9.8, "CVE-2026-0002": 5.3, "CVE-2026-0009": 9.1}}
 ]
 JSON
-# vulnix_issue PREVIOUS: vulnix-issue.sh on the reports with PREVIOUS as the last body, which
-# writes the body to body.md and the new rows to new.md.
+# vulnix_issue PREVIOUS runs vulnix-issue.sh on the reports, with PREVIOUS as the last issue's body.
+# It writes the new body to body.md and the new rows to new.md.
 vulnix_issue() {
   bash "$scripts/vulnix-issue.sh" "$vulnix/reports" "$1" "$vulnix/new.md" >"$vulnix/body.md"
 }
@@ -160,8 +159,8 @@ expect pass "the same match in another image is new" grep -qxF -- '| base-kvm | 
 expect pass "the match the previous issue lists stays old" test "$(wc -l <"$vulnix/new.md")" = 1
 rm -rf "$vulnix"
 
-# retried.sh on first attempts made for the test: it names the checks whose builds failed, in
-# either of Nix's forms, and the tests that failed in them, and says when the log names none.
+# retried.sh lists the checks whose builds failed, in both of Nix's message formats, and the tests
+# that failed in them. It says so when the log names none.
 retried=$(mktemp -d)
 cat >"$retried/first.log" <<'LOG'
 chalkos-go-unit> --- FAIL: TestTrialRollsBackAtItsDeadline (0.10s)

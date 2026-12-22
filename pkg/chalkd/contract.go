@@ -21,13 +21,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Contract returns what the running image, or with staged the image staged in the inactive slot,
-// was built for: its flavor, its schemas as files, its flavor's facts, and its orchestration
-// descriptor, hook table and material declarations, so a client checks config against exactly what chalkd translates it
-// for and plans a run with the image's own orchestration.
+// Contract returns what the running image was built for, or the staged image if the request asks
+// for it. That is the flavor and its facts, the schemas as files, the orchestration descriptor, the
+// hook table and the material declarations. A client can then check config against the same schemas
+// as chalkd, and plan a run with the image's own orchestration.
 func (s *Server) Contract(ctx context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
-	// The installer runs an image of its own: config is for the image it installs, which comes
-	// with its contract.
+	// The installer's own contract does not matter. Config is for the image it installs, which
+	// comes with its contract.
 	if s.Installer {
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "an installer has no image to configure; take the schemas from the image you install")
 	}
@@ -52,8 +52,8 @@ func (s *Server) Contract(ctx context.Context, req *nodev1.ContractRequest) (*no
 	return resp, nil
 }
 
-// stagedContract is the contract of the image staged in the inactive slot, read from its store
-// under the lock of upgrades, so the slot stays as it is meanwhile.
+// stagedContract returns the contract of the staged image, read from the store in the inactive
+// slot. It holds the lock of upgrades so that the slot does not change during the read.
 func (s *Server) stagedContract(ctx context.Context) (*nodev1.ContractResponse, error) {
 	if !s.upgrading.TryLock() {
 		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; ask for the staged contract once it ended")
@@ -109,8 +109,9 @@ func (s *Server) stagedContract(ctx context.Context) (*nodev1.ContractResponse, 
 	return resp, nil
 }
 
-// orchestrationOf fills resp's descriptor, hook table, their digest and the material
-// declarations from the contract directory read reads; an image without them leaves them empty.
+// orchestrationOf fills resp's descriptor, hook table, their digest and the material declarations.
+// It gets the files of the contract directory from read. Fields without a file in the image stay
+// empty.
 func orchestrationOf(resp *nodev1.ContractResponse, read func(name string) ([]byte, error)) error {
 	for name, to := range map[string]*[]byte{orchestration.File: &resp.Orchestration, hook.TableFile: &resp.Hooks, contract.SecretsFile: &resp.Secrets} {
 		data, err := read(name)

@@ -9,8 +9,9 @@ import (
 	"cel.dev/cel-go/cel"
 )
 
-// markerRule is the rule of the XValidation marker the pattern finds in the file, as the CRD
-// carries it; the pattern matches the marker's rule and what follows it up to the field or type.
+// markerRule returns the rule of the XValidation marker that pattern finds in the file, as it
+// appears in the CRD. The pattern matches the marker's rule and the text after it up to the field
+// or type.
 func markerRule(t *testing.T, file, pattern string) string {
 	t.Helper()
 	src, err := os.ReadFile(file)
@@ -25,7 +26,7 @@ func markerRule(t *testing.T, file, pattern string) string {
 }
 
 // evalRule evaluates a CEL rule as the API server does, with self and, for a transition rule,
-// oldSelf, each an object of the JSON its field holds.
+// oldSelf. Each is an object decoded from its field's JSON.
 func evalRule(t *testing.T, rule string, vars map[string]any) bool {
 	t.Helper()
 	opts := []cel.EnvOption{cel.OptionalTypes()}
@@ -51,7 +52,7 @@ func evalRule(t *testing.T, rule string, vars map[string]any) bool {
 	return out.Value() == true
 }
 
-// The rule of BootstrapClient admits an entry of exactly one of file and secretRef.
+// The rule of BootstrapClient accepts an entry only if exactly one of file and secretRef is set.
 func TestBootstrapClientRule(t *testing.T) {
 	rule := markerRule(t, "cluster_types.go", `.*\ntype BootstrapClient struct`)
 	file := map[string]any{"path": "c.pem"}
@@ -71,7 +72,7 @@ func TestBootstrapClientRule(t *testing.T) {
 	}
 }
 
-// A MachinePool keeps the clusterRef it was created with, as its Machines keep theirs.
+// The clusterRef of a MachinePool cannot change, like that of its Machines.
 func TestMachinePoolClusterRefIsImmutable(t *testing.T) {
 	for file, field := range map[string]string{"machinepool_types.go": "MachinePoolSpec", "machine_types.go": "MachineSpec"} {
 		rule := markerRule(t, file, `.*\n\tClusterRef LocalRef`)
@@ -85,8 +86,8 @@ func TestMachinePoolClusterRefIsImmutable(t *testing.T) {
 	}
 }
 
-// An Operation does exactly one thing, keeps its cluster and its request, and lets a rotation's
-// finishNow go from false to true and never back.
+// An Operation does exactly one thing, and its cluster and request cannot change. A rotation's
+// finishNow can change from false to true, but not back.
 func TestOperationRules(t *testing.T) {
 	prod := map[string]any{"name": "prod"}
 	one := markerRule(t, "operation_types.go", `,message="an Operation does exactly one`)
@@ -168,7 +169,7 @@ func TestOperationRules(t *testing.T) {
 	}
 }
 
-// kubectl get cop shows whether a flavor operation's outputs are stale.
+// The output of kubectl get cop shows whether a flavor operation's outputs are stale.
 func TestOperationStaleColumn(t *testing.T) {
 	data, err := os.ReadFile("operation_types.go")
 	if err != nil {
@@ -179,8 +180,8 @@ func TestOperationStaleColumn(t *testing.T) {
 	}
 }
 
-// The API server refuses the fields only chalkctl reads, each wherever it is set and with a
-// message that names what to do instead.
+// The API server refuses the fields that only chalkctl reads, wherever they are set. The message
+// says what to do instead.
 func TestChalkctlOnlyFieldsAreRefused(t *testing.T) {
 	for _, c := range []struct{ file, field string }{
 		{"cluster_types.go", `\n\tFiles \[\]string`},
@@ -197,8 +198,8 @@ func TestChalkctlOnlyFieldsAreRefused(t *testing.T) {
 	}
 }
 
-// An image names a reference in a registry or, for chalkctl, a directory; the API server refuses
-// the directory with a rule of its own.
+// An image has a reference in a registry or, for chalkctl, a directory. A separate rule makes the
+// API server refuse the directory.
 func TestImageSourceRule(t *testing.T) {
 	rule := markerRule(t, "cluster_types.go", `.*\ntype ImageSource struct`)
 	for _, c := range []struct {
@@ -215,7 +216,7 @@ func TestImageSourceRule(t *testing.T) {
 	}
 }
 
-// A MachineConfig holds one document at least.
+// A MachineConfig must contain at least one document.
 func TestMachineConfigDocumentsRule(t *testing.T) {
 	rule := markerRule(t, "machineconfig_types.go", `.*\ntype MachineConfigSpec struct`)
 	doc := map[string]any{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Host", "metadata": map[string]any{"name": "default"}}

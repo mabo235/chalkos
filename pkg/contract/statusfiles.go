@@ -13,42 +13,42 @@ import (
 	"strings"
 )
 
-// StatusFilesFile names the certificates and trusted keys a node reports in Status besides its
-// own, from files its services keep.
+// StatusFilesFile lists certificates and trusted keys that a node reports in Status besides its
+// own. They are read from files of its services.
 const StatusFilesFile = "status-files.json"
 
-// StatusFiles are the files of certificates and trusted keys the image's services keep, which a
-// node reports in Status by the names they are declared under.
+// StatusFiles are the services' files with certificates and trusted keys that a node reports in
+// Status, by the names under which they are declared.
 type StatusFiles struct {
 	Certificates map[string]CertificateFile `json:"certificates,omitempty"`
 	Trusts       map[string]TrustFiles      `json:"trusts,omitempty"`
 }
 
-// CertificateFile is a certificate a service keeps: the first certificate of a PEM file.
+// CertificateFile is a certificate of a service, the first one in a PEM file.
 type CertificateFile struct {
 	File string `json:"file"`
-	// Optional leaves the certificate out of Status while the file is missing, as before the
-	// service first wrote it; otherwise Status names the missing file as its problem.
+	// Optional leaves the certificate out of Status while the file is missing, for example before
+	// the service has first written it. Otherwise Status reports the missing file as a problem.
 	Optional bool `json:"optional,omitempty"`
 }
 
-// TrustFiles are what a service trusts: the certificates and public keys of PEM files.
+// TrustFiles are PEM files with the certificates and public keys that a service trusts.
 type TrustFiles struct {
 	Files []string `json:"files"`
-	// IssuingLeaf is a certificate one of them issued, which tells the one the service issues
-	// with; empty for none.
+	// IssuingLeaf is an optional certificate that was issued by one of them. It shows which of them
+	// the service currently issues with.
 	IssuingLeaf string `json:"issuingLeaf,omitempty"`
 }
 
-// reservedStatusNames are the names of what a node reports of its own, and reservedStatusPrefixes
-// those of the materials and leaves it holds.
+// Names that a node uses in Status for its own certificates and trusted values. The prefixes are
+// those of its materials and leaves.
 var (
 	reservedStatusNames    = []string{"node", "cluster CA", "node issuer"}
 	reservedStatusPrefixes = []string{"material ", "leaf "}
 )
 
-// readStatusFiles reads file, refusing unknown fields, reserved names and relative paths; none
-// without the file.
+// readStatusFiles reads file. It refuses unknown fields, reserved names and relative paths. A
+// missing file declares nothing.
 func readStatusFiles(file string) (StatusFiles, error) {
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {

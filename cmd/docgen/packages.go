@@ -10,12 +10,12 @@ import (
 	"strings"
 )
 
-// checkPackages fails when a Go directory below root's cmd/ or pkg/ has no row in the tables of
-// the page at path, or when a row names a directory that holds no Go code. A Go directory holds a
-// .go file other than a test, outside testdata; a directory without one, such as pkg/api, or one
-// of data alone, needs no row and has none. A row names its directories in code spans in its first
-// cell: cmd/<program> for a program, and a path relative to pkg/ for a package. Each directory
-// needs a row of its own, as a parent package's row does not describe its subpackages.
+// checkPackages fails when a Go directory below cmd/ or pkg/ of root has no row in the tables of
+// the page at path, or when a row names a directory without Go code.
+//
+// A Go directory has a .go file other than a test and is not below testdata. A row names its
+// directories in code spans in the first cell: cmd/<program> for a program, and a path relative to
+// pkg/ for a package. A parent package's row does not cover its subpackages.
 func checkPackages(path, root string) error {
 	page, err := os.ReadFile(path)
 	if err != nil {
@@ -74,8 +74,8 @@ func checkPackages(path, root string) error {
 // codeSpan matches a code span of Markdown.
 var codeSpan = regexp.MustCompile("`([^`]+)`")
 
-// goDirs returns the directories below dir, relative to it and sorted, that hold a .go file other
-// than a test, leaving out testdata.
+// goDirs returns the directories below dir that have a .go file other than a test, relative to dir
+// and sorted. It skips testdata.
 func goDirs(dir string) ([]string, error) {
 	var dirs []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {

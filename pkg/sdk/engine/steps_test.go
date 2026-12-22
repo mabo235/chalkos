@@ -18,13 +18,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// quorumGate is spec's beforeReboot gate: quorum on another voter, excluding the target.
+// quorumGate is a beforeReboot gate from the spec. It runs quorum on a voter other than the target.
 const quorumGate = `{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"}}`
 
-// leaderTransfer is spec's beforeReboot action: leader-transfer on a leader target.
+// leaderTransfer is a beforeReboot action from the spec. It runs leader-transfer on the target if
+// it is the leader.
 const leaderTransfer = `{"hook": "leader-transfer", "on": "target", "when": "role.leader", "args": {"away": "target.name"}}`
 
-// A gate that denies is asked again until it passes; then the node reboots.
+// TestGateDeniedRetriesUntilTimeout proves that a gate that denies is asked again until it passes.
+// The node then reboots.
 func TestGateDeniedRetriesUntilTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`]}}`)
@@ -45,14 +47,15 @@ func TestGateDeniedRetriesUntilTimeout(t *testing.T) {
 		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) {
 			t.Errorf("reboots %q", got)
 		}
-		// Each answer is said once while the gate is retried.
+		// Each answer is printed once while the gate is retried.
 		if !out.has(`db-1: beforeReboot gate quorum on db-2: DENIED acmedb/LAGGING "behind"`) || strings.Count(out.String(), "DENIED acmedb/LAGGING") != 1 {
 			t.Errorf("lines:\n%s", out)
 		}
 	})
 }
 
-// A gate denied until the phase's timeout fails the node, which is not rebooted.
+// TestGateTimeoutFails proves that a gate that is denied until the phase's timeout fails the node,
+// which is not rebooted.
 func TestGateTimeoutFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m"}}`)
@@ -124,7 +127,7 @@ func TestGateFailureAfterUnfinishedRelease(t *testing.T) {
 	})
 }
 
-// An action that denies ends the run with its reason.
+// TestActionDeniedFails proves that an action that denies ends the run with its reason.
 func TestActionDeniedFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [`+leaderTransfer+`]}}`)
@@ -141,7 +144,7 @@ func TestActionDeniedFails(t *testing.T) {
 	})
 }
 
-// An action that answers RETRY is asked again after its delay.
+// TestActionRetries proves that an action that answers RETRY is asked again after its delay.
 func TestActionRetries(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [`+leaderTransfer+`]}}`)
@@ -162,14 +165,15 @@ func TestActionRetries(t *testing.T) {
 		if got := callsOf(c, "leader-transfer"); len(got) != 3 {
 			t.Errorf("calls %q, want three", got)
 		}
-		// Two answers differ, RETRY and OK: the second line comes 4s after the first.
+		// The two answers, RETRY and OK, differ, so both are printed. The second line comes 4s
+		// after the first.
 		if len(at) != 2 || at[1]-at[0] != 4*time.Second {
 			t.Errorf("answers said at %v, want 4s apart", at)
 		}
 	})
 }
 
-// A denial whose reason the step's done lists counts as OK.
+// TestDoneReasonCountsAsOK proves that a denial counts as OK if the step's done lists its reason.
 func TestDoneReasonCountsAsOK(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": "target", "args": {"away": "target.name"}, "done": ["NOT_NOW"]}]}}`)
@@ -185,7 +189,8 @@ func TestDoneReasonCountsAsOK(t *testing.T) {
 	})
 }
 
-// The gates run again after an action ran, not when every action was skipped by its when.
+// TestGatesRerunAfterAnAction proves that the gates run again after an action ran, but not if the
+// when of every action skipped it.
 func TestGatesRerunAfterAnAction(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target"}], "actions": [`+leaderTransfer+`]}}`)
@@ -203,9 +208,10 @@ func TestGatesRerunAfterAnAction(t *testing.T) {
 	})
 }
 
-// A step on anyOf pins the node it asked in the record, which a resumed run asks again first. A
-// run that ended without releasing the node, as one that crashed, holds it again under the same
-// steps, so the drain it ran is replayed rather than run again.
+// TestAnyOfPinsAcrossResume proves that an anyOf step pins the node it asked in the record, and
+// that a resumed run asks this node first. If the run ended without releasing the node, for example
+// in a crash, the resume holds it again under the same steps. The drain that already ran is then
+// replayed and not run again.
 func TestAnyOfPinsAcrossResume(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "actions": [{"hook": "drain", "on": "target"}]},
@@ -215,7 +221,7 @@ func TestAnyOfPinsAcrossResume(t *testing.T) {
 		c, e, _ := acmeLab(t, d, nodes...)
 		store := &MemoryStore{}
 		e.Store = store
-		// The run ends after the drain as a crash would: nothing more is sent, not even the release.
+		// The run ends after the drain, as in a crash. Nothing more is sent, not even the release.
 		ctx, crash := context.WithCancelCause(t.Context())
 		c.OnCall = func(hook, _ string) {
 			if hook == "drain" {
@@ -255,8 +261,9 @@ func TestAnyOfPinsAcrossResume(t *testing.T) {
 	})
 }
 
-// A node held again in the same run, after a stop released it and a resume continued, runs its
-// hold's and its release's write hooks anew rather than getting the results of the hold before.
+// TestHeldAgainRunsItsHooksAgain covers a node that a stop released and that is held again after a
+// resume. The write hooks of its hold and release run again and do not return the results of the
+// previous hold.
 func TestHeldAgainRunsItsHooksAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
@@ -296,7 +303,8 @@ func TestHeldAgainRunsItsHooksAgain(t *testing.T) {
 	})
 }
 
-// Two steps of one hook in a phase are two steps: each its own result and its own pin.
+// TestStepsOfOneHook proves that two steps of a phase with the same hook each have their own result
+// and pin.
 func TestStepsOfOneHook(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {
@@ -319,7 +327,8 @@ func TestStepsOfOneHook(t *testing.T) {
 	})
 }
 
-// An action on each stops at the first node that denies it: no later batch starts.
+// TestEachActionStopsAtADenial proves that an on.each action stops at the first node that denies
+// it. No later batch starts.
 func TestEachActionStopsAtADenial(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": {"each": "role.voter"}, "maxParallel": 1}]}}`)
@@ -336,7 +345,8 @@ func TestEachActionStopsAtADenial(t *testing.T) {
 	})
 }
 
-// A step on each runs on every node it selects, one after the other.
+// TestEachRunsOnEveryMatch proves that an on.each step runs on every node that it selects, one
+// after the other.
 func TestEachRunsOnEveryMatch(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "caught-up", "on": {"each": "role.voter"}, "maxParallel": 1}]}}`)
@@ -351,8 +361,8 @@ func TestEachRunsOnEveryMatch(t *testing.T) {
 	})
 }
 
-// A hook that fails rather than answers stops the run at its step at once; a resume calls it
-// again.
+// TestHookFailedStopsTheRun proves that a hook that fails without an answer stops the run at its
+// step at once. A resume calls it again.
 func TestHookFailedStopsTheRun(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target"}]}}`)
@@ -386,8 +396,8 @@ func TestHookFailedStopsTheRun(t *testing.T) {
 	})
 }
 
-// The descriptor's order makes the waves: the voters that lead not, one at a time, then the
-// leader.
+// TestWavesFromOrder proves that the descriptor's order makes the waves: first the voters that do
+// not lead, one at a time, then the leader.
 func TestWavesFromOrder(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"order": [{"select": "role.voter && !role.leader", "maxParallel": 1}, {"select": "role.leader", "maxParallel": 1}]`)
@@ -402,8 +412,9 @@ func TestWavesFromOrder(t *testing.T) {
 	})
 }
 
-// An order entry whose when holds for none of its nodes is skipped: they fall into the batched
-// wave, as a run that changes no image puts the coordinators with the others.
+// TestWaveWhenSkipped proves that an order entry is skipped if its when holds for none of its
+// nodes. They then go into the batched wave. For example, a run that changes no image puts the
+// coordinators with the other nodes.
 func TestWaveWhenSkipped(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"order": [{"select": "role.leader", "maxParallel": 1, "when": "change.image"}]`)
@@ -430,8 +441,8 @@ func TestWaveWhenSkipped(t *testing.T) {
 	})
 }
 
-// Roles come from the facts hook's answer: a step whose when reads role.leader runs for the
-// leader alone, and the record names each node's role.
+// TestRolesFromFacts proves that roles come from the facts hook's answer. A step whose when reads
+// role.leader runs only for the leader, and the record has each node's role.
 func TestRolesFromFacts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"coordinator": "leader", "phases": {"beforeReboot": {"actions": [`+leaderTransfer+`]}}`)
@@ -451,8 +462,9 @@ func TestRolesFromFacts(t *testing.T) {
 	})
 }
 
-// A hold whose action failed part way gets its phase's completion actions; the error stays the
-// action's and the record says the node failed at its hold.
+// TestFailedHoldCompletes covers a hold whose action failed part way. Its phase's completion
+// actions run, the error is still the action's, and the record says that the node failed at its
+// hold.
 func TestFailedHoldCompletes(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
@@ -479,8 +491,8 @@ func TestFailedHoldCompletes(t *testing.T) {
 	})
 }
 
-// A flavor with a descriptor and one with a Go policy run side by side, each node held by its
-// own flavor's rules.
+// TestDescriptorAndGoPolicySideBySide proves that a flavor with a descriptor and one with a Go
+// policy can run together. Each node is held by its own flavor's rules.
 func TestDescriptorAndGoPolicySideBySide(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target"}]}}`)
@@ -509,9 +521,10 @@ func TestDescriptorAndGoPolicySideBySide(t *testing.T) {
 	})
 }
 
-// Every node a delivery gives its config passes its beforeDelivery gates first and its delivered
-// gates after: on trial until the trial's deadline, then confirmed; for good, until the phase's
-// timeout, whose failure stops the run before the next node.
+// TestDeliveredGatesOfEveryNode proves that every node of a delivery passes its beforeDelivery
+// gates before it and its delivered gates after it. On trial, the delivered gates have until the
+// trial's deadline, and the trial is then confirmed. For good, they have until the phase's timeout,
+// and a failure stops the run before the next node.
 func TestDeliveredGatesOfEveryNode(t *testing.T) {
 	phases := `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target"}]},
 		"delivered": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`
@@ -556,8 +569,9 @@ func TestDeliveredGatesOfEveryNode(t *testing.T) {
 	})
 }
 
-// An action on anyOf asks the node it pinned again on a resume, although the selector no longer
-// matches it: that node ran it, so it is replayed there rather than run on another.
+// TestAnyOfActionKeepsItsNode proves that a resumed anyOf action asks its pinned node again even if
+// the selector no longer matches it. That node already ran the action, so it is replayed there and
+// not run on another node.
 func TestAnyOfActionKeepsItsNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.leader"}, "args": {"away": "target.name"}}]}}`)
@@ -576,7 +590,7 @@ func TestAnyOfActionKeepsItsNode(t *testing.T) {
 			t.Fatal("the crashed run passed")
 		}
 		rec := e.Record()
-		// db-3 leads now.
+		// db-3 is the leader now.
 		unlock := c.Lock()
 		c.OnCall = nil
 		nodes[1].Facts["leader"], nodes[2].Facts["leader"] = false, true
@@ -593,8 +607,8 @@ func TestAnyOfActionKeepsItsNode(t *testing.T) {
 	})
 }
 
-// A step on anyOf whose arguments do not evaluate for a node fails there, rather than going on to
-// the next node.
+// TestAnyOfStopsAtArgumentsThatFail proves that an anyOf step fails if its arguments do not
+// evaluate for a node. It does not move on to the next node.
 func TestAnyOfStopsAtArgumentsThatFail(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"away": "node.name == 'db-2' ? string(1 / (size(node.name) - 4)) : 'x'"}}]}}`)
@@ -609,8 +623,8 @@ func TestAnyOfStopsAtArgumentsThatFail(t *testing.T) {
 	})
 }
 
-// A gate on each that one node denies while another asks for a later look is asked again no
-// sooner than that.
+// TestEachGateWaitsTheDelayAskedFor covers an on.each gate that one node denies while another asks
+// for a delay. The gate is asked again only after that delay.
 func TestEachGateWaitsTheDelayAskedFor(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "quorum", "on": {"each": "node.name != target.name"}, "args": {"excluding": "target.name"}}]}}`)
@@ -633,8 +647,9 @@ func TestEachGateWaitsTheDelayAskedFor(t *testing.T) {
 	})
 }
 
-// A hold that failed part way gets its completion actions also when an ordinary afterReboot
-// action's when does not evaluate: the completion leaves the ordinary actions out unasked.
+// TestFailedHoldCompletesPastOrdinaryActions proves that the completion actions run after a hold
+// failed part way, even if the when of an ordinary afterReboot action does not evaluate. The
+// ordinary actions are skipped without evaluating them.
 func TestFailedHoldCompletesPastOrdinaryActions(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
@@ -652,8 +667,9 @@ func TestFailedHoldCompletesPastOrdinaryActions(t *testing.T) {
 	})
 }
 
-// A release that failed part way is resumed under its hold's steps: the completion action that
-// ran is replayed, and the hold is counted once.
+// TestResumedReleaseReplaysItsSteps covers a release that failed part way. The resume continues it
+// under the steps of its hold. The completion action that ran is replayed, and the hold is counted
+// once.
 func TestResumedReleaseReplaysItsSteps(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
@@ -688,7 +704,8 @@ func TestResumedReleaseReplaysItsSteps(t *testing.T) {
 	})
 }
 
-// A descriptor's ready gates are asked until the phase's timeout, not the run's.
+// TestReadyGatesEndAtTheirTimeout proves that a descriptor's ready gates are asked until the
+// phase's timeout, not the run's.
 func TestReadyGatesEndAtTheirTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
@@ -706,8 +723,9 @@ func TestReadyGatesEndAtTheirTimeout(t *testing.T) {
 	})
 }
 
-// Changes read each other in the order they depend on, has() included, and a node the run leaves
-// alone has them too, over its running state.
+// TestChangesOfEveryNode proves that changes can read each other, also with has(), and are
+// evaluated in the order of their dependencies. A node that the run does not change has them too,
+// computed from its running state.
 func TestChangesOfEveryNode(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"changes": {"aReady": "has(change.acmedb.zReady) && change.acmedb.zReady == 'yes'", "zReady": "'yes'"},
@@ -719,7 +737,8 @@ func TestChangesOfEveryNode(t *testing.T) {
 	})
 }
 
-// The delivered gates read the node as it runs the config it was delivered.
+// TestDeliveredGatesReadTheNodeAgain proves that the delivered gates read the node after it got the
+// new config.
 func TestDeliveredGatesReadTheNodeAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target", "when": "node.config.version == 'v2'"}], "timeout": "1m"}}`)
@@ -733,8 +752,9 @@ func TestDeliveredGatesReadTheNodeAgain(t *testing.T) {
 	})
 }
 
-// A node that runs the config already, as after a run its delivered gates stopped, passes them
-// before the delivery goes on to the next node.
+// TestDeliveryRunsTheGatesOfANodeThatRunsTheConfig covers a node that already runs the config, for
+// example because its delivered gates stopped an earlier run. It passes these gates before the
+// delivery continues with the next node.
 func TestDeliveryRunsTheGatesOfANodeThatRunsTheConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
@@ -753,8 +773,9 @@ func TestDeliveryRunsTheGatesOfANodeThatRunsTheConfig(t *testing.T) {
 	})
 }
 
-// A confirmation without a plan, as config confirm's, runs the delivered gates of the descriptor
-// the node runs, and rolls the config back when they fail.
+// TestConfirmWithoutAPlanRunsTheDeliveredGates proves that a confirmation without a plan, as in
+// config confirm, runs the delivered gates of the descriptor that the node runs. If they fail, the
+// config is rolled back.
 func TestConfirmWithoutAPlanRunsTheDeliveredGates(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
@@ -778,9 +799,10 @@ func TestConfirmWithoutAPlanRunsTheDeliveredGates(t *testing.T) {
 	})
 }
 
-// A run of a descriptor that reads no node's config documents reads none, so a client of the
-// operator role, which may not read them, reboots a node: a config's version comes from the
-// node's status. One that reads the documents is refused.
+// TestOperatorRebootsWithoutConfig proves that a run does not read any node's config documents if
+// its descriptor does not use them. A client with the operator role, which may not read them, can
+// therefore reboot a node. The config's version comes from the node's status. With a descriptor
+// that reads the documents, the run is refused.
 func TestOperatorRebootsWithoutConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`, {"hook": "gate", "on": "target", "when": "node.config.version == 'v1'"}]}}`)
@@ -802,9 +824,9 @@ func TestOperatorRebootsWithoutConfig(t *testing.T) {
 	})
 }
 
-// A node that runs the upgrade's image already, with other config, gets the run's config through
-// its beforeDelivery and delivered gates, without a reboot; a resume after its delivered gate
-// failed checks the gate again.
+// TestAlreadyRunningGetsItsConfigThroughItsGates covers a node that already runs the upgrade's
+// image but with other config. It gets the run's config through its beforeDelivery and delivered
+// gates, without a reboot. If its delivered gate failed, a resume checks it again.
 func TestAlreadyRunningGetsItsConfigThroughItsGates(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target"}]},
@@ -863,9 +885,10 @@ func TestAlreadyRunningGetsItsConfigThroughItsGates(t *testing.T) {
 	})
 }
 
-// A write on anyOf whose answer was lost after the node took it is asked of that node again,
-// which replays it, never of another node: also while the node is not reached for a while after,
-// and on a resume, as its record says the call may have reached it.
+// TestAnyOfWriteStaysOnItsNode covers an anyOf write that its node ran but whose answer was lost.
+// The same node is asked again, which replays the result, and never another node. This also holds
+// if the node cannot be reached for a while, and after a resume, because the record says that the
+// call may have reached it.
 func TestAnyOfWriteStaysOnItsNode(t *testing.T) {
 	for _, unreached := range []int{0, 2} {
 		t.Run(fmt.Sprintf("unreached %d", unreached), func(t *testing.T) {
@@ -896,8 +919,8 @@ func TestAnyOfWriteStaysOnItsNode(t *testing.T) {
 	}
 }
 
-// A resumed write whose record says its call may have reached its pinned node is asked of that
-// node alone, although another node now matches.
+// TestAnyOfSentWriteStaysAcrossResume covers a resumed write whose record says that its call may
+// have reached its pinned node. Only that node is asked, even if another node matches now.
 func TestAnyOfSentWriteStaysAcrossResume(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "leader-transfer", "on": {"anyOf": "role.leader"}, "args": {"away": "target.name"}}]}}`)
@@ -916,7 +939,7 @@ func TestAnyOfSentWriteStaysAcrossResume(t *testing.T) {
 			t.Fatal("the crashed run passed")
 		}
 		rec := e.Record()
-		// The record said the write sent before its call, which the crash cut short.
+		// The record already marked the write as sent before its call, which the crash interrupted.
 		if i := slices.IndexFunc(rec.Choices, func(c Choice) bool { return strings.HasSuffix(c.Step, "/leader-transfer") }); i < 0 || !rec.Choices[i].Sent {
 			t.Fatalf("choices %+v, want leader-transfer's sent", rec.Choices)
 		}
@@ -936,8 +959,8 @@ func TestAnyOfSentWriteStaysAcrossResume(t *testing.T) {
 	})
 }
 
-// On a cluster known without its documents, a descriptor that reads the desired config reads the
-// running one, which the node's config is read for.
+// TestPartialClusterReadsDesiredConfig covers a cluster whose documents are not known. A descriptor
+// that reads the desired config then gets the running config, which is read from the node.
 func TestPartialClusterReadsDesiredConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "caught-up", "on": "target", "when": "node.desired.config.documents.size() > 0"}]}}`)
@@ -956,8 +979,8 @@ func TestPartialClusterReadsDesiredConfig(t *testing.T) {
 	})
 }
 
-// A delivery until deliver gives its nodes the config one at a time, also those its order takes
-// together, so it leaves one trial open.
+// TestUntilDeliverLeavesOneTrial proves that a delivery until deliver takes its nodes one at a
+// time, even those that its order takes together. It therefore leaves only one trial open.
 func TestUntilDeliverLeavesOneTrial(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"order": [{"select": "true", "maxParallel": 2}]`)
@@ -976,9 +999,9 @@ func TestUntilDeliverLeavesOneTrial(t *testing.T) {
 	})
 }
 
-// An upgrade to an image a node runs already gives it the run's config, through its gates, unless
-// it stops at staging, which changes no running node; and again when the activation of that
-// config did not finish.
+// TestAlreadyRunningConfigByUntil covers an upgrade to an image that a node already runs. The node
+// gets the run's config through its gates, unless the upgrade stops at staging, which changes no
+// running node. The config is also delivered again if its activation did not finish.
 func TestAlreadyRunningConfigByUntil(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -1032,8 +1055,9 @@ func TestAlreadyRunningConfigByUntil(t *testing.T) {
 	}
 }
 
-// A hold whose release failed part way is over: a resume holds the node anew, under new steps,
-// rather than replaying the hold that the release already undid.
+// TestHoldAfterAFailedReleaseIsNew proves that a hold is over once its release has started, even if
+// the release failed part way. A resume holds the node again under new steps. It does not replay
+// the old hold, which the release has already undone.
 func TestHoldAfterAFailedReleaseIsNew(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}, {"hook": "member-remove", "on": "target", "args": {"node": "target.name"}}]},
@@ -1064,7 +1088,8 @@ func TestHoldAfterAFailedReleaseIsNew(t *testing.T) {
 	})
 }
 
-// Ready gates that ask for a later look than the phase's timeout fail at the timeout.
+// TestReadyRetryEndsAtTheTimeout proves that ready gates that ask for a look after the phase's
+// timeout fail at the timeout.
 func TestReadyRetryEndsAtTheTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m"}}`)
@@ -1078,8 +1103,8 @@ func TestReadyRetryEndsAtTheTimeout(t *testing.T) {
 	})
 }
 
-// What the front end read of a node for another descriptor is read again for the one the run
-// follows; a node that cannot be read again is left out.
+// TestSuppliedObservationsAreReadAgain covers a node that the front end read for another descriptor
+// than the one the run follows. It is read again, and left out if this fails.
 func TestSuppliedObservationsAreReadAgain(t *testing.T) {
 	for _, unreached := range []int{0, 1} {
 		t.Run(fmt.Sprintf("unreached %d", unreached), func(t *testing.T) {
@@ -1089,7 +1114,7 @@ func TestSuppliedObservationsAreReadAgain(t *testing.T) {
 				c := simnode.New("lab", nil, acmeHooks(t), nodes...)
 				_, e, out := acmeLab(t, d)
 				e.Nodes, e.Dial = c, c.Dial
-				// The front end reads db-3 before the plan, while its image carries no descriptor.
+				// The front end reads db-3 before the plan, while its image has no descriptor.
 				o, err := e.Observe(t.Context(), "db-3", true)
 				if err != nil {
 					t.Fatal(err)
@@ -1122,7 +1147,8 @@ func (s *flakyStore) Save(ctx context.Context, rec *Record, version string) (str
 	return s.MemoryStore.Save(ctx, rec, version)
 }
 
-// A pin the record could not save is not taken, so the next try saves it.
+// TestPinNotSavedIsNotTaken proves that a pin is dropped if the record could not be saved, so that
+// the next try saves it.
 func TestPinNotSavedIsNotTaken(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -1154,9 +1180,9 @@ func TestPinNotSavedIsNotTaken(t *testing.T) {
 	})
 }
 
-// A confirmation without a plan evaluates the delivered gates with the flags the run that
-// delivered the trial set, as its record keeps them; without that record, with their defaults,
-// which it says.
+// TestConfirmTakesTheDeliveringRunsFlags proves that a confirmation without a plan evaluates the
+// delivered gates with the flags of the run that delivered the trial, taken from its record.
+// Without that record it uses the defaults and prints this.
 func TestConfirmTakesTheDeliveringRunsFlags(t *testing.T) {
 	for _, recorded := range []bool{true, false} {
 		t.Run(fmt.Sprintf("recorded %v", recorded), func(t *testing.T) {

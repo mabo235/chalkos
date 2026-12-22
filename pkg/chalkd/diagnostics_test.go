@@ -23,7 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// testDiagnostics declares route-get, which readers run, and ping, which needs an operator and
+// testDiagnostics declares two diagnostics. Readers may run route-get. ping needs an operator and
 // gets a capability.
 const testDiagnostics = `{
   "route-get": {"description": "The route the kernel takes to an address.",
@@ -36,9 +36,9 @@ const testDiagnostics = `{
       "count": {"type": "int", "description": "Echo requests.", "min": 1, "max": 10, "default": "4"}},
     "role": "operator", "timeout": "20s", "capabilities": ["CAP_NET_RAW"]}}`
 
-// fakeDiagnose records each run and answers it with the output and exit given, writing the
-// output in chunks as a program prints. A run whose context ends returns its error, as the
-// sandbox's does once chalkd stops it, and counts as stopped.
+// fakeDiagnose records each run and answers with the given output and exit. It writes the output in
+// chunks, as a real program would. If a run's context ends, it returns the context's error, as the
+// sandbox does when chalkd stops a run, and counts the run as stopped.
 type fakeDiagnose struct {
 	mu             sync.Mutex
 	runs           []diagnostics.Run
@@ -85,8 +85,8 @@ func (f *fakeDiagnose) recorded() []diagnostics.Run {
 	return slices.Clone(f.runs)
 }
 
-// diagnosticsNode is a node in normal mode that declares testDiagnostics and runs them with f,
-// and a connection to it with the role given.
+// diagnosticsNode returns a node in normal mode that declares testDiagnostics and runs them with f.
+// It also returns a connection to the node with the given role.
 func diagnosticsNode(t *testing.T, f diagnostics.Runner, role pki.Role) (*Server, *client.Conn) {
 	t.Helper()
 	c := newCreds(t)
@@ -122,8 +122,8 @@ func runDiagnostic(conn *client.Conn, name string, args map[string]string) (stdo
 	}
 }
 
-// Diagnostics lists the image's diagnostics in name order, each parameter with what a call may
-// give, the required ones first.
+// Diagnostics lists the image's diagnostics by name. Each parameter shows what a call may pass,
+// with the required parameters first.
 func TestDiagnosticsListsTheImagesDiagnostics(t *testing.T) {
 	_, conn := diagnosticsNode(t, &fakeDiagnose{}, pki.RoleReader)
 	resp, err := conn.Diagnostics(context.Background(), &nodev1.DiagnosticsRequest{})
@@ -144,8 +144,8 @@ func TestDiagnosticsListsTheImagesDiagnostics(t *testing.T) {
 	}
 }
 
-// RunDiagnostic runs the command line the arguments fill, with the diagnostic's capabilities and
-// time, and streams what it prints, then how it ended.
+// RunDiagnostic fills the command line from the arguments and runs it with the diagnostic's
+// capabilities and time limit. It streams the output and then how the run ended.
 func TestRunDiagnostic(t *testing.T) {
 	f := &fakeDiagnose{stdout: `[{"dst":"2001:db8::1"}]` + "\n", stderr: "a warning\n", exit: diagnostics.Exit{Code: 0}}
 	_, conn := diagnosticsNode(t, f, pki.RoleReader)
@@ -169,8 +169,8 @@ func TestRunDiagnostic(t *testing.T) {
 	}
 }
 
-// RunDiagnostic runs a diagnostic of a network namespace in the namespace its arguments fill, and
-// refuses arguments that fill no name below /run/netns.
+// RunDiagnostic can run a diagnostic in a network namespace taken from the arguments. It refuses
+// arguments that do not form a name below /run/netns.
 func TestRunDiagnosticInANamespace(t *testing.T) {
 	f := &fakeDiagnose{}
 	s, conn := diagnosticsNode(t, f, pki.RoleOperator)
@@ -193,8 +193,8 @@ func TestRunDiagnosticInANamespace(t *testing.T) {
 	}
 }
 
-// RunDiagnostic fails a run whose network namespace does not exist as a failed precondition that
-// names the namespace.
+// If the network namespace does not exist, RunDiagnostic returns a failed precondition with its
+// name.
 func TestRunDiagnosticInAMissingNamespace(t *testing.T) {
 	f := &fakeDiagnose{err: fmt.Errorf("wrapped: %w", diagnostics.ErrNoNamespace)}
 	s, conn := diagnosticsNode(t, f, pki.RoleOperator)
@@ -207,8 +207,8 @@ func TestRunDiagnosticInAMissingNamespace(t *testing.T) {
 	}
 }
 
-// RunDiagnostic refuses, before it runs anything, a diagnostic the image lacks, a caller without
-// the diagnostic's role and arguments that do not fit its parameters.
+// RunDiagnostic refuses an unknown diagnostic, a caller without the diagnostic's role, and
+// arguments that do not fit its parameters. Nothing runs in these cases.
 func TestRunDiagnosticRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		role       pki.Role
@@ -237,8 +237,8 @@ func TestRunDiagnosticRefuses(t *testing.T) {
 	}
 }
 
-// Past 1 MiB of output, the stream holds the first 1 MiB and ends with output-limit, and the run
-// is stopped.
+// When the output passes 1 MiB, the run is stopped. The stream has the first 1 MiB and ends with
+// output-limit.
 func TestRunDiagnosticCutsTheOutput(t *testing.T) {
 	f := &fakeDiagnose{stdout: strings.Repeat("x", diagnostics.MaxOutput-100), stderr: strings.Repeat("y", 64<<10)}
 	_, conn := diagnosticsNode(t, f, pki.RoleReader)
@@ -275,16 +275,15 @@ func TestRunDiagnosticLimitsAndFailures(t *testing.T) {
 	}
 }
 
-// runnerFunc is a function as a diagnostics.Runner.
+// runnerFunc makes a function a diagnostics.Runner.
 type runnerFunc func(ctx context.Context, r diagnostics.Run, stdout, stderr io.Writer) (diagnostics.Exit, error)
 
 func (f runnerFunc) Run(ctx context.Context, r diagnostics.Run, stdout, stderr io.Writer) (diagnostics.Exit, error) {
 	return f(ctx, r, stdout, stderr)
 }
 
-// A run can end while its output is still being copied, as the sandbox's does once it gives up
-// waiting for its pipes: what is written after that is dropped, and the stream ends with how the
-// run ended.
+// A run can end while its output is still being copied, for example when the sandbox gives up
+// waiting for the pipes. Later output is dropped, and the stream still ends with how the run ended.
 func TestRunDiagnosticDropsOutputAfterTheEnd(t *testing.T) {
 	done := make(chan struct{})
 	var copying sync.WaitGroup
@@ -336,7 +335,7 @@ func TestRunDiagnosticDropsOutputAfterTheEnd(t *testing.T) {
 	}
 }
 
-// A client that goes away stops its run, and the run no longer counts.
+// If the client disconnects, its run is stopped and no longer counts towards the limit.
 func TestRunDiagnosticStopsWhenTheClientGoesAway(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
 	run := runnerFunc(func(ctx context.Context, _ diagnostics.Run, stdout, _ io.Writer) (diagnostics.Exit, error) {

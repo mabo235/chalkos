@@ -15,12 +15,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// output is a parsed --output: the format, and the expression or template of jsonpath and
-// go-template.
+// output is a parsed --output: the format, and for jsonpath and go-template also the expression or
+// template.
 type output struct {
 	format string
 	// expr is the jsonpath expression, in braces. write parses it again for each document, because
-	// a parsed JSONPath keeps the state of its ranges from one Execute to the next.
+	// a parsed JSONPath keeps the state of its ranges between calls to Execute.
 	expr     string
 	template *template.Template
 }
@@ -57,9 +57,9 @@ func parseJSONPath(expr string) (*jsonpath.JSONPath, error) {
 	return jp, nil
 }
 
-// write writes docs to w: the document itself as JSON or YAML when one was asked for by name, a
-// list of them otherwise; names alone without a format; and each document's jsonpath or template
-// result on a line of its own.
+// write writes docs to w. Without a format it writes only their names. As JSON or YAML it writes a
+// single document if one was asked for by name, otherwise a list. For jsonpath and go-template it
+// writes one line per document.
 func (o output) write(w io.Writer, docs []config.Document, named bool) error {
 	switch o.format {
 	case "":
@@ -78,8 +78,8 @@ func (o output) write(w io.Writer, docs []config.Document, named bool) error {
 			for i, d := range docs {
 				items[i] = d.Object
 			}
-			// As kubectl lists objects, so jq '.items[]' reads both. It has no apiVersion: v1 is
-			// Kubernetes's core group.
+			// kubectl uses the same list format, so jq '.items[]' works on both. There is no
+			// apiVersion, because v1 is Kubernetes's core group.
 			v = map[string]any{"kind": "List", "items": items}
 		}
 		if o.format == "json" {
@@ -93,7 +93,7 @@ func (o output) write(w io.Writer, docs []config.Document, named bool) error {
 		return config.DumpYAML(w, v)
 	}
 	for _, d := range docs {
-		// Filters and templates compare numbers, which a json.Number, a string type, is not.
+		// Filters and templates can only compare real numbers, and json.Number is a string type.
 		obj := numbers(d.Object)
 		var err error
 		if o.format == "jsonpath" {
@@ -114,8 +114,8 @@ func (o output) write(w io.Writer, docs []config.Document, named bool) error {
 	return nil
 }
 
-// numbers returns v with each json.Number as an int64 where it is one and a float64 otherwise,
-// as kubectl decodes objects for jsonpath and templates.
+// numbers returns v with each json.Number converted to an int64, or to a float64 if it is not an
+// integer. kubectl decodes objects in the same way for jsonpath and templates.
 func numbers(v any) any {
 	return schema.MapJSON(v, func(v any) any {
 		if n, ok := v.(json.Number); ok {
@@ -130,8 +130,8 @@ func numbers(v any) any {
 	})
 }
 
-// index is the template function index, but a key a map lacks is an error, as missingkey=error
-// makes it for fields, where the builtin index returns the map's zero value.
+// index replaces the template function index. The builtin returns the zero value for a missing map
+// key. This one returns an error, as missingkey=error does for fields.
 func index(item any, keys ...any) (any, error) {
 	v := reflect.ValueOf(item)
 	for _, key := range keys {

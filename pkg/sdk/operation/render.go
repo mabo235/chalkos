@@ -7,15 +7,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// rendered is a render step's text.
+// rendered is the text of a render step.
 type rendered string
 
 func (r rendered) vars() any    { return string(r) }
 func (r rendered) text() string { return string(r) }
 func (r rendered) data() any    { return string(r) }
 
-// render executes the step's template with its values. A value the template names that the step
-// does not give is an error.
+// render executes the step's template with its values. It fails if the template uses a value that
+// the step does not provide.
 func (x *run) render(s orchestration.OpStep) (stepValue, error) {
 	values := map[string]any{}
 	for name, expr := range s.Render.Values {

@@ -2,8 +2,8 @@ package constants
 
 import "testing"
 
-// constants.json decodes with every value set; lib/kinds/api.nix reads the same file, as the
-// eval-kinds check's testSharedConstants holds.
+// constants.json decodes and sets every value. lib/kinds/api.nix reads the same file, which
+// testSharedConstants in the eval-kinds check tests.
 func TestConstants(t *testing.T) {
 	if Version == "" || len(Groups) == 0 || len(NetworkdKinds) == 0 || len(Normalisers) == 0 {
 		t.Fatalf("constants.json: %+v", shared)
@@ -23,8 +23,8 @@ func TestConstants(t *testing.T) {
 	}
 }
 
-// chalkos's groups and the subdomains of all but chalkos.dev are the core's; the rest of
-// chalkos.dev is open to extensions.
+// chalkos's groups are core groups, and so are their subdomains, except those of chalkos.dev. The
+// latter are open to extensions.
 func TestCoreGroup(t *testing.T) {
 	for group, want := range map[string]bool{
 		"chalkos.dev":            true,

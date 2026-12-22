@@ -9,21 +9,21 @@ import (
 	"testing"
 )
 
-// greeting is a Greeting kind's schema whose field and kind rules are given.
+// greeting returns the schema of a Greeting kind with the given field and kind rules.
 func greeting(fieldRules, kindRules string) string {
 	return `{"type": "object", "properties": {"apiVersion": {"const": "greeting.example.org/v1alpha1"},
 	  "spec": {"type": "object", "properties": {"message": {"type": "string", "x-chalkos-rules": ` + fieldRules + `}}}},
 	  "x-chalkos-kind": {"group": "greeting.example.org", "version": "v1alpha1", "kind": "Greeting", "multiple": false, "rules": ` + kindRules + `}}`
 }
 
-// effect is an effects.json whose effect greeter restarts greeter.service when the rule given
-// holds, and reloads it when the second holds.
+// effect returns an effects.json with the effect greeter, which restarts or reloads greeter.service
+// when the respective rule holds.
 func effect(restart, reload string) string {
 	return `{"greeter": {"when": "` + restart + `", "restart": ["greeter.service"]},
 	  "greeter-reload": {"when": "` + reload + `", "reload": ["greeter.service"]}}`
 }
 
-// image lays out an image's files as its build does, with the unit greeter.service.
+// image writes an image's files in the layout of a build, with the unit greeter.service.
 func image(t *testing.T, files map[string]string) string {
 	t.Helper()
 	d := t.TempDir()
@@ -79,7 +79,7 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// A rule without message or messageExpression passes the check with a warning that names it.
+// A rule without message or messageExpression passes the check, with a warning that names it.
 func TestCheckWarnsOfARuleWithoutMessage(t *testing.T) {
 	var out bytes.Buffer
 	err := checkImage(image(t, files(greeting(`[{"rule": "self == oldSelf"}]`, kindRule), lock, effect(`false`, `false`))), &out)
@@ -90,7 +90,7 @@ func TestCheckWarnsOfARuleWithoutMessage(t *testing.T) {
 	}
 }
 
-// A diagnostic chalkd would refuse fails the check, as it would fail chalkd's reading of it.
+// A diagnostic that chalkd could not read fails the check.
 func TestCheckRefusesADiagnostic(t *testing.T) {
 	f := files(greeting(fieldRule, kindRule), lock, effect(`false`, `false`))
 	f["diagnostics.json"] = `{"route": {"description": "A route.", "role": "reader", "timeout": "10s",
@@ -102,7 +102,8 @@ func TestCheckRefusesADiagnostic(t *testing.T) {
 	}
 }
 
-// A services.json chalkd could not read fails the check, as it would stop chalkd from starting.
+// A services.json that chalkd could not read fails the check, because it would stop chalkd from
+// starting.
 func TestCheckRefusesServices(t *testing.T) {
 	f := files(greeting(fieldRule, kindRule), lock, effect(`false`, `false`))
 	f["services.json"] = `{"greeter.service": {"kinds": "Greeting"}}`
@@ -112,8 +113,8 @@ func TestCheckRefusesServices(t *testing.T) {
 	}
 }
 
-// storeShell is the shell of the image's store that runs the test's scripts, as the renderer of
-// an image runs from its store.
+// storeShell returns a shell from the Nix store to run the test's scripts, because an image's
+// programs must be in the store.
 func storeShell(t *testing.T) string {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -126,8 +127,8 @@ func storeShell(t *testing.T) string {
 	return sh
 }
 
-// withOutput adds to files the output greeting, which renders the Greeting's message by the shell
-// commands given and checks it by check, and the effect greeter on it.
+// withOutput adds the output greeting and the effect greeter on it to files. The shell commands
+// render and check render the Greeting's message and check the result.
 func withOutput(t *testing.T, files map[string]string, render, check string) map[string]string {
 	t.Helper()
 	sh := storeShell(t)
@@ -142,7 +143,7 @@ func withOutput(t *testing.T, files map[string]string, render, check string) map
 
 const hello = "apiVersion: greeting.example.org/v1alpha1\nkind: Greeting\nmetadata: {name: g}\nspec: {message: hello}\n"
 
-// The image's build refuses an output it could not run on a node.
+// The check refuses an output that could not run on a node.
 func TestCheckOutputs(t *testing.T) {
 	render := `sed -n 's/.*"message":"\([^"]*\)".*/\1/p' > "$OUT/message"`
 	accepts := `grep -qx hello "$OUT/message"`
@@ -151,7 +152,7 @@ func TestCheckOutputs(t *testing.T) {
 	if err := checkImage(image(t, withOutput(t, base(), render, accepts)), &out); err != nil || out.String() != "2 rules and 0 effect rules compile, reading the facts lock\n" {
 		t.Fatalf("check = %q, %v", out.String(), err)
 	}
-	// The renderer's and the check's arguments are no programs: a path that is not clean passes.
+	// Only the programs must be clean store paths; their arguments may be any path.
 	withArgs := withOutput(t, base(), render, accepts)
 	for _, script := range []string{"/render\"", "/check\""} {
 		withArgs["outputs.json"] = strings.Replace(withArgs["outputs.json"], script, strings.TrimSuffix(script, `"`)+` --dir /var/lib/ --at /run//x"`, 1)
@@ -187,14 +188,15 @@ func TestCheckOutputs(t *testing.T) {
 	}
 }
 
-// withBundle adds to files the schema of Bundle, a kind the image withholds from its services.
+// withBundle adds the schema of Bundle, a kind that the image withholds from its services, to
+// files.
 func withBundle(files map[string]string) map[string]string {
 	files["schemas/bundle.example.org_v1alpha1_Bundle.json"] = `{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "x-chalkos-kind": {"group": "bundle.example.org", "version": "v1alpha1", "kind": "Bundle", "multiple": true, "withheld": true}}`
 	return files
 }
 
-// withValidator adds to files the validator greeting of the Greeting documents, whose program
-// runs the shell commands given.
+// withValidator adds the validator greeting for Greeting documents to files. Its program runs the
+// given shell commands.
 func withValidator(t *testing.T, files map[string]string, commands string) map[string]string {
 	t.Helper()
 	sh := storeShell(t)
@@ -204,9 +206,9 @@ func withValidator(t *testing.T, files map[string]string, commands string) map[s
 	return files
 }
 
-// The image's build refuses a validator it could not run on a node.
+// The check refuses a validator that could not run on a node.
 func TestCheckValidators(t *testing.T) {
-	// The check never runs the validator's program; the image's tests do.
+	// The check never runs the validator's program; only the image's tests do.
 	validate := `true`
 	base := func() map[string]string { return files(greeting(fieldRule, kindRule), lock, "{}") }
 	var out bytes.Buffer
@@ -236,7 +238,7 @@ func TestCheckValidators(t *testing.T) {
 	}
 }
 
-// The image's node-certificate.json compiles, or its build fails.
+// A node-certificate.json that does not compile fails the check.
 func TestCheckNodeCertificate(t *testing.T) {
 	restarts := effect(`node.name == \"n1\"`, `facts.share != oldFacts.share`)
 	f := files(greeting(fieldRule, kindRule), lock, restarts)

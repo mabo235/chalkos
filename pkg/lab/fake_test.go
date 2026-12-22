@@ -19,9 +19,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// The test binary stands in for QEMU, swtpm and vde_switch when it runs under their names, as
-// fakeTools links them: each writes its PID file and serves its sockets the way the tool does, and
-// fake QEMU writes a maintenance chalkd's console lines.
+// The test binary acts as QEMU, swtpm or vde_switch when it runs under their names, through the
+// links made by fakeTools. Each writes its PID file and serves its sockets like the real tool. The
+// fake QEMU also writes the console lines of a chalkd in maintenance mode.
 func TestMain(m *testing.M) {
 	switch filepath.Base(os.Args[0]) {
 	case "qemu-system-x86_64":
@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 		exitWithTest()
 		fakeSwitch(os.Args[1:])
 	case "deny-io-uring":
-		// Deny io_uring, then start a program as chalklab starts QEMU.
+		// Deny io_uring and then start a program, like chalklab starts QEMU.
 		if err := DenyIOURing(); err != nil {
 			fakeFail(err)
 		}
@@ -48,8 +48,8 @@ func TestMain(m *testing.M) {
 	}
 }
 
-// exitWithTest ends a fake tool once the test binary that started it is gone, as when go test is
-// interrupted or killed: no cleanup of the test stops the tool then.
+// exitWithTest ends a fake tool when the test binary that started it is gone. If go test is
+// interrupted or killed, no cleanup stops the tool.
 func exitWithTest() {
 	parent := os.Getppid()
 	go func() {
@@ -63,11 +63,11 @@ func exitWithTest() {
 	}()
 }
 
-// fakeFingerprint is what fake QEMU's chalkd prints as its certificate's fingerprint.
+// fakeFingerprint is the certificate fingerprint that the chalkd in the fake QEMU prints.
 var fakeFingerprint = strings.Repeat("ab", 32)
 
-// fakeTools puts the fake QEMU, swtpm and vde_switch first on the PATH, and fails the test if one
-// of them outlives it.
+// fakeTools puts the fake QEMU, swtpm and vde_switch first on PATH. The test fails if one of them
+// is still running after it.
 func fakeTools(t *testing.T) {
 	t.Helper()
 	self, err := os.Executable()
@@ -108,17 +108,19 @@ func fakeFail(err error) {
 	os.Exit(1)
 }
 
-// beforeExit runs when a fake tool got SIGTERM, before it exits.
+// beforeExit runs after a fake tool got SIGTERM and before it exits.
 var beforeExit = func() {}
 
-// fakeQEMULinger is the variable that, set to a VM's name, has that VM's fake QEMU remove its PID
-// file on SIGTERM and run on until killed, as QEMU removes its PID file before it exits.
+// fakeQEMULinger is an environment variable with the name of a VM. On SIGTERM, the fake QEMU of
+// that VM removes its PID file but runs until it is killed. The real QEMU also removes its PID file
+// before it exits.
 const fakeQEMULinger = "FAKE_QEMU_LINGER"
 
-// fakeQEMUFail is the variable that, set, has fake QEMU fail at once with its value as the error.
+// fakeQEMUFail is an environment variable that makes the fake QEMU fail at once, with its value as
+// the error.
 const fakeQEMUFail = "FAKE_QEMU_FAIL"
 
-// listenUnix listens on a Unix socket and exits on SIGTERM, as the tools do.
+// listenUnix listens on a Unix socket and exits on SIGTERM, like the real tools.
 func listenUnix(path string) net.Listener {
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
@@ -167,7 +169,7 @@ func fakeQEMU(args []string) {
 		if err != nil {
 			fakeFail(err)
 		}
-		// As QEMU, one client at a time: others wait for the greeting.
+		// Like QEMU, serve one client at a time. Others wait for the greeting.
 		func() {
 			defer conn.Close()
 			fmt.Fprintln(conn, `{"QMP": {"version": {}, "capabilities": []}}`)
@@ -212,10 +214,10 @@ func fakeSwitch(args []string) {
 	}
 }
 
-// noProcessLeft returns a new temporary directory of the test and fails the test if a process
-// that names one of its temporary directories on its command line runs when the test ends, after
-// the cleanups registered later stopped what they started. It kills such a process, so no VM,
-// TPM or switch of a test runs on after it.
+// noProcessLeft returns a new temporary directory. When the test ends, after all cleanups that were
+// registered later, it fails the test if a process still has one of the test's temporary
+// directories on its command line. It kills such a process, so that no VM, TPM or switch keeps
+// running.
 func noProcessLeft(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

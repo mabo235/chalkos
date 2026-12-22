@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// PortRange reads a port or a range of ports from 1 to 65535 that runs forwards, in decimal
-// without a sign or leading zeros.
+// PortRange reads a port or a range of ports from 1 to 65535. The numbers are decimal without a
+// sign or leading zeros, and the first must not be higher than the last.
 func TestPortRange(t *testing.T) {
 	for s, want := range map[string][2]int{
 		"22":        {22, 22},
@@ -26,8 +26,8 @@ func TestPortRange(t *testing.T) {
 	}
 }
 
-// The formats a kind's schema asserts refuse what ip(), cidr(), portRange() and imageref.Parse do
-// not read, and say what they take. A value of another type passes them, for "type" to refuse.
+// The formats refuse what ip(), cidr(), portRange() and imageref.Parse cannot read, and the errors
+// say what is allowed. A value that is not a string passes, because "type" refuses it.
 func TestFormats(t *testing.T) {
 	const digest = "sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d"
 	doc := `{

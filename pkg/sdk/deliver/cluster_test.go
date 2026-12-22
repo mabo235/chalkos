@@ -16,13 +16,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// TestImageContractIsReadOnce checks that each node's image contract is read once, and Read
-// hears each read.
+// TestImageContractIsReadOnce proves that each node's image contract is read once, and that Read is
+// called for each.
 func TestImageContractIsReadOnce(t *testing.T) {
 	fc := delivertest.Load(t, delivertest.Lab(t, "n1", "n2"))
 	c := deliver.NewCluster(fc, nil, nil)
 	var read []string
-	c.Read = func(src fleet.ImageSource, _ sdk.Contract) { read = append(read, filepath.Base(src.Directory)) }
+	c.Read = func(src fleet.ImageSource, _ string, _ sdk.Contract) {
+		read = append(read, filepath.Base(src.Directory))
+	}
 	for _, name := range []string{"n1", "n2", "n1"} {
 		ct, err := c.ImageContract(name)
 		if err != nil || ct.Platform != "metal" {
@@ -34,8 +36,8 @@ func TestImageContractIsReadOnce(t *testing.T) {
 	}
 }
 
-// TestSamePlatformRefusesAnotherPlatform checks the refusal of a node that runs an image of
-// another platform than its pool's.
+// TestSamePlatformRefusesAnotherPlatform proves that a node is refused when the image it runs is
+// for another platform than its pool's.
 func TestSamePlatformRefusesAnotherPlatform(t *testing.T) {
 	c := delivertest.Cluster(t, "n1")
 	if err := c.SamePlatform("n1", "metal"); err != nil {
@@ -47,7 +49,7 @@ func TestSamePlatformRefusesAnotherPlatform(t *testing.T) {
 	}
 }
 
-// TestDeliveryRefusesInvalidConfig checks that a config its image refuses is a refusal that
+// TestDeliveryRefusesInvalidConfig proves that a config refused by its image gives a refusal that
 // names the node.
 func TestDeliveryRefusesInvalidConfig(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
@@ -65,8 +67,8 @@ func TestDeliveryRefusesInvalidConfig(t *testing.T) {
 	}
 }
 
-// TestDesiredConfigResolvesSources checks that a node's desired config takes its Secrets' values
-// from the cluster's Resolver, and that without one it is refused.
+// TestDesiredConfigResolvesSources proves that a node's Secrets take their values from the
+// cluster's Resolver, and that the config is refused without one.
 func TestDesiredConfigResolvesSources(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "nodes", "n1.yaml"), delivertest.SystemDisk+"---\n"+delivertest.Network("10.0.0.11")+"---\napiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: bgp}\nspec: {sources: {password: 'k8s://ns/s#p'}}\n")
@@ -94,8 +96,8 @@ type staticResolver map[string]string
 func (r staticResolver) Value(uri, _ string) (string, error) { return r[uri], nil }
 func (staticResolver) Placeholder(string) bool               { return false }
 
-// TestPartialCluster checks the cluster without cluster files: nameless, without nodes, and
-// with every node a command names.
+// TestPartialCluster proves that a cluster without cluster files has no name and no nodes, and
+// accepts any node name.
 func TestPartialCluster(t *testing.T) {
 	c := deliver.NewCluster(nil, nil, nil)
 	docs, err := c.Documents("n1")
@@ -104,7 +106,7 @@ func TestPartialCluster(t *testing.T) {
 	}
 }
 
-// TestNodeRefusesANodeTheClusterLacks names the cluster's nodes.
+// TestNodeRefusesANodeTheClusterLacks proves that the refusal lists the cluster's nodes.
 func TestNodeRefusesANodeTheClusterLacks(t *testing.T) {
 	c := delivertest.Cluster(t, "n1", "n2")
 	if err := c.Node("n9"); err == nil || err.Error() != "the cluster lab has no node n9; its nodes are n1, n2" {

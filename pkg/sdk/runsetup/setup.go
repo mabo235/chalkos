@@ -14,9 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Output is where run setup says what it found. Say says a line of progress; Note says something
-// an operator should know that is no warning, as a fence that could not be read; Warn warns. Each
-// is optional: a nil callback drops what it would have said.
+// Output receives what run setup reports. Say gets progress, Note gets information for the operator
+// that is not a warning, such as a fence that could not be read, and Warn gets warnings. A nil
+// callback drops its lines.
 type Output struct {
 	Say, Note, Warn func(format string, args ...any)
 }
@@ -39,32 +39,35 @@ func (o Output) warn(format string, args ...any) {
 	}
 }
 
-// Setup is what a run on a cluster's nodes is set up with: the nodes it reaches, the fleet
-// documents' cluster, the secrets store it delivers from and who runs it.
+// Setup is what a run on a cluster's nodes needs: the nodes, the cluster from the fleet documents,
+// the secrets store and the name of the executor.
 type Setup struct {
 	Nodes   flavor.Nodes
 	Cluster *deliver.Cluster
-	// Secrets is the cluster's secrets store, nil with credentials that hold none, as a client
-	// file; SecretsName names it in the refusal of a stale one.
+	// Secrets is the cluster's secrets store, or nil if the credentials have none, as with a client
+	// file. The error for a stale store refers to it by SecretsName.
 	Secrets     *clustersecrets.Secrets
 	SecretsName string
-	// ClearPending drops names from the cluster's pending revocations in the secrets store, once
-	// RunPending ran them. It reads the store again for its write and retries the write when
-	// another writer changed the store since: a rotation or revocation of another cluster may
-	// write it meanwhile. Clearing a name that is no longer pending does nothing. It may update
-	// Secrets to what it wrote; RunPending does not read Secrets again. ctx is the run's, which
-	// carries its token and may be cancelled once the revocations ran: ClearPending should write
-	// regardless, as with context.WithoutCancel, or the revocations run again with the next
-	// command. When ClearPending is nil, or fails, RunPending warns that the store still records
-	// the revocations that succeeded.
+	// ClearPending removes names from the cluster's pending revocations in the secrets store, after
+	// RunPending ran them. If it is nil or fails, RunPending warns that the store still has these
+	// revocations.
+	//
+	// A rotation or revocation may write the store at the same time. ClearPending must therefore
+	// read the store again, and retry after a conflict. A name that is no longer pending is not an
+	// error. It may update Secrets to what it wrote, as RunPending does not read Secrets again.
+	//
+	// ctx is the context of the run and has its token. It may be cancelled by the time the
+	// revocations ran. ClearPending should still write, for example with context.WithoutCancel.
+	// Otherwise the next command runs the revocations again.
 	ClearPending func(ctx context.Context, names []string) error
-	// Executor names the run on the nodes, as engine.Engine's does.
+	// Executor is the name of the run's executor on the nodes, as in engine.Engine.
 	Executor string
 	Output   Output
 }
 
-// TakeRequest is the request of a token above the fences of the nodes read, raising the nodes
-// raise, refused while a node holds a newer trust generation than Secrets'.
+// TakeRequest returns the request for a token that is higher than the fences of the nodes in read,
+// and that raises the nodes in raise. The request is refused if a node has a newer trust generation
+// than Secrets.
 func (s *Setup) TakeRequest(read, raise []string) engine.TakeRequest {
 	r := engine.TakeRequest{Cluster: s.Cluster.Name(), Executor: s.Executor, Read: read, Raise: raise}
 	if s.Secrets != nil {
@@ -73,10 +76,12 @@ func (s *Setup) TakeRequest(read, raise []string) engine.TakeRequest {
 	return r
 }
 
-// Fence takes the cluster's next token in store, as engine.Take does with TakeRequest, says which
-// nodes' fences it could not read or another executor raised, and returns ctx carrying it. A
-// caller that needs more of the request calls TakeRequest, amends the value and calls engine.Take
-// itself, then Report: a revocation, for one, adds the catch-up Trust.
+// Fence takes the cluster's next token in store with TakeRequest and engine.Take, and returns a ctx
+// with the token. It reports the nodes whose fence could not be read or was raised by another
+// executor.
+//
+// A caller that needs a different request can change the result of TakeRequest, then call
+// engine.Take and Report itself. A revocation does this to add the catch-up Trust.
 func (s *Setup) Fence(ctx context.Context, store engine.Store, read, raise []string) (context.Context, engine.Taken, error) {
 	ctx, taken, err := engine.Take(ctx, store, s.Nodes, s.TakeRequest(read, raise))
 	if err != nil {
@@ -86,10 +91,10 @@ func (s *Setup) Fence(ctx context.Context, store engine.Store, read, raise []str
 	return ctx, taken, nil
 }
 
-// Report says what taking a token found: the nodes whose fence it could not read for another
-// reason than not answering, whose first call may then refuse the token; the nodes whose fence
-// another executor raised, one line per token; and the nodes it gave the trust bundle of
-// generation, which they lacked.
+// Report reports what taking a token found:
+//   - Nodes that answered but whose fence could not be read. Their first call may refuse the token.
+//   - Nodes whose fence another executor raised, one line per token.
+//   - Nodes that lacked the trust bundle of generation and were sent it.
 func (s *Setup) Report(taken engine.Taken, generation uint64) {
 	s.reportFences(taken)
 	if n := len(taken.TrustUpdated); n > 0 {
@@ -97,7 +102,7 @@ func (s *Setup) Report(taken engine.Taken, generation uint64) {
 	}
 }
 
-// reportFences is Report's part about fences.
+// reportFences reports the fences for Report.
 func (s *Setup) reportFences(taken engine.Taken) {
 	for _, name := range slices.Sorted(maps.Keys(taken.Unread)) {
 		s.Output.note("could not read the fence of %s, so the token may not exceed it: %v", name, taken.Unread[name])
@@ -118,14 +123,14 @@ func (s *Setup) reportFences(taken engine.Taken) {
 	}
 }
 
-// Started says what starting or resuming a run found, as Report does, and runs the cluster's
-// pending revocations under the token ctx carries.
+// Started runs after a run was started or resumed. It reports what taking the token found, as
+// Report does, and then runs the cluster's pending revocations under the token in ctx.
 func (s *Setup) Started(ctx context.Context, taken engine.Taken, generation uint64) {
 	s.Report(taken, generation)
 	s.RunPending(ctx)
 }
 
-// pick is yes when cond holds, else no.
+// pick returns yes if cond is true, and no otherwise.
 func pick(cond bool, yes, no string) string {
 	if cond {
 		return yes

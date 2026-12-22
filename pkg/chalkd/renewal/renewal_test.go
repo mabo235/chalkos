@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// A check that fails, as before a flavor wrote the certificates it renews at boot,
-// renews nothing: the next check decides again whether anything is due.
+// If a check fails, nothing is renewed, and the next check decides again. This happens at boot
+// before a flavor has written its certificates.
 func TestRenewalChecksAgainAfterAFailedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		checks, renewals := 0, 0
@@ -51,8 +51,8 @@ func TestRenewalChecksAgainAfterAFailedCheck(t *testing.T) {
 	})
 }
 
-// A renewal that failed is tried again only while it is still due: something else, such as a
-// preparation or a delivered certificate, may have renewed in between.
+// A failed renewal is retried only while it is still due, because a preparation or a delivered
+// certificate may have made it unnecessary.
 func TestRenewalAfterAFailureRenewsOnlyWhileDue(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		due, renewals := true, 0
@@ -81,7 +81,7 @@ func TestRenewalAfterAFailureRenewsOnlyWhileDue(t *testing.T) {
 	})
 }
 
-// A forced renewal that failed is tried again until it succeeds, whether due or not.
+// A failed forced renewal is retried until it succeeds, even if it is not due.
 func TestForcedRenewalIsTriedAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		failing, renewals := true, 0
@@ -111,8 +111,8 @@ func TestForcedRenewalIsTriedAgain(t *testing.T) {
 	})
 }
 
-// A renewal without Renew renews nothing: once due it logs that once, checks again about hourly
-// and reports no problem, also when forced.
+// Without Renew, nothing is renewed, even when forced. The renewal logs once that it is due, keeps
+// checking about once an hour and reports no problem.
 func TestRenewalWithoutRenewOnlyLogs(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
@@ -149,8 +149,8 @@ func TestRenewalWithoutRenewOnlyLogs(t *testing.T) {
 			t.Errorf("problem = %q, want none", r.Problem())
 		}
 
-		// Once a check finds it no longer due, as after chalkctl node renew, the next time it falls
-		// due is logged again.
+		// After a check finds the renewal no longer due, as after chalkctl node renew, the next
+		// time it becomes due is logged again.
 		due = false
 		next()
 		due = true

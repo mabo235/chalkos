@@ -1,6 +1,6 @@
-// Package daemon is chalkd: the node agent that serves the node API on port 50000 and applies the
-// node's config at boot. Main runs it with the flavors a program builds it with; cmd/chalkd
-// passes chalkos's own.
+// Package daemon is the chalkd program, the node agent. It serves the node API on port 50000 and
+// applies the node's config at boot. Programs call Main with the flavors they are built with;
+// cmd/chalkd passes chalkos's own.
 package daemon
 
 import (
@@ -52,16 +52,16 @@ func Main() {
 	os.Exit(chalkd.Execute(daemon{}.newCommand()))
 }
 
-// daemon is chalkd.
+// daemon has chalkd's commands as methods.
 type daemon struct{}
 
-// imageFlavor is the flavor the image's flavor file names, imageflavor.None for an image of the
-// base alone.
+// imageFlavor returns the flavor from the image's flavor file, or imageflavor.None for an image
+// without a flavor.
 func imageFlavor() (string, error) {
 	return imageflavor.Read(imageflavor.File)
 }
 
-// newCommand is chalkd's command tree: its own commands alone.
+// newCommand returns chalkd's command tree, with only its own commands.
 func (d daemon) newCommand() *cobra.Command {
 	cmds := []*cobra.Command{
 		{
@@ -87,7 +87,7 @@ func (d daemon) newCommand() *cobra.Command {
 	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
 
-// checkCommand is chalkd check --system <system> --facts <socket>.
+// checkCommand returns the command chalkd check --system <system> --facts <socket>.
 func (d daemon) checkCommand() *cobra.Command {
 	var system, socket string
 	cmd := &cobra.Command{
@@ -110,11 +110,10 @@ func (d daemon) checkCommand() *cobra.Command {
 	return cmd
 }
 
-// checkConfig is chalkd check: the image whose NixOS system is system checks the config on stdin
-// for itself, as the chalkd of another image runs it in a sandbox before the image boots, and
-// writes the result to stdout. Only the flavors chalkd is built with are asked, for what the
-// image's flavor facts give config's translation: the sandbox's /etc is the running system's, not
-// this image's.
+// checkConfig runs chalkd check. The image with the NixOS system system checks the config on stdin
+// and writes the result to stdout. The chalkd of another image runs this in a sandbox before the
+// image boots. The facts of the image's flavor come only from the flavors this chalkd is built
+// with, because the sandbox's /etc belongs to the running system.
 func (d daemon) checkConfig(system, socket string, stdin io.Reader, stdout io.Writer) error {
 	dir, err := os.MkdirTemp("", "chalkos-check-")
 	if err != nil {
@@ -125,8 +124,9 @@ func (d daemon) checkConfig(system, socket string, stdin io.Reader, stdout io.Wr
 	return node.Check(context.Background(), system, socket, dir, stdin, stdout)
 }
 
-// healthArgs are what chalkd health takes: how long to wait for the boot to become healthy, or
-// whether systemd stopped such a wait, and the units whose failure does not count.
+// healthArgs are the arguments of chalkd health. They say how long to wait for the boot to become
+// healthy, or that systemd stopped such a wait. They also list the units whose failure does not
+// count.
 type healthArgs struct {
 	wait    time.Duration
 	stopped bool
@@ -134,8 +134,9 @@ type healthArgs struct {
 	require []string
 }
 
-// healthCommand is chalkd health [--wait SECONDS | --stopped] [--ignore-unit UNIT]... [--require-unit UNIT]..., which runs
-// run with what it takes.
+// healthCommand returns the command below, which calls run with its arguments:
+//
+//	chalkd health [--wait SECONDS | --stopped] [--ignore-unit UNIT]... [--require-unit UNIT]...
 func healthCommand(run func(healthArgs) error) *cobra.Command {
 	var a healthArgs
 	cmd := &cobra.Command{
@@ -156,7 +157,7 @@ func healthCommand(run func(healthArgs) error) *cobra.Command {
 	return cmd
 }
 
-// seconds is the value of a flag that takes a positive number of seconds.
+// seconds is a flag value for a positive number of seconds.
 type seconds time.Duration
 
 func (s *seconds) String() string { return strconv.Itoa(int(time.Duration(*s) / time.Second)) }
@@ -171,10 +172,10 @@ func (s *seconds) Set(v string) error {
 	return nil
 }
 
-// loadConfig applies the config recorded on STATE and renders the image's outputs from it. A
-// config's trial that is still open ends first: the slot runs the config from before it again. A
-// trial that cannot be ended is logged, and its record takes a deadline that passed, so chalkd
-// rolls it back at once as it starts.
+// loadConfig applies the config recorded on STATE and renders the image's outputs from it. If a
+// config is still on trial, the trial ends first and the slot gets the previous config back. If
+// that fails, the error is logged and the trial's deadline is set to a time in the past. chalkd
+// then rolls the trial back as soon as it starts.
 func (d daemon) loadConfig() error {
 	loader := nodeconfig.Default()
 	if err := chalkd.RestoreTrialAtBoot(chalkd.DefaultPaths().StateDir, loader.Slots); err != nil {
@@ -187,11 +188,11 @@ func (d daemon) loadConfig() error {
 	return loader.Load()
 }
 
-// health checks this boot once, or with a.wait until it is healthy or the time passed. With
-// a.stopped it handles the end of a wait that did not decide, which systemd describes in
-// $SERVICE_RESULT and $EXIT_STATUS.
+// health checks this boot once. With a.wait it checks until the boot is healthy or the time has
+// passed. With a.stopped it handles a wait that ended without a decision, which systemd describes
+// in $SERVICE_RESULT and $EXIT_STATUS.
 func (d daemon) health(a healthArgs) error {
-	// Only the health hooks of the image's flavor are asked.
+	// Only the health hooks of the image's flavor are used.
 	node := chalkd.Offline(chalkd.DefaultPaths())
 	var err error
 	if node.Flavor, err = imageFlavor(); err != nil {
@@ -199,9 +200,9 @@ func (d daemon) health(a healthArgs) error {
 	}
 	h := chalkd.DefaultHealth()
 	h.IgnoreUnits, h.RequireUnits = a.ignore, a.require
-	// The flavor's node health hooks run as transient units, as chalkd runs them for a caller.
-	// They are set up in the checks, so an error doing so is waited out and then recorded as the
-	// boot's failure.
+	// The flavor's node health hooks run as transient units, as they do when a caller asks chalkd
+	// for them. They are set up as part of the checks. A setup error is therefore retried until the
+	// wait ends, and then recorded as the reason the boot failed.
 	h.NodeHooksAtCheck(node, func() (*orchestration.Bundle, error) {
 		b, err := loadBundle(contract.DefaultDir)
 		node.HookTable = hookTable(b)
@@ -222,22 +223,22 @@ func (d daemon) health(a healthArgs) error {
 	return nil
 }
 
-// credentials are what chalkd serves with in its mode.
+// credentials has the certificate chalkd serves in its mode and the clients it accepts.
 type credentials struct {
 	mode nodev1.Mode
-	// node is the node certificate of normal mode, maintenance the self-signed certificate of
-	// maintenance mode.
+	// node is the certificate of normal mode, and maintenance the self-signed one of maintenance
+	// mode.
 	node        *chalkd.NodeCertificate
 	maintenance *tls.Certificate
-	// clientCAs returns the CAs that issue the client certificates chalkd requires; nil accepts
-	// any client.
+	// clientCAs returns the CAs that must have issued a client's certificate. If it is nil, any
+	// client is accepted.
 	clientCAs func() *x509.CertPool
-	// bootstrapCAs are the image's bootstrap CAs, whose clients alone maintenance mode accepts;
-	// empty accepts any client.
+	// bootstrapCAs are the image's bootstrap CAs. Maintenance mode accepts only their clients, or
+	// any client if the list is empty.
 	bootstrapCAs []*x509.Certificate
 }
 
-// getCertificate serves the certificate of the mode.
+// getCertificate returns the TLS callback that serves the certificate of the current mode.
 func (c credentials) getCertificate() func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if c.node != nil {
 		return c.node.GetCertificate
@@ -245,7 +246,7 @@ func (c credentials) getCertificate() func(*tls.ClientHelloInfo) (*tls.Certifica
 	return chalkd.StaticCertificate(c.maintenance)
 }
 
-// fingerprint is the SHA-256 of the certificate served now.
+// fingerprint returns the SHA-256 of the certificate being served.
 func (c credentials) fingerprint() (string, error) {
 	if c.node != nil {
 		return c.node.Fingerprint(), nil
@@ -257,11 +258,10 @@ func (c credentials) fingerprint() (string, error) {
 	return pki.Fingerprint(leaf.Raw), nil
 }
 
-// loadCredentials picks the mode: an installed node serves its node certificate and requires
-// clients of the cluster CA on STATE; otherwise chalkd serves a new self-signed certificate and
-// requires clients of the bootstrap CAs the image carries at bootstrapCA, if it carries any. A
-// node chalkd cannot tell is installed or not fails closed rather than falling back to
-// maintenance mode.
+// loadCredentials picks the mode. An installed node serves its node certificate and requires
+// clients of the cluster CA on STATE. Otherwise chalkd serves a new self-signed certificate and
+// requires clients of the bootstrap CAs at bootstrapCA, if the image has any. If chalkd cannot tell
+// whether the node is installed, it returns an error and does not fall back to maintenance mode.
 func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (credentials, error) {
 	installed, err := installstate.Installed(stateDir)
 	if err != nil {
@@ -296,8 +296,8 @@ func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (crede
 	return c, nil
 }
 
-// readBootstrapCAs decodes the Bootstrap CAs of the file at path, which holds bundle: CA
-// certificates alone, as both chalkd and the image's build read them.
+// readBootstrapCAs decodes bundle, the content of the bootstrap CA file at path. The file may
+// contain only CA certificates. chalkd and the image's build both read it with this function.
 func readBootstrapCAs(path string, bundle []byte) ([]*x509.Certificate, error) {
 	cas, err := pki.ParseCABundle(string(bundle))
 	if err != nil {
@@ -306,8 +306,8 @@ func readBootstrapCAs(path string, bundle []byte) ([]*x509.Certificate, error) {
 	return cas, nil
 }
 
-// containerInitCommand is chalkd container-init, the entry point of an image of the container
-// platform.
+// containerInitCommand returns the command chalkd container-init, the entry point of a container
+// image.
 func containerInitCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "container-init",
@@ -317,8 +317,9 @@ func containerInitCommand() *cobra.Command {
 	}
 }
 
-// bootstrapCACommand is chalkd bootstrap-ca check FILE, which an image's build runs on the file
-// bootstrapCA names, so a file chalkd would refuse at every boot fails the build instead.
+// bootstrapCACommand returns the command chalkd bootstrap-ca check FILE. An image's build runs it
+// on the file in the option bootstrapCA. A file that chalkd would refuse at every boot then fails
+// the build.
 func bootstrapCACommand() *cobra.Command {
 	group := cli.Group(&cobra.Command{Use: "bootstrap-ca", Short: "Check the Bootstrap CA an image carries"})
 	group.AddCommand(&cobra.Command{
@@ -340,8 +341,8 @@ func bootstrapCACommand() *cobra.Command {
 	return group
 }
 
-// modeLine is the line chalkd logs at start: its mode, whom maintenance mode accepts, and the
-// fingerprint of its certificate, which chalklab reads from the console.
+// modeLine returns the line chalkd logs at start. It has the mode, the clients maintenance mode
+// accepts, and the certificate's fingerprint, which chalklab reads from the console.
 func modeLine(c credentials, fingerprint string) string {
 	if c.mode == nodev1.Mode_MODE_NORMAL {
 		return "normal mode; certificate fingerprint " + fingerprint
@@ -361,8 +362,8 @@ func modeLine(c credentials, fingerprint string) string {
 }
 
 // maintenanceCertificate returns the self-signed certificate of maintenance mode. A restarted
-// chalkd keeps the one it had, so the fingerprint an operator pinned stays valid; runDir is on
-// tmpfs, so a reboot makes a new one. A pair that is missing, damaged or expired is replaced.
+// chalkd reuses it, so a fingerprint pinned by an operator stays valid. runDir is on tmpfs, so a
+// reboot creates a new one. A pair that is missing, damaged or expired is replaced.
 func maintenanceCertificate(runDir string, now time.Time) (tls.Certificate, error) {
 	certPath := filepath.Join(runDir, "maintenance.crt")
 	keyPath := filepath.Join(runDir, "maintenance.key")
@@ -386,8 +387,7 @@ func maintenanceCertificate(runDir string, now time.Time) (tls.Certificate, erro
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	// A crash between the two writes leaves a pair that does not match, which the next start
-	// replaces.
+	// A crash between the two writes leaves a pair that does not match. The next start replaces it.
 	if err := atomicfile.WriteFile(keyPath, []byte(self.Key), 0o600); err != nil {
 		return tls.Certificate{}, err
 	}
@@ -397,8 +397,8 @@ func maintenanceCertificate(runDir string, now time.Time) (tls.Certificate, erro
 	return cert, nil
 }
 
-// renewOnApplyConfig reports whether the renewal hook is on, which the chalklab test image
-// alone sets; chalkd says so in its log, so a node that runs it by mistake shows it.
+// renewOnApplyConfig reports whether chalkd renews its certificate after each config. Only the
+// chalklab test image sets this. chalkd logs it, so that a node using it by mistake can be noticed.
 func renewOnApplyConfig(getenv func(string) string) bool {
 	if getenv("CHALKD_TEST_RENEW_ON_APPLY_CONFIG") != "1" {
 		return false
@@ -407,9 +407,9 @@ func renewOnApplyConfig(getenv func(string) string) bool {
 	return true
 }
 
-// healthTimeout is the time a counted boot of the image has to become healthy, which chalkd's
-// unit passes in CHALKD_HEALTH_TIMEOUT in seconds, as the boot's health check waits; zero without
-// it.
+// healthTimeout returns how long a counted boot may take to become healthy. chalkd's unit passes
+// the seconds in CHALKD_HEALTH_TIMEOUT, the same time the boot's health check waits. It is zero
+// when the variable is not set.
 func healthTimeout(getenv func(string) string) (time.Duration, error) {
 	v := getenv("CHALKD_HEALTH_TIMEOUT")
 	if v == "" {
@@ -450,7 +450,8 @@ func (d daemon) serve() error {
 		RemoveState:  inPlace.RemoveState,
 		FromParts:    install.ForInstaller(paths.RunDir).FromParts,
 	}
-	// systemctl starts a verb of systemd that ends the boot, once a response has been sent.
+	// systemctl returns a function that runs a verb that ends the boot, for use after a response
+	// was sent.
 	systemctl := func(verb string) func() error {
 		return func() error {
 			_, err := tool.Run(context.Background(), srv.Run, "systemctl", verb)
@@ -464,9 +465,8 @@ func (d daemon) serve() error {
 	if srv.Loader.Contract, err = contract.Load(contract.DefaultDir, contract.RenderRoot(srv.Loader.Render.Root)); err != nil {
 		return err
 	}
-	// The image's hooks and descriptor, which its build checked: files that do not parse are a
-	// defect of chalkd or of the image, and chalkd does not start with them. Maintenance mode runs
-	// no hooks.
+	// The image's build already checked its hooks and descriptor. If they do not parse, chalkd or
+	// the image is broken, and chalkd does not start. Maintenance mode runs no hooks.
 	var bundle *orchestration.Bundle
 	if creds.mode == nodev1.Mode_MODE_NORMAL {
 		if bundle, err = loadBundle(contract.DefaultDir); err != nil {
@@ -475,7 +475,8 @@ func (d daemon) serve() error {
 		srv.HookTable = hookTable(bundle)
 	}
 	srv.RenewOnApplyConfig = renewOnApplyConfig(os.Getenv)
-	// The image's chalkos.console options: serve the console on its socket, and let it act.
+	// The image's chalkos.console options control whether chalkd serves the console on its socket,
+	// and whether the console may take actions.
 	serveConsole := os.Getenv("CHALKD_CONSOLE") == "1"
 	srv.ConsoleActions = os.Getenv("CHALKD_CONSOLE_ACTIONS") == "1"
 	if srv.Flavor, err = imageFlavor(); err != nil {
@@ -485,8 +486,8 @@ func (d daemon) serve() error {
 	log.Print(modeLine(creds, srv.Fingerprint))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	// The trial's resumption and the pruning of hook results run until chalkd stops. On every way
-	// out, a signal or a server that failed, ctx ends and chalkd waits for them.
+	// These loops resume a trial and prune hook results until chalkd stops. On every way out,
+	// whether a signal or a failed server, ctx ends and chalkd waits for them.
 	var loops sync.WaitGroup
 	defer func() {
 		stop()
@@ -497,29 +498,29 @@ func (d daemon) serve() error {
 		return err
 	}
 	if creds.mode == nodev1.Mode_MODE_NORMAL {
-		// A config's trial is confirmed only on a node the boot's health check would find
-		// healthy, ignoring the units it ignores (CHALKD_HEALTH_IGNORE_UNITS, separated by spaces).
+		// A trial is confirmed only if the node passes the boot's health check. The units to ignore
+		// are in CHALKD_HEALTH_IGNORE_UNITS, separated by spaces.
 		h := chalkd.DefaultHealth()
 		h.IgnoreUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_IGNORE_UNITS"))
 		h.RequireUnits = strings.Fields(os.Getenv("CHALKD_HEALTH_REQUIRE_UNITS"))
-		// An error setting up the node health hooks leaves chalkd serving; the health checks
-		// try again and report it.
+		// If the node health hooks cannot be set up, chalkd still serves. The health checks try
+		// again and report the error.
 		if err := h.UseNodeHooks(srv, bundle, srv.NodeName()); err != nil {
 			log.Printf("set up the node health hooks: %v", err)
 			h.NodeHooksAtCheck(srv, func() (*orchestration.Bundle, error) { return bundle, nil })
 		}
 		srv.Healthy, srv.StatusHealthy = h.CheckIgnoring, h.CheckRecent
-		// The flavor's services read the node's trust and certificate from /run/chalkos/node; a
-		// failure to write them leaves chalkd serving, and the next change writes them again.
+		// The flavor's services read the node's trust and certificate from /run/chalkos/node. If
+		// writing them fails, chalkd still serves, and the next change writes them again.
 		if err := srv.PublishNode(); err != nil {
 			log.Printf("publish the node's trust: %v", err)
 		}
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}
-		// A node renews its certificate from the node issuer it holds, or through the node its
-		// image names. An image that does neither leaves the renewal to log once it is due, and
-		// Status names chalkctl node renew.
+		// A node renews its certificate from its own node issuer, or through the node its image
+		// names. With an image that does neither, the renewal only logs once the certificate is
+		// due, and Status shows the command chalkctl node renew.
 		renews, err := srv.Renews()
 		if err != nil {
 			return fmt.Errorf("the image's declarations of materials: %w", err)
@@ -530,20 +531,20 @@ func (d daemon) serve() error {
 		}
 		srv.Renewal = chalkd.NewNodeRenewal(creds.node, issue)
 		go srv.Renewal.Run(ctx)
-		// A trial recorded before chalkd started reads srv.Renewal and the image's flavor, so it
-		// resumes once they run and once chalkd listens, which keeps the node reachable meanwhile.
-		// It ends with ctx, and chalkd waits for it.
+		// A trial from before this start needs srv.Renewal and the image's flavor, so it resumes
+		// only now. chalkd is already listening, so the node stays reachable meanwhile. The loop
+		// ends with ctx, and chalkd waits for it.
 		loops.Go(func() { srv.ResumeTrial(ctx) })
 		loops.Go(func() { srv.PruneHookResults(ctx) })
 	}
 	go announceAddresses(ctx, srv.CurrentFingerprint)
-	// The Logs streams end once chalkd stops, as nothing they hold needs to finish.
+	// Logs streams can be cut when chalkd stops, because they have no work to finish.
 	srv.Stopping = ctx
 	api := apiServer(srv, chalkd.TLSConfig(creds.getCertificate(), creds.clientCAs))
 	servers := []*http.Server{api}
 	served := make(chan error, 1)
 	go func() { served <- api.ServeTLS(ln, "", "") }()
-	// The console is a convenience at the machine: chalkd serves the network without it.
+	// The console is optional. If it fails, chalkd still serves the network.
 	if serveConsole {
 		if cln, err := chalkd.ListenConsole(paths.RunDir); err != nil {
 			log.Printf("listen for the console: %v", err)
@@ -566,14 +567,14 @@ func (d daemon) serve() error {
 	return nil
 }
 
-// drainTimeout bounds how long chalkd waits, once it is to stop, for the calls and changes of the
-// node that run. It stays below chalkd.service's TimeoutStopSec of 90 seconds, after which systemd
-// kills chalkd.
+// drainTimeout limits how long a stopping chalkd waits for running calls and changes of the node.
+// It must stay below the TimeoutStopSec of chalkd.service, 90 seconds, after which systemd kills
+// chalkd.
 const drainTimeout = 60 * time.Second
 
-// stopServing lets the calls of the servers end and then waits for the changes of the node that
-// run outside a call, such as the rollback at a trial's deadline, within drainTimeout. A call
-// still running then is cut off.
+// stopServing lets the servers' calls end. It then waits for changes that run outside a call, such
+// as the rollback at a trial's deadline. Both must finish within drainTimeout, and a call still
+// running then is cut off.
 func stopServing(srv *chalkd.Server, servers []*http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()
@@ -592,9 +593,9 @@ func stopServing(srv *chalkd.Server, servers []*http.Server) {
 	}
 }
 
-// httpServer bounds what a client can hold without sending requests: the time to send headers,
-// their size, and idle connections. It sets no read or write timeout, which would cut off
-// Install while it streams an image and Logs while it follows the journal.
+// httpServer returns a server that limits what a client can hold without sending requests: the time
+// to send headers, their size, and idle connections. It has no read or write timeout, because that
+// would cut off Install while it streams an image and Logs while it follows the journal.
 func httpServer(h http.Handler, cfg *tls.Config) *http.Server {
 	return &http.Server{
 		Handler:           h,
@@ -605,8 +606,8 @@ func httpServer(h http.Handler, cfg *tls.Config) *http.Server {
 	}
 }
 
-// apiServer serves srv's API on the network, tracking its connections so a trust that refuses a
-// peer closes the peer's connections.
+// apiServer serves srv's API on the network. It tracks the connections, so that a new trust can
+// close those of a peer it refuses.
 func apiServer(srv *chalkd.Server, cfg *tls.Config) *http.Server {
 	open := &conns{}
 	srv.CloseRefused = open.closeRefused
@@ -615,9 +616,9 @@ func apiServer(srv *chalkd.Server, cfg *tls.Config) *http.Server {
 	return hs
 }
 
-// announceAddresses prints the node's addresses with the fingerprint whenever either changes, so
-// an operator at the console can reach and verify the node. It looks every 5 seconds until ctx
-// ends.
+// announceAddresses prints the node's addresses and the fingerprint whenever either changes. An
+// operator at the console needs them to reach and verify the node. It checks every 5 seconds until
+// ctx ends.
 func announceAddresses(ctx context.Context, fingerprint func() string) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
@@ -654,8 +655,8 @@ func addresses() string {
 	return strings.Join(ips, " ")
 }
 
-// loadBundle reads the image's hook table and orchestration descriptor in dir; nil for an image
-// with neither.
+// loadBundle reads the image's hook table and orchestration descriptor from dir. It returns nil for
+// an image with neither.
 func loadBundle(dir string) (*orchestration.Bundle, error) {
 	var files [2][]byte
 	for i, name := range []string{orchestration.File, hook.TableFile} {
@@ -672,7 +673,7 @@ func loadBundle(dir string) (*orchestration.Bundle, error) {
 	return b, nil
 }
 
-// hookTable is the hook table of the image's bundle b; nil without one.
+// hookTable returns the hook table of the image's bundle b, or nil without a bundle.
 func hookTable(b *orchestration.Bundle) *hook.Table {
 	if b == nil {
 		return nil

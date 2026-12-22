@@ -8,8 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// runCluster is a run's nodes as its flavors read a cluster: its name and every node with its
-// documents.
+// runCluster presents the nodes of a run to its flavors as a cluster.
 type runCluster struct {
 	name  string
 	nodes []Node
@@ -36,7 +35,7 @@ func (c runCluster) Documents(node string) ([]config.Document, error) {
 	return nil, fmt.Errorf("%s takes no part in the rotation", node)
 }
 
-// Cluster is the run's nodes as a cluster.
+// Cluster returns the run's nodes as a cluster.
 func (r *Run) Cluster() flavor.Cluster { return runCluster{r.cluster, r.nodes} }
 
 var _ flavor.Nodes = (*Run)(nil)

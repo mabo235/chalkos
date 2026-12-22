@@ -1,4 +1,4 @@
-# The node the installer installs onto the disk with this serial.
+# The node that the installer installs onto the disk with this serial.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

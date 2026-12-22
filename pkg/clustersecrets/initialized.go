@@ -5,16 +5,17 @@ import (
 	"time"
 )
 
-// Initialized is a cluster's bootstrap: the ID its flavor's bootstrap gave the cluster, such as
-// an etcd cluster ID, and when it was recorded. chalkctl never bootstraps a cluster again once
-// the secrets file records it.
+// Initialized records a cluster's bootstrap: the ID that the flavor's bootstrap returned, such as
+// an etcd cluster ID, and the time. Once the secrets file has this record, chalkctl never
+// bootstraps the cluster again.
 type Initialized struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
 }
 
-// SetInitialized records the cluster's bootstrap with the ID at now. The same ID again changes
-// nothing; another ID is refused, as a cluster re-created behind the secrets file's back.
+// SetInitialized records the cluster's bootstrap with the ID at now. Setting the same ID again
+// changes nothing. Another ID is refused, because it means that the cluster was created again
+// without the secrets file knowing.
 func (s *Secrets) SetInitialized(id string, now time.Time) error {
 	if id == "" {
 		return fmt.Errorf("cluster %s: the bootstrap gave no cluster ID", s.Cluster)

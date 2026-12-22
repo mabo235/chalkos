@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// The acmedb flavor's hooks, as the spec's examples write them.
+// These are the acmedb flavor's hooks, as in the spec's examples.
 type (
 	acmeFacts struct {
 		Member bool `json:"member"`
@@ -46,7 +46,7 @@ func writeHook[A any](name string, opts ...hook.Option) hook.Handler {
 	return hook.Write(name, func(context.Context, hook.Call, A) hook.Result[none] { return hook.OK(none{}, "") }, opts...)
 }
 
-// acmeHooks is acmedb's hook table.
+// acmeHooks returns acmedb's hook table.
 func acmeHooks(t *testing.T) []byte {
 	return simnode.Table(t, "acmedb",
 		readHook[none, acmeFacts]("facts"),
@@ -61,8 +61,8 @@ func acmeHooks(t *testing.T) []byte {
 	)
 }
 
-// acmeDescriptor is the descriptor of the JSON fields given, of the acmedb flavor, with its facts
-// hook and the roles voter and leader, and member for every node.
+// acmeDescriptor returns a descriptor of the acmedb flavor with the given JSON fields. It has the
+// flavor's facts hook, the roles voter and leader, and the role member for every node.
 func acmeDescriptor(t *testing.T, fields string) []byte {
 	t.Helper()
 	d := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "facts": {"hook": "facts"},
@@ -85,8 +85,8 @@ func acmeDescriptor(t *testing.T, fields string) []byte {
 	return []byte(d)
 }
 
-// acmeNodes are db-1… of acmedb, running the root hash 1…, voters, with db-2 the leader unless
-// leader names another.
+// acmeNodes returns n acmedb nodes, db-1 onwards. They run the root hash 1… and are voters. The
+// leader is db-2 unless leader names another node.
 func acmeNodes(n int, leader string) []*simnode.Node {
 	if leader == "" {
 		leader = "db-2"
@@ -102,7 +102,7 @@ func acmeNodes(n int, leader string) []*simnode.Node {
 	return nodes
 }
 
-// acmeLab is a cluster of the nodes whose images carry the descriptor, with an engine of it.
+// acmeLab returns a cluster of the nodes, whose images carry the descriptor, and an engine for it.
 func acmeLab(t *testing.T, descriptor []byte, nodes ...*simnode.Node) (*simnode.Cluster, *Engine, *lines) {
 	t.Helper()
 	c := simnode.New("lab", descriptor, acmeHooks(t), nodes...)
@@ -114,12 +114,13 @@ func acmeLab(t *testing.T, descriptor []byte, nodes ...*simnode.Node) (*simnode.
 	return c, e, &out
 }
 
-// acmeImage is the image of root hash 2… whose bundle is the descriptor's.
+// acmeImage returns an image with the root hash 2… and the descriptor in its bundle.
 func acmeImage(t *testing.T, descriptor []byte) simnode.Image {
 	return simnode.Image{ImageName: "acme-2", Root: root(2), Orchestration: descriptor, Hooks: acmeHooks(t)}
 }
 
-// acmeUpgrade is the request that upgrades the names, else every node, to the image.
+// acmeUpgrade returns a request that upgrades the named nodes, or every node if none is named, to
+// the image.
 func acmeUpgrade(c *simnode.Cluster, img Image, names ...string) Request {
 	all := c.Cluster().NodeNames()
 	if len(names) == 0 {
@@ -132,13 +133,13 @@ func acmeUpgrade(c *simnode.Cluster, img Image, names ...string) Request {
 	return Request{Kind: KindUpgrade, Nodes: names, All: all, Images: images}
 }
 
-// runAll plans, starts and runs the request; the record is nil when the plan refused it.
+// runAll plans, starts and runs the request. The record is nil if the plan refused the request.
 func runAll(t *testing.T, e *Engine, req Request) (*Record, error) {
 	t.Helper()
 	return runIn(t.Context(), e, req)
 }
 
-// runIn is runAll in ctx.
+// runIn is runAll with a context.
 func runIn(ctx context.Context, e *Engine, req Request) (*Record, error) {
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
@@ -152,7 +153,7 @@ func runIn(ctx context.Context, e *Engine, req Request) (*Record, error) {
 	return e.Record(), err
 }
 
-// resumeIn plans req, whose Resume names the run, resumes it and runs it in ctx.
+// resumeIn plans req, resumes the run in req.Resume and runs it in ctx.
 func resumeIn(ctx context.Context, e *Engine, req Request) (*Record, error) {
 	planned, err := e.Plan(ctx, req)
 	if err != nil {
@@ -165,7 +166,7 @@ func resumeIn(ctx context.Context, e *Engine, req Request) (*Record, error) {
 	return e.Record(), err
 }
 
-// callsOf are the cluster's hook calls of the hook, as "quorum on db-2 for db-1 …".
+// callsOf lists the calls of the hook in the cluster, for example "quorum on db-2 for db-1 …".
 func callsOf(c *simnode.Cluster, hookName string) []string {
 	var out []string
 	for _, call := range c.Calls() {
@@ -176,7 +177,7 @@ func callsOf(c *simnode.Cluster, hookName string) []string {
 	return out
 }
 
-// reboots are the nodes rebooted, in order.
+// reboots lists the rebooted nodes in order.
 func reboots(c *simnode.Cluster) []string {
 	var out []string
 	for _, ev := range c.Events() {
@@ -187,9 +188,9 @@ func reboots(c *simnode.Cluster) []string {
 	return out
 }
 
-// An engine whose executor's view is cut off once db-1 staged its image changes no node after
-// the crash, even with its context alive: db-1 is not activated, the other nodes are not staged,
-// and the run fails.
+// TestCrashedExecutorChangesNothing cuts off the executor's view once db-1 has staged its image.
+// After that crash the engine changes no node, although its context is still alive. db-1 is not
+// activated, the other nodes are not staged, and the run fails.
 func TestCrashedExecutorChangesNothing(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")

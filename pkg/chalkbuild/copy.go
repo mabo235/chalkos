@@ -22,15 +22,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// The annotations of an image's entry in a copy directory's index.json: the name it was copied
-// by, as containerd's image import reads it, and the tag alone, as the OCI image layout defines
-// it.
+// The annotations of an image's entry in a copy directory's index.json. The first is the full name
+// the image was copied by, which containerd's image import reads. The second is only the tag, as
+// defined by the OCI image layout.
 const (
 	nameAnnotation = "io.containerd.image.name"
 	tagAnnotation  = "org.opencontainers.image.ref.name"
 )
 
-// copier copies images from a directory or their registries to directories and registries.
+// copier copies images from a directory or from their registries to directories and registries.
 type copier struct {
 	reg       Registry
 	from      string
@@ -66,8 +66,8 @@ func copyCommand() *cobra.Command {
 	return cmd
 }
 
-// readRefs is the references of the file, or of stdin for -, one per line, skipping blank lines
-// and comments, followed by args.
+// readRefs returns the references in the file, one per line, followed by args. It skips blank lines
+// and comments. The file - is stdin.
 func readRefs(stdin io.Reader, file string, args []string) ([]string, error) {
 	var refs []string
 	if file != "" {
@@ -97,7 +97,7 @@ func readRefs(stdin io.Reader, file string, args []string) ([]string, error) {
 	return refs, nil
 }
 
-// imageRef is a reference as copy takes it: a repository with a tag, a digest or both.
+// imageRef is a reference that copy accepts: a repository with a tag, a digest or both.
 type imageRef struct {
 	repo   name.Repository
 	tag    string
@@ -126,8 +126,8 @@ func parseImageRef(s string) (imageRef, error) {
 	return imageRef{repo: repo, tag: tag, digest: digest}, nil
 }
 
-// path is the registry and repository, with Docker Hub as docker.io, as a cluster registry and
-// containerd name it.
+// path returns the registry and repository. Docker Hub is written docker.io, as in containerd and
+// cluster registries.
 func (r imageRef) path() string {
 	reg := r.repo.RegistryStr()
 	if reg == name.DefaultRegistry {
@@ -136,7 +136,7 @@ func (r imageRef) path() string {
 	return reg + "/" + r.repo.RepositoryStr()
 }
 
-// name is the path and the tag, if r has one.
+// name returns the path, with the tag if r has one.
 func (r imageRef) name() string {
 	if r.tag == "" {
 		return r.path()
@@ -151,7 +151,7 @@ func (r imageRef) String() string {
 	return r.name() + "@" + r.digest
 }
 
-// ref is r on its own registry, by tag where it has one, else by digest.
+// ref returns the reference on r's own registry, by tag if it has one, otherwise by digest.
 func (r imageRef) ref() name.Reference {
 	if r.tag != "" {
 		return r.repo.Tag(r.tag)
@@ -159,7 +159,7 @@ func (r imageRef) ref() name.Reference {
 	return r.repo.Digest(r.digest)
 }
 
-// on is r below the registry host, by tag where it has one, else by digest.
+// on returns r as a path below the registry host, by tag if it has one, otherwise by digest.
 func (r imageRef) on(host string) (name.Reference, error) {
 	if strings.Contains(r.repo.RegistryStr(), ":") {
 		return nil, fmt.Errorf("%s names its registry with a port, which no repository below another registry may", r)
@@ -170,19 +170,22 @@ func (r imageRef) on(host string) (name.Reference, error) {
 	return name.NewDigest(host+"/"+r.path()+"@"+r.digest, name.StrictValidation)
 }
 
-// image is an image or an index, as copy reads it from a registry or a directory.
+// image is an image or an index that copy has read from a registry or a directory.
 type image struct {
 	desc  v1.Descriptor
 	index v1.ImageIndex
 	img   v1.Image
-	// chalkos is the chalkos image whose root manifest img is, with every manifest of its format,
-	// which copy copies together; nil for an index or an image of no chalkos format, which copy
-	// copies as it is.
+	// chalkos is set when img is the root manifest of a chalkos image. It has every manifest of the
+	// image's format, which must be copied together. It is nil for an index and for other images,
+	// which are copied as they are.
 	chalkos *ociimage.Manifests
+	// children are the chalkos images of an index, which copy copies with every manifest of their
+	// formats before the index itself.
+	children []*ociimage.Manifests
 }
 
-// readError is the error of reading the image a reference names, from its registry or from the
-// --from directory dir.
+// readError is a failure to read an image from its registry, or from the --from directory dir if
+// that is set.
 type readError struct {
 	ref imageRef
 	dir string
@@ -198,9 +201,9 @@ func (e *readError) Error() string {
 
 func (e *readError) Unwrap() error { return e.err }
 
-// chalkosOf is the chalkos image whose root manifest is img, resolved through its format from s,
-// where img was read; nil for an image that names no chalkos format. A chalkos image that does not
-// resolve, such as a container image without its contract, fails.
+// chalkosOf returns the chalkos image whose root manifest is img, with its other manifests read
+// from s. It returns nil if img has no chalkos format. It fails for an incomplete chalkos image,
+// such as a container image without its contract.
 func chalkosOf(ctx context.Context, s ociimage.Store, img v1.Image) (*ociimage.Manifests, error) {
 	ms, err := ociimage.Resolve(ctx, s, img)
 	if errors.Is(err, ociimage.ErrNotChalkos) {
@@ -209,57 +212,60 @@ func chalkosOf(ctx context.Context, s ociimage.Store, img v1.Image) (*ociimage.M
 	return ms, err
 }
 
-// plainIndex fails when the index idx, or an index it holds, holds a chalkos image's root
-// manifest, whose referrers a copy of the index would leave behind. It checks each manifest
-// once, however often the indexes name it.
-func plainIndex(idx v1.ImageIndex) error {
-	return plainIndexOnce(idx, map[v1.Hash]bool{})
-}
-
-// plainIndexOnce is plainIndex that passes over the manifests of checked, which it adds to.
-func plainIndexOnce(idx v1.ImageIndex, checked map[v1.Hash]bool) error {
-	im, err := idx.IndexManifest()
-	if err != nil {
-		return err
-	}
-	for _, d := range im.Manifests {
-		if checked[d.Digest] {
-			continue
+// chalkosIn returns the chalkos images in the index idx and in the indexes inside it, each once. It
+// resolves them from s, where idx was read, and fails if one does not resolve.
+func chalkosIn(ctx context.Context, s ociimage.Store, idx v1.ImageIndex) ([]*ociimage.Manifests, error) {
+	var found []*ociimage.Manifests
+	checked := map[v1.Hash]bool{}
+	var walk func(v1.ImageIndex) error
+	walk = func(idx v1.ImageIndex) error {
+		im, err := idx.IndexManifest()
+		if err != nil {
+			return err
 		}
-		checked[d.Digest] = true
-		switch {
-		case d.MediaType.IsIndex():
-			child, err := idx.ImageIndex(d.Digest)
-			if err == nil {
-				err = plainIndexOnce(child, checked)
+		for _, d := range im.Manifests {
+			if checked[d.Digest] {
+				continue
 			}
-			if err != nil {
-				return err
-			}
-		case d.MediaType.IsImage():
-			img, err := idx.Image(d.Digest)
-			if err != nil {
-				return err
-			}
-			m, err := img.Manifest()
-			if err != nil {
-				return err
-			}
-			f, err := ociimage.FormatOf(m)
+			checked[d.Digest] = true
 			switch {
-			case err == nil:
-				return fmt.Errorf("the index holds %s, the root manifest of a chalkos image of the %s format; a chalkos image's root is one manifest, which copy copies by its digest", d.Digest, f.Name())
-			case !errors.Is(err, ociimage.ErrNotChalkos):
-				return fmt.Errorf("the index holds %s: %w", d.Digest, err)
+			case d.MediaType.IsIndex():
+				child, err := idx.ImageIndex(d.Digest)
+				if err == nil {
+					err = walk(child)
+				}
+				if err != nil {
+					return err
+				}
+			case d.MediaType.IsImage():
+				img, err := idx.Image(d.Digest)
+				if err != nil {
+					return err
+				}
+				ms, err := chalkosOf(ctx, s, img)
+				if err != nil {
+					return fmt.Errorf("the index holds %s: %w", d.Digest, err)
+				}
+				if ms != nil {
+					found = append(found, ms)
+				}
 			}
 		}
+		return nil
 	}
-	return nil
+	return found, walk(idx)
 }
 
-// describe is how copy's output names a chalkos image's format and referrers; empty for an image
-// without referrers.
+// describe returns the text in copy's output about a chalkos image's format and referrers, or about
+// the architectures of an index of chalkos images. It is empty for anything else.
 func describe(m image) (string, error) {
+	if len(m.children) > 0 {
+		var names []string
+		for _, ms := range m.children {
+			names = append(names, ms.Header.Architecture)
+		}
+		return fmt.Sprintf(" (index of chalkos images for %s)", strings.Join(names, ", ")), nil
+	}
 	if m.chalkos == nil || len(m.chalkos.Referrers) == 0 {
 		return "", nil
 	}
@@ -290,8 +296,8 @@ func (c copier) run(ctx context.Context, refs []string) error {
 		}
 	}
 	failed := 0
-	// fail counts the copies err fails and prints it, with what to do about it, as chalkbuild
-	// prints a command's error.
+	// fail counts the copies that fail because of err. It prints err and its hint like the error of
+	// a command.
 	fail := func(copies int, err error) {
 		failed += copies
 		fmt.Fprintln(c.stderr, err)
@@ -345,10 +351,10 @@ func (c copier) run(ctx context.Context, refs []string) error {
 	return nil
 }
 
-// fromRegistry reads the image or index r names from its registry, with the credentials of
-// docker's config, and a chalkos image with every manifest of its format.
+// fromRegistry reads the image or index r from its registry with the credentials of docker's
+// config. For a chalkos image it reads every manifest of its format.
 func fromRegistry(ctx context.Context, r imageRef) (image, error) {
-	// A reference with a tag and a digest is read by its digest.
+	// If the reference has both a tag and a digest, the digest counts.
 	ref := r.ref()
 	if r.digest != "" {
 		ref = r.repo.Digest(r.digest)
@@ -369,7 +375,7 @@ func fromRegistry(ctx context.Context, r imageRef) (image, error) {
 	switch {
 	case desc.MediaType.IsIndex():
 		if m.index, err = desc.ImageIndex(); err == nil {
-			err = plainIndex(m.index)
+			m.children, err = chalkosIn(ctx, ociimage.RemoteStore(ref.Context(), opts), m.index)
 		}
 	case desc.MediaType.IsImage():
 		if m.img, err = desc.Image(); err == nil {
@@ -381,8 +387,8 @@ func fromRegistry(ctx context.Context, r imageRef) (image, error) {
 	return m, err
 }
 
-// fromDir finds the image or index r names in the index of a copy directory: by its digest, or by
-// its name for a reference by tag alone. It finds a chalkos image's other manifests by their
+// fromDir finds the image or index r in the index of a copy directory. It looks for the digest, or
+// for the name if r has only a tag. The other manifests of a chalkos image are found by their
 // entries in the index.
 func fromDir(ctx context.Context, src v1.ImageIndex, r imageRef) (image, error) {
 	im, err := src.IndexManifest()
@@ -397,7 +403,7 @@ func fromDir(ctx context.Context, src v1.ImageIndex, r imageRef) (image, error) 
 		switch {
 		case d.MediaType.IsIndex():
 			if m.index, err = src.ImageIndex(d.Digest); err == nil {
-				err = plainIndex(m.index)
+				m.children, err = chalkosIn(ctx, ociimage.LayoutStore(src), m.index)
 			}
 		case d.MediaType.IsImage():
 			if m.img, err = src.Image(d.Digest); err == nil {
@@ -411,9 +417,9 @@ func fromDir(ctx context.Context, src v1.ImageIndex, r imageRef) (image, error) 
 	return image{}, errors.New("the directory does not hold it")
 }
 
-// copyTo copies m, which r names, to the directory or registry to, and reports whether it was
-// there already. A chalkos image goes to a registry as chalkbuild push pushes it, every manifest
-// of its format with the tag last, and into a directory as ociimage.AppendLayout adds it.
+// copyTo copies the image m, read as r, to the directory or registry to. It reports whether the
+// image was already there. A chalkos image is copied with every manifest of its format: to a
+// registry like chalkbuild push, with the tag last, and to a directory with ociimage.AppendLayout.
 func (c copier) copyTo(ctx context.Context, to string, r imageRef, m image) (bool, error) {
 	wrap := func(err error) error { return fmt.Errorf("copy %s to %s: %w", r, to, err) }
 	if !isRegistry(to) {
@@ -444,10 +450,20 @@ func (c copier) copyTo(ctx context.Context, to string, r imageRef, m image) (boo
 	}
 	switch {
 	case m.chalkos != nil:
-		// Push's errors name the reference it pushes to.
+		// Push's errors already contain the reference.
 		_, err := c.reg.Push(ctx, m.chalkos, target.String())
 		return false, err
 	case m.index != nil:
+		// The images go first, each by its digest, so that the tag never names an incomplete one.
+		for _, ms := range m.children {
+			root, err := ms.Root.Digest()
+			if err != nil {
+				return false, wrap(err)
+			}
+			if _, err := c.reg.Push(ctx, ms, target.Context().Digest(root.String()).String()); err != nil {
+				return false, err
+			}
+		}
 		err = remote.WriteIndex(dest, m.index, opts...)
 	default:
 		err = remote.Write(dest, m.img, opts...)
@@ -458,8 +474,8 @@ func (c copier) copyTo(ctx context.Context, to string, r imageRef, m image) (boo
 	return false, nil
 }
 
-// holds reports whether the registry holds m as dest names it: dest names m's manifest and, for a
-// chalkos image, the registry lists and serves each of its referrers.
+// holds reports whether the registry already has m under the reference dest. If m is a chalkos image
+// or an index of them, the registry must also list and serve the referrers of each image.
 func holds(ctx context.Context, dest name.Reference, opts []remote.Option, m image) (bool, error) {
 	d, err := remote.Head(dest, opts...)
 	if te, ok := errors.AsType[*transport.Error](err); ok && te.StatusCode == 404 {
@@ -468,14 +484,20 @@ func holds(ctx context.Context, dest name.Reference, opts []remote.Option, m ima
 	if err != nil || d.Digest != m.desc.Digest {
 		return false, err
 	}
-	if m.chalkos == nil {
-		return true, nil
+	images := m.children
+	if m.chalkos != nil {
+		images = append(images, m.chalkos)
 	}
-	return m.chalkos.Referred(ctx, ociimage.RemoteStore(dest.Context(), opts))
+	for _, ms := range images {
+		if ok, err := ms.Referred(ctx, ociimage.RemoteStore(dest.Context(), opts)); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
-// isRegistry reports whether a --to names a registry host, with a port, a dot or as localhost,
-// and no slash, rather than a directory.
+// isRegistry reports whether the value of --to is a registry host and not a directory. A registry
+// host has no slash, and has a port or a dot or is localhost.
 func isRegistry(to string) bool {
 	if strings.Contains(to, "/") {
 		return false
@@ -486,12 +508,13 @@ func isRegistry(to string) bool {
 	return strings.ContainsAny(to, ":.") || to == "localhost"
 }
 
-// toDir writes m into the OCI image layout dir, creating it, with its manifests as the source
-// serves them and its blobs each checked against its digest, and names it in the layout's
-// index.json by r, which it writes once. A chalkos image goes in as ociimage.AppendLayout adds
-// it: its referrers' entries have their artifact type and no name, so containerd's image import
-// leaves them out unless it imports unnamed entries too. It reports whether the layout held m
-// already: the entry and its manifests.
+// toDir writes m into the OCI image layout in dir and adds an entry named r to its index.json. It
+// creates the layout if needed. Manifests keep the bytes the source serves, and each blob is
+// checked against its digest. It reports whether the layout already had the entry and its content.
+//
+// A chalkos image is added with ociimage.AppendLayout. The entries of its referrers have an
+// artifact type but no name, so containerd's image import skips them unless it imports unnamed
+// entries too.
 func toDir(ctx context.Context, dir string, r imageRef, m image) (bool, error) {
 	if _, err := layout.FromPath(dir); err != nil {
 		if entries, rerr := os.ReadDir(dir); rerr == nil && len(entries) > 0 {
@@ -508,6 +531,15 @@ func toDir(ctx context.Context, dir string, r imageRef, m image) (bool, error) {
 	if m.chalkos != nil {
 		added, err := ociimage.AppendLayout(ctx, m.chalkos, dir, annotations)
 		return !added, err
+	}
+	added := false
+	for _, ms := range m.children {
+		// The entry has no name: it lets --from find the image's referrers.
+		a, err := ociimage.AppendLayout(ctx, ms, dir, nil)
+		if err != nil {
+			return false, err
+		}
+		added = added || a
 	}
 	idx, err := layout.ImageIndexFromPath(dir)
 	if err != nil {
@@ -530,7 +562,7 @@ func toDir(ctx context.Context, dir string, r imageRef, m image) (bool, error) {
 		}
 	}
 	if held {
-		return true, nil
+		return !added, nil
 	}
 	if m.index != nil {
 		err = writeIndex(ctx, dir, m.index, map[v1.Hash]bool{})
@@ -543,8 +575,8 @@ func toDir(ctx context.Context, dir string, r imageRef, m image) (bool, error) {
 	return false, ociimage.AddIndexEntries(dir, v1.Descriptor{MediaType: m.desc.MediaType, Digest: m.desc.Digest, Size: m.desc.Size, Annotations: annotations})
 }
 
-// writeIndex writes an index's children, then the index's manifest, into the layout dir, each
-// manifest once, passing over those of written, which it adds to.
+// writeIndex writes the children of an index and then the index itself into the layout dir. It
+// skips the manifests in written and adds those it writes, so each is written once.
 func writeIndex(ctx context.Context, dir string, idx v1.ImageIndex, written map[v1.Hash]bool) error {
 	im, err := idx.IndexManifest()
 	if err != nil {

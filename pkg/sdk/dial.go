@@ -14,53 +14,53 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// ErrInstalled is the error of DialMaintenance at a node that runs in normal mode: it is
-// installed already.
+// ErrInstalled is returned by DialMaintenance for a node in normal mode, which is already
+// installed.
 var ErrInstalled = errors.New("the node is installed already")
 
-// ErrBootstrapRefused is the error of a node in maintenance mode whose image carries a Bootstrap
-// CA that issued none of the client certificates. The error names the CAs the node asks for.
+// ErrBootstrapRefused means that a node in maintenance mode refused the client because its image's
+// Bootstrap CA issued none of the client certificates. The error names the CAs the node asks for.
 var ErrBootstrapRefused = errors.New("the node accepts installers of another Bootstrap CA")
 
-// Trust says how a connection verifies the node. It must name exactly one of Fingerprint,
-// Insecure and ClusterCAs; IgnoreValidity and Name apply only together with ClusterCAs.
+// Trust says how a connection verifies the node. Set exactly one of Fingerprint, Insecure and
+// ClusterCAs. IgnoreValidity and Name are only valid together with ClusterCAs.
 type Trust struct {
-	// Fingerprint pins the node's certificate, as a node in maintenance mode presents it.
+	// Fingerprint pins the certificate that a node in maintenance mode presents.
 	Fingerprint string
 	// Insecure accepts any certificate; Conn.Fingerprint reports the one the node presented.
 	Insecure bool
 	// ClusterCAs verify an installed node's certificate.
 	ClusterCAs *x509.CertPool
-	// Name is the node name the certificate must be valid for when ClusterCAs verify it.
+	// Name is the node name that the certificate must be valid for. It applies with ClusterCAs.
 	Name string
-	// IgnoreValidity accepts an expired node certificate, as a renewal needs.
+	// IgnoreValidity accepts an expired node certificate. Renewing one needs this.
 	IgnoreValidity bool
-	// NodeIssuers, with ClusterCAs, are the node issuers of Cluster, the cluster the node belongs
-	// to: one of them must issue its certificate, as the cluster CA of each cluster signs its own.
-	// Empty accepts a node of any cluster.
+	// NodeIssuers are the node issuers of the node's cluster, Cluster. They apply with ClusterCAs,
+	// and one of them must have issued the node's certificate. Each cluster's CA signs that
+	// cluster's own node issuers. If empty, a node of any cluster is accepted.
 	NodeIssuers []*x509.Certificate
 	Cluster     string
-	// Source says where the address came from, for errors that name it; it serves a client that
-	// names its own inputs in errors, such as chalkctl and its flags. Empty names none.
+	// Source says where the address came from, so that errors can mention it. It is for clients
+	// such as chalkctl that refer to their own flags in errors. It may be empty.
 	Source string
-	// Untrusted, when set, replaces the error of a call whose TLS handshake failed for want of
-	// trust in either direction, as client.Options.Untrusted does. It serves a client that
-	// rewrites such errors into its own advice, such as chalkctl; nil keeps the client's errors.
+	// Untrusted, if set, replaces the error of a call whose TLS handshake failed because either
+	// side did not trust the other. It works like client.Options.Untrusted. Clients such as
+	// chalkctl use it to give their own advice. If nil, the client's errors are kept.
 	Untrusted func(err error, refused bool) error
-	// ClientCertificates are what the client presents, in its order of preference: to a node that
-	// names the CAs it accepts, as one in maintenance mode on an image with a Bootstrap CA does,
-	// the first that one of them issued; to any other node, or when none was, the last. A caller
-	// puts its bootstrap clients first and the cluster's admin certificate last.
+	// ClientCertificates are the certificates the client can present. Put bootstrap clients first
+	// and the cluster's admin certificate last. Some nodes name the CAs they accept, for example a
+	// node in maintenance mode whose image has a Bootstrap CA. Such a node gets the first
+	// certificate that one of those CAs issued. If none matches, or the node names no CAs, it gets
+	// the last certificate.
 	ClientCertificates []tls.Certificate
-	// Presented, when set, is called with the index in ClientCertificates of the certificate
-	// presented to a node that names the CAs it accepts, when one of them issued it, as a caller
-	// that says which bootstrap client it used needs. It is called during each TLS handshake, from
-	// the connection's goroutine.
+	// Presented, if set, is called when a certificate was chosen because the node named its CA. i
+	// is the certificate's index in ClientCertificates, so a caller can report which bootstrap
+	// client it used. It is called during each TLS handshake, from the connection's goroutine.
 	Presented func(i int)
 }
 
-// verifier builds the Verifier t names, after refusing an ambiguous trust: exactly one of
-// Fingerprint, Insecure and ClusterCAs, and IgnoreValidity or Name only together with ClusterCAs.
+// verifier builds the Verifier for t and refuses an ambiguous trust. Exactly one of Fingerprint,
+// Insecure and ClusterCAs must be set. IgnoreValidity, Name and NodeIssuers need ClusterCAs.
 func (t Trust) verifier() (client.Verifier, error) {
 	named := 0
 	for _, is := range [...]bool{t.Fingerprint != "", t.Insecure, t.ClusterCAs != nil} {
@@ -90,13 +90,13 @@ func (t Trust) verifier() (client.Verifier, error) {
 	}
 }
 
-// Dial connects to the node at addr, verified as t says, presenting cert or one of
-// t.ClientCertificates, not both; neither presents none.
+// Dial connects to the node at addr and verifies it as t says. It presents cert or one of
+// t.ClientCertificates. Setting both is an error; setting neither presents no certificate.
 func Dial(addr string, t Trust, cert *tls.Certificate) (*client.Conn, error) {
 	return dial(addr, t, cert, newPicker(t))
 }
 
-// dial is Dial with p picking among t.ClientCertificates.
+// dial is Dial with a given picker, which chooses among t.ClientCertificates.
 func dial(addr string, t Trust, cert *tls.Certificate, p *picker) (*client.Conn, error) {
 	v, err := t.verifier()
 	if err != nil {
@@ -112,8 +112,9 @@ func dial(addr string, t Trust, cert *tls.Certificate, p *picker) (*client.Conn,
 	return client.Dial(addr, o)
 }
 
-// picker picks the client certificate to present among those offered, reports it to presented,
-// and records what it presented last and the CAs the node asked for then.
+// picker chooses which of the offered client certificates to present and reports the choice to
+// presented. It also records the last certificate it chose and the CAs the node asked for at that
+// time.
 type picker struct {
 	offered   []tls.Certificate
 	presented func(int)
@@ -126,7 +127,8 @@ func newPicker(t Trust) *picker {
 	return &picker{offered: t.ClientCertificates, presented: t.Presented}
 }
 
-// get presents the first certificate offered that a CA the node names issued, else the last.
+// get returns the first offered certificate that was issued by a CA the node names. If there is
+// none, it returns the last one offered.
 func (p *picker) get(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
 	pick := &p.offered[len(p.offered)-1]
 	if len(cri.AcceptableCAs) > 0 {
@@ -146,27 +148,31 @@ func (p *picker) get(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) 
 	return pick, nil
 }
 
-// last is the certificate presented last and the CAs the node asked for then; nil when none was.
+// last returns the certificate presented last and the CAs the node asked for then, or nil if none
+// was presented.
 func (p *picker) last() (*tls.Certificate, [][]byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.sent, p.asked
 }
 
-// DialMaintenance connects to a node in maintenance mode at addr, presenting one of
-// t.ClientCertificates, verified by t.Fingerprint or t.Insecure (exactly one; t must name no
-// cluster CA or Untrusted, since ErrBootstrapRefused already explains a refusal there) and, for
-// errors, t.Source. With t.Insecure it trusts the node on first use: it reads the fingerprint over
-// an unverified connection and dials again pinned to it, so what follows goes to that certificate
-// alone. It returns the connection, the node's Info and its certificate's fingerprint, which a
-// caller such as a Cluster API provider records. A node in normal mode that answers fails with
-// ErrInstalled, with the connection closed but its Info and fingerprint still returned, so a caller
-// can act on what the node answered, such as a warning of its release, before saying it is
-// installed. A node pinned by t.Fingerprint, the fingerprint of its certificate in maintenance
-// mode, presents its node certificate once it is installed and fails with the client's fingerprint
-// error instead, not ErrInstalled; DialInstalled reaches it then. A node whose image refuses the
-// certificate presented fails with ErrBootstrapRefused and no Info. Info's MaintenanceGate says
+// DialMaintenance connects to a node in maintenance mode at addr and presents one of
+// t.ClientCertificates. It returns the connection, the node's Info and the fingerprint of its
+// certificate, which a caller such as a Cluster API provider records. Info's MaintenanceGate says
 // whom the node accepts.
+//
+// t must set exactly one of Fingerprint and Insecure, and may set Source. It must not set a cluster
+// CA or Untrusted, because ErrBootstrapRefused already explains a refusal. With t.Insecure the node
+// is trusted on first use: DialMaintenance reads the fingerprint over an unverified connection and
+// then dials again, pinned to it.
+//
+// A node in normal mode fails with ErrInstalled. The connection is closed, but Info and the
+// fingerprint are still returned so that a caller can use them, for example to warn about the
+// node's release. This does not work with a pinned t.Fingerprint from maintenance mode: once
+// installed, the node presents its node certificate and the call fails with the client's
+// fingerprint error. Use DialInstalled then.
+//
+// A node whose image refuses the presented certificate fails with ErrBootstrapRefused and no Info.
 func DialMaintenance(ctx context.Context, addr string, t Trust) (*client.Conn, *nodev1.InfoResponse, string, error) {
 	switch {
 	case t.ClusterCAs != nil || t.Name != "" || t.IgnoreValidity:
@@ -208,10 +214,9 @@ func DialMaintenance(ctx context.Context, addr string, t Trust) (*client.Conn, *
 	return conn, info, fingerprint, nil
 }
 
-// maintenanceError maps the error of a call to a node in maintenance mode to ErrBootstrapRefused,
-// naming the CAs the node asked for, when the node's image refused the certificate p presented
-// for an unknown issuer, and returns it as is otherwise: in particular, it never maps to
-// ErrBootstrapRefused without a certificate to have been refused.
+// maintenanceError maps an error to ErrBootstrapRefused when a node in maintenance mode refused the
+// certificate p presented because it does not know the issuer. The new error names the CAs the node
+// asked for. Any other error is returned as it is, also when p presented no certificate.
 func maintenanceError(ctx context.Context, addr string, p *picker, err error) error {
 	sent, asked := p.last()
 	if sent == nil || !client.RefusesCertificate(ctx, err, addr, sent) {
@@ -223,26 +228,29 @@ func maintenanceError(ctx context.Context, addr string, p *picker, err error) er
 	return fmt.Errorf("%w: it accepts installers of %s alone, and none of the client certificates comes from it: %w", ErrBootstrapRefused, describeAcceptableCAs(asked), err)
 }
 
-// ErrNotInstalled is the error of DialInstalled at a node that runs in maintenance mode: it is
-// not installed yet, or the image it installed boots in maintenance mode until the install ends.
+// ErrNotInstalled is returned by DialInstalled for a node in maintenance mode. Either the node is
+// not installed yet, or it has booted the image it is installing and the install has not finished.
 var ErrNotInstalled = errors.New("the node is not installed: it runs in maintenance mode")
 
-// ErrOtherNode is the error of DialInstalled at a node installed under another name than the one
-// dialled.
+// ErrOtherNode is returned by DialInstalled for a node that is installed under another name than
+// the one dialled.
 var ErrOtherNode = errors.New("the node is installed under another name")
 
-// DialInstalled connects to the installed node called name of the cluster of s at addr, verified
-// by the cluster CAs s trusts, those that issue and those accepted during a rotation, and by the
-// cluster's node issuers, and presenting cert. It returns
-// the connection and the node's Info, whose RootHash names the image the node runs. A node whose
-// certificate the cluster CAs issued for another node, or whose Info names another node, fails with
-// ErrOtherNode. A node whose certificate the cluster CAs did not issue fails with the client's
-// verification error, unless it says over an unverified connection that it runs in maintenance
-// mode: then the error wraps ErrNotInstalled and the verification error. That answer is not
-// authenticated; a caller that acts on it continues with DialMaintenance, which pins the node's
-// fingerprint. No error returns a connection or Info. A node that fell back to the image it
-// booted from, because the first boot of an image it installed was never found healthy, answers
-// in normal mode with the RootHash of that other image.
+// DialInstalled connects to the installed node called name in the cluster of s, at addr, and
+// presents cert. It verifies the node with the cluster CAs that s trusts, including those only
+// accepted during a rotation, and with the cluster's node issuers. It returns the connection and
+// the node's Info. On an error it returns neither.
+//
+// Info's RootHash identifies the image the node runs. If the first boot of a newly installed image
+// was never found healthy, the node falls back to the image it booted from. It then answers in
+// normal mode with the RootHash of that other image.
+//
+// A node fails with ErrOtherNode when its certificate, issued by the cluster CAs, is for another
+// node, or when its Info names another node. If the cluster CAs did not issue the certificate, the
+// call fails with the client's verification error. DialInstalled then asks the node for its mode
+// over an unverified connection. If the node says it is in maintenance mode, the error wraps both
+// ErrNotInstalled and the verification error. That answer is not authenticated, so a caller that
+// acts on it must continue with DialMaintenance, which pins the node's fingerprint.
 func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, name string, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, error) {
 	t, err := TrustOf(s)
 	if err != nil {
@@ -269,8 +277,8 @@ func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, n
 	return conn, info, nil
 }
 
-// TrustOf is the trust of the secrets in the installed nodes of their cluster: the cluster CAs and
-// the node issuers, the one that issues and the one accepted while it rotates.
+// TrustOf returns the trust that verifies installed nodes of the secrets' cluster. It holds the
+// cluster CAs and the node issuers, both the current ones and those accepted during a rotation.
 func TrustOf(s clustersecrets.Secrets) (Trust, error) {
 	pool, err := pki.BundlePool(s.CABundle())
 	if err != nil {
@@ -287,9 +295,9 @@ func TrustOf(s clustersecrets.Secrets) (Trust, error) {
 	return Trust{ClusterCAs: pool, NodeIssuers: nodeIssuers, Cluster: s.Cluster}, nil
 }
 
-// TrustBundleOf is the trust bundle the secrets give a node of their cluster: the cluster CAs, the
-// cluster and its node issuers, the trust generation, the cluster's signed lists and, during a
-// rotation of the cluster CA, the new one's cross certificate.
+// TrustBundleOf returns the trust bundle for a node of the secrets' cluster. It holds the cluster's
+// name, CAs and node issuers, the trust generation and the cluster's signed lists. During a
+// rotation of the cluster CA it also holds the cross certificate of the new CA.
 func TrustBundleOf(s clustersecrets.Secrets) (*nodev1.TrustBundle, error) {
 	bundle, err := s.NodeIssuerBundle()
 	if err != nil {
@@ -310,11 +318,12 @@ func signedList(l clustersecrets.SignedList) *nodev1.SignedList {
 	return &nodev1.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
 }
 
-// installedError maps the error of an Info call to a node DialInstalled verified by the cluster
-// CAs. A certificate not valid for name chained to the cluster CAs, as the client checks the chain
-// first, so the node is another node of the cluster: ErrOtherNode. When the cluster CAs did not
-// issue the certificate, it asks the node without verifying it, and a node that says it runs in
-// maintenance mode is ErrNotInstalled. It returns err as is otherwise.
+// installedError maps the error of an Info call to a node that DialInstalled verified by the
+// cluster CAs. If the certificate is not valid for name, the result is ErrOtherNode. The client
+// checks the chain first, so such a node does belong to the cluster. If the cluster CAs did not
+// issue the certificate, installedError asks the node for its mode without verifying it, and
+// returns ErrNotInstalled if the node says it is in maintenance mode. Any other error is returned
+// as it is.
 func installedError(ctx context.Context, addr, name string, cert *tls.Certificate, err error) error {
 	if _, ok := errors.AsType[x509.HostnameError](err); ok {
 		return fmt.Errorf("%w: the node at %s has no certificate for %s: %w", ErrOtherNode, addr, name, err)

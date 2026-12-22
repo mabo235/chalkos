@@ -24,23 +24,24 @@ import (
 // hookResultsKept is how long chalkd keeps a write hook's final result.
 const hookResultsKept = 7 * 24 * time.Hour
 
-// hookResultsDir holds the write hooks' results on STATE, a directory per run.
+// hookResultsDir returns the directory of the write hooks' results on STATE. It has one directory
+// per run.
 func (s *Server) hookResultsDir() string {
 	return filepath.Join(s.Paths.StateDir, "hooks", "results")
 }
 
-// hookResultFile is where the result of the run's step is kept. Steps hold /, which PathEscape
-// escapes.
+// hookResultFile returns the path of the result of the run's step. Steps contain slashes, which
+// PathEscape escapes.
 func (s *Server) hookResultFile(run, step string) string {
 	return filepath.Join(s.hookResultsDir(), url.PathEscape(run), url.PathEscape(step)+".json")
 }
 
-// maxResultName bounds the escaped run and step, the names of a result's directory and file, so
-// that the temporary file atomicfile writes the result to fits the 255 bytes a file name may have:
-// it is named ".<step>.json.<up to ten digits>".
+// maxResultName limits the escaped run and step, which are the names of a result's directory and
+// file. A file name may have 255 bytes, and atomicfile's temporary file must fit. It is called
+// ".<step>.json.<up to ten digits>".
 const maxResultName = 255 - len(".") - len(".json") - len(".") - 10
 
-// checkResultKey refuses a write hook's call whose run and step cannot name its result.
+// checkResultKey refuses a write hook's call if its run and step cannot be used as file names.
 func checkResultKey(run, step string) error {
 	switch {
 	case run == "" || step == "":
@@ -55,15 +56,15 @@ func checkResultKey(run, step string) error {
 	return nil
 }
 
-// recordedResult is a result file: the hook and its final answer.
+// recordedResult is the content of a result file: the hook and its final answer.
 type recordedResult struct {
 	Hook     string          `json:"hook"`
 	Response json.RawMessage `json:"response"`
 }
 
-// hookResult is the result recorded for the run's step and the hook that gave it; nil without one.
-// A result that cannot be read or decoded is an error: the step may have run, so its hook must not
-// run again.
+// hookResult returns the result recorded for the run's step, and the hook it came from. Both are
+// empty if there is none. A result that cannot be read or decoded is an error: the step may already
+// have run, so its hook must not run again.
 func (s *Server) hookResult(run, step string) (*hookv1.RunResponse, string, error) {
 	path := s.hookResultFile(run, step)
 	data, err := os.ReadFile(path)
@@ -84,9 +85,9 @@ func (s *Server) hookResult(run, step string) (*hookv1.RunResponse, string, erro
 	return &resp, r.Hook, nil
 }
 
-// recordHookResult keeps resp of the hook, without replayed, as the result of the run's step. Its
-// caller holds the step's reservation; it holds s.hookResultsMu for reading, so pruning does not
-// remove the run's directory while it writes into it.
+// recordHookResult stores resp, without its replayed field, as the result of the run's step. The
+// caller must hold the step's reservation. It takes a read lock on s.hookResultsMu, so that pruning
+// does not remove the run's directory during the write.
 func (s *Server) recordHookResult(hook, run, step string, resp *hookv1.RunResponse) error {
 	r := proto.CloneOf(resp)
 	r.Replayed = false
@@ -103,7 +104,7 @@ func (s *Server) recordHookResult(hook, run, step string, resp *hookv1.RunRespon
 	return atomicfile.WriteFile(s.hookResultFile(run, step), data, 0o600)
 }
 
-// PruneHookResults prunes the write hooks' results at once and then every day until ctx ends.
+// PruneHookResults prunes the write hooks' results now and then once a day until ctx ends.
 func (s *Server) PruneHookResults(ctx context.Context) {
 	tick := time.NewTicker(24 * time.Hour)
 	defer tick.Stop()
@@ -119,8 +120,8 @@ func (s *Server) PruneHookResults(ctx context.Context) {
 	}
 }
 
-// pruneHookResults removes the results recorded more than hookResultsKept before now, and the run
-// directories it leaves empty.
+// pruneHookResults removes the results that are older than hookResultsKept at now, and the run
+// directories that become empty.
 func (s *Server) pruneHookResults(now time.Time) error {
 	runs, err := os.ReadDir(s.hookResultsDir())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -153,7 +154,7 @@ func (s *Server) pruneHookResults(now time.Time) error {
 			}
 		}
 		if left == 0 {
-			// A result written meanwhile keeps the directory.
+			// The directory stays if a result was written to it in the meantime.
 			s.hookResultsMu.Lock()
 			if err := os.Remove(dir); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
 				errs = append(errs, err)

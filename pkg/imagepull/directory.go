@@ -25,19 +25,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// rawName is the file name of an image directory's raw disk image, as an image's build names it.
+// rawName is the name of the raw disk image in an image directory, the same as in an image's build.
 const rawName = "chalkos.raw"
 
-// The raw disk image's partitions start at 1 MiB and are sized in multiples of 4 KiB, as
+// The partitions of the raw disk image start at 1 MiB, and their sizes are multiples of 4 KiB, like
 // systemd-repart lays out an image.
 const (
 	firstOffset = 1 << 20
 	grain       = 4096
 )
 
-// writeDirectory writes the image directory of the image a describes into tmp, as an image's
-// build lays it out: the raw disk image, repart-output.json describing it, and the contract's
-// files.
+// writeDirectory writes the image directory for the image a into tmp, with the same files as an
+// image's build: the raw disk image, its repart-output.json and the files of the contract.
 func writeDirectory(ctx context.Context, tmp string, a *ociimage.Artifact, src ociimage.Source) error {
 	ar, ok := arch.ByName(a.Header.Architecture)
 	if !ok {
@@ -64,13 +63,13 @@ func writeDirectory(ctx context.Context, tmp string, a *ociimage.Artifact, src o
 	if err := writeContract(tmp, a.Contract); err != nil {
 		return err
 	}
-	// The temporary directory is the owner's alone; the image directory is readable to all, as
-	// a layout is.
+	// Only the owner can read the temporary directory. The image directory must be readable by all,
+	// like a layout.
 	return os.Chmod(tmp, 0o755)
 }
 
-// partsOf is the store, the hash tree, the UKI and the boot loader of the image a describes, in
-// the order a pull fetches them, as the manifest names their sizes and SHA-256 sums.
+// partsOf returns the store, the hash tree, the UKI and the boot loader of the image a, in the
+// order in which a pull fetches them. Their sizes and SHA-256 sums come from the manifest.
 func partsOf(a *ociimage.Artifact) ([]ociimage.Part, error) {
 	var parts []ociimage.Part
 	for _, mt := range []types.MediaType{ociimage.StoreType, ociimage.HashTreeType, ociimage.UKIType, ociimage.BootLoaderType} {
@@ -87,12 +86,12 @@ func partsOf(a *ociimage.Artifact) ([]ociimage.Part, error) {
 	return parts, nil
 }
 
-// disk is the raw disk image's partitions: the ESP and slot A's hash tree and store partitions.
+// disk has the partitions of the raw disk image: the ESP, and the hash tree and store of slot A.
 type disk struct{ esp, tree, store gpt.Entry }
 
-// layOut places the ESP and slot A's partitions one after the other from 1 MiB on, sized as the
-// contract's repart definitions size them, or else to their content. Slot A's partitions are
-// labelled by the root hash and carry the partition UUIDs systemd finds the store by.
+// layOut places the ESP and slot A's partitions one after the other, starting at 1 MiB. Their sizes
+// come from the contract's repart definitions, or else from their content. Slot A's partitions are
+// labelled with the root hash and have the partition UUIDs by which systemd finds the store.
 func layOut(c ociimage.Contract, ar arch.Arch, root []byte, parts []ociimage.Part) (disk, error) {
 	espSize, treeSize, storeSize, err := repartdef.SlotASizes(c.Definitions, ar.Name)
 	if err != nil {
@@ -115,8 +114,8 @@ func layOut(c ociimage.Contract, ar arch.Arch, root []byte, parts []ociimage.Par
 	return d, nil
 }
 
-// sizeFor is the size of a partition its definition fixes, or else the size of its content in
-// multiples of 4 KiB, as systemd-repart minimises it.
+// sizeFor returns the size of a partition. This is the fixed size from its definition, or else the
+// size of its content rounded up to 4 KiB, like systemd-repart's minimised size.
 func sizeFor(fixed, content int64) int64 {
 	if fixed != 0 {
 		return fixed
@@ -124,9 +123,10 @@ func sizeFor(fixed, content int64) int64 {
 	return (content + grain - 1) / grain * grain
 }
 
-// writeRaw writes the raw disk image of the image a describes to the new file path: the GPT of
-// d, the store and hash tree pulled through src into slot A and checked against each other, and
-// the ESP formatted as FAT32 with the pulled boot loader and the UKI as the first generation.
+// writeRaw writes the raw disk image for the image a to the new file path. It writes the GPT of d.
+// It pulls the store and the hash tree through src into slot A and checks them against each other.
+// It formats the ESP as FAT32 and writes the pulled boot loader and UKI to it, the UKI as the first
+// generation.
 func writeRaw(ctx context.Context, path string, a *ociimage.Artifact, src ociimage.Source, ar arch.Arch, root []byte, d disk, parts []ociimage.Part) error {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -192,9 +192,9 @@ func receiveFile(path string, p imagepart.Part, r io.Reader, what string) error 
 	return err
 }
 
-// checkBinaries refuses a UKI or a boot loader that is not built for the header's architecture,
-// and a UKI that boots another store or describes another image than the header, as an image
-// directory's reader would.
+// checkBinaries returns an error if the UKI or the boot loader is not built for the architecture in
+// the header, or if the UKI boots another store or describes another image than the header. A
+// reader of the image directory would refuse these too.
 func checkBinaries(ukiPath, loaderPath string, h ociimage.Header, root []byte) error {
 	read := func(path string, use func(r io.ReaderAt) error) error {
 		f, err := os.Open(path)
@@ -233,7 +233,7 @@ func checkBinaries(ukiPath, loaderPath string, h ociimage.Header, root []byte) e
 	})
 }
 
-// partition is an entry of repart-output.json, as systemd-repart writes it for an image.
+// partition is an entry in repart-output.json, in the form that systemd-repart writes for an image.
 type partition struct {
 	Type     string  `json:"type"`
 	Label    string  `json:"label"`
@@ -244,7 +244,7 @@ type partition struct {
 	RootHash *string `json:"roothash"`
 }
 
-// writePartitions writes repart-output.json of the ESP and slot A's hash tree and store.
+// writePartitions writes the repart-output.json for the ESP and for slot A's hash tree and store.
 func writePartitions(path string, ar arch.Arch, root []byte, d disk) error {
 	rootHash := hex.EncodeToString(root)
 	out := []partition{
@@ -259,8 +259,8 @@ func writePartitions(path string, ar arch.Arch, root []byte, d disk) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-// writeContract writes the contract's files as an image directory holds them: every file of
-// Contract.Files, in name order, making schemas/ and repart.d/ for the files in them.
+// writeContract writes every file of Contract.Files to the image directory dir, in name order, and
+// creates the directories schemas/ and repart.d/ for them.
 func writeContract(dir string, c ociimage.Contract) error {
 	files := c.Files()
 	for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -275,8 +275,8 @@ func writeContract(dir string, c ociimage.Contract) error {
 	return nil
 }
 
-// writeContractDirectory writes the image directory of a container image: its contract's files
-// alone, which chalkctl reads. Docker pulls the runnable image itself.
+// writeContractDirectory writes the image directory for a container image. It only has the
+// contract's files, which chalkctl reads. Docker pulls the runnable image itself.
 func writeContractDirectory(_ context.Context, tmp string, a *ociimage.Artifact, _ ociimage.Source) error {
 	if err := writeContract(tmp, a.Contract); err != nil {
 		return err
@@ -284,10 +284,11 @@ func writeContractDirectory(_ context.Context, tmp string, a *ociimage.Artifact,
 	return os.Chmod(tmp, 0o755)
 }
 
-// contractIdentity is the digest of the contract of the image directory dir, and of a's contract,
-// each as Contract.Tar writes it: the directory cannot rebuild the referrer's manifest without its
-// subject, and the registry's contract layer may be a tar of another tool. The read checked a's
-// contract layer against the digest its runnable manifest pins.
+// contractIdentity returns the digest of the contract in the image directory dir and that of a's
+// contract, both in the form that Contract.Tar writes. It cannot compare manifests or layers, for
+// two reasons. The directory lacks the subject that is needed to rebuild the referrer's manifest,
+// and the registry's contract layer may have been written by another tar tool. a's contract layer
+// was already checked against the digest in its runnable manifest when it was read.
 func contractIdentity(_ context.Context, dir string, a *ociimage.Artifact) (string, string, error) {
 	c, err := ociimage.ReadContractDir(dir)
 	if err != nil {
@@ -301,7 +302,7 @@ func contractIdentity(_ context.Context, dir string, a *ociimage.Artifact) (stri
 	return "contract " + got.String(), "contract " + want.String(), err
 }
 
-// contractDigest is the digest of c as Contract.Tar writes it.
+// contractDigest returns the digest of c in the form that Contract.Tar writes.
 func contractDigest(c ociimage.Contract) (v1.Hash, error) {
 	data, err := c.Tar()
 	if err != nil {

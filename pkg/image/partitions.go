@@ -1,5 +1,5 @@
-// Package image reads chalkos disk images: their partitions, their store and hash tree, the UKI
-// and boot loader on their ESP, and the provenance their metadata.json names.
+// Package image reads chalkos disk images: their partitions, their store and hash tree, the UKI and
+// boot loader on their ESP, and the provenance in their metadata.json.
 package image
 
 import (
@@ -8,13 +8,13 @@ import (
 	"os"
 )
 
-// Partition is one entry of the repart-output.json systemd-repart writes next to an image.
+// Partition is an entry of the repart-output.json that systemd-repart writes next to an image.
 type Partition struct {
 	Type    string `json:"type"`
 	Label   string `json:"label"`
 	Offset  int64  `json:"offset"`
 	RawSize int64  `json:"raw_size"`
-	// RootHash is the verity root hash of a store and its hash partition, in hex.
+	// RootHash is the verity root hash of a store or its hash partition, in hex.
 	RootHash string `json:"roothash"`
 }
 

@@ -1,14 +1,15 @@
-# Releases the cluster's images when a tag v<version> is pushed. Each package <image>-oci of the
-# flake is built as an OCI layout, signed for Secure Boot when the repository has the secrets
-# DB_KEY and DB_CERT, pushed to ghcr.io/<owner>/<image>:<tag>, signed with cosign and attested.
-# The last job adds each image's reference with its digest to the tag's GitHub release.
+# Releases the cluster's images when a tag v<version> is pushed. It builds each package <image>-oci
+# of the flake as an OCI layout and signs it for Secure Boot if the repository has the secrets
+# DB_KEY and DB_CERT. It then pushes the image to ghcr.io/<owner>/<image>:<tag>, signs it with
+# cosign and attests its provenance. The last job adds each image's reference with its digest to the
+# tag's GitHub release.
 name: release-images
 
 on:
   push:
     tags: ["v*"]
 
-# One release of a tag at a time, and a running release is never cancelled.
+# Run one release per tag at a time, and never cancel a running release.
 concurrency:
   group: release-images-${{ github.ref }}
   cancel-in-progress: false
@@ -40,7 +41,8 @@ jobs:
             echo "::error title=Wrong tag::the tag is $TAG, but version.nix names $version"
             exit 1
           fi
-          # --no-update-lock-file fails when flake.lock does not lock what flake.nix names.
+          # --no-update-lock-file makes this fail when flake.lock does not match the inputs in
+          # flake.nix.
           images=$(nix eval --json --no-update-lock-file .#packages.x86_64-linux --apply builtins.attrNames |
             jq -c --arg owner "${OWNER,,}" \
               '[.[] | select(endswith("-oci")) | rtrimstr("-oci") | {name: ., repository: "ghcr.io/\($owner)/\(.)"}]')
@@ -51,10 +53,10 @@ jobs:
           jq . <<<"$images"
           echo "images=$images" >>"$GITHUB_OUTPUT"
 
-  # Builds an image's layout, signs it for Secure Boot if the secrets are set and the image boots
-  # under Secure Boot, pushes it, signs the pushed digest and those of the manifests that refer to
-  # it, such as a container image's contract, with cosign and attests its provenance in the
-  # registry.
+  # Builds an image's layout and signs it for Secure Boot, if the secrets are set and the image
+  # supports it. Then it pushes the image, signs the pushed digest with cosign and attests its
+  # provenance in the registry. It also signs the manifests that refer to the image, such as a
+  # container image's contract.
   image:
     needs: plan
     name: image ${{ matrix.name }}
@@ -73,11 +75,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A metal image and its build take more than the runner's free disk.
+      # A metal image and its build do not fit in the runner's free space.
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-      # Optional: a Cachix cache, once the repository variable CACHIX_NAME names it.
+      # Optional: a Cachix cache, used once the repository variable CACHIX_NAME is set.
       - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         if: vars.CACHIX_NAME != ''
         with:
@@ -88,11 +90,11 @@ jobs:
           NAME: ${{ matrix.name }}
         run: |
           nix build --print-build-logs -o oci ".#$NAME-oci"
-          # The chalkbuild of the chalkos that flake.lock locks.
+          # Use the chalkbuild of the chalkos version in flake.lock.
           nix build --inputs-from . -o chalkbuild chalkos#chalkbuild
-      # Decides which layout the push publishes: the signed copy, or the layout as built when the
-      # format lacks signing support or the secrets are absent. Anything chalkbuild inspect
-      # does not report as true or false fails the job.
+      # Decides which layout to push: the signed copy, or the layout as built if the format cannot
+      # be signed or the secrets are missing. The job fails if chalkbuild inspect reports anything
+      # but true or false.
       - name: Sign the layout for Secure Boot
         id: sign
         env:
@@ -100,7 +102,8 @@ jobs:
           DB_CERT: ${{ secrets.DB_CERT }}
         run: |
           set -euo pipefail
-          # Older versions call the format capability secureBoot. Preserve an explicit false.
+          # Older versions call this field secureBoot. Do not use //, which would skip a value of
+          # false.
           secure_boot=$(chalkbuild/bin/chalkbuild inspect --json oci | jq -r 'if has("secureBootCapable") then .secureBootCapable else .secureBoot end')
           layout=oci
           case $secure_boot in
@@ -136,12 +139,12 @@ jobs:
           LAYOUT: ${{ steps.sign.outputs.layout }}
         run: |
           set -euo pipefail
-          # The layout the signing step decided on, and nothing else.
+          # Fail if the signing step did not set the layout.
           layout=${LAYOUT:?the signing step named no layout}
           info=$(chalkbuild/bin/chalkbuild inspect --json "$layout")
           digest=$(jq -r .manifest <<<"$info")
-          # The manifests that refer to the image, such as a container image's contract, which
-          # chalkbuild push attaches to the digest; checked before the push.
+          # The manifests that refer to the image, such as a container image's contract. chalkbuild
+          # push attaches them to the digest. Check the list before the push.
           referrers=$(jq -c '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end' <<<"$info")
           docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
           pushed=$(chalkbuild/bin/chalkbuild push "$layout" "$REPOSITORY:$TAG")
@@ -166,7 +169,8 @@ jobs:
           REFERRERS: ${{ steps.push.outputs.referrers }}
         run: |
           set -euo pipefail
-          # A missing or malformed list fails the step; an empty one signs nothing.
+          # Fail if the list is missing or malformed. An empty list is fine: there is nothing to
+          # sign.
           referrers=$(jq -r 'if type == "array" then .[] else error("no referrers list") end' <<<"${REFERRERS:?the build named no referrers}")
           for referrer in $referrers; do
             cosign sign --yes "$REPOSITORY@$referrer"
@@ -176,7 +180,7 @@ jobs:
           subject-name: ${{ matrix.repository }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
-          # Storage records exist for organisations' repositories alone.
+          # Storage records only work for repositories of an organisation.
           create-storage-record: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -184,8 +188,8 @@ jobs:
           path: image/
           retention-days: 7
 
-  # Adds the images' references with their digests to the tag's release, and creates the release
-  # if the tag has none.
+  # Adds the images' references with their digests to the tag's release. Creates the release if the
+  # tag has none.
   notes:
     needs: image
     runs-on: ubuntu-latest
@@ -214,7 +218,7 @@ jobs:
           } >section.md
           cat section.md >>"$GITHUB_STEP_SUMMARY"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # A run again replaces the section it added before.
+            # A rerun replaces the section added before.
             gh release view "$TAG" --json body --jq .body | sed '/^<!-- release images -->$/,$d' >notes.md
             { echo; cat section.md; } >>notes.md
             gh release edit "$TAG" --notes-file notes.md

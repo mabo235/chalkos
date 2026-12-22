@@ -1,4 +1,4 @@
-# The tests answer NTP on the host, which the user-mode NIC reaches at 10.0.2.2, without NTS.
+# The tests run an NTP server without NTS on the host. The user-mode NIC reaches it at 10.0.2.2.
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: time}

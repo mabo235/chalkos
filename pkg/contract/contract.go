@@ -1,22 +1,23 @@
-// Package contract loads an image's contract, what the image declares about config and itself,
-// from one directory (/etc/chalkos on a node):
+// Package contract loads an image's contract, in which the image describes itself and its config.
+// The contract is one directory, /etc/chalkos on a node:
 //
-//   - schemas/, the schemas of its kinds and the change rules they declare;
-//   - facts.json, the facts those rules and the effects' rules read;
-//   - effects.json, what a delivery does to services, and services.json, the units granted kinds;
-//   - outputs.json and validators.json, the programs that read the node's config documents;
-//   - diagnostics.json, the commands an admin may run on the node;
-//   - secrets.json, the managed materials the image's flavor declares, which Load reads without
-//     decoding: chalkd serves them in its contract, and chalkctl reads them.
+//   - schemas/: the schemas of the image's kinds, with their change rules;
+//   - facts.json: the facts that the change rules and the effects' rules read;
+//   - effects.json: what a delivery does to services;
+//   - services.json: the units that are granted kinds;
+//   - outputs.json and validators.json: the programs that read the node's config documents;
+//   - diagnostics.json: the commands that an admin may run on the node;
+//   - secrets.json: the managed materials that the image's flavor declares. Load reads it without
+//     decoding it. chalkd serves it as part of the contract, and chalkctl decodes it.
 //
-// A missing file other than schemas/ declares none. The change rules and the effects' rules compile
-// when first asked for, as a boot renders the outputs without them.
+// Any file except schemas/ may be missing and then declares nothing. The change rules and the
+// effects' rules are compiled on first use, because a boot renders the outputs without them.
 //
-// The image's modules refuse a definition when the image is evaluated, with a message that names
-// the option. Load checks again, as a defence, what chalkd needs to carry the definitions out
-// safely, such as names that form paths, the outputs' dirs, programs by absolute path, and that
-// no program or granted unit reads Secret or withheld documents. chalkos-rules check adds what needs
-// the image's store and units.
+// The image's modules already refuse invalid definitions when the image is evaluated, with a
+// message that names the option. As a second defence, Load checks what chalkd needs in order to use
+// the definitions safely. Examples are names that become paths, the outputs' dirs and absolute
+// paths of programs. Load also checks that no program or granted unit reads Secret or withheld
+// documents. chalkos-rules check adds the checks that need the image's store and units.
 package contract
 
 import (
@@ -50,17 +51,18 @@ const (
 	OutputsFile     = "outputs.json"
 	ValidatorsFile  = "validators.json"
 	DiagnosticsFile = "diagnostics.json"
-	// SecretsFile is materials.File, named here so chalkos-rules, which loads contracts, does not
-	// link the materials package.
+	// SecretsFile has the same value as materials.File. It is repeated here so that chalkos-rules,
+	// which loads contracts, does not link the materials package.
 	SecretsFile = "secrets.json"
-	// FlavorFactsFile is the facts of the image's flavor: a JSON object, which orchestration
-	// expressions read as node.image.
+	// FlavorFactsFile has the facts of the image's flavor as a JSON object. Orchestration
+	// expressions read it as node.image.
 	FlavorFactsFile = "flavor-facts.json"
 )
 
 // Contract is an image's contract, loaded and checked. It is safe for concurrent use.
 type Contract struct {
-	// Dir is the directory it was loaded from; empty for one of schemas alone.
+	// Dir is the directory the contract was loaded from. It is empty for a contract made from
+	// schemas.
 	Dir         string
 	Schemas     *schema.Schemas
 	Facts       map[string]facts.Definition
@@ -69,19 +71,19 @@ type Contract struct {
 	Outputs     map[string]outputs.Definition
 	Validators  map[string]outputs.Validator
 	Diagnostics map[string]diagnostics.Definition
-	// Secrets is the image's secrets.json as the file holds it; nil for an image without one.
+	// Secrets is the unchanged content of the image's secrets.json, or nil if the image has none.
 	Secrets []byte
-	// FlavorFacts is the image's flavor-facts.json as the file holds it; nil for an image whose
-	// flavor has none.
+	// FlavorFacts is the unchanged content of the image's flavor-facts.json, or nil if the flavor
+	// has none.
 	FlavorFacts []byte
-	// NodeCertificate is how the image's nodes renew their node certificates.
+	// NodeCertificate says how the image's nodes renew their node certificates.
 	NodeCertificate NodeCertificate
 	// StatusFiles are the certificates and trusted keys of the image's services that Status
 	// reports.
 	StatusFiles StatusFiles
 
-	// The rules are compiled when first asked for, so a Contract built as a literal compiles them
-	// as one Load returns does.
+	// The rules are compiled on first use. This also works for a Contract that was not made by
+	// Load.
 	rulesOnce   sync.Once
 	ruleSet     *rules.Set
 	rulesErr    error
@@ -90,20 +92,20 @@ type Contract struct {
 	effectsErr  error
 }
 
-// Rules are the change rules of the schemas, compiled once, when first asked for; the error is
-// every rule that does not compile. A contract without schemas has none.
+// Rules returns the change rules of the schemas. They are compiled once, on first use. The error
+// lists every rule that does not compile. A contract without schemas has no rules.
 func (c *Contract) Rules() (*rules.Set, error) {
 	c.rulesOnce.Do(func() { c.ruleSet, c.rulesErr = rules.Compile(c.Schemas) })
 	return c.ruleSet, c.rulesErr
 }
 
-// EffectRules are the rules of the effects that have one, in the order of the effects' names,
-// compiled once, when first asked for; the error is every rule that does not compile.
+// EffectRules returns the rules of the effects that have one, sorted by the effects' names. They
+// are compiled once, on first use. The error lists every rule that does not compile.
 func (c *Contract) EffectRules() ([]*rules.EffectRule, error) {
 	c.effectsOnce.Do(func() {
 		var errs []error
 		for _, name := range slices.Sorted(maps.Keys(c.Effects)) {
-			// An effect without a rule fires on its outputs or kinds alone.
+			// An effect without a rule only depends on its outputs and kinds.
 			if when := c.Effects[name].When; when != "" {
 				r, err := rules.CompileEffect(name, when)
 				if err != nil {
@@ -127,14 +129,14 @@ type options struct {
 	renderRoot string
 }
 
-// RenderRoot is the directory below which the node renders the outputs, which Load checks their
-// dirs against; outputs.DefaultRoot without it.
+// RenderRoot sets the directory below which the node renders the outputs. Load checks the outputs'
+// dirs against it. The default is outputs.DefaultRoot.
 func RenderRoot(root string) Option {
 	return func(o *options) { o.renderRoot = root }
 }
 
-// Load loads the contract of the directory dir. It refuses schemas that do not compile and every
-// definition chalkd could not carry out, reporting all it refuses.
+// Load loads the contract in the directory dir. It refuses schemas that do not compile and
+// definitions that chalkd could not use. The error lists all of them.
 func Load(dir string, opts ...Option) (*Contract, error) {
 	o := options{renderRoot: outputs.DefaultRoot}
 	for _, opt := range opts {
@@ -145,7 +147,7 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 	if c.Schemas, err = schema.LoadSchemas(filepath.Join(dir, SchemasDir)); err != nil {
 		err = fmt.Errorf("the image's schemas: %w", err)
 	}
-	// errors.Join leaves out the nil errors.
+	// errors.Join ignores nil errors.
 	errs := []error{err}
 	c.Facts, err = facts.Read(filepath.Join(dir, FactsFile))
 	errs = append(errs, err)
@@ -178,13 +180,14 @@ func Load(dir string, opts ...Option) (*Contract, error) {
 	return c, nil
 }
 
-// checkWithheld refuses an output or a validator that reads the documents of a kind the schemas
-// declare withheld: the node keeps those documents from the world-readable config and gives them
-// only to the units granted the kind, as credentials.
+// checkWithheld refuses an output or a validator that reads documents of a withheld kind. The node
+// keeps these documents out of the world-readable config. Only units that are granted the kind get
+// them, as credentials.
 func (c *Contract) checkWithheld() error {
 	withheld := map[string]bool{}
 	for _, k := range c.Schemas.Kinds() {
-		// Inputs name kinds without their version: a name is withheld when one of its versions is.
+		// Inputs name kinds without a version, so a kind counts as withheld if any of its versions
+		// is.
 		withheld[k.Kind] = withheld[k.Kind] || k.Withheld
 	}
 	var errs []error
@@ -204,9 +207,9 @@ func (c *Contract) checkWithheld() error {
 	return errors.Join(errs...)
 }
 
-// FromSchemas is the contract of an image of which only the schema files are at hand, by name, as
-// a node's Contract call and an image's artifact carry them: its schemas and their rules, and no
-// other definition.
+// FromSchemas returns a contract made only from schema files, by name. A node's Contract call and
+// an image's artifact provide these files. The contract has the schemas and their rules but no
+// other definitions.
 func FromSchemas(files map[string][]byte) (*Contract, error) {
 	s, err := schema.LoadFiles(files)
 	if err != nil {
@@ -216,8 +219,9 @@ func FromSchemas(files map[string][]byte) (*Contract, error) {
 	return c, nil
 }
 
-// ReadFlavorFacts reads an image's flavor-facts.json through read, which takes a file name of the
-// image's contract, and checks that it holds a JSON object; nil for an image without the file.
+// ReadFlavorFacts reads an image's flavor-facts.json and checks that it is a JSON object. read
+// returns a file of the image's contract by name. The result is nil if the image does not have the
+// file.
 func ReadFlavorFacts(read func(name string) ([]byte, error)) ([]byte, error) {
 	data, err := read(FlavorFactsFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -232,7 +236,7 @@ func ReadFlavorFacts(read func(name string) ([]byte, error)) ([]byte, error) {
 	return data, nil
 }
 
-// CheckFlavorFacts refuses flavor facts that are not a JSON object.
+// CheckFlavorFacts returns an error if data is not a JSON object.
 func CheckFlavorFacts(data []byte) error {
 	var obj map[string]any
 	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {

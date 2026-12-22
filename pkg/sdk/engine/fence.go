@@ -21,19 +21,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// TakeRequest says how a command takes its token.
+// TakeRequest describes how a command takes its token.
 type TakeRequest struct {
-	// Cluster names the token's cluster: the cluster files' cluster. A node whose fence another
-	// cluster took fails Take with an *OtherClusterError. Empty, as without cluster files, takes
-	// the name of the newest fence the nodes hold, else the record's, else "default".
+	// Cluster is the token's cluster, from the cluster files. If a node's fence belongs to another
+	// cluster, Take fails with an *OtherClusterError. If Cluster is empty, as without cluster
+	// files, Take uses the cluster of the newest fence on the nodes, else the record's, else
+	// "default".
 	Cluster string
-	// Executor names who takes it, as "chalkctl/alice@x1#3f9a": a node admits the same generation
-	// only from the executor that sent it first, so each command names itself apart.
+	// Executor identifies who takes the token, for example "chalkctl/alice@x1#3f9a". A node accepts
+	// a generation only from the executor that sent it first, so every command needs its own name.
 	Executor string
-	// Read are the nodes whose fences the token must exceed: every node of the cluster for a run,
-	// those a one-off changes otherwise. Raise are the nodes Take raises to the token with
-	// NodeService.Fence, so their older executors stop: a run's, none for a one-off, whose own
-	// calls raise the nodes they change.
+	// Read are the nodes whose fences the token must exceed. For a run these are all nodes of the
+	// cluster, and for a one-off command those it changes. Raise are the nodes that Take raises to
+	// the token with NodeService.Fence, which stops their older executors. A one-off leaves it
+	// empty, because its own calls raise the nodes they change.
 	Read, Raise []string
 	// RequireAll refuses an incomplete read or confirmation. A successful
 	// run can then rely on the same recorded generation on every raised node.
@@ -42,18 +43,18 @@ type TakeRequest struct {
 	// of the recorded generation. A node behind a partially raised fence
 	// can still catch up on the next attempt.
 	RequireCurrent bool
-	// Lease, when set, is the executor's lease, which Take checks before it raises the nodes.
+	// Lease, if set, is the executor's lease. Take checks it before it raises the nodes.
 	Lease Lease
 	// TrustGeneration is the trust generation of the secrets file the command delivers from, and
-	// Secrets the file's name: Take refuses with a *StaleStoreError while a node of Read holds a
-	// newer one, as another copy of the file went on with a rotation or revocation. Zero, as with
-	// a client file, which has no store, checks nothing.
+	// Secrets is the file's name. If a node of Read has a newer generation, another copy of the
+	// file was used for a rotation or revocation, and Take fails with a *StaleStoreError. Zero
+	// checks nothing, as with a client file, which has no store.
 	TrustGeneration uint64
 	Secrets         string
-	// Trust, when set, is the secrets file's trust bundle, of generation TrustGeneration: once
-	// Take holds the token it gives the bundle to each node of Read that reported an older
-	// generation, as a node that missed a revocation's push, so the command's first calls bring
-	// its lists up to date. A node that refuses it fails Take.
+	// Trust, if set, is the secrets file's trust bundle, of generation TrustGeneration. Once Take
+	// has the token, it gives the bundle to each node of Read that reported an older generation,
+	// for example because it missed a revocation. This updates the node's lists before the
+	// command's other calls. If a node refuses the bundle, Take fails.
 	Trust *nodev1.TrustBundle
 }
 
@@ -66,28 +67,32 @@ type Observed struct {
 // Taken is the token a command took.
 type Taken struct {
 	Fence client.Fence
-	// Read are the fences Take read, and Newer those newer than the record's, which another
-	// executor raised, in name order.
+	// Read are the fences that Take read. Newer are those newer than the record's, which another
+	// executor raised. Both are in name order.
 	Read, Newer []Observed
-	// Unread are the nodes of TakeRequest.Read whose fence Take could not read although they
-	// answered, as when the credentials may not read it, with why. Take leaves them out as it does
-	// nodes that do not answer.
+	// Unread maps nodes of TakeRequest.Read that answered but whose fence could not be read to the
+	// reason, for example missing permission. Take leaves them out, as it does nodes that do not
+	// answer.
 	Unread map[string]error
-	// Record is the record as saved with the token, and Version its version.
+	// Record is the record as saved with the token, and Version is the version of that save.
 	Record  *Record
 	Version string
-	// TrustUpdated are the nodes Take gave TakeRequest.Trust, in name order.
+	// TrustUpdated are the nodes that got TakeRequest.Trust from Take, in name order.
 	TrustUpdated []string
 }
 
-// Take takes the next fencing token of a cluster's command: one above the record's fence and every
-// fence the nodes of req.Read hold. It saves it as the record's fence, raises the nodes of
-// req.Raise to it, and returns ctx carrying it, so every call the command makes sends it. Nodes
-// that do not answer are left out unless req.RequireAll is set. A skipped node's first write
-// raises or refuses the token. A node that holds a newer fence by the time Take raises
-// it, or the same generation from another executor, fails Take with its STALE_FENCE refusal: of
-// two executors that read the same fences, the first to raise a node proceeds. A node that answers
-// but cannot take the token fails Take with its error.
+// Take takes the next fencing token for a command on a cluster. The token is one above the record's
+// fence and above every fence on the nodes of req.Read. Take saves it as the record's fence and
+// raises the nodes of req.Raise to it. It returns ctx with the token, so that every call of the
+// command sends it.
+//
+// Nodes that do not answer are left out and not raised, unless req.RequireAll is set. Their first
+// call raises or refuses the token.
+//
+// If a node has a newer fence by the time Take raises it, or the same generation from another
+// executor, Take fails with the node's STALE_FENCE refusal. If two executors read the same fences,
+// the first one to raise a node therefore wins. If a node answers but cannot take the token, Take
+// fails with its error.
 func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest) (context.Context, Taken, error) {
 	rec, version, err := store.Load(ctx)
 	if err != nil {
@@ -166,9 +171,9 @@ func Take(ctx context.Context, store Store, nodes flavor.Nodes, req TakeRequest)
 	return ctx, t, nil
 }
 
-// CheckTrust refuses with a *StaleStoreError a store of the trust generation store, the secrets
-// file named file, that is older than a generation the nodes hold, by node. A store of generation
-// zero, as a client file has none, passes.
+// CheckTrust returns a *StaleStoreError if a node has a newer trust generation than store, the
+// generation of the secrets file named file. held maps nodes to their generations. A store of
+// generation zero passes, because a client file has none.
 func CheckTrust(store uint64, file string, held map[string]uint64) error {
 	if store == 0 {
 		return nil
@@ -188,11 +193,11 @@ func CheckTrust(store uint64, file string, held map[string]uint64) error {
 	return e
 }
 
-// StaleStoreError is a command refused because nodes hold a newer trust generation than the
-// secrets file: another copy of the file went on with a rotation or revocation.
+// StaleStoreError refuses a command because nodes have a newer trust generation than the secrets
+// file. Another copy of the file was used for a rotation or revocation.
 type StaleStoreError struct {
 	Store, Highest uint64
-	// Holders are the nodes that hold Highest, in name order.
+	// Holders are the nodes with the generation Highest, in name order.
 	Holders []string
 	File    string
 }
@@ -206,11 +211,12 @@ func (e *StaleStoreError) Error() string {
 		e.Store, e.Highest, strs.And(e.Holders), hold, cmp.Or(e.File, "the secrets file"))
 }
 
-// OtherClusterError is Take's refusal of nodes whose fence another cluster took: their addresses
-// may reach another cluster's nodes, or the nodes moved between clusters without a reinstall.
+// OtherClusterError is returned by Take for nodes whose fence belongs to another cluster. Either
+// their addresses reach another cluster's nodes, or the nodes moved to this cluster without a
+// reinstall.
 type OtherClusterError struct {
 	Cluster string
-	// Held are the nodes and the fences they hold, in name order.
+	// Held are those nodes with their fences, in name order.
 	Held []Observed
 }
 
@@ -223,8 +229,8 @@ func (e *OtherClusterError) Error() string {
 		strings.Join(held, ", "), e.Cluster)
 }
 
-// TakenOverError is a node that holds a newer fence than the token Take raised it to, read back
-// after raising it: another executor took over meanwhile.
+// TakenOverError means that a node had a newer fence when Take read it back after raising it.
+// Another executor took over in the meantime.
 type TakenOverError struct {
 	Node     string
 	Accepted RecordFence
@@ -234,16 +240,19 @@ func (e *TakenOverError) Error() string {
 	return fmt.Sprintf("%s accepted fence %s after this run raised it", e.Node, e.Accepted)
 }
 
-// Is makes a takeover ErrFenced.
+// Is makes a TakenOverError match ErrFenced.
 func (e *TakenOverError) Is(target error) bool { return target == ErrFenced }
 
-// confirmFences reads the fence of each node of names back after Take raised it, so a Fence call
-// that timed out is never taken as raised: such a call may or may not have reached the node. A
-// node that still holds an older fence, or none, is raised once more and read again; one that
-// holds a newer fence ends Take with a TakenOverError. Nodes that do not answer are left out
-// unless the caller requires confirmation from all of them. The trust generations
-// read back are checked against req's store as Take's first read is: a trust update may have
-// landed between that read and the raise.
+// confirmFences reads back the fence of each node of names after Take raised it. This is needed
+// because a Fence call that timed out may or may not have reached the node.
+//
+// A node that still has an older fence, or none, is raised once more and read again. A node with a
+// newer fence ends Take with a TakenOverError. Nodes that do not answer are left out, as in
+// readFences, because their first call raises or refuses the token. With req.RequireAll they fail
+// Take instead.
+//
+// The trust generations are checked against req's store again, because a trust update may have
+// arrived between Take's first read and the raise.
 func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, token client.Fence, req TakeRequest) error {
 	behind, err := checkFences(ctx, nodes, names, token, req)
 	if err != nil || len(behind) == 0 {
@@ -270,10 +279,12 @@ func confirmFences(ctx context.Context, nodes flavor.Nodes, names []string, toke
 	return errors.Join(errs...)
 }
 
-// checkFences reads the fences of list and returns those older than token, or the first
-// takeover: a newer fence, or the token's generation from another executor, or a trust generation
-// newer than req's store. A node that answers without a fence is behind too, with a nil Fence:
-// chalkd always holds the fence it accepted. A node that does not answer is left out.
+// checkFences reads the fences of the nodes in list and returns those older than token. A node that
+// answers without a fence is included with a nil Fence, because chalkd always keeps a fence it
+// accepted. A node that does not answer is left out.
+//
+// It fails with a TakenOverError if a node has a newer fence, or the token's generation from
+// another executor. It also fails if a node has a newer trust generation than req's store.
 func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token client.Fence, req TakeRequest) ([]Observed, error) {
 	read, down, unread, trust := readFences(ctx, nodes, list)
 	if err := CheckTrust(req.TrustGeneration, req.Secrets, trust); err != nil {
@@ -304,7 +315,7 @@ func checkFences(ctx context.Context, nodes flavor.Nodes, list []string, token c
 	return behind, nil
 }
 
-// nodesOf are the nodes of os.
+// nodesOf returns the names of the nodes in os.
 func nodesOf(os []Observed) []string {
 	var names []string
 	for _, o := range os {
@@ -313,10 +324,10 @@ func nodesOf(os []Observed) []string {
 	return names
 }
 
-// Seed is ctx carrying the fence of rec without a new generation, for an install, which seeds the
-// new node with the cluster's current token and the executor that took it, executor when the
-// record names none; ctx as it is without a record or its fence. It takes no run lock, so installs
-// of a cluster's nodes run side by side.
+// Seed returns ctx with the fence of rec, without taking a new generation. An install uses it to
+// give the new node the cluster's current token. The token's executor is the one in the record, or
+// executor if the record has none. Without a record or a fence in it, ctx is returned unchanged.
+// Seed takes no run lock, so nodes of a cluster can be installed in parallel.
 func Seed(ctx context.Context, rec *Record, executor string) context.Context {
 	if rec == nil || rec.Fence.Generation == 0 {
 		return ctx
@@ -324,9 +335,9 @@ func Seed(ctx context.Context, rec *Record, executor string) context.Context {
 	return client.WithFence(ctx, client.Fence{Cluster: rec.Fence.Cluster, Generation: rec.Fence.Generation, Executor: cmp.Or(rec.Fence.Executor, executor)})
 }
 
-// NewestFence is the newest fence of cluster that the nodes of names hold, read as Take reads
-// them, and the node that holds it; ok is false when no node that answered holds one of cluster.
-// Nodes that do not answer are left out.
+// NewestFence returns the newest fence of cluster on the nodes of names, and the node that has it.
+// ok is false if no node that answered has a fence of cluster. Nodes that do not answer are left
+// out.
 func NewestFence(ctx context.Context, nodes flavor.Nodes, names []string, cluster string) (newest Observed, ok bool) {
 	all, _, _, _ := readFences(ctx, nodes, names)
 	for _, o := range all {
@@ -337,16 +348,19 @@ func NewestFence(ctx context.Context, nodes flavor.Nodes, names []string, cluste
 	return newest, ok
 }
 
-// fenceCallTimeout bounds each call that reads or raises a node's fence, so a node that accepts
-// connections but does not answer holds a command up briefly, not for client.CallTimeout.
+// fenceCallTimeout limits each call that reads or raises a node's fence. A node that accepts
+// connections but does not answer then delays a command only briefly, and not for
+// client.CallTimeout.
 const fenceCallTimeout = 10 * time.Second
 
-// readFences reads the fence of each node of names, side by side, in name order; nodes that do
-// not answer, or hold none, are left out. down are the nodes that did not answer or whose read
-// failed, and unread those of them that failed for another reason than not answering, with it,
-// such as a node whose Status names its fence section unreadable. trust are the trust generations
-// the nodes that answered report, from the same Status, by node; nodes that report none are left
-// out.
+// readFences reads the fence of each node of names in parallel and returns the results in name
+// order. Nodes without a fence are left out of all.
+//
+//   - down has the nodes that did not answer or whose read failed.
+//   - unread has those of them that did answer, with the error, for example a node whose status
+//     reports that its fence section cannot be read.
+//   - trust has the trust generations from the same status calls. Nodes that report none are left
+//     out.
 func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []Observed, down map[string]bool, unread map[string]error, trust map[string]uint64) {
 	found := make([]*nodev1.Fence, len(names))
 	generations := make([]uint64, len(names))
@@ -361,8 +375,8 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 				if err != nil {
 					return err
 				}
-				// The trust generation is reported apart from the fence, so a node whose fence
-				// can't be read still refuses a stale store.
+				// The status reports the trust generation separately from the fence. A node whose
+				// fence cannot be read therefore still counts against a stale store.
 				generations[i] = st.GetTrustState().GetGeneration()
 				for _, e := range st.GetErrors() {
 					if e.GetSection() == "fence" {
@@ -397,9 +411,9 @@ func readFences(ctx context.Context, nodes flavor.Nodes, names []string) (all []
 	return all, down, unread, trust
 }
 
-// updateTrust gives bundle to each node whose trust generation, as held reports it, is older than
-// the bundle's, side by side, and returns those that took it in name order. Nodes that do not
-// answer are left out; a node that refuses the bundle fails it.
+// updateTrust gives bundle to each node whose trust generation, as given in held, is older than the
+// bundle's. It does so in parallel and returns the nodes that took it, in name order. Nodes that do
+// not answer are left out. A node that refuses the bundle makes updateTrust fail.
 func updateTrust(ctx context.Context, nodes flavor.Nodes, held map[string]uint64, bundle *nodev1.TrustBundle) ([]string, error) {
 	var behind []string
 	for _, name := range slices.Sorted(maps.Keys(held)) {
@@ -436,8 +450,9 @@ func updateTrust(ctx context.Context, nodes flavor.Nodes, held map[string]uint64
 	return updated, errors.Join(errs...)
 }
 
-// answered reports whether err is not a node that could not be reached or did not answer in
-// time: a refusal, as of the credentials, or a node chalkctl could not address.
+// answered reports whether err came from something other than a node that could not be reached or
+// did not answer in time. Examples are a refusal of the credentials and a node that chalkctl could
+// not address.
 func answered(err error) bool {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeCanceled:
@@ -446,10 +461,11 @@ func answered(err error) bool {
 	return true
 }
 
-// raiseFences raises each node of names to ctx's fence with NodeService.Fence, side by side. A
-// node that holds a newer fence, or the same one from another executor, fails it with its
-// STALE_FENCE refusal, which it returns first; a node that answers but fails otherwise fails it
-// too, as it would keep admitting the previous executor. Nodes that do not answer are left out.
+// raiseFences raises each node of names to ctx's fence with NodeService.Fence, in parallel. It
+// fails with the STALE_FENCE refusal of a node that has a newer fence, or the same generation from
+// another executor. This error takes precedence. It also fails if a node answers with another
+// error, because that node would still accept the previous executor. Nodes that do not answer are
+// left out.
 func raiseFences(ctx context.Context, nodes flavor.Nodes, names []string) error {
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
@@ -475,12 +491,13 @@ func raiseFences(ctx context.Context, nodes flavor.Nodes, names []string) error 
 	return errors.Join(errs...)
 }
 
-// ErrFenced is the error of a run a newer executor's fence stopped; the error that carries it
-// wraps the node's STALE_FENCE refusal too.
+// ErrFenced means that a newer executor's fence stopped the run. The returned error also wraps the
+// node's STALE_FENCE refusal.
 var ErrFenced = errors.New("another run took over the cluster")
 
-// Fenced reports whether err is, or wraps, a node's STALE_FENCE refusal, and the token the node
-// accepted, as "lab/44": also one joined after another node's error that names another reason.
+// Fenced reports whether err is or wraps a node's STALE_FENCE refusal, and returns the token the
+// node accepted, for example "lab/44". It also finds a refusal that is joined with another node's
+// error.
 func Fenced(err error) (accepted string, ok bool) {
 	if err == nil {
 		return "", false

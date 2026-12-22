@@ -12,7 +12,7 @@ func TestRecoveryKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shape of `systemd-cryptenroll --recovery-key` output.
+	// The format of `systemd-cryptenroll --recovery-key`.
 	if !regexp.MustCompile(`^([cbdefghijklnrtuv]{8}-){7}[cbdefghijklnrtuv]{8}$`).MatchString(key) {
 		t.Errorf("recovery key %q is not formatted like a systemd recovery key", key)
 	}

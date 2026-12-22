@@ -21,13 +21,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// Upgrade is the front end of an engine upgrade of a cluster's nodes to the cluster files'
-// images, chalkctl upgrade's: it chooses the nodes and the image each gets, decides whether the
-// run delivers config, gets fallback secrets, and says what the config changes as the engine
-// stages each node's image. Set its fields before Find; Engine is the engine whose front end it
-// is.
+// Upgrade is the front end for upgrading a cluster's nodes through the engine, as chalkctl upgrade
+// does. It chooses the nodes and the image each one gets, and decides whether the run delivers
+// config. It also gets the fallback secrets, and reports what the config changes when the engine
+// stages a node's image. Set its fields before Find. Engine is the engine that uses this front end.
 type Upgrade struct {
-	// Live delivers config alone to the image a node runs, as a stage of the run's plan gives it.
+	// Live delivers only config, for the image a node already runs, when a stage of the run's plan
+	// asks for it.
 	Live    *Front
 	Cluster *Cluster
 	Engine  *engine.Engine
@@ -37,56 +37,58 @@ type Upgrade struct {
 	// Nodes reaches the cluster's nodes.
 	Nodes  flavor.Nodes
 	Output Output
-	// Sent reports how much of an image the engine sent a node; nil reports nothing.
+	// Sent returns a callback that receives how much of an image the engine has sent to a node. It
+	// may be nil.
 	Sent func(node string, total uint64) func(sent uint64)
-	// Fallback gives the fallback secret of a node whose config adds an encrypted volume.
+	// Fallback returns the fallback secret of a node whose config adds an encrypted volume.
 	Fallback Fallback
-	// Role is the role of the credentials the run calls with. Below admin a node accepts no
-	// config with an upgrade, so the run withholds config, and each node gives the image its
-	// pending config, else carries its own over.
+	// Role is the role of the run's credentials. Below admin, a node accepts no config with an
+	// upgrade, so the run withholds it. Each node then gives the new image its pending config, or
+	// else its current one.
 	Role pki.Role
-	// Recovery recovers the nodes named without the cluster's rollout checks or flavor
+	// Recovery recovers the named nodes without the cluster's rollout checks or flavor
 	// coordination.
 	Recovery bool
-	// Given is the image every node gets, nil for each its pool's; Pools are the images the nodes
-	// of a pool get, by pool, in place of Given.
+	// Given is the image for every node. If nil, each node gets its pool's image. Pools, keyed by
+	// pool, holds images that replace Given for the nodes of a pool.
 	Given Given
 	Pools map[string]Given
-	// CheckGiven refuses Given for the cluster, as an image of another flavor; nil refuses none.
+	// CheckGiven refuses Given if it does not fit the cluster, for example an image of another
+	// flavor. It may be nil.
 	CheckGiven func(img Given) error
-	// Open opens the image directory dir of the cluster files, the image of node's pool, and
-	// refuses one whose build is not the one the directory names. Nil refuses image directories,
-	// which a controller does not read.
+	// Open opens the image directory dir of the cluster files for node's pool. It refuses a
+	// directory that contains another build than its name says. If nil, image directories are
+	// refused; a controller does not read them.
 	Open func(ctx context.Context, node, dir string) (Image, error)
 
-	// images are the images the nodes get, by node, and groups the same nodes by the image.
+	// images holds each node's image. groups holds the same nodes grouped by image.
 	images map[string]Image
 	groups []*Group
-	// diffing is set for Diff, which changes nothing.
+	// diffing is set while Diff runs, which changes nothing.
 	diffing bool
 }
 
 var _ engine.FrontEnd = (*Upgrade)(nil)
 
-// Group is the nodes that get one image: Given, an image of Pools, or the image the fleet
-// documents give their pool.
+// Group is the nodes that get the same image. The image is Given, one of Pools, or the one the
+// cluster files give their pool.
 type Group struct {
 	Name, Platform string
 	Nodes          []string
 	Image          Image
-	// key tells groups apart: the image directory, the reference of an image in a registry, the
-	// pool of an image of Pools, or empty for Given; dir is the image directory Open opens.
+	// key distinguishes groups. It is the image directory, the reference of a registry image, the
+	// pool for an image of Pools, or empty for Given. dir is the image directory that Open opens.
 	key, dir string
 }
 
-// BeforeStage says what the node's config changes, as configChanges does.
+// BeforeStage reports what the node's config changes.
 func (u *Upgrade) BeforeStage(ctx context.Context, conn *client.Conn, name string) error {
 	_, err := u.configChanges(ctx, conn, name)
 	return err
 }
 
-// Version is Live's: Version, Delivery, Applied and Finish deliver config alone, as a stage of the
-// run's plan gives it on the image a node runs, as Live does.
+// Version calls Live. A stage of the run's plan can deliver only config, for the image a node
+// already runs. Version, Delivery, Applied and Finish pass such a delivery on to Live.
 func (u *Upgrade) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
 	return u.Live.Version(ctx, conn, name)
 }
@@ -101,7 +103,7 @@ func (u *Upgrade) Finish(ctx context.Context, name string, err error) error {
 	return u.Live.Finish(ctx, name, err)
 }
 
-// Progress reports how much of an image the engine sent, through Sent.
+// Progress reports through Sent how much of an image the engine has sent.
 func (u *Upgrade) Progress(name string, total uint64) func(uint64) {
 	if u.Sent == nil {
 		return nil
@@ -109,13 +111,13 @@ func (u *Upgrade) Progress(name string, total uint64) func(uint64) {
 	return u.Sent(name, total)
 }
 
-// Images are the images Find chose, by node.
+// Images returns the image that Find chose for each node.
 func (u *Upgrade) Images() map[string]Image { return u.images }
 
-// Groups are the nodes Find chose, grouped by the image they get, in key order.
+// Groups returns the nodes that Find chose, grouped by image and in key order.
 func (u *Upgrade) Groups() []*Group { return u.groups }
 
-// Close closes the images Find opened from the cluster files' image directories.
+// Close closes the images that Find opened from image directories.
 func (u *Upgrade) Close() {
 	for _, g := range u.groups {
 		if g.dir != "" && g.Image != nil {
@@ -124,20 +126,22 @@ func (u *Upgrade) Close() {
 	}
 }
 
-// Find picks the nodes to upgrade of candidates, which are the nodes named, or every node to
-// upgrade when none is named, and groups them by the image they get. It asks every candidate what
-// it runs before any node is sent anything.
-//   - With Given and no node named, only the nodes running an image of its name, and the nodes
-//     of the pools Pools names.
-//   - A node of a pool of Pools gets that image. Without Given each node gets its pool's. A node
-//     whose platform differs from its pool's image stops the run.
-//   - With Given, a node on another platform is skipped and named, or stops the run when named.
-//   - A node may get an image of another name than the one it runs, which Find says. The node
+// Find chooses the nodes to upgrade and groups them by the image they get. candidates are the named
+// nodes, or every node that may be upgraded if none is named. Find asks every candidate what it
+// runs before anything is sent to a node.
+//
+//   - With Given and no named node, it chooses only the nodes that run an image of Given's name,
+//     and the nodes of the pools in Pools.
+//   - A node of a pool in Pools gets that image. Without Given, every other node gets its pool's
+//     image. A node whose platform differs from its pool's image stops the run.
+//   - With Given, a node on another platform or of another architecture is skipped and reported. It
+//     stops the run if it was named.
+//   - A node may get an image with another name than the one it runs. Find reports this. The node
 //     checks its config against the image before the image becomes the next boot.
 //
-// It opens the image of each group from its directory with Open, and returns the nodes to
-// upgrade and what it read of every node it asked. Called again, it closes the images it opened
-// and chooses afresh.
+// Find opens each group's image directory with Open. It returns the nodes to upgrade and what it
+// read from every node it asked. A second call closes the images opened before and chooses again
+// from the start.
 func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes []string, observed map[string]engine.Observation, err error) {
 	c := u.Cluster
 	if u.Resume != nil && (u.Resume.Kind != engine.KindUpgrade || u.Resume.Cluster != c.Name()) {
@@ -146,27 +150,21 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 	if len(candidates) == 0 && c.Partial() {
 		return nil, nil, errors.New("without cluster files, give each node's address with --address NODE=ADDR")
 	}
-	// A Find again starts over: it closes what the last opened and chooses afresh.
+	// A second Find starts over, so close what the last one opened.
 	u.Close()
 	u.images, u.groups = map[string]Image{}, nil
 	groups := map[string]*Group{}
-	// built is the platform the skipped nodes' image is built for: Given's, else that of the
-	// image of Pools that skipped them.
-	var skipped []string
-	var built string
-	skip := func(name, platform string, img Given) error {
+	// skipped lists the skipped nodes by what their image was built for: the platform or the
+	// architecture of Given or, without Given, of the image in Pools.
+	skipped := map[string][]string{}
+	skip := func(name, has, needs string) error {
 		if len(named) > 0 {
-			return fmt.Errorf("%s runs on %s; the image is built for %s", name, platform, img.Platform())
+			return fmt.Errorf("%s runs on %s; the image is built for %s", name, has, needs)
 		}
-		skipped = append(skipped, fmt.Sprintf("%s (%s)", name, platform))
-		if u.Given != nil {
-			built = u.Given.Platform()
-		} else {
-			built = img.Platform()
-		}
+		skipped[needs] = append(skipped[needs], fmt.Sprintf("%s (%s)", name, has))
 		return nil
 	}
-	// The coordinators a partial cluster has are known by asking them.
+	// Only the nodes themselves can tell which of them are coordinators in a partial cluster.
 	observed = map[string]engine.Observation{}
 	for _, name := range candidates {
 		if err := c.Node(name); err != nil {
@@ -178,8 +176,7 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 		}
 		info, st := o.Info, o.Status
 		observed[name] = o
-		// Without Given a node gets its pool's image, which must be built for the platform it
-		// runs.
+		// Without Given, a node gets its pool's image, which must be built for the node's platform.
 		if u.Given == nil {
 			if err := c.SamePlatform(name, info.Platform); err != nil {
 				return nil, nil, err
@@ -190,10 +187,19 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 			continue
 		}
 		if img != nil && info.Platform != img.Platform() {
-			if err := skip(name, info.Platform, img); err != nil {
+			if err := skip(name, info.Platform, img.Platform()); err != nil {
 				return nil, nil, err
 			}
 			continue
+		}
+		if img != nil {
+			has, needs := info.GetArchitecture(), img.Header().GetArchitecture()
+			if has != "" && needs != "" && has != needs {
+				if err := skip(name, has, needs); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
 		}
 		g, err := u.groupOf(name, img, pool)
 		if err != nil {
@@ -214,8 +220,8 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 		}
 		g.Nodes = append(g.Nodes, name)
 	}
-	if len(skipped) > 0 {
-		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), built)
+	for _, built := range slices.Sorted(maps.Keys(skipped)) {
+		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped[built], ", "), built)
 	}
 	if len(nodes) == 0 {
 		if u.Given != nil {
@@ -242,8 +248,8 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 	return nodes, observed, nil
 }
 
-// imageOf is the image the node gets when it is given one: that of Pools for its pool, and the
-// pool, else Given.
+// imageOf returns the image chosen for the node by the caller, or nil if it gets its pool's. An
+// image from Pools is returned with the pool's name, and Given without one.
 func (u *Upgrade) imageOf(name string) (Given, string) {
 	if u.Cluster.Partial() {
 		return u.Given, ""
@@ -254,12 +260,12 @@ func (u *Upgrade) imageOf(name string) (Given, string) {
 	return u.Given, ""
 }
 
-// groupOf is the group of the image a node gets: the image given, of Pools for the pool when pool
-// is set, or the one its pool names: from its directory, or from a registry, which the node
-// pulls.
+// groupOf returns the group for the image a node gets. If img is set, it is the image chosen by the
+// caller, and pool is set if it came from Pools. Otherwise it is the image of the node's pool, from
+// a directory or from a registry.
 func (u *Upgrade) groupOf(name string, img Given, pool string) (*Group, error) {
 	if img != nil {
-		// An image of Pools was checked when it was opened.
+		// An image in Pools was already checked when it was opened.
 		if pool == "" && u.CheckGiven != nil {
 			if err := u.CheckGiven(img); err != nil {
 				return nil, err
@@ -284,16 +290,16 @@ func (u *Upgrade) groupOf(name string, img Given, pool string) (*Group, error) {
 	return &Group{key: nc.ImageDir, dir: nc.ImageDir, Name: md.Name, Platform: md.Platform}, nil
 }
 
-// ChooseConfig decides whether the run delivers the cluster files' config with the images,
-// which only an admin may, and checks it against them before any node is drained. A diff needs
-// the admin role.
+// ChooseConfig decides whether the run delivers the cluster files' config with the images. This
+// needs the admin role, and so does a diff. If the run delivers config, ChooseConfig checks it
+// against the images before any node is drained.
 func (u *Upgrade) ChooseConfig(ctx context.Context, diff bool) error {
 	switch {
 	case !u.Role.Allows(pki.RoleAdmin) && diff:
 		return fmt.Errorf("upgrade --diff compares the config an upgrade delivers, which needs the admin role; the %s role cannot deliver config, so each node gives the image its pending config, else carries its own over", RoleLabel(u.Role))
 	case !u.Role.Allows(pki.RoleAdmin):
-		// A partial cluster has no cluster files, so there is no config to withhold, and each
-		// node says what it gives the image.
+		// A partial cluster has no config to withhold. Each node then reports what it gives the
+		// image.
 		if !u.Cluster.Partial() {
 			u.Engine.Withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", RoleLabel(u.Role))
 		}
@@ -302,15 +308,16 @@ func (u *Upgrade) ChooseConfig(ctx context.Context, diff bool) error {
 	return u.checkConfig(ctx)
 }
 
-// withholdDenied withholds the run's config after the node refused to show its config to the
-// credentials, which read as admin, so it would refuse config with the upgrade too.
+// withholdDenied withholds the run's config after the node refused to show its config. The
+// credentials looked like admin ones, but such a node would refuse config with the upgrade too.
 func (u *Upgrade) withholdDenied(name string) {
 	u.Engine.Withhold("%s refuses to show its config to these credentials; config not delivered, each node gives the image its pending config, else carries its own over", name)
 }
 
-// ShowsConfig asks the first node to get the image for its config, before any password is asked
-// or node drained. If it refuses admin-looking credentials, the run withholds config from the
-// start; configChanges still withholds should a later node refuse.
+// ShowsConfig asks the first node that gets the image for its config. This happens before any
+// password is asked for and before any node is drained. If the node refuses although the
+// credentials look like admin ones, the run withholds config from the start. If a later node
+// refuses, configChanges withholds it from then on.
 func (u *Upgrade) ShowsConfig(ctx context.Context) error {
 	if u.Engine.Withheld() {
 		return nil
@@ -348,7 +355,7 @@ func (u *Upgrade) ShowsConfig(ctx context.Context) error {
 	return nil
 }
 
-// RoleLabel names a role in messages, as "the ... role".
+// RoleLabel returns the role's name for messages of the form "the ... role".
 func RoleLabel(role pki.Role) string {
 	if role == "" {
 		return "client file's"
@@ -356,8 +363,8 @@ func RoleLabel(role pki.Role) string {
 	return string(role)
 }
 
-// Diff shows, for every node to upgrade, what its config changes against the running image's,
-// which the new image's slot replaces, and changes nothing.
+// Diff shows, for every node to upgrade, how its new config differs from the running image's. It
+// changes nothing.
 func (u *Upgrade) Diff(ctx context.Context) error {
 	u.diffing = true
 	for _, name := range slices.Sorted(maps.Keys(u.images)) {
@@ -376,7 +383,7 @@ func (u *Upgrade) Diff(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		// The credentials read as admin, so the node, not the role, refused.
+		// The credentials have the admin role, so it is the node that refused.
 		if denied {
 			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the cluster files' config with", name)
 		}
@@ -384,9 +391,10 @@ func (u *Upgrade) Diff(ctx context.Context) error {
 	return nil
 }
 
-// configChanges says what the node's config changes against the running image's and returns the
-// changes; none on a partial cluster or when the run withholds config. A node that refuses to
-// show its config makes the run withhold it from then on; Diff stops instead.
+// configChanges reports how the node's new config differs from the running image's, and returns the
+// changes. It returns none for a partial cluster or when the run withholds config. If a node
+// refuses to show its config, the run withholds config from then on. During Diff this is an error
+// instead.
 func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name string) (Changes, error) {
 	if u.Engine.Withheld() {
 		return nil, nil
@@ -409,9 +417,10 @@ func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name str
 	return changes, nil
 }
 
-// checkConfig checks each node's config in the cluster files against its new image before any
-// node is drained or sent its image, and keeps it for delivery. Nodes that run the image already
-// are checked too. Each node checks the config again; on a partial cluster that is the only check.
+// checkConfig checks each node's config in the cluster files against its new image and keeps it for
+// delivery. This happens before any node is drained or sent an image, and includes nodes that
+// already run the image. Each node checks the config again. On a partial cluster that is the only
+// check.
 func (u *Upgrade) checkConfig(ctx context.Context) error {
 	if u.Cluster.Partial() {
 		return nil
@@ -436,9 +445,9 @@ func (u *Upgrade) checkConfig(ctx context.Context) error {
 	return nil
 }
 
-// Fallbacks gets, before any node is drained, the fallback secret of each node that gets its
-// image, or its config without it, and whose config adds an encrypted volume, one node after the
-// other, so passwords are not asked by a batch at once.
+// Fallbacks gets the fallback secrets before any node is drained. A node needs one if its config
+// adds an encrypted volume and it gets that config, with or without an image. The nodes are handled
+// one after the other, so that password prompts do not overlap.
 func (u *Upgrade) Fallbacks(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(u.images)) {
 		d := u.Engine.Delivery(name)
@@ -450,7 +459,7 @@ func (u *Upgrade) Fallbacks(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			// A node that gets its config without its image needs the secret too.
+			// A node that gets only its config needs the secret too.
 			if !u.Engine.Sends(name, st) && !u.Engine.DeliversLive(name, st) {
 				return nil
 			}
@@ -466,10 +475,10 @@ func (u *Upgrade) Fallbacks(ctx context.Context) error {
 	return nil
 }
 
-// CheckChanges refuses an upgrade whose config changes what a flavor's constraint bounds, against
-// the config the node runs: a delivery of config alone delivers such a change in the order the
-// constraint needs, an upgrade does not. A run that withholds config delivers none, and a node
-// that refuses to show its config has the run withhold it.
+// CheckChanges refuses an upgrade whose config changes something that a flavor's constraint limits,
+// compared with the config the node runs. Such a change must be made by a config delivery, which
+// orders the nodes as the constraint needs. An upgrade does not. A run that withholds config is not
+// checked, and a node that refuses to show its config makes the run withhold it.
 func (u *Upgrade) CheckChanges(ctx context.Context) error {
 	if u.Recovery || !u.Engine.Constrained() {
 		return nil

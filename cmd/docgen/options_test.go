@@ -30,10 +30,12 @@ func TestWriteOptions(t *testing.T) {
 				"\nSources: ",
 			},
 			want: []string{
-				// A literalMD default is Markdown, an expression is code, and a description keeps its paragraphs.
+				// A literalMD default is Markdown and an expression is code. A description keeps
+				// its paragraphs.
 				"### `nixpkgs` { #nixpkgs }\n\nType: any · Default: the nixpkgs chalkos is tested against · Declared in: [lib/images-arguments.nix](https://example.org/lib/images-arguments.nix)\n\nnixpkgs the images are built from.\n",
 				"### `osCA` { #osca }\n\nType: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://example.org/lib/images-arguments.nix)\n\nPublic part of the cluster's secrets.\n\nnull builds open images.\n\nExample: `./secrets.pub.json`\n",
-				// A default over several lines shows on one, and a submodule's options are rows of a table.
+				// A default with several lines is joined into one, and a submodule's options are
+				// rows of a table.
 				"Type: list of submodule · Default: `[ { name = \"node-metal\"; } ]` · Declared in:",
 				"| Option | Type | Default | Description |\n| --- | --- | --- | --- |\n| `*.name`{ #imagesname } | string | required | The image's name. |\n",
 			},
@@ -87,8 +89,8 @@ func TestWriteOptions(t *testing.T) {
 				"\nSources: ",
 			},
 			want: []string{
-				// Read-only options say so, required ones have "required", and an example that
-				// fits on a line is in its row; one that does not follows the table.
+				// Read-only options are marked, and required ones have the default "required". An
+				// example that fits on a line is in its row; a longer one follows the table.
 				"| `<name>.dir`{ #chalkoskindsdir } | string, read-only | `\"/run/chalkos/config/${group}/<kind>\"` | Directory of the kind's documents. |\n" +
 					"| `<name>.group`{ #chalkoskindsgroup } | string matching `[a-z]+(\\.[a-z]+)+` | required | API group of the kind. Example: `\"bgp.example.org\"` |\n" +
 					"| `<name>.rules`{ #chalkoskindsrules } | list of submodule | `[ ]` | Change rules of the kind. |\n" +
@@ -176,12 +178,14 @@ func TestOptionType(t *testing.T) {
 func TestTableCell(t *testing.T) {
 	for in, want := range map[string]string{
 		"a | b": `a \| b`,
-		// A code span with a pipe becomes a code element with its punctuation as references.
+		// A code span with a pipe becomes a code element with its punctuation as character
+		// references.
 		"`(alpha|beta)` or a | b": "<code>&#40;alpha&#124;beta&#41;</code> or a \\| b",
 		"``a ` | b`` |":           "<code>a &#96; &#124; b</code> \\|",
 		"`a b` | `c`":             "`a b` \\| `c`",
 		"unclosed ` | pipe":       "unclosed ` \\| pipe",
-		// A placeholder outside a code span would be taken for HTML; one inside shows as it is.
+		// A placeholder outside a code span is escaped, because Markdown would read it as HTML. One
+		// inside stays as it is.
 		"below <path>/v2, as `<path>`": "below &lt;path>/v2, as `<path>`",
 		"a < b, </p>":                  "a < b, &lt;/p>",
 	} {

@@ -25,14 +25,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// nonName matches the runs of characters an object name does not take.
+// nonName matches runs of characters that are not allowed in an object name.
 var nonName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// ConfigObjectName is the name of the MachineConfig that holds a config file of the cluster: the
-// file's path relative to dir, the directory of the file that
-// declares the Cluster, without its extension, lowercased, each run of characters outside
-// [a-z0-9] a "-", after the cluster's name and "-". A path whose name starts with the cluster's
-// name and "-" already, as chalkctl cluster export writes it, is not prefixed again.
+// ConfigObjectName returns the name of the MachineConfig for a config file of the cluster:
+// "<cluster>-<path>". The path is relative to dir, the directory of the file that declares the
+// Cluster. It loses its extension, is lowercased, and each run of characters outside [a-z0-9]
+// becomes a "-". A path that already starts with "<cluster>-", as chalkctl cluster export writes
+// it, is not prefixed again.
 func ConfigObjectName(cluster, dir, file string) (string, error) {
 	rel, err := filepath.Rel(dir, file)
 	if err != nil {
@@ -49,32 +49,39 @@ func ConfigObjectName(cluster, dir, file string) (string, error) {
 	return name, nil
 }
 
-// Import are the objects that hold a cluster of cluster files: the Cluster, paused, its
-// MachinePools and standalone Machines, its MachineConfigs, one per config file and one per
-// MachineConfig of the files it names, and the Secrets of the values of their Secret documents and
-// of its bootstrap clients' files. The secrets store is not among them:
-// secretsourcekube.ImportStore creates it.
+// Import holds the objects for a cluster from cluster files:
+//
+//   - the Cluster, paused, with its MachinePools and standalone Machines;
+//   - one MachineConfig per config file, and one per MachineConfig the files name;
+//   - the Secrets with the values of their Secret documents and with the bootstrap clients' files.
+//
+// It does not include the secrets store, which secretsourcekube.ImportStore creates.
 type Import struct {
 	Objects
 	Secrets []corev1.Secret
 }
 
-// StoreSecretName is the name of the Secret that holds an imported cluster's secrets store.
+// StoreSecretName returns the name of the Secret that holds an imported cluster's secrets store.
 func StoreSecretName(cluster string) string { return cluster + "-secrets" }
 
-// ValuesSecretName is the name of the Secret that holds the values of the Secret documents of the
-// MachineConfig of the name.
+// ValuesSecretName returns the name of the Secret that holds the values of a MachineConfig's Secret
+// documents.
 func ValuesSecretName(machineConfig string) string { return machineConfig + "-values" }
 
-// FromCluster are the objects that hold the cluster c of cluster files in namespace, each labelled
-// with the cluster: the objects chalkctl cluster import creates. Each config file that files names
-// becomes a MachineConfig, named as ConfigObjectName gives it and named in configs after the
-// level's own configs; each MachineConfig of the files that the cluster names keeps its name. The
-// values of their Secret documents, inline or read through values from their sources, move into a
-// Secret per MachineConfig, named as ValuesSecretName gives it, under the keys <document>.<key>,
-// and the documents name them as kubernetes://<secret>/<document>.<key> sources, so every node's
-// config keeps its version. It refuses an image of a directory, two sources of one MachineConfig
-// name, and a nodeTemplate that renders a Secret document.
+// FromCluster converts the cluster c from cluster files into the objects that chalkctl cluster
+// import creates in namespace. Each object is labelled with the cluster.
+//
+// Each config file in files becomes a MachineConfig named by ConfigObjectName. It is added to
+// configs after those already listed at the same level. MachineConfigs that the cluster names keep
+// their names.
+//
+// The values of Secret documents move into one Secret per MachineConfig, named by ValuesSecretName,
+// under the keys <document>.<key>. Values that come from sources are read through values. The
+// documents then refer to them as kubernetes://<secret>/<document>.<key>, so every node's config
+// keeps its version.
+//
+// FromCluster refuses an image directory, two sources that give the same MachineConfig name, and a
+// nodeTemplate that renders a Secret document.
 func FromCluster(c *fleet.Cluster, namespace string, values secretsource.Resolver) (Import, error) {
 	in := &importer{c: c, dir: filepath.Dir(c.Path), namespace: namespace, values: values, owners: map[string]string{}}
 	im := Import{}
@@ -106,8 +113,8 @@ func FromCluster(c *fleet.Cluster, namespace string, values secretsource.Resolve
 	return im, nil
 }
 
-// Create are the import's objects in the order chalkctl creates them: the Secrets of values,
-// the MachineConfigs, the Cluster, its pools and its Machines. The secrets store is not among them.
+// Create returns the import's objects in the order chalkctl creates them: the Secrets with values,
+// the MachineConfigs, the Cluster, its pools and its Machines. The secrets store is not included.
 func (im *Import) Create() []client.Object {
 	var out []client.Object
 	for i := range im.Secrets {
@@ -126,14 +133,14 @@ func (im *Import) Create() []client.Object {
 	return out
 }
 
-// importer converts one cluster, collecting its MachineConfigs and the Secrets of their values.
+// importer converts one cluster and collects its MachineConfigs and the Secrets with their values.
 type importer struct {
 	c         *fleet.Cluster
 	dir       string
 	namespace string
 	values    secretsource.Resolver
-	// owners says what gives each MachineConfig converted, for messages: a config file, or a
-	// MachineConfig of the files.
+	// owners records where each converted MachineConfig came from, for messages: a config file, or
+	// a MachineConfig in the files.
 	owners  map[string]string
 	configs []v1.MachineConfig
 	secrets []corev1.Secret
@@ -182,7 +189,7 @@ func (in *importer) clusterSpec() (v1.ClusterSpec, error) {
 }
 
 func (in *importer) pool(p *fleet.Pool) (v1.MachinePool, error) {
-	spec := v1.MachinePoolSpec{ClusterRef: v1.LocalRef{Name: in.c.Name()}, ImageName: p.Spec.ImageName, Rollout: rollout(p.Spec.Rollout)}
+	spec := v1.MachinePoolSpec{ClusterRef: v1.LocalRef{Name: in.c.Name()}, ImageName: p.Spec.ImageName, Rollout: rollout(p.Spec.Rollout), Architecture: v1.Architecture(p.Spec.Architecture)}
 	configs, err := in.refs(p.Spec.Configs, p.Spec.Files)
 	if err != nil {
 		return v1.MachinePool{}, err
@@ -219,7 +226,7 @@ func (in *importer) machine(m fleet.Machine) (v1.MachineSettings, error) {
 	if err != nil {
 		return v1.MachineSettings{}, err
 	}
-	s := v1.MachineSettings{Address: m.Address, Configs: configs, Locked: m.Locked}
+	s := v1.MachineSettings{Address: m.Address, Configs: configs, Locked: m.Locked, Architecture: v1.Architecture(m.Architecture)}
 	if m.Facts != nil {
 		raw, err := json.Marshal(m.Facts)
 		if err != nil {
@@ -230,7 +237,7 @@ func (in *importer) machine(m fleet.Machine) (v1.MachineSettings, error) {
 	return s, nil
 }
 
-// rollout is a rollout of the files as an object's.
+// rollout converts a rollout from the files into an object's.
 func rollout(r *fleet.Rollout) *v1.Rollout {
 	if r == nil {
 		return nil
@@ -238,8 +245,8 @@ func rollout(r *fleet.Rollout) *v1.Rollout {
 	return &v1.Rollout{MaxUnavailable: int32(r.MaxUnavailable), StopOnFailure: r.StopOnFailure, Trial: r.Trial, AllowDisruption: r.AllowDisruption}
 }
 
-// refs are the configs of a level of the cluster: the MachineConfigs it names, then one per file
-// of the patterns, as the files hold them resolved. Each is converted once.
+// refs returns the configs of one level of the cluster: the MachineConfigs it names, then one per
+// file that the resolved patterns match. It converts each only once.
 func (in *importer) refs(configs []fleet.Ref, patterns []string) ([]v1.ConfigRef, error) {
 	var out []v1.ConfigRef
 	for _, r := range configs {
@@ -274,8 +281,8 @@ func (in *importer) refs(configs []fleet.Ref, patterns []string) ([]v1.ConfigRef
 	return out, nil
 }
 
-// convert converts the documents of from into the MachineConfig name, and their Secret values
-// into its values Secret, once; what names their source in messages.
+// convert turns the documents of from into the MachineConfig name, and their Secret values into its
+// values Secret. It does this only once per name. what describes the source in messages.
 func (in *importer) convert(name, what, from string, docs []config.Document) error {
 	if other, ok := in.owners[name]; ok {
 		if other == what {
@@ -308,7 +315,7 @@ func (in *importer) convert(name, what, from string, docs []config.Document) err
 	return nil
 }
 
-// configDocument is a config document as an object holds it.
+// configDocument converts a config document into the form objects use.
 func configDocument(obj map[string]any) (v1.ConfigDocument, error) {
 	raw, err := json.Marshal(obj)
 	if err != nil {
@@ -319,9 +326,9 @@ func configDocument(obj map[string]any) (v1.ConfigDocument, error) {
 	return d, err
 }
 
-// secretValues moves the values of the Secret document d, inline or from its sources, which
-// resolve against the file from, into keys <document>.<key> of the Secret secret and names them
-// in d as kubernetes:// sources.
+// secretValues returns the values of the Secret document d under the keys <document>.<key>, for the
+// Kubernetes Secret named secret. It replaces them in d with kubernetes:// sources. Values that
+// come from sources are resolved relative to the file from.
 func (in *importer) secretValues(secret, from string, d config.Document) (map[string][]byte, error) {
 	spec, _ := d.Object["spec"].(map[string]any)
 	inline, _ := spec["data"].(map[string]any)
@@ -366,8 +373,8 @@ func (in *importer) secretValues(secret, from string, d config.Document) (map[st
 	return out, nil
 }
 
-// bootstrapSecret is the kubernetes.io/tls Secret name of the PEM file of a bootstrap client's
-// certificate and key.
+// bootstrapSecret builds the kubernetes.io/tls Secret name from a bootstrap client's PEM file,
+// which contains its certificate and key.
 func (in *importer) bootstrapSecret(name, file string) (corev1.Secret, error) {
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -393,7 +400,7 @@ func (in *importer) bootstrapSecret(name, file string) (corev1.Secret, error) {
 		Data: map[string][]byte{corev1.TLSCertKey: cert, corev1.TLSPrivateKeyKey: key}}, nil
 }
 
-// rel is a path relative to dir, for messages.
+// rel returns a path relative to dir, for messages.
 func rel(dir, p string) string {
 	if r, err := filepath.Rel(dir, p); err == nil {
 		return r

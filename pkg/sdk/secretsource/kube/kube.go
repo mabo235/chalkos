@@ -1,12 +1,14 @@
-// Package kube resolves the kubernetes:// sources of Secret documents from Kubernetes Secrets,
-// such as the chalkos controller does for a cluster of fleet.chalkos.dev objects, and keeps a
-// cluster's secrets store in a Secret. A source kubernetes://<secret>/<key> names the key of a
-// Secret in the cluster's namespace, other than one that holds a cluster's keys.
+// Package kube reads secrets from Kubernetes Secrets. The chalkos controller uses it for clusters
+// of fleet.chalkos.dev objects.
 //
-// The store is the cluster's plaintext secrets file under the key secrets.json of a Secret of its
-// namespace: the one the Cluster's spec.secrets.secretRef names, else <cluster>-secrets, which
-// CreateStore makes. Every write moves the file's store version on and fails with
-// ErrStoreConflict when the Secret changed since it was read.
+// A Resolver resolves the kubernetes:// sources of Secret documents. The source
+// kubernetes://<secret>/<key> refers to a key of a Secret in the cluster's namespace. It cannot
+// refer to a Secret with a cluster's keys.
+//
+// A Store keeps a cluster's secrets: the plaintext secrets file under the key secrets.json of a
+// Secret in the cluster's namespace. The Secret is the one in the Cluster's spec.secrets.secretRef,
+// or else <cluster>-secrets, which CreateStore creates. Every write increases the file's store
+// version. It fails with ErrStoreConflict if the Secret changed since it was read.
 package kube
 
 import (
@@ -28,18 +30,20 @@ import (
 // Scheme is the URI scheme of the sources the Resolver reads.
 const Scheme = "kubernetes"
 
-// ErrNoKey is Value's error for a Secret that holds no key the source names.
+// ErrNoKey is returned by Value if the Secret does not have the key.
 var ErrNoKey = errors.New("no key")
 
-// ErrClusterKeys is Value's error for a Secret that holds a cluster's keys: a secrets store, of
-// StoreType or named by a Cluster of the namespace, and a bootstrap client a Cluster names. A
-// source that names one would deliver the keys to a node as config data.
+// ErrClusterKeys is returned by Value for a Secret that contains a cluster's keys. These are
+// secrets stores, recognised by StoreType or by a Cluster in the namespace that refers to them, and
+// the bootstrap clients of a Cluster. Otherwise a source could deliver these keys to a node as
+// config data.
 var ErrClusterKeys = errors.New("a kubernetes:// source names no Secret that holds a cluster's keys")
 
-// providerPrefix is the scheme of a provider URI with its "://", as chalkctl reads it.
+// providerPrefix matches the scheme of a provider URI with its "://", in the same way as chalkctl.
 var providerPrefix = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
 
-// errSyntax is Value's error for a kubernetes:// source that is not kubernetes://<secret>/<key>.
+// errSyntax is returned by Value for a source that does not have the form
+// kubernetes://<secret>/<key>.
 var errSyntax = errors.New("a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>")
 
 // Resolver reads the kubernetes:// sources of Secret documents from the Secrets of one namespace.
@@ -51,22 +55,24 @@ type Resolver struct {
 
 	mu      sync.Mutex
 	secrets map[string]*corev1.Secret
-	// keys says, for each Secret a Cluster of the namespace names for its keys, which keys it
-	// holds; nil until the Clusters are listed.
+	// keys maps each Secret in which a Cluster of the namespace keeps keys to a description of
+	// these keys. Nil until the Clusters are listed.
 	keys map[string]string
 }
 
 var _ secretsource.Resolver = (*Resolver)(nil)
 
-// New is a Resolver that reads the Secrets of namespace, the cluster's, through r while ctx lasts.
+// New returns a Resolver that reads the Secrets of the cluster's namespace through r. Its reads end
+// with ctx.
 func New(ctx context.Context, r client.Reader, namespace string) *Resolver {
 	return &Resolver{ctx: ctx, reader: r, namespace: namespace}
 }
 
-// Value is the value of the key uri names, of a Secret of the Resolver's namespace. file is
-// unused: a Secret's name means the same wherever it is written. An error of the read wraps the
-// API server's, which apierrors.IsNotFound tells for a missing Secret; a missing key wraps
-// ErrNoKey, and a Secret that holds a cluster's keys ErrClusterKeys.
+// Value returns the value that uri refers to. file is not used, because the name of a Secret does
+// not depend on where it is written.
+//
+// Read errors wrap the API server's error, so apierrors.IsNotFound recognises a missing Secret. A
+// missing key wraps ErrNoKey. A Secret with a cluster's keys wraps ErrClusterKeys.
 func (r *Resolver) Value(uri, _ string) (string, error) {
 	name, key, err := parse(uri)
 	if err != nil {
@@ -86,11 +92,12 @@ func (r *Resolver) Value(uri, _ string) (string, error) {
 	return string(data), nil
 }
 
-// Placeholder is false: reading a Kubernetes Secret decrypts nothing.
+// Placeholder returns false, because reading a Kubernetes Secret decrypts nothing.
 func (*Resolver) Placeholder(string) bool { return false }
 
-// secret reads the Secret name once. It reads none that a Cluster of the namespace names for its
-// keys, and refuses a store of a Cluster that names it no more or does not exist yet by its type.
+// secret reads the Secret name, once. It refuses a Secret in which a Cluster of the namespace keeps
+// keys, without reading it. The type check afterwards catches a store whose Cluster no longer
+// refers to it or does not exist yet.
 func (r *Resolver) secret(name string) (*corev1.Secret, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -121,8 +128,8 @@ func (r *Resolver) secret(name string) (*corev1.Secret, error) {
 	return &s, nil
 }
 
-// clusterKeys lists the Clusters of the namespace and says, for each Secret one names for its keys,
-// which keys it holds.
+// clusterKeys lists the Clusters of the namespace. It maps each Secret in which one keeps keys to a
+// description of these keys.
 func (r *Resolver) clusterKeys() (map[string]string, error) {
 	var clusters v1.ClusterList
 	if err := r.reader.List(r.ctx, &clusters, client.InNamespace(r.namespace)); err != nil {

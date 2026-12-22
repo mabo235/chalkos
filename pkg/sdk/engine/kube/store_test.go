@@ -27,7 +27,8 @@ var _ engine.Store = (*kube.RunStore)(nil)
 
 var key = client.ObjectKey{Namespace: "fleet", Name: "lab"}
 
-// clusterClient holds the Cluster lab with its status as a subresource, as the API server does.
+// clusterClient returns a client with the Cluster lab, whose status is a subresource as on the API
+// server.
 func clusterClient(t *testing.T, funcs *interceptor.Funcs) client.Client {
 	t.Helper()
 	s := runtime.NewScheme()
@@ -63,8 +64,9 @@ func record() *engine.Record {
 	}
 }
 
-// The store loads nothing at first, saves a record with its summary in status.run and loads it
-// back at the version it saved; a save over another version is a conflict.
+// TestRunStoreSavesAndLoadsStatusRun proves that an empty store loads nothing, and that a saved
+// record is summarised in status.run and loaded again with its version. A save with another version
+// is a conflict.
 func TestRunStoreSavesAndLoadsStatusRun(t *testing.T) {
 	c := clusterClient(t, nil)
 	s := &kube.RunStore{Client: c, Reader: c, Key: key, Target: "sha256:t"}
@@ -91,8 +93,9 @@ func TestRunStoreSavesAndLoadsStatusRun(t *testing.T) {
 	}
 }
 
-// A conflict of another writer of the Cluster's status, such as the reconciler's members, is
-// retried: only a record that moved on is an engine conflict.
+// TestRunStoreRetriesAnotherWritersConflict proves that a save is retried after a conflict with
+// another writer of the Cluster's status, such as the reconciler that updates the members. Only a
+// changed record is an engine conflict.
 func TestRunStoreRetriesAnotherWritersConflict(t *testing.T) {
 	conflicts := 1
 	c := clusterClient(t, &interceptor.Funcs{
@@ -113,9 +116,9 @@ func TestRunStoreRetriesAnotherWritersConflict(t *testing.T) {
 	}
 }
 
-// Redact rewrites every line a reader of the status sees, and the trail entries OnTrail hears;
-// OnSave hears the record as saved. What names nodes, versions and images, and the inputs a
-// resume replays, stay as they are.
+// TestRunStoreRedacts proves that Redact rewrites every free text that a reader of the status sees
+// and the trail entries passed to OnTrail. OnSave gets the record as saved. Names of nodes,
+// versions and images, and the inputs that a resume repeats, are not changed.
 func TestRunStoreRedacts(t *testing.T) {
 	c := clusterClient(t, nil)
 	var trail []string
@@ -164,8 +167,8 @@ func TestRunStoreRedacts(t *testing.T) {
 	}
 }
 
-// Another writer whose record moves on while a save retries a conflict wins: the save fails with
-// ErrConflict and leaves its record.
+// TestRunStoreConflictsWithARecordThatMovedOnInARetry covers a record that another writer changes
+// while a save retries a conflict. The save fails with ErrConflict and does not touch that record.
 func TestRunStoreConflictsWithARecordThatMovedOnInARetry(t *testing.T) {
 	var armed bool
 	c := clusterClient(t, &interceptor.Funcs{
@@ -199,7 +202,8 @@ func TestRunStoreConflictsWithARecordThatMovedOnInARetry(t *testing.T) {
 	}
 }
 
-// engine.Take takes its tokens through the store: each one above the last, saved in status.run.
+// TestTakeOnTheRunStore proves that engine.Take works with this store. Each token is one above the
+// last and is saved in status.run.
 func TestTakeOnTheRunStore(t *testing.T) {
 	c := clusterClient(t, nil)
 	s := &kube.RunStore{Client: c, Reader: c, Key: key}

@@ -42,27 +42,26 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade/upgradetest"
 )
 
-// partsImage is a test image, as upgradetest makes it with a boot loader, with the header that
-// describes it.
+// partsImage is a test image from upgradetest with a boot loader, and the header that describes it.
 type partsImage struct {
 	upgradetest.Image
 	header upgrade.Header
 }
 
-// newPartsImage makes an image whose store is random data of the seed, with a UKI that boots it
-// and systemd-boot standing in as a small PE binary.
+// newPartsImage returns an image with random store data from the seed and a UKI that boots it. A
+// small PE binary takes the place of systemd-boot.
 func newPartsImage(t *testing.T, seed string) partsImage {
 	t.Helper()
 	return newPartsImageOfBlocks(t, seed, 300)
 }
 
-// newPartsImageOfBlocks makes an image whose store has the number of 4 KiB blocks.
+// newPartsImageOfBlocks is like newPartsImage with a store of the given number of 4 KiB blocks.
 func newPartsImageOfBlocks(t *testing.T, seed string, blocks uint64) partsImage {
 	t.Helper()
 	return newPartsImageOf(t, seed, blocks, "chalkos")
 }
 
-// newPartsImageOf makes an image of the image ID whose store has the number of 4 KiB blocks.
+// newPartsImageOf is like newPartsImageOfBlocks with the given image ID.
 func newPartsImageOf(t *testing.T, seed string, blocks uint64, imageID string) partsImage {
 	t.Helper()
 	img := partsImage{Image: upgradetest.NewImage(t, upgradetest.Options{Name: seed, ImageID: imageID, BlockSize: 4096, Blocks: blocks, Tries: 3, BootLoader: true})}
@@ -70,7 +69,7 @@ func newPartsImageOf(t *testing.T, seed string, blocks uint64, imageID string) p
 	return img
 }
 
-// headerFor describes the image as it is.
+// headerFor returns the header that describes the image.
 func (img partsImage) headerFor() upgrade.Header {
 	return upgrade.Header{
 		ImageID: img.ImageID, Platform: "metal", Architecture: "x86-64",
@@ -79,10 +78,10 @@ func (img partsImage) headerFor() upgrade.Header {
 	}
 }
 
-// labDefinitions are an image's definitions of the system region, as small as repart formats them:
-// FAT32 takes 260 MiB, ext4 32 MiB. The build sandbox's file systems take no user extended
-// attributes, which repart sets on what it populates an ext4 file system from for
-// systemd-validatefs.
+// labDefinitions are an image's definitions of the system region, with the smallest sizes that
+// repart can format: 260 MiB for FAT32 and 32 MiB for ext4. When repart populates an ext4 file
+// system, it sets user extended attributes for systemd-validatefs. The file systems of the build
+// sandbox do not support these.
 var labDefinitions = map[string]string{
 	"00-esp.conf":            "[Partition]\nType=esp\nFormat=vfat\nSizeMinBytes=260M\nSizeMaxBytes=260M\n",
 	"10-store-verity-a.conf": "[Partition]\nType=usr-x86-64-verity\nSizeMinBytes=256K\nSizeMaxBytes=256K\n",
@@ -92,13 +91,13 @@ var labDefinitions = map[string]string{
 	"50-state.conf":          "[Partition]\nType=" + stateType + "\nLabel=state\nFormat=ext4\nAddValidateFS=no\nEncrypt=tpm2\nSizeMinBytes=32M\nSizeMaxBytes=32M\n",
 }
 
-// labTarget is the target disk, a disk image VAR fills the rest of.
+// labTarget is the target disk, a disk image. VAR fills the remaining space.
 var labTarget = storagetest.Disk{Name: "vdb", Devnum: "253:16", Size: 400 * mib, Props: map[string]string{"ID_PATH": "pci-0000:00:05.0", "ID_SERIAL": "chalk-target"}}
 
-// partsLab is an installer booted from vda whose target vdb is a disk image. sfdisk,
-// systemd-repart and blkid run on the image; mounts, LUKS, the TPM and the firmware are
-// emulated. A mounted file system is a directory kept per partition UUID: it outlives an install
-// that stops, as the file system on the disk would, and a disk laid out anew has new ones.
+// partsLab is an installer that booted from vda, with a disk image as its target vdb. sfdisk,
+// systemd-repart and blkid run on the image. Mounts, LUKS, the TPM and the firmware are emulated. A
+// mounted file system is a directory for its partition UUID. Like a file system on a real disk, it
+// still exists after an install stops, and a new disk layout has new ones.
 type partsLab struct {
 	t        *testing.T
 	i        *Installer
@@ -123,8 +122,8 @@ func newPartsLab(t *testing.T) *partsLab {
 	return newPartsLabOf(t, 512, labTarget.Size)
 }
 
-// newPartsLabOf makes a lab whose target has sectors of the size, sfdisk and systemd-repart
-// treating the disk image as such a disk, and holds the bytes.
+// newPartsLabOf returns a lab whose target has the given size in bytes and the given sector size.
+// sfdisk and systemd-repart treat the disk image as a disk with these sectors.
 func newPartsLabOf(t *testing.T, sector int64, size uint64) *partsLab {
 	t.Helper()
 	for _, tool := range []string{"sfdisk", "blkid", "mkfs.vfat", "mkfs.ext4"} {
@@ -153,7 +152,7 @@ func newPartsLabOf(t *testing.T, sector int64, size uint64) *partsLab {
 		t.Fatal(err)
 	}
 	i.Run = l
-	// Nothing is mounted or open yet; the mounts and volumes run their commands on the lab.
+	// Nothing is mounted or open yet. The mounts and volumes run their commands on the lab.
 	r.host = hostopstest.New(l)
 	r.host.OnMount = l.mount
 	r.host.OnUnmount = l.umount
@@ -184,7 +183,7 @@ func (l *partsLab) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 		l.record(c)
 		return nil, &tool.Error{Command: name, Code: 1, Stderr: "Failed to unseal secret using TPM2: State not recoverable"}
 	case name == "efibootmgr":
-		// The emulated firmware finds the ESP's partition UUID on the disk.
+		// The emulated firmware reads the ESP's partition UUID from the disk.
 		l.r.partUUIDs = map[string]string{}
 		for _, p := range l.table() {
 			l.r.partUUIDs[labDev+" "+strconv.Itoa(p.Number)] = p.UUID
@@ -193,13 +192,13 @@ func (l *partsLab) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return l.r.Exec(ctx, c)
 }
 
-// record records a command the lab answers itself as the fake runner does.
+// record records a command that the lab answers itself, like the fake runner.
 func (l *partsLab) record(c tool.Cmd) {
 	l.r.Calls = append(l.r.Calls, c.String())
 	l.r.Cmds = append(l.r.Cmds, c)
 }
 
-// real runs a disk tool on the disk image, with blkid probing a partition at its offset.
+// real runs a disk tool on the disk image. blkid gets the offset of the partition to probe.
 func (l *partsLab) real(ctx context.Context, name string, args []string) ([]byte, error) {
 	var argv []string
 	for _, a := range args {
@@ -225,15 +224,15 @@ func (l *partsLab) real(ctx context.Context, name string, args []string) ([]byte
 		argv = append([]string{"--sector-size", strconv.FormatInt(l.sector, 10)}, argv...)
 	case "systemd-repart":
 		name = l.repart
-		// repart reads the sector size off a disk; on a file it takes its own.
+		// repart reads the sector size from a disk. For a file it uses its own default.
 		if l.sector != 512 {
 			argv = append([]string{"--sector-size=" + strconv.FormatInt(l.sector, 10)}, argv...)
 		}
 	}
 	out, err := tool.ExecRunner{}.Exec(ctx, tool.Cmd{Name: name, Args: argv, Quiet: true})
 	if name == "blkid" && l.sector != 512 {
-		// blkid reads a file as a disk of 512-byte sectors, and so finds only a 4Kn disk's
-		// protective MBR, where it finds the GPT on the disk itself.
+		// blkid treats a file as a disk with 512-byte sectors. For a 4Kn disk it then only finds
+		// the protective MBR, but on the real disk it would find the GPT.
 		out = bytes.ReplaceAll(out, []byte("PTTYPE=PMBR"), []byte("PTTYPE=gpt"))
 	}
 	out = bytes.ReplaceAll(out, []byte(l.disk), []byte(labDev))
@@ -243,7 +242,7 @@ func (l *partsLab) real(ctx context.Context, name string, args []string) ([]byte
 	return out, err
 }
 
-// table reads the disk image's partition table, by partition number.
+// table returns the disk image's partitions by number.
 func (l *partsLab) table() map[int]gpt.Partition {
 	l.t.Helper()
 	out, err := exec.Command("sfdisk", "--sector-size", strconv.FormatInt(l.sector, 10), "--json", l.disk).Output()
@@ -262,8 +261,8 @@ func (l *partsLab) table() map[int]gpt.Partition {
 	return parts
 }
 
-// mount puts the file system of the partition, or of the LUKS device opened on it, at target.
-// A file system mounted read-write counts a mount, as ext4 does.
+// mount mounts the file system of the partition, or of the LUKS device opened on it, at target.
+// Mounting it read-write increases its mount count, as in ext4.
 func (l *partsLab) mount(source, target, options string) error {
 	dev := source
 	if name, ok := strings.CutPrefix(source, "/dev/mapper/"); ok {
@@ -294,7 +293,7 @@ func (l *partsLab) mount(source, target, options string) error {
 	return l.countMount(source)
 }
 
-// leaveMounted mounts source at target read-only as a crashed chalkd may have left it.
+// leaveMounted mounts source at target read-only, as a crashed chalkd may have left it.
 func (l *partsLab) leaveMounted(source, target string) {
 	l.t.Helper()
 	if err := l.mount(source, target, "ro"); err != nil {
@@ -303,7 +302,7 @@ func (l *partsLab) leaveMounted(source, target string) {
 	l.r.host.SetMounted(source, target)
 }
 
-// umount leaves an empty directory at target.
+// umount unmounts target and leaves an empty directory there.
 func (l *partsLab) umount(target string) error {
 	if err := os.Remove(target); err != nil {
 		return err
@@ -328,14 +327,14 @@ func (l *partsLab) openPartition(p gpt.Partition, write bool) (storeslot.Partiti
 	return upgradetest.PartitionFile{F: f, Off: p.Start * l.sector, Size: p.Size * l.sector}, nil
 }
 
-// request installs img onto the lab's target, with STATE and VAR unencrypted: the image tools
-// lay out encrypted partitions only with a TPM.
+// request returns a request to install img onto the lab's target. STATE and VAR are not encrypted,
+// because the image tools need a TPM to create encrypted partitions.
 func (l *partsLab) request(img partsImage) PartsRequest {
 	l.t.Helper()
 	section := testSection(storage.EncryptionNone, storage.FallbackNone, labDev)
 	section.Disks[storage.SystemDisk].Repart["50-var.conf"] += "AddValidateFS=no\n"
 	req := testRequest(l.t, section)
-	// The image's checker passes the config the installer translated.
+	// The image's checker accepts the config in the installer's translation.
 	checked := Checked{Config: req.Config}
 	req.Config = slot.Stored{}
 	return PartsRequest{
@@ -352,7 +351,7 @@ func (l *partsLab) install(img partsImage) error {
 	return l.i.FromParts(context.Background(), l.request(img))
 }
 
-// esp returns the directory standing for the target's ESP, which is empty while none exists.
+// esp returns the directory for the target's ESP, or an empty string if there is none.
 func (l *partsLab) esp() string {
 	for _, p := range l.table() {
 		if p.Type == gpt.TypeESP {
@@ -370,12 +369,13 @@ func (l *partsLab) file(path string) []byte {
 	return b
 }
 
-// bootable reports whether firmware could boot the target: its ESP holds a boot loader.
+// bootable reports whether firmware could boot the target, which means that its ESP has a boot
+// loader.
 func (l *partsLab) bootable() bool {
 	return l.file("EFI/BOOT/BOOTX64.EFI") != nil
 }
 
-// state is the directory standing for the target's STATE; empty while it has none.
+// state returns the directory for the target's STATE, or an empty string if there is none.
 func (l *partsLab) state() string {
 	for _, p := range l.table() {
 		if p.Name == stateLabel {
@@ -393,9 +393,13 @@ func (l *partsLab) installed() bool {
 	return err == nil && installed
 }
 
-// checkInstalled checks that the target holds the image as installed: the system region laid
-// out, slot A holding the image's store under its UUIDs and labels, slot B empty, the UKI and
-// the boot loader on the ESP, STATE installed, and firmware booting the target next.
+// checkInstalled checks that the image is installed on the target:
+//
+//   - the system region is laid out;
+//   - slot A has the image's store with its UUIDs and labels, and slot B is empty;
+//   - the ESP has the UKI and the boot loader;
+//   - STATE has the installed marker;
+//   - the firmware boots the target next.
 func (l *partsLab) checkInstalled(img partsImage) {
 	l.t.Helper()
 	parts := l.table()
@@ -472,9 +476,10 @@ func TestFromPartsInstallsOntoEmptyDisk(t *testing.T) {
 	}
 }
 
-// TestFromPartsOnFourKnDisk installs onto a disk of 4096-byte sectors, which sfdisk counts sizes
-// in: a store larger than an eighth of the 2 MiB slot fits, and one larger than the slot is
-// refused before anything changes, on an empty disk as on one an earlier attempt laid out.
+// TestFromPartsOnFourKnDisk installs onto a disk with 4096-byte sectors, which sfdisk uses as the
+// unit of sizes. A store larger than an eighth of the 2 MiB slot must fit. A store larger than the
+// slot is refused before anything changes, both on an empty disk and on one from an earlier
+// attempt.
 func TestFromPartsOnFourKnDisk(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLabOf(t, 4096, labTarget.Size)
@@ -511,9 +516,9 @@ func TestFromPartsOnFourKnDisk(t *testing.T) {
 
 var errStop = errors.New("stop")
 
-// TestFromPartsInterrupted stops an install before each change it makes: the target never boots
-// until the boot loader is on it and is never installed half, and the install run again
-// completes, without writing slot A again once it held the image.
+// TestFromPartsInterrupted stops an install before each change. The target must not boot until it
+// has the boot loader, and must never count as installed too early. Running the install again
+// completes it, and slot A is not written again if it already has the image.
 func TestFromPartsInterrupted(t *testing.T) {
 	img := newPartsImage(t, "a")
 	var changes []string
@@ -574,7 +579,7 @@ func TestFromPartsInterrupted(t *testing.T) {
 	}
 }
 
-// TestFromPartsInterruptedTransfer cuts the stream within each part of the image.
+// TestFromPartsInterruptedTransfer cuts the stream in the middle of each part of the image.
 func TestFromPartsInterruptedTransfer(t *testing.T) {
 	img := newPartsImage(t, "a")
 	store, hash, uki, loader := int64(len(img.Store)), int64(len(img.HashTree)), int64(len(img.UKI)), int64(len(img.BootLoader))
@@ -595,7 +600,7 @@ func TestFromPartsInterruptedTransfer(t *testing.T) {
 	}
 }
 
-// foreignTable gives the target a GPT of another system.
+// foreignTable gives the target the GPT of another system.
 func (l *partsLab) foreignTable() {
 	l.t.Helper()
 	sfdisk := exec.Command("sfdisk", "--quiet", l.disk)
@@ -605,8 +610,8 @@ func (l *partsLab) foreignTable() {
 	}
 }
 
-// enforceSecureBoot turns Secure Boot on with db holding the certificates and dbx those of
-// revoked, which may be none.
+// enforceSecureBoot turns Secure Boot on, with db as the certificates in db and revoked as those in
+// dbx, if any.
 func (l *partsLab) enforceSecureBoot(db []byte, revoked ...[]byte) {
 	l.t.Helper()
 	var dbx []byte
@@ -626,8 +631,8 @@ func (l *partsLab) enforceSecureBoot(db []byte, revoked ...[]byte) {
 	}
 }
 
-// TestFromPartsRefuses checks what an install refuses, leaving a target that does not boot and
-// is not installed.
+// TestFromPartsRefuses checks cases that an install refuses. The target must then neither boot nor
+// count as installed.
 func TestFromPartsRefuses(t *testing.T) {
 	img := newPartsImage(t, "a")
 	keys := t.TempDir()
@@ -638,7 +643,7 @@ func TestFromPartsRefuses(t *testing.T) {
 	unsignedLoader := signed
 	unsignedLoader.BootLoader = img.BootLoader
 	unsignedLoader.header = unsignedLoader.headerFor()
-	// The boot loader signed by another db certificate, which dbx lists.
+	// The boot loader is signed by another db certificate, which is listed in dbx.
 	revokedKey, revokedCert, revokedDER := imagetest.Signer(t, keys, "revoked")
 	revokedLoader := signed
 	revokedLoader.BootLoader = imagetest.Sign(t, img.BootLoader, revokedKey, revokedCert)
@@ -736,7 +741,7 @@ func TestFromPartsRefuses(t *testing.T) {
 	}
 }
 
-// stopAt runs an install of img that stops before the change.
+// stopAt runs an install of img that stops before the given change.
 func (l *partsLab) stopAt(img partsImage, change string) {
 	l.t.Helper()
 	l.i.Change = func(what string) error {
@@ -751,7 +756,7 @@ func (l *partsLab) stopAt(img partsImage, change string) {
 	l.i.Change = nil
 }
 
-// luksState puts a LUKS header on STATE, as a node whose STATE is encrypted has.
+// luksState writes a LUKS header to STATE, like on a node with an encrypted STATE.
 func (l *partsLab) luksState() {
 	l.t.Helper()
 	if _, err := exec.LookPath("cryptsetup"); err != nil {
@@ -789,7 +794,7 @@ func (l *partsLab) luksState() {
 	l.t.Fatal("no STATE")
 }
 
-// TestFromPartsWipesAForeignDisk lays out a disk of another system with --wipe-disk.
+// TestFromPartsWipesAForeignDisk checks that --wipe-disk lays out a disk that has another system.
 func TestFromPartsWipesAForeignDisk(t *testing.T) {
 	img := newPartsImage(t, "a")
 	for _, setup := range []func(l *partsLab){
@@ -815,8 +820,8 @@ func TestFromPartsWipesAForeignDisk(t *testing.T) {
 	}
 }
 
-// TestFromPartsUnderSecureBoot installs an image whose UKI and boot loader a db certificate
-// signed.
+// TestFromPartsUnderSecureBoot installs an image whose UKI and boot loader are signed with a db
+// certificate.
 func TestFromPartsUnderSecureBoot(t *testing.T) {
 	img := newPartsImage(t, "a")
 	key, cert, der := imagetest.Signer(t, t.TempDir(), "db")
@@ -830,7 +835,7 @@ func TestFromPartsUnderSecureBoot(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// diskLog records what happened to the target disk.
+// diskLog records the changes to the target disk.
 type diskLog struct {
 	reread int
 	writes []diskWrite
@@ -842,7 +847,7 @@ type diskWrite struct {
 	zero bool
 }
 
-// fileDisk is a file standing for a disk; it records writes and partition table rereads.
+// fileDisk uses a file as a disk. It records writes and rereads of the partition table.
 type fileDisk struct {
 	*os.File
 	log *diskLog
@@ -856,14 +861,14 @@ func (d fileDisk) WriteAt(p []byte, off int64) (int, error) {
 func (d fileDisk) RereadPartitions() error { d.log.reread++; return nil }
 
 const (
-	// staleUUID is the ESP of an earlier attempt, which is on no disk any more.
+	// staleUUID is the ESP of an earlier attempt, which no longer exists on any disk.
 	staleUUID = "5ca1ab1e-0000-4000-8000-000000000000"
 	// otherUUID is the ESP of a chalkos node on another disk.
 	otherUUID = "0717e400-0000-4000-8000-000000000000"
 )
 
-// TestFromPartsBootsTheNewEntry makes the target's entry the next boot and deletes the entries of
-// earlier attempts whose ESP is on no disk, keeping those of other disks.
+// TestFromPartsBootsTheNewEntry checks that the target's entry becomes the next boot. Entries of
+// earlier attempts whose ESP no longer exists are deleted, and those of other disks stay.
 func TestFromPartsBootsTheNewEntry(t *testing.T) {
 	l := newPartsLab(t)
 	links := filepath.Join(l.i.Host.DevRoot, "disk", "by-partuuid")
@@ -891,8 +896,8 @@ func TestFromPartsBootsTheNewEntry(t *testing.T) {
 	}
 }
 
-// TestFromPartsRefusesBeforeTouchingTheDisk refuses requests that cannot install before any tool
-// runs.
+// TestFromPartsRefusesBeforeTouchingTheDisk checks that requests that cannot be installed are
+// refused before any tool runs.
 func TestFromPartsRefusesBeforeTouchingTheDisk(t *testing.T) {
 	img := newPartsImage(t, "a")
 	for _, tc := range []struct {
@@ -938,7 +943,7 @@ func TestFromPartsRefusesBeforeTouchingTheDisk(t *testing.T) {
 	}
 }
 
-// linkBootDisk points the boot disk's link elsewhere.
+// linkBootDisk makes the boot disk's link point to target.
 func (l *partsLab) linkBootDisk(target string) {
 	l.t.Helper()
 	link := filepath.Join(l.i.Host.DevRoot, "disk", "chalk-boot-disk")
@@ -951,8 +956,8 @@ func (l *partsLab) linkBootDisk(target string) {
 	}
 }
 
-// TestFromPartsWithoutABootDiskLink installs when the installer's disk is unknown because udev
-// made no link to it.
+// TestFromPartsWithoutABootDiskLink checks that an install works if the installer's disk is unknown
+// because udev created no link to it.
 func TestFromPartsWithoutABootDiskLink(t *testing.T) {
 	l := newPartsLab(t)
 	if err := os.Remove(filepath.Join(l.i.Host.DevRoot, "disk", "chalk-boot-disk")); err != nil {
@@ -965,8 +970,8 @@ func TestFromPartsWithoutABootDiskLink(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// TestFromPartsFromTheInstallerISO installs from the installer's ISO, whose boot-disk link points
-// to the loop device systemd attaches to the CD-ROM, which is no disk.
+// TestFromPartsFromTheInstallerISO checks an install from the installer's ISO. Its boot disk link
+// points to the loop device that systemd attaches to the CD-ROM, which is not a disk.
 func TestFromPartsFromTheInstallerISO(t *testing.T) {
 	l := newPartsLab(t)
 	write(t, filepath.Join(l.i.Host.DevRoot, "loop0"), "")
@@ -988,9 +993,9 @@ func TestFromPartsRefusesDiskInUse(t *testing.T) {
 	}
 }
 
-// TestFromPartsReleasesTheTarget frees the target's STATE, ESP and slot A's store that a crashed
-// chalkd left mounted and open, in that order, before it installs, and frees STATE again when the
-// install fails.
+// TestFromPartsReleasesTheTarget checks that an install first releases what a crashed chalkd left
+// in use: the target's STATE, its ESP and the store in slot A, in this order. It releases STATE
+// again if the install fails.
 func TestFromPartsReleasesTheTarget(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1016,8 +1021,8 @@ func TestFromPartsReleasesTheTarget(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// TestOpenExclusiveGivesUp gives up on a disk another program keeps locked, at the context's
-// deadline or, when the install runs on without its client's cancellation, after diskLockWait.
+// TestOpenExclusiveGivesUp checks that waiting for a disk locked by another program ends at the
+// context's deadline. If the install ignores its client's cancellation, it ends after diskLockWait.
 func TestOpenExclusiveGivesUp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "disk")
 	write(t, path, "")
@@ -1049,8 +1054,8 @@ func TestOpenExclusiveGivesUp(t *testing.T) {
 	}
 }
 
-// countMount counts a mount of an ext4 file system that is not read-only in its superblock, as
-// the kernel does: such a mount writes to the disk.
+// countMount increases the mount count in the superblock of an ext4 file system that is not marked
+// read-only, like the kernel. Such a mount writes to the disk.
 func (l *partsLab) countMount(source string) error {
 	n, err := strconv.Atoi(strings.TrimPrefix(source, labDev))
 	if err != nil || !strings.HasPrefix(source, labDev) {
@@ -1071,7 +1076,7 @@ func (l *partsLab) countMount(source string) error {
 		return nil
 	}
 	binary.LittleEndian.PutUint16(sb[52:], binary.LittleEndian.Uint16(sb[52:])+1)
-	// metadata_csum: the superblock's CRC32C ends it.
+	// With metadata_csum, the superblock ends with its CRC32C.
 	if binary.LittleEndian.Uint32(sb[100:])&0x400 != 0 {
 		binary.LittleEndian.PutUint32(sb[1020:], ^crc32.Checksum(sb[:1020], crc32.MakeTable(crc32.Castagnoli)))
 	}
@@ -1079,7 +1084,7 @@ func (l *partsLab) countMount(source string) error {
 	return err
 }
 
-// image is the target disk's content.
+// image returns the content of the target disk.
 func (l *partsLab) image() []byte {
 	l.t.Helper()
 	data, err := os.ReadFile(l.disk)
@@ -1089,9 +1094,9 @@ func (l *partsLab) image() []byte {
 	return data
 }
 
-// TestFromPartsWithTheImageDefinitions installs with the definitions the test image ships,
-// on a disk that holds its system region, and continues an install stopped once the disk is laid
-// out: the partitions repart creates are the ones the definitions describe.
+// TestFromPartsWithTheImageDefinitions installs with the definitions from the test image, on a disk
+// large enough for its system region. It also continues an install that stopped after the disk was
+// laid out. This proves that the partitions created by repart match the definitions.
 func TestFromPartsWithTheImageDefinitions(t *testing.T) {
 	dir := os.Getenv("CHALKOS_TEST_IMAGE_DEFINITIONS")
 	if dir == "" {
@@ -1105,7 +1110,8 @@ func TestFromPartsWithTheImageDefinitions(t *testing.T) {
 		t.Fatalf("no definitions in %s", dir)
 	}
 	for name, text := range defs {
-		// As in labDefinitions: the build sandbox's file systems take no user extended attributes.
+		// The file systems of the build sandbox do not support user extended attributes; see
+		// labDefinitions.
 		if strings.Contains(text, "Format=ext4") {
 			defs[name] = text + "AddValidateFS=no\n"
 		}
@@ -1131,9 +1137,9 @@ func TestFromPartsWithTheImageDefinitions(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// TestFromPartsUnbootsAResumedTarget stops an install once the boot loader is written and the
-// target boots next, then refuses the run that resumes it on a signature: the run removed the boot
-// loader and BootNext first, so the unfinished target does not boot.
+// TestFromPartsUnbootsAResumedTarget stops an install after the boot loader is written and the
+// target is set to boot next. The next run is then refused because of a signature. It must have
+// removed the boot loader and BootNext first, so that the unfinished target does not boot.
 func TestFromPartsUnbootsAResumedTarget(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1162,10 +1168,9 @@ func TestFromPartsUnbootsAResumedTarget(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// TestFromPartsLeavesOneUKI continues an install over an ESP that holds UKIs of the image an
-// earlier attempt or node left, of higher generations or under names that give none, a UKI left
-// half written, one an upgrade staged, and one of another image ID that an attempt with another
-// image left: only the install's own, chalkos_1.efi, stays, so systemd-boot boots it.
+// TestFromPartsLeavesOneUKI continues an install on an ESP with other UKIs: with higher
+// generations, with names that have no generation, half-written, staged by an upgrade, and with
+// another image ID. Only the install's own chalkos_1.efi must stay, so that systemd-boot boots it.
 func TestFromPartsLeavesOneUKI(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1174,7 +1179,7 @@ func TestFromPartsLeavesOneUKI(t *testing.T) {
 	acme := ukitest.UKI(map[string]string{"IMAGE_ID": "acme"}, fmt.Sprintf("usrhash=%x", upgradetest.Sum([]byte("acme"))))
 	for name, data := range map[string][]byte{
 		"chalkos_5+0-3.efi": other,
-		// An image an upgrade staged on the disk before.
+		// An image that an upgrade staged on the disk earlier.
 		esp.StagedName("chalkos", 6): other,
 		"chalkos.efi":                other,
 		"acme_1.efi":                 acme,
@@ -1203,8 +1208,8 @@ func TestFromPartsLeavesOneUKI(t *testing.T) {
 	}
 }
 
-// TestFromPartsRecordsTheImage writes the provenance record the request carries to STATE, where
-// chalkd reads it.
+// TestFromPartsRecordsTheImage checks that the provenance record in the request is written to STATE
+// at the path that chalkd reads.
 func TestFromPartsRecordsTheImage(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1224,8 +1229,8 @@ func TestFromPartsRecordsTheImage(t *testing.T) {
 	}
 }
 
-// TestFromPartsSeedsTheFence writes the fence file the request carries to STATE, where chalkd
-// reads it.
+// TestFromPartsSeedsTheFence checks that the fence in the request is written to STATE at the path
+// that chalkd reads.
 func TestFromPartsSeedsTheFence(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1245,10 +1250,10 @@ func TestFromPartsSeedsTheFence(t *testing.T) {
 	}
 }
 
-// TestFromPartsChecksTheConfigWithTheImage has the image check the config once slot A holds its
-// store and the ESP its UKI, with the store mounted through dm-verity and the system the UKI
-// boots, before STATE holds anything of the node and before the target boots. The install writes
-// the config slot and the payloads the check gave.
+// TestFromPartsChecksTheConfigWithTheImage checks when and how the image checks the config. Slot A
+// already has the store, mounted through dm-verity, and the ESP has the UKI. STATE has none of the
+// node's data yet, and the target does not boot. The check gets the system that the UKI boots. The
+// install then writes the config slot and payloads that the check returned.
 func TestFromPartsChecksTheConfigWithTheImage(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1305,9 +1310,9 @@ func TestFromPartsChecksTheConfigWithTheImage(t *testing.T) {
 	}
 }
 
-// TestFromPartsRefusedByTheImage leaves a target whose config the image refuses without a boot
-// loader, BootNext, a boot entry or anything of the node on STATE, and an install of the image
-// with config it accepts continues on it without writing slot A again.
+// TestFromPartsRefusedByTheImage checks the target after the image refuses the config. It has no
+// boot loader, BootNext or boot entry, and none of the node's data on STATE. Another install of the
+// image with a valid config continues without writing slot A again.
 func TestFromPartsRefusedByTheImage(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1343,11 +1348,12 @@ func TestFromPartsRefusedByTheImage(t *testing.T) {
 	l.checkInstalled(img)
 }
 
-// TestFromPartsWritesAnotherImageOverAnUninstalledTarget installs another image onto a target an
-// earlier install left before STATE held anything of the node, as a refusal by the image's
-// checker or a stop before STATE leaves it: without --wipe-disk, the install writes its image over
-// slot A and replaces the other image's UKI. The other image may have another image ID, whose UKI
-// systemd-boot would sort before the install's own and boot without its store.
+// TestFromPartsWritesAnotherImageOverAnUninstalledTarget installs another image onto a target from
+// an earlier install that stopped before STATE had any of the node's data, for example because the
+// image's checker refused the config.
+//
+// Without --wipe-disk, the install overwrites slot A and replaces the other image's UKI. If that
+// UKI stayed and its image ID sorted first, systemd-boot would boot it without its store.
 func TestFromPartsWritesAnotherImageOverAnUninstalledTarget(t *testing.T) {
 	other := newPartsImage(t, "b")
 	for _, imageID := range []string{"chalkos", "acme"} {
@@ -1383,9 +1389,9 @@ func TestFromPartsWritesAnotherImageOverAnUninstalledTarget(t *testing.T) {
 	}
 }
 
-// TestFromPartsRefusesAnotherStorageSection refuses the config when the identity the image's
-// checker gives has another storage section than the one the installer laid the target out by,
-// before anything of the node is on STATE.
+// TestFromPartsRefusesAnotherStorageSection checks that the config is refused if the storage
+// section from the image's checker differs from the one used to lay out the target. STATE must have
+// none of the node's data at that point.
 func TestFromPartsRefusesAnotherStorageSection(t *testing.T) {
 	img := newPartsImage(t, "a")
 	l := newPartsLab(t)
@@ -1411,8 +1417,8 @@ func TestFromPartsRefusesAnotherStorageSection(t *testing.T) {
 	}
 }
 
-// TestFromPartsRefusesACheckerWithoutAnIdentity refuses the config when the image's checker gives
-// no identity, or one that does not parse, and says that the target boots nothing.
+// TestFromPartsRefusesACheckerWithoutAnIdentity checks that the config is refused if the image's
+// checker returns no identity or an invalid one. The error must say that the target boots nothing.
 func TestFromPartsRefusesACheckerWithoutAnIdentity(t *testing.T) {
 	img := newPartsImage(t, "a")
 	for name, tc := range map[string]struct {
@@ -1438,7 +1444,7 @@ func TestFromPartsRefusesACheckerWithoutAnIdentity(t *testing.T) {
 	}
 }
 
-// A section without volumes is the same as one with an empty list of them.
+// A section without volumes equals one with an empty list of volumes.
 func TestSectionDifferenceTakesMissingForEmpty(t *testing.T) {
 	a := testSection(storage.EncryptionNone, storage.FallbackNone, labDev)
 	b := testSection(storage.EncryptionNone, storage.FallbackNone, labDev)

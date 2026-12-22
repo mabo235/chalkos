@@ -213,7 +213,8 @@ chalkctl config apply db-1 db-2 db-3 --resume --secrets=db.age
 `node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
 
 Before taking a new fence, `--resume` compares the recorded policies with the
-current selection. The complete digest must match. A rollback can switch from
+current selection. The complete digest must match, separately for each architecture
+of the run's nodes. A rollback can switch from
 the running fallback to a newly readable rollback contract with the same API
 version and digest. The resume entry then keeps the previous selection in
 `previousPolicies`. Live health checks and plan hooks still run on resume.
@@ -221,6 +222,12 @@ version and digest. The resume entry then keeps the previous selection in
 A resume can omit finished nodes. When it omits an entire flavor, the previous
 selection remains in the resume history. The engine still checks each flavor
 in the new plan and refuses to omit a node with unfinished work.
+
+A run over nodes of several architectures is recorded as `engine.chalkos.dev/v1alpha3`.
+Older releases of chalkctl and the controller refuse such a record, because they would
+drop the images and digests it holds for each architecture. Finish the run with the
+release that started it, or a newer one. The next run over a single architecture is
+recorded as `v1alpha2` again.
 
 Run records now use `engine.chalkos.dev/v1alpha2`. Fence generations are
 decimal strings to preserve all 64 bits in JSON. Older writers require a

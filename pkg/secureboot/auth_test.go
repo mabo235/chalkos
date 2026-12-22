@@ -19,8 +19,8 @@ var (
 	sharedKeysOnce sync.Once
 )
 
-// testKeys are keys NewKeys made, shared by the tests, as RSA keys take a while to generate, and
-// the directory that holds them.
+// testKeys returns keys made by NewKeys and their directory. The tests share them, because
+// generating RSA keys is slow.
 func testKeys(t *testing.T) (Keys, string) {
 	t.Helper()
 	sharedKeysOnce.Do(func() {
@@ -45,9 +45,9 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestSignUpdate signs a db update with the KEK, which parses back with its time and data, whose
-// signature verifies with the KEK's certificate over the variable's name, vendor and attributes
-// alone, and whose signature lists hold the db certificate.
+// TestSignUpdate signs a db update with the KEK. The update parses back with its time and data, and
+// its signature lists contain the db certificate. The signature verifies only with the KEK's
+// certificate and the same name, vendor and attributes.
 func TestSignUpdate(t *testing.T) {
 	k, _ := testKeys(t)
 	data := X509SignatureLists(k.Owner, k.DB.Cert)
@@ -118,7 +118,7 @@ func TestParseUpdateRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want an error about %s", tc.what, err, tc.want)
 		}
 	}
-	// Data that is not a signature list of certificates parses, but holds no certificates.
+	// Data that is not a signature list parses, but X509Certificates refuses it.
 	p, err := ParseUpdate(append(bytes.Clone(payload[:len(payload)-len(k.PK.Cert.Raw)-44]), "garbage"...))
 	if err != nil {
 		t.Fatal(err)
@@ -133,9 +133,9 @@ func TestParseUpdateRefuses(t *testing.T) {
 	}
 }
 
-// TestSignUpdateAsSbvarsign signs a db update as sbvarsign does, bytes for bytes: sbvarsign
-// writes the time of its run, which the update is signed with here too. sbvarsign writes the
-// month from 0, so its time is copied as it is.
+// TestSignUpdateAsSbvarsign checks that SignUpdate gives the same bytes as sbvarsign for a db
+// update. sbvarsign writes the time of its run, so the test signs with that time. sbvarsign counts
+// months from 0, so its time is copied unchanged.
 func TestSignUpdateAsSbvarsign(t *testing.T) {
 	if _, err := exec.LookPath("sbvarsign"); err != nil {
 		t.Skip("sbvarsign not in PATH")
@@ -175,8 +175,8 @@ func TestSignUpdateAsSbvarsign(t *testing.T) {
 	}
 }
 
-// TestDBEntries reads X.509 certificates and SHA-256 digests of images, which an update of db
-// may hold, and refuses other entries.
+// TestDBEntries reads X.509 certificates and SHA-256 image digests, which an update of db may
+// contain, and refuses other entries.
 func TestDBEntries(t *testing.T) {
 	k, _ := testKeys(t)
 	digest := make([]byte, 32)

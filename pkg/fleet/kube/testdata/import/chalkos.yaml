@@ -1,6 +1,6 @@
-# The cluster lab: n1 inline with facts its pool's nodeTemplate reads, n2 a Machine of its own and
-# locked, the nodes' files by glob, a MachineConfig of the cluster files, and Secret documents
-# with inline and file:// values.
+# The cluster lab. n1 is inline and has facts that its pool's nodeTemplate reads. n2 is a
+# standalone, locked Machine. The nodes' files are matched by a glob, one MachineConfig is in the
+# cluster files, and the Secret documents have inline and file:// values.
 %CHALKOS 1
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -12,12 +12,12 @@ spec:
     node-metal: {source: {oci: "registry.example/node-metal@sha256:3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a"}}
   secrets: {file: {path: lab.age}}
   configs: [{name: lab-registry}]
-  # The glob names nodes/common-time.yaml alone.
+  # The glob only matches nodes/common-time.yaml.
   files: [cluster.yaml, bgp/secrets.yaml, "nodes/common*.yaml"]
   rollout: {maxUnavailable: 1, trial: 5m}
   rotationPolicy: {auto: true}
 ---
-# The registry's token is relative to this file.
+# The path of the registry's token is relative to this file.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachineConfig
 metadata: {name: lab-registry}

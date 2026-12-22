@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// walkSchema is a kind's schema with a property of each shape the walks follow.
+// walkSchemaJSON is the schema of a kind with a property of each shape that the walks follow.
 const walkSchemaJSON = `{
   "x-chalkos-kind": {"group": "w.example.org", "version": "v1", "kind": "W"},
   "type": "object",
@@ -35,10 +35,10 @@ func loadWalk(t *testing.T) *Schemas {
 	return s
 }
 
-// Walk reaches every node the value has, an anyOf's node before the branch the value takes with
-// the same paths, and names list items with [] and map values with <name> in the Field, which is
-// the same in every document; it skips below a node whose visit returns false, and leaves a key
-// the schema does not describe alone.
+// Walk reaches every node for which there is a value. It visits an anyOf before the branch the
+// value matches, both with the same paths. In the Field, list items are [] and map values are
+// <name>, so it is the same for every document. Walk does not descend if visit returns false, and
+// it skips keys that the schema does not describe.
 func TestWalk(t *testing.T) {
 	s := loadWalk(t)
 	v := map[string]any{"spec": map[string]any{
@@ -84,8 +84,8 @@ func TestWalk(t *testing.T) {
 	}
 }
 
-// WalkSchema reaches every node of the schema: properties by name, a map's values, a list's items
-// and every branch of an anyOf, $ref followed, but not a schema again below itself.
+// WalkSchema reaches every node of the schema: properties, the values of a map, the items of a list
+// and every branch of an anyOf. It follows $ref, but does not visit a schema again below itself.
 func TestWalkSchema(t *testing.T) {
 	s := loadWalk(t)
 	var got []string
@@ -107,7 +107,7 @@ func TestWalkSchema(t *testing.T) {
 	}
 }
 
-// Neither walk walks a kind the schemas do not declare.
+// Both walks visit nothing for a kind that the schemas do not declare.
 func TestWalkUnknownKind(t *testing.T) {
 	s := loadWalk(t)
 	visited := false
@@ -118,8 +118,8 @@ func TestWalkUnknownKind(t *testing.T) {
 	}
 }
 
-// A node with $ref has the keywords of the schema it refers to with its own laid over them, and
-// the annotations of the schema it refers to.
+// A node with $ref has the annotations and keywords of its target. Keywords beside the $ref
+// override those of the target.
 func TestKeywordsBesideRef(t *testing.T) {
 	s, err := LoadFiles(map[string][]byte{"k.example.org_v1_K.json": []byte(`{
   "x-chalkos-kind": {"group": "k.example.org", "version": "v1", "kind": "K"},

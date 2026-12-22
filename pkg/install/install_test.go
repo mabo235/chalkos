@@ -31,16 +31,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// fakeRunner records commands and answers them as tooltest.Runner does.
+// fakeRunner records commands and answers them like tooltest.Runner.
 //
-// Commands that succeed also change the host as the real tools would: sfdisk --part-uuid
-// changes what sfdisk --json reports later, and efibootmgr edits efi when set. host keeps the
-// mounts and device-mapper volumes, running their commands on the runner.
+// Successful commands also change the fake host like the real tools. sfdisk --part-uuid changes
+// later output of sfdisk --json, and efibootmgr changes efi, if that is set. host has the mounts
+// and device-mapper volumes and runs their commands on the runner.
 type fakeRunner struct {
 	tooltest.Runner
 
 	host *hostopstest.Fake
-	// partUUIDs holds the partition UUIDs sfdisk --part-uuid set, by "<device> <number>".
+	// partUUIDs has the partition UUIDs set with sfdisk --part-uuid, by "<device> <number>".
 	partUUIDs map[string]string
 	efi       *fakeEFI
 }
@@ -53,7 +53,7 @@ func (f *fakeRunner) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return f.apply(c.Name, c.Args, out)
 }
 
-// apply makes the host reflect a command that succeeded.
+// apply changes the fake host after a successful command.
 func (f *fakeRunner) apply(name string, args []string, out []byte) ([]byte, error) {
 	switch {
 	case name == "sfdisk" && len(args) == 5 && args[1] == "--part-uuid":
@@ -70,7 +70,7 @@ func (f *fakeRunner) apply(name string, args []string, out []byte) ([]byte, erro
 	return out, nil
 }
 
-// withPartUUIDs changes the partition UUIDs in sfdisk --json output for dev to those set.
+// withPartUUIDs puts the changed partition UUIDs into the output of sfdisk --json for dev.
 func (f *fakeRunner) withPartUUIDs(dev string, out []byte) ([]byte, error) {
 	var dump map[string]map[string]any
 	if err := json.Unmarshal(out, &dump); err != nil {
@@ -92,7 +92,7 @@ func (f *fakeRunner) holds(dev string) bool {
 	return f.host.Holds(dev)
 }
 
-// fakeEFI holds UEFI boot entries the way efibootmgr shows and changes them.
+// fakeEFI has UEFI boot entries and shows and changes them like efibootmgr.
 type fakeEFI struct {
 	entries  []efiEntry
 	next     int
@@ -153,7 +153,7 @@ func (e *fakeEFI) run(f *fakeRunner, args []string) ([]byte, error) {
 
 func (f *fakeRunner) add(rules ...tooltest.Rule) { f.Rules = append(f.Rules, rules...) }
 
-// installed reports whether STATE holds the installed marker, failing the test on errors.
+// installed reports whether STATE has the installed marker. It fails the test on errors.
 func installed(t *testing.T, stateDir string) bool {
 	t.Helper()
 	ok, err := installstate.Installed(stateDir)
@@ -189,8 +189,9 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// newTestInstaller builds sysfs, udev and /dev trees with the disks, of which vda is the boot
-// disk, plus the image's system-region definitions and a mount table with STATE mounted.
+// newTestInstaller creates sysfs, udev and /dev trees with the disks, where vda is the boot disk.
+// It also creates the image's definitions of the system region and a mount table with STATE
+// mounted.
 func newTestInstaller(t *testing.T, r *fakeRunner, disks ...storagetest.Disk) *Installer {
 	t.Helper()
 	root := t.TempDir()
@@ -234,7 +235,7 @@ var (
 	varPart   = part{7, strings.ToUpper(varType), "var"}
 )
 
-// sfdisk is `sfdisk --json` output for a GPT on dev with the partitions.
+// sfdisk returns output of `sfdisk --json` for a GPT on dev with the partitions.
 func sfdisk(dev string, parts ...part) string {
 	entries := make([]string, len(parts))
 	for i, p := range parts {
@@ -298,8 +299,8 @@ func testRequest(t *testing.T, section storage.Section) Request {
 	}
 }
 
-// inPlaceRules answer like a node booted from vda whose STATE is encrypted and whose TPM
-// unseals: repart creates VAR as vda7.
+// inPlaceRules returns the answers of a node that booted from vda, whose STATE is encrypted and
+// unsealed by the TPM. repart creates VAR as vda7.
 func inPlaceRules(i *Installer) []tooltest.Rule {
 	return []tooltest.Rule{
 		{Prefix: "sfdisk --lock=nonblock --json /dev/vda", Out: sfdisk("/dev/vda", espPart, usrPart, statePart, varPart)},
@@ -415,7 +416,7 @@ func TestInPlaceInstallsOnBootDisk(t *testing.T) {
 func TestInPlaceRecreatesStateForPolicy(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda)
-	// The image created STATE encrypted; once deleted and created again it holds ext4.
+	// The image created an encrypted STATE. After it is deleted and created again, it has ext4.
 	r.add(tooltest.Rule{Prefix: "blkid -p -o value -s TYPE /dev/vda6", Out: "crypto_LUKS\n", Times: 1},
 		tooltest.Rule{Prefix: "blkid -p -o value -s TYPE", Out: "ext4\n"})
 	r.add(inPlaceRules(i)...)
@@ -458,8 +459,8 @@ func TestInPlaceKeepsMatchingState(t *testing.T) {
 	}
 }
 
-// TestInPlaceRefusals refuses an install in place before anything changes: nothing runs, and an
-// image to place, such as one chalkd pulled, is not placed.
+// TestInPlaceRefusals checks that an install in place is refused before anything changes. No tool
+// runs, and an image such as one pulled by chalkd is not placed.
 func TestInPlaceRefusals(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -470,7 +471,7 @@ func TestInPlaceRefusals(t *testing.T) {
 			write(t, filepath.Join(i.StateDir, "installed"), "")
 		}, "installed already"},
 		{"installed marker unreadable", func(t *testing.T, i *Installer, req *Request) {
-			// A link to itself makes stat fail with ELOOP, not with "does not exist".
+			// For a link to itself, stat fails with ELOOP and not with "does not exist".
 			if err := os.MkdirAll(i.StateDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -561,8 +562,9 @@ func TestInPlaceCanRunAgain(t *testing.T) {
 	}
 }
 
-// TestInstallRecordsTheSectionLast leaves STATE without the storage section until the volumes
-// exist and carry the fallback keyslot: every boot sets up the volumes STATE records.
+// TestInstallRecordsTheSectionLast checks that the storage section is only written to STATE once
+// the volumes exist and have the fallback keyslot. Every boot sets up the volumes recorded in
+// STATE.
 func TestInstallRecordsTheSectionLast(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda)
@@ -623,7 +625,7 @@ func TestBootLoader(t *testing.T) {
 	}
 }
 
-// The flavors write their payloads to STATE once the identity is written.
+// The flavor's payloads are written to STATE after the identity.
 func TestInPlaceWritesTheState(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
@@ -646,8 +648,8 @@ func TestInPlaceWritesTheState(t *testing.T) {
 	}
 }
 
-// A node certificate arrives as two PEM strings that are joined into one file; whatever their
-// bytes, the file written must be one chalkd loads, or the install must be refused.
+// A node certificate arrives as two PEM strings that are joined into one file. Whatever their
+// content, chalkd must be able to load the file, or the install must be refused.
 func TestInPlaceWritesALoadableNodeCertificate(t *testing.T) {
 	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
@@ -680,12 +682,12 @@ func TestInPlaceWritesALoadableNodeCertificate(t *testing.T) {
 	}
 }
 
-// runningHash is the root hash of the image the test installer's node runs, whose config slot an
-// install in place writes.
+// runningHash is the root hash of the image that the test node runs. An install in place writes the
+// config slot of this image.
 var runningHash = bytes.Repeat([]byte{0xab}, 32)
 
-// TestInPlaceStoresConfig writes the config with its identity to the running image's slot, and
-// no identity beside the slots.
+// TestInPlaceStoresConfig checks that the config and its identity are written to the running
+// image's slot, and that there is no identity outside the slots.
 func TestInPlaceStoresConfig(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
@@ -708,8 +710,8 @@ func TestInPlaceStoresConfig(t *testing.T) {
 	}
 }
 
-// TestInPlaceNeedsTheRunningImage refuses an install in place that is not given the root hash of
-// the image the node runs, whose slot the config goes to.
+// TestInPlaceNeedsTheRunningImage checks that an install in place is refused without the root hash
+// of the running image, because its slot is where the config is written.
 func TestInPlaceNeedsTheRunningImage(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
@@ -722,8 +724,8 @@ func TestInPlaceNeedsTheRunningImage(t *testing.T) {
 	}
 }
 
-// An install keeps a STATE that matches the policy, so one the TPM does not unseal fails every
-// retry the same way, and the error names the wiped disk that replaces it.
+// An install keeps a STATE that matches the policy. If the TPM does not unseal it, every retry
+// fails in the same way, so the error must say that the disk has to be wiped.
 func TestInPlaceNamesTheRemedyOfAStateTheTPMDoesNotUnseal(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda)
@@ -745,8 +747,8 @@ func TestInPlaceNamesTheRemedyOfAStateTheTPMDoesNotUnseal(t *testing.T) {
 	}
 }
 
-// TestRemoveState closes the STATE the node booted with and deletes it from the boot disk, and
-// refuses an installed node.
+// TestRemoveState checks that the STATE the node booted with is closed and deleted from the boot
+// disk, and that an installed node is refused.
 func TestRemoveState(t *testing.T) {
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda)
@@ -771,10 +773,10 @@ func TestRemoveState(t *testing.T) {
 	}
 }
 
-// TestInPlaceActivatesBeforeTheMarker has an install in place of an image the node placed in its
-// inactive slot activate that image once STATE holds its config slot, before the node is marked
-// installed; an activation that fails leaves the node uninstalled, and the install repeated
-// activates and marks it.
+// TestInPlaceActivatesBeforeTheMarker checks an install in place of an image in the inactive slot.
+// The image is activated once STATE has its config slot, before the node is marked as installed. If
+// the activation fails, the node is not installed. Repeating the install activates the image and
+// marks the node.
 func TestInPlaceActivatesBeforeTheMarker(t *testing.T) {
 	placed := bytes.Repeat([]byte{0xcd}, 32)
 	r := &fakeRunner{}
@@ -809,9 +811,9 @@ func TestInPlaceActivatesBeforeTheMarker(t *testing.T) {
 	}
 }
 
-// TestInPlaceTakesThePlacedImagesConfig places the image to install once the request passed its
-// checks, before STATE changes, and writes the config slot, storage and payloads the placed
-// image's checker gave. A section of the checker that puts the system on another disk is refused
+// TestInPlaceTakesThePlacedImagesConfig checks that the image is placed after the request passed
+// its checks and before STATE changes. The config slot, storage and payloads come from the placed
+// image's checker. If the checker's section puts the system on another disk, the install is refused
 // before STATE changes.
 func TestInPlaceTakesThePlacedImagesConfig(t *testing.T) {
 	placed := bytes.Repeat([]byte{0xcd}, 32)
@@ -855,15 +857,15 @@ func TestInPlaceTakesThePlacedImagesConfig(t *testing.T) {
 	})
 }
 
-// TestInPlaceOutlivesItsRequestOnceItChangesTheDisk: a client that goes away while the image is
-// placed, as during its pull, or before the install changes STATE stops the install before it
-// runs a tool; one that goes away once STATE changes leaves the install to finish, so no tool is
-// killed while it writes.
+// TestInPlaceOutlivesItsRequestOnceItChangesTheDisk checks what happens when the client
+// disconnects. While the image is pulled or placed, or before STATE changes, the install stops
+// before it runs a tool. Once STATE changes, the install runs to its end, so that no tool is killed
+// while it writes.
 func TestInPlaceOutlivesItsRequestOnceItChangesTheDisk(t *testing.T) {
 	placed := bytes.Repeat([]byte{0xcd}, 32)
 	for _, tc := range []struct {
 		name string
-		// place cancels the request as the image is placed, and answers err.
+		// place cancels the request while the image is placed and returns err.
 		place func(ctx context.Context) error
 	}{
 		{"while placing", func(ctx context.Context) error { return ctx.Err() }},

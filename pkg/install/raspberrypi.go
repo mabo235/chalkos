@@ -99,8 +99,9 @@ func (i *Installer) writeFirmware(dir string, files []firmwareFile) error {
 	return nil
 }
 
-// checkFirmware compares the firmware on the ESP mounted at dir with files. Only a mount made
-// after the write reads what the disk stored: until then the page cache answers.
+// checkFirmware compares the firmware on the ESP mounted at dir with files. The ESP must have been
+// mounted again after the write, because otherwise the data comes from the page cache and not from
+// the disk.
 func checkFirmware(dir string, files []firmwareFile) error {
 	for _, file := range files {
 		got, err := os.ReadFile(filepath.Join(dir, file.name))

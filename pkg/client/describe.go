@@ -11,24 +11,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Hints say what Describe may add to an error of a call to a node.
+// Hints has the facts that Describe can add to the error of a call to a node.
 type Hints struct {
-	// Credentials names what the call authenticated with, such as "the client file ops.json", and
-	// Role the role they grant, which a permission refusal names; empty for neither.
+	// Credentials describes what the call authenticated with, such as "the client file ops.json",
+	// and Role is the role it grants. Both are used for a permission refusal and may be empty.
 	Credentials string
 	Role        pki.Role
-	// Client is the program that called, such as chalkctl, and Release its release, which a call
-	// the node does not implement names; empty for neither.
+	// Client is the calling program, such as chalkctl, and Release its release. Both are used when
+	// the node does not implement a call, and may be empty.
 	Client, Release string
 }
 
-// Describe is err, the error of a call to a node, as an operator reads it, on one line. The first
-// *connect.Error in err loses connect's code prefix: one of the node keeps the node's message, and
-// one of the client, such as a failure to reach the node, says what failed without net/http's
-// request line. A hint follows by code: where the node could not be reached, whether chalkd runs
-// there; for a permission refusal, the role the credentials grant; for a method the node does not
-// implement, that the two programs may be of different releases. err stays in the error's tree,
-// so its code and reason still read. Any other error is returned as it is.
+// Describe rewords err, the error of a call to a node, for an operator, on one line. It drops
+// connect's code prefix from the first *connect.Error in err. An error from the node keeps the
+// node's message. An error from the client, such as a failure to reach the node, says what failed
+// without net/http's request line.
+//
+// Describe then adds a hint for some errors:
+//
+//   - the node could not be reached: ask whether chalkd runs there;
+//   - permission denied: name the role that the credentials grant;
+//   - method not implemented: say that the two programs may be of different releases.
+//
+// The result wraps err, so its code and reason can still be read. Any error without a
+// *connect.Error is returned unchanged.
 func Describe(err error, h Hints) error {
 	ce, ok := errors.AsType[*connect.Error](err)
 	if !ok {
@@ -46,7 +52,7 @@ func Describe(err error, h Hints) error {
 	return &described{msg: strings.Replace(msg, ce.Error(), text, 1), err: err}
 }
 
-// described is an error with the text Describe gave it.
+// described is an error with the text from Describe.
 type described struct {
 	msg string
 	err error
@@ -56,15 +62,15 @@ func (d *described) Error() string { return d.msg }
 
 func (d *described) Unwrap() error { return d.err }
 
-// clientCause is what failed of a call that ce, an error of the client, ended: the cause connect
-// and net/http wrapped, without their code and request line.
+// clientCause returns the cause of ce, an error made on the client. It strips the code and request
+// line that connect and net/http put around it.
 func clientCause(ce *connect.Error) string {
 	var err error = ce
 	for {
 		switch e := err.(type) {
 		case *connect.Error:
-			// connect gives an error it wraps its cause's text; one with words of its own, such as
-			// a call that ran out of time, keeps them.
+			// If connect only wraps an error, it uses the text of the cause. An error with a text
+			// of its own, such as that of a timed-out call, keeps it.
 			cause := e.Unwrap()
 			if cause == nil || e.Message() != cause.Error() {
 				return e.Message()
@@ -78,7 +84,7 @@ func clientCause(ce *connect.Error) string {
 	}
 }
 
-// hint is what Describe adds to ce for its code, after "; ", or nothing.
+// hint returns the text that Describe adds to ce, starting with "; ", or an empty string.
 func hint(ce *connect.Error, h Hints) string {
 	switch ce.Code() {
 	case connect.CodePermissionDenied:

@@ -20,40 +20,40 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// Contract is what an image accepts as config: the platform it was built for, the schemas of its
-// kinds and their rules, and its flavor's facts, as payloads to send a node, and loaded, and the
-// managed materials its flavor declares. It is built with NewContract, SchemaContract,
-// NodeContract or ArtifactContract, which give it the flavors that link their validators; a
-// Contract literal links none.
+// Contract describes the config an image accepts. It holds the image's platform, the schemas and
+// rules of its kinds, its flavor's facts and the managed materials its flavor declares. Build it
+// with NewContract, SchemaContract, NodeContract or ArtifactContract, which also take the flavors
+// whose validators are linked. A Contract literal has no linked validators.
 type Contract struct {
-	// Platform is the platform the image was built for, which config is translated for.
+	// Platform is the platform the image was built for. Config is translated for it.
 	Platform string
-	// Name is the image's name, as its os-release names it; empty where the contract does not
-	// say, as for an image directory's, whose metadata.json names it.
+	// Name is the image's name from its os-release. It is empty when the source of the contract
+	// does not include it: an image directory has the name in metadata.json instead.
 	Name string
-	// Image holds the schemas, whose files a node is sent, and their rules.
+	// Image holds the schemas and their rules. The schema files are what a node is sent.
 	Image *imagecontract.Contract
-	// Facts are the image's flavor-facts.json; nil on an image whose flavor has none.
+	// Facts is the image's flavor-facts.json, or nil when its flavor has none.
 	Facts []byte
-	// Orchestration and Hooks are the image's orchestration.json and hooks.json, nil without
-	// them, and DescriptorDigest their joint digest, empty without either.
+	// Orchestration and Hooks are the image's orchestration.json and hooks.json, or nil when it has
+	// none. DescriptorDigest is the digest over both, and empty when the image has neither.
 	Orchestration, Hooks []byte
 	DescriptorDigest     string
-	// Secrets is the image's secrets.json, the managed materials its flavor declares; nil for an
-	// image without one, and empty, not nil, for an empty one, which Declarations refuses.
+	// Secrets is the image's secrets.json, which declares its flavor's managed materials. It is nil
+	// when the image has no such file. An empty file gives an empty slice, which Declarations
+	// refuses.
 	Secrets []byte
-	// flavors are the flavors NewContract was given, which link their validators to the checks.
+	// flavors are the flavors given to NewContract. Their validators are linked into the checks.
 	flavors flavor.Set
 }
 
-// NewContract is the contract of the image, with its flavor's facts as the image's contract holds
-// them. The contract keeps the flavors for its checks.
+// NewContract returns the contract of image, including the flavor facts that image holds. The
+// contract keeps flavors for its checks.
 func NewContract(flavors flavor.Set, image *imagecontract.Contract) Contract {
 	return Contract{Image: image, Facts: image.FlavorFacts, Secrets: image.Secrets, flavors: flavors}
 }
 
-// SchemaContract is the contract of an image of the schemas and the facts of its flavor, its
-// flavor-facts.json; nil for none.
+// SchemaContract returns the contract of an image with the given schemas and facts. facts is the
+// image's flavor-facts.json, or nil when it has none.
 func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts []byte) (Contract, error) {
 	image, err := imagecontract.FromSchemas(schemas)
 	if err != nil {
@@ -68,14 +68,14 @@ func SchemaContract(flavors flavor.Set, schemas map[string][]byte, facts []byte)
 	return NewContract(flavors, image), nil
 }
 
-// NodeContract asks the node conn reaches for the contract of the image it runs; name is how its
-// errors call the node.
+// NodeContract asks the node behind conn for the contract of the image it runs. Errors call the
+// node by name.
 func NodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string) (Contract, error) {
 	return nodeContract(ctx, conn, flavors, name, false)
 }
 
-// StagedContract asks the node conn reaches for the contract of the image staged in its inactive
-// slot; name is how its errors call the node.
+// StagedContract asks the node behind conn for the contract of the image staged in its inactive
+// slot. Errors call the node by name.
 func StagedContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, name string) (Contract, error) {
 	return nodeContract(ctx, conn, flavors, name, true)
 }
@@ -99,9 +99,9 @@ func nodeContract(ctx context.Context, conn *client.Conn, flavors flavor.Set, na
 	return c, nil
 }
 
-// Checker checks config as the node would, minus rendering, effects and the validators of
-// extensions, which are image programs only the node can run, as are the rules that read facts.
-// The contract's flavors link their validators.
+// Checker returns a checker that checks config as the node would, including the validators linked
+// by the contract's flavors. It does not cover rendering, effects, the validators of extensions or
+// rules that read facts, because those need image programs that only the node can run.
 func (c Contract) Checker() (check.Image, error) {
 	set, err := c.Image.Rules()
 	if err != nil {
@@ -115,8 +115,8 @@ func (c Contract) Checker() (check.Image, error) {
 	return check.Image{Schemas: c.Image.Schemas, Target: t, ChangeRules: set, Validators: linked}, nil
 }
 
-// ArtifactContract is the contract of the contract layer of an image in a registry, built for the
-// platform its header names.
+// ArtifactContract returns the contract from the contract layer of an image in a registry. Its
+// platform is the one in the image's header.
 func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error) {
 	c, err := SchemaContract(flavors, a.Contract.Schemas, a.Contract.FlavorFacts)
 	if err != nil {
@@ -129,9 +129,8 @@ func ArtifactContract(flavors flavor.Set, a *ociimage.Artifact) (Contract, error
 	return c, nil
 }
 
-// Declarations are the managed materials the image declares, decoded and checked; nil for an image
-// without secrets.json. A secrets.json that is there, empty or not, is decoded, as secrets sync
-// decodes it.
+// Declarations decodes and checks the managed materials the image declares. It returns nil for an
+// image without secrets.json. An empty secrets.json is still decoded, as it is by secrets sync.
 func (c Contract) Declarations() (*materials.Declarations, error) {
 	if c.Secrets == nil {
 		return nil, nil
@@ -139,8 +138,8 @@ func (c Contract) Declarations() (*materials.Declarations, error) {
 	return materials.Decode(c.Secrets)
 }
 
-// DirectoryContract reads the contract of an image directory: its schemas/, its flavor's facts,
-// and its orchestration.json and hooks.json when it has them.
+// DirectoryContract reads the contract of an image directory: its schemas/, its flavor's facts, and
+// its orchestration.json and hooks.json if they exist.
 func DirectoryContract(flavors flavor.Set, dir string) (Contract, error) {
 	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
 	if err != nil {

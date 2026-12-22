@@ -1,4 +1,4 @@
-# The cluster's Endpoint, which stays a document of the MachineConfig.
+# The cluster's Endpoint. It stays a document of the MachineConfig.
 apiVersion: chalkos.dev/v1alpha1
 kind: Endpoint
 metadata: {name: api}

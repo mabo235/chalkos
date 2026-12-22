@@ -1,11 +1,15 @@
-# The images a release of chalkos publishes, by the name of the repository each is pushed to below
-# ghcr.io/chalkos-dev/chalkos: <repository>-<platform> for each kind of image below, on metal and KVM.
-# Each is mkImage's image, with its repository and tag besides: the tag is v<version> of
-# version.nix, which the images record as their tag, with the commit's revision. They carry no OS
-# CA, so in maintenance mode they accept any client until they are installed, and are unsigned:
-# whoever enrols Secure Boot keys signs them. Their manifests name chalkos's source, its licence
-# Apache-2.0 and, as the time they were created, the commit's. A KVM image also carries its
-# containerDisk, which a release pushes to <name>-disk, such as base-kvm-disk, with the same tag.
+# The images that a release of chalkos publishes, for metal and KVM. Each is keyed by the name of
+# its repository below ghcr.io/chalkos-dev/chalkos, <repository>-<platform>.
+#
+# - Each is an image of mkImages with its repository and tag added. The tag is v<version> from
+#   version.nix. The image records it with the commit's revision.
+# - They have no Bootstrap CA, so in maintenance mode they accept any client until they are
+#   installed.
+# - They are unsigned. Whoever enrols Secure Boot keys signs them.
+# - Their manifests have chalkos's source, its licence Apache-2.0 and the commit's time as the
+#   creation time.
+# - A KVM image also has a containerDisk, which a release pushes to <name>-disk with the same tag,
+#   such as base-kvm-disk.
 {
   self,
   lib,
@@ -32,8 +36,8 @@ let
   // lib.optionalAttrs (self ? lastModifiedDate) {
     "org.opencontainers.image.created" = created;
   };
-  # Each kind of image, { repository; name; modules; }: the start of its repository's and of its
-  # image's name, and its modules. A release publishes no node images for now.
+  # The kinds of images, as { repository; name; modules; }. repository and name are the start of the
+  # names of the repository and the image. The list is empty: a release publishes no node images.
   kinds = [ ];
   imagesOf =
     kind:
@@ -61,14 +65,14 @@ let
         // {
           repository = "${registry}/${name}";
           inherit tag;
-          # Its SPDX SBOM, a release's <name>.spdx.json: the image's own, named by its repository
-          # and created at the commit's time.
+          # The image's SPDX SBOM, <name>.spdx.json in a release, with the repository's name and the
+          # commit's time.
           sbom = image.sbom.override (
             { inherit name; } // lib.optionalAttrs (self ? lastModifiedDate) { inherit created; }
           );
         }
-        # A KVM image's containerDisk goes to <name>-disk with the same tag. It holds the same
-        # image, so it shares the image's SBOM.
+        # A KVM image's containerDisk goes to <name>-disk with the same tag. It has the same
+        # content, so it shares the image's SBOM.
         // lib.optionalAttrs (image ? containerDisk) {
           containerDisk = image.containerDisk // {
             repository = "${registry}/${name}-disk";

@@ -16,28 +16,28 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Header describes an image as install and upgrade receive it: its store, the store's hash tree,
-// its UKI and, in an install, its boot loader follow it in this order.
+// Header describes an image that an install or upgrade receives. The parts follow the header in
+// this order: the store, its hash tree, the UKI and, in an install, the boot loader.
 type Header struct {
 	ImageID string
 	// Platform is the platform the image is built for, such as metal or kvm.
 	Platform string
-	// Architecture is what the image runs on, as systemd names it: x86-64 or arm64.
+	// Architecture is the architecture the image runs on, in systemd's spelling: x86-64 or arm64.
 	Architecture string
-	// Image is the image's store as a slot is written from it: its root hash, the store and its
-	// hash tree.
+	// Image describes the store that is written to a slot: its root hash, the store and its hash
+	// tree.
 	storeslot.Image
 	UKI imagepart.Part
-	// BootLoader is zero when the image brings none.
+	// BootLoader is zero if the image has none.
 	BootLoader imagepart.Part
-	// Provenance is what the build says of where it came from, which the node records and shows.
+	// Provenance says which source the image was built from. The node records and shows it.
 	Provenance Provenance
 }
 
-// maxUKI bounds the UKI an image brings; it must fit the ESP beside another.
+// maxUKI limits the size of an image's UKI, which must fit on the ESP next to another one.
 const maxUKI = 512 << 20
 
-// maxBootLoader bounds the boot loader an image brings; systemd-boot takes about 100 KiB.
+// maxBootLoader limits the size of an image's boot loader. systemd-boot takes about 100 KiB.
 const maxBootLoader = 16 << 20
 
 // Validate checks that the header describes an image whose parts can be received.
@@ -62,8 +62,9 @@ func (h Header) Validate() error {
 	return nil
 }
 
-// ReceiveUKI writes the UKI that follows in the stream to path, where systemd-boot must not find
-// it, and checks it with CheckUKI. It returns the boot tries the image asks for.
+// ReceiveUKI writes the UKI, which comes next in the stream, to path and checks it with CheckUKI.
+// systemd-boot must not find a file at path. ReceiveUKI returns the number of boot tries the image
+// asks for.
 func ReceiveUKI(path string, h Header, stream io.Reader, efivars string) (int, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
@@ -83,11 +84,13 @@ func ReceiveUKI(path string, h Header, stream io.Reader, efivars string) (int, e
 	return tries, f.Close()
 }
 
-// CheckUKI checks the image's UKI against its header: it must name the image's ID and platform
-// and an empty IMAGE_VERSION, boot the image's store and ask for a positive number of boot tries,
-// and with Secure Boot enforced, firmware must accept its signature. It returns the tries. A UKI
-// the check refuses is a RefusalError; a UKI cut short or not a UKI at all is refused too, while a
-// failure to read it or the firmware's variables is not.
+// CheckUKI checks the image's UKI against its header and returns its boot tries. The UKI must have
+// the image's ID and platform and an empty IMAGE_VERSION, boot the image's store, be built for its
+// architecture, and ask for a positive number of boot tries. If Secure Boot is enforced, the
+// firmware must also accept its signature.
+//
+// A UKI that fails the check gives a RefusalError. This includes a file that is cut short or is not
+// a UKI. A failure to read the UKI or the firmware's variables gives another error.
 func CheckUKI(r io.ReaderAt, h Header, efivars string) (int, error) {
 	db, dbx, enforced, err := secureboot.Databases(efivars)
 	if err != nil {
@@ -102,13 +105,13 @@ func CheckUKI(r io.ReaderAt, h Header, efivars string) (int, error) {
 	case err == nil:
 		return tries, nil
 	case read.err != nil:
-		// The check failed on what it could not read, so it refused nothing.
+		// Reading the UKI failed, which says nothing about the UKI itself. This is not a refusal.
 		return 0, fmt.Errorf("read the UKI: %w", read.err)
 	}
 	return 0, refused(err)
 }
 
-// checkUKI is CheckUKI without the signature.
+// checkUKI does the checks of CheckUKI except for the signature.
 func checkUKI(r io.ReaderAt, h Header) (int, error) {
 	img, err := uki.Read(r)
 	if err != nil {
@@ -138,8 +141,8 @@ func checkUKI(r io.ReaderAt, h Header) (int, error) {
 	return tries, nil
 }
 
-// readErrors reads through ReaderAt and keeps the first error of a read other than io.EOF, which
-// only says a read reached the end, as of a binary cut short.
+// readErrors reads through ReaderAt and keeps the first read error. It ignores io.EOF, which only
+// means that a read reached the end, for example of a binary that is cut short.
 type readErrors struct {
 	io.ReaderAt
 	err error
@@ -153,9 +156,9 @@ func (r *readErrors) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
-// CheckSecureBoot checks the signature of an EFI binary of the image, the UKI or the boot
-// loader, against the firmware's db and dbx, as firmware will when it starts the binary. It
-// checks nothing when Secure Boot is not enforced.
+// CheckSecureBoot checks the signature of an EFI binary of the image, the UKI or the boot loader,
+// against the firmware's db and dbx. The firmware does the same when it starts the binary. If
+// Secure Boot is not enforced, it checks nothing.
 func CheckSecureBoot(r io.ReaderAt, size int64, efivars, what string) error {
 	db, dbx, enforced, err := secureboot.Databases(efivars)
 	if err != nil || !enforced {
@@ -164,7 +167,8 @@ func CheckSecureBoot(r io.ReaderAt, size int64, efivars, what string) error {
 	return verifySignature(r, size, db, dbx, what)
 }
 
-// verifySignature checks the signature of the EFI binary named what against db and dbx.
+// verifySignature checks the signature of the EFI binary against db and dbx. what describes the
+// binary in errors.
 func verifySignature(r io.ReaderAt, size int64, db, dbx secureboot.Database, what string) error {
 	if err := secureboot.VerifySignature(r, size, db, dbx); err != nil {
 		return fmt.Errorf("Secure Boot would refuse the %s: %w", what, err)
@@ -173,7 +177,7 @@ func verifySignature(r io.ReaderAt, size int64, db, dbx secureboot.Database, wha
 }
 
 // CheckArchitecture checks that an EFI binary of the image, the UKI or the boot loader, is built
-// for the architecture the image names.
+// for the architecture in the header.
 func CheckArchitecture(r io.ReaderAt, h Header, what string) error {
 	arch, err := uki.Architecture(r)
 	if err != nil {

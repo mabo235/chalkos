@@ -15,21 +15,25 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// caRotations runs the rotations every node takes part in, whatever its flavor: the cluster CA's
-// and the node issuer's, delivered through ApplyConfig.
+// caRotations runs the rotations of the cluster CA and the node issuer. Every node takes part in
+// them, whatever its flavor. ApplyConfig delivers them.
 type caRotations struct{}
 
 var _ rotations = caRotations{}
 
 func (caRotations) CheckStart(context.Context, *Run) error { return nil }
 
-// Converge runs a phase: the accept and finish deliver every node the trust bundle of the secrets,
-// which holds the cluster CAs and the node issuers, the old and the new while either rotates; the
-// switch the new node issuer, or the node issuer the new cluster CA signed anew, to the nodes that
-// hold it; and the refresh every node a certificate of it. After the switch, every phase first
-// gives the new node issuer to a node that holds another, as one first passed then, so it does not
-// issue from the old one, and the node issuer's finish gives a certificate of it to a node that
-// serves none yet, as one added since the refresh, before the trust leaves the old node issuer out.
+// Converge brings the nodes to the current phase:
+//   - accept and finish: every node gets the trust bundle of the secrets, with the cluster CAs and node
+//     issuers. While one of them rotates, the bundle has its old and its new value.
+//   - switch: the nodes that hold the node issuer get the new one. When the cluster CA rotates, that is
+//     the same node issuer, signed anew by the new CA.
+//   - refresh: every node gets a certificate of the node issuer.
+//
+// Nodes can join the rotation late. In refresh and finish, a node that still holds another node
+// issuer first gets the new one, so that it stops issuing from the old one. In finish, a node
+// without a certificate of the new node issuer first gets one, before the trust drops the old node
+// issuer.
 func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 	rot := r.Rotation()
 	if rot.Phase == clustersecrets.PhaseSwitch {
@@ -53,21 +57,20 @@ func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 
 func (caRotations) Complete(context.Context, *Run) error { return nil }
 
-// FinishGuards holds the cluster CA's finish until the longest a certificate lives, plus the
-// clock skew chalkos tolerates, has passed since the switch: every client certificate the old
-// cluster CA issued with a lifetime the secrets record has expired by then, as clients are issued
-// from the new one once every node accepts it. Nodes serve the new cluster CA's cross certificate
-// from the refresh to the finish, so a client that trusts the old one alone still verifies them.
-// The node issuer's finish waits for nothing.
+// FinishGuards delays the finish of a cluster CA rotation until every client certificate of the old
+// CA has expired. That is the longest certificate lifetime in the secrets plus the tolerated clock
+// skew, counted from the switch, because clients are issued from the new CA after that. From the
+// refresh to the finish, nodes serve the new CA's cross certificate, so clients that only trust the
+// old CA can still verify them. The node issuer's rotation has no guards.
 func (caRotations) FinishGuards(_ context.Context, r *Run, _ bool) ([]Guard, error) {
 	if !r.Target().IsCA() {
 		return nil, nil
 	}
 	s := r.Secrets()
 	lifetime := s.CutoffLifetime()
-	// A client issued just before the switch by a host whose clock runs ahead of the driver's
-	// expires up to that much later; pki.ClockSkew is the clock difference chalkos tolerates, by
-	// which every issuer backdates its certificates.
+	// A host whose clock runs ahead may issue a client certificate just before the switch. It then
+	// expires later by that difference. pki.ClockSkew is the difference chalkos tolerates, and
+	// every issuer backdates its certificates by it.
 	until := r.Rotation().Switched.Add(lifetime + pki.ClockSkew)
 	if !time.Now().Before(until) {
 		return nil, nil
@@ -76,8 +79,8 @@ func (caRotations) FinishGuards(_ context.Context, r *Run, _ bool) ([]Guard, err
 		Reason: fmt.Sprintf("the finish waits until %s, when the last client certificate of the old cluster CA expires (longest certificate lifetime %s)", until.UTC().Format(time.RFC3339), lifetime)}}, nil
 }
 
-// Finished: what a client trusts is in its file, which the finish of the cluster CA's rotation
-// cannot reach.
+// Finished returns advice about client files: they contain the CAs a client trusts, and the finish
+// of the cluster CA's rotation cannot update them.
 func (caRotations) Finished(t clustersecrets.Target) (string, string) {
 	if t.IsNodeIssuer() {
 		return "every node serves a certificate of the new node issuer and accepts node peers of it alone", ""
@@ -85,15 +88,16 @@ func (caRotations) Finished(t clustersecrets.Target) (string, string) {
 	return "every node trusts the new value alone", "Client files issued before the switch whose certificates have not expired, as after a finish forced before then, are refused now; those issued during the rotation still trust the old cluster CA besides the new one when they verify the nodes, so whoever holds the old CA's key could pose as a node to them. After a leak of the old CA's key, issue them again."
 }
 
-// trustBundles has every node trust the cluster CAs and the node issuers of the secrets.
+// trustBundles makes every node trust the cluster CAs and the node issuers of the secrets.
 func trustBundles(ctx context.Context, r *Run) ([]NodeWait, error) {
 	s := r.Secrets()
 	bundle, err := sdk.TrustBundleOf(s)
 	if err != nil {
 		return nil, err
 	}
-	// The node issuer's finish has the nodes trust the new node issuer alone; the secrets accept
-	// the old one until the rotation ends, so a node that missed the refresh is still reached.
+	// In the node issuer's finish, the nodes stop trusting the old node issuer. The secrets still
+	// accept it until the rotation ends, so the driver can still reach a node that missed the
+	// refresh.
 	if rot := r.Rotation(); rot.Target == clustersecrets.TargetNodeIssuer && rot.Phase == clustersecrets.PhaseFinish {
 		bundle.NodeIssuer = []byte(s.NodeIssuer.Current.Certificate)
 	}
@@ -120,12 +124,12 @@ func trustBundles(ctx context.Context, r *Run) ([]NodeWait, error) {
 	}), nil
 }
 
-// NoNodeIssuerHolders is what the node issuer's switch says, indented, on a cluster where no node
-// holds the node issuer, as a cluster without Kubernetes; a client may say how it issues node
-// certificates instead.
+// NoNodeIssuerHolders is the line that the node issuer's switch reports, indented, when no node
+// holds the node issuer, as on a cluster without Kubernetes. A client may replace it to explain how
+// it issues node certificates itself.
 const NoNodeIssuerHolders = "no node renews node certificates itself; nothing to deliver"
 
-// switchNodeIssuer delivers the secrets' node issuer to the nodes that hold it.
+// switchNodeIssuer delivers the new node issuer to the nodes that hold the node issuer.
 func switchNodeIssuer(ctx context.Context, r *Run) ([]NodeWait, error) {
 	holders := r.NodeIssuerHolders()
 	if len(holders) == 0 {
@@ -140,9 +144,9 @@ func switchNodeIssuer(ctx context.Context, r *Run) ([]NodeWait, error) {
 	return r.Converge(ctx, holders, c), nil
 }
 
-// lateNodeIssuerHolders delivers the secrets' node issuer, in a phase after the switch, to the
-// nodes that hold it and hold another, as a control plane first passed since, and names each; it
-// says nothing of the others, which the switch named.
+// lateNodeIssuerHolders runs in the phases after the switch. It delivers the new node issuer to
+// nodes that still hold another one, such as a control plane that joined since, and reports each of
+// them. It stays silent about the other nodes, as the switch already reported them.
 func lateNodeIssuerHolders(ctx context.Context, r *Run) ([]NodeWait, error) {
 	c, err := nodeIssuerHeld(r)
 	if err != nil {
@@ -155,15 +159,15 @@ func lateNodeIssuerHolders(ctx context.Context, r *Run) ([]NodeWait, error) {
 	return r.Converge(ctx, r.NodeIssuerHolders(), c), nil
 }
 
-// nodeIssuerOf is the node issuer of the secrets, with its fingerprint.
+// nodeIssuerOf returns the current node issuer of the secrets and its fingerprint.
 func (r *Run) nodeIssuerOf(string) (pki.CertKey, string, error) {
 	ca := r.Secrets().NodeIssuer.Current.CertKey()
 	fp, err := FingerprintOf(ca.Certificate)
 	return ca, fp, err
 }
 
-// nodeIssuerHeld is the convergence of a node to hold the secrets' node issuer of its cluster,
-// which its materials carry, without lines to say.
+// nodeIssuerHeld is the Convergence of a node that has to hold the new node issuer. The node gets
+// it with its materials. Done and Already are left empty for the caller to set.
 func nodeIssuerHeld(r *Run) (Convergence, error) {
 	return Convergence{
 		What:    "to hold the new node issuer",
@@ -176,8 +180,8 @@ func nodeIssuerHeld(r *Run) (Convergence, error) {
 			if c := heldNodeIssuer(st); c == nil || c.Fingerprint != nodeIssuer {
 				return errors.New("holds another node issuer")
 			}
-			// A unit granted node presents a certificate of the node issuer, and keeps the old
-			// issuer's until it starts again.
+			// A unit that is granted the material node presents a certificate of the node issuer.
+			// It keeps using the old issuer's certificate until it restarts.
 			units, err := r.unitsGranted(name, []string{materials.NodeIssuer, materials.Node})
 			if err != nil {
 				return err
@@ -187,8 +191,9 @@ func nodeIssuerHeld(r *Run) (Convergence, error) {
 	}, nil
 }
 
-// heldNodeIssuer is the node issuer the node holds: the certificate of its material nodeIssuer, as
-// chalkd reports it, else the one a flavor reports as the node issuer; nil without either.
+// heldNodeIssuer returns the certificate of the node issuer that the node holds. It is the material
+// nodeIssuer that chalkd reports, or else the node issuer that a flavor reports. The result is nil
+// without either.
 func heldNodeIssuer(st *nodev1.StatusResponse) *nodev1.CertificateStatus {
 	if c := CertificateOf(st, "material "+materials.NodeIssuer); c != nil {
 		return c
@@ -196,8 +201,8 @@ func heldNodeIssuer(st *nodev1.StatusResponse) *nodev1.CertificateStatus {
 	return CertificateOf(st, client.NameNodeIssuer)
 }
 
-// refreshNodeCertificates gives every node a certificate of the secrets' node issuer, unless it
-// serves one already.
+// refreshNodeCertificates gives every node a certificate of the new node issuer, unless it already
+// serves one.
 func refreshNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error) {
 	c, err := nodeCertificates(r)
 	if err != nil {
@@ -208,9 +213,9 @@ func refreshNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error) {
 	return r.Converge(ctx, r.names(), c), nil
 }
 
-// refreshLateNodeCertificates gives a certificate of the secrets' node issuer to the nodes that do
-// not serve one at the node issuer's finish, as a node added since the refresh, and names each; it
-// says nothing of the others, which the refresh named.
+// refreshLateNodeCertificates runs in the node issuer's finish. It gives a certificate of the new
+// node issuer to nodes that do not serve one, such as a node added since the refresh, and reports
+// each of them. It stays silent about the other nodes, as the refresh already reported them.
 func refreshLateNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error) {
 	c, err := nodeCertificates(r)
 	if err != nil {
@@ -224,8 +229,8 @@ func refreshLateNodeCertificates(ctx context.Context, r *Run) ([]NodeWait, error
 	return r.Converge(ctx, r.names(), c), nil
 }
 
-// nodeCertificates is the convergence of a node to serve a certificate of the secrets' node issuer
-// of its cluster, without lines to say.
+// nodeCertificates is the Convergence of a node that has to serve a certificate of the new node
+// issuer. Done and Already are left empty for the caller to set.
 func nodeCertificates(r *Run) (Convergence, error) {
 	return Convergence{
 		What: "to serve a certificate of the new node issuer",

@@ -12,22 +12,22 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// The lines of zensical.toml between which docgen writes the command pages' navigation.
+// The lines of zensical.toml between which docgen writes the navigation of the command pages.
 const (
 	navBegin = "# BEGIN docgen cli"
 	navEnd   = "# END docgen cli"
 )
 
-// detailsAnnotation is the annotation of a command that holds the rest of its description, which
-// its page shows and --help leaves out, as the programs' cli.DetailsAnnotation.
+// detailsAnnotation is the annotation with the part of a command's description that its page shows
+// but --help leaves out. It must match the programs' cli.DetailsAnnotation.
 const detailsAnnotation = "chalkos.dev/details"
 
-// navPrefix is where the pages are in the site, relative to its docs directory.
+// navPrefix is the directory of the pages, relative to the site's docs directory.
 const navPrefix = "reference/cli/"
 
 // writeCLI writes a page per command of the programs, an index of the programs, and the pages'
-// navigation into the Zensical configuration. Pages of commands that no longer exist are removed.
-// docs is the site's docs directory, whose pages title the links of help to the site.
+// navigation into the Zensical configuration. It removes the pages of commands that no longer
+// exist. docs is the site's docs directory, where the titles for links to the site come from.
 func writeCLI(roots []*cobra.Command, dir, config, docs string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -73,9 +73,9 @@ func writePages(cmd *cobra.Command, dir, docs string) error {
 	return nil
 }
 
-// render is the body of a command's page: usage, description, flags, examples and the pages above
-// and below. A group gets no usage line, as it runs only to fail with its usage; completion gets
-// one per shell and how to load its script.
+// render returns the body of a command's page: usage, description, flags, examples and the pages
+// above and below. A group gets no usage line, because running it only prints the usage and fails.
+// The completion command gets a usage line per shell and how to load its script.
 func render(cmd *cobra.Command, docs string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", cmd.CommandPath())
@@ -83,7 +83,8 @@ func render(cmd *cobra.Command, docs string) (string, error) {
 	shells := collapsed(cmd)
 	switch {
 	case shells:
-		// cobra leaves [flags] out of bash's usage line alone, though it has the same flags.
+		// cobra omits [flags] from bash's usage line, although bash has the same flags as the
+		// others.
 		for _, c := range available(cmd) {
 			line := c.CommandPath()
 			if c.HasAvailableLocalFlags() {
@@ -146,9 +147,9 @@ func render(cmd *cobra.Command, docs string) (string, error) {
 	return strings.TrimSuffix(b.String(), "\n") + "\n", nil
 }
 
-// completionLoad is how a shell loads its completion script, by the program's name: the command
-// that loads it into the current session, and the setup that loads it into every new one,
-// after cobra's help of each shell's completion command.
+// completionLoad says how each shell loads its completion script: current for the current session
+// and every for every new one. %[1]s is the program's name. The text follows cobra's help for each
+// shell.
 var completionLoad = map[string]struct{ current, every string }{
 	"bash": {"source <(%[1]s completion bash)",
 		"With the bash-completion package installed, `%[1]s completion bash > ~/.local/share/bash-completion/completions/%[1]s` once."},
@@ -160,10 +161,10 @@ var completionLoad = map[string]struct{ current, every string }{
 		"With completion enabled by `autoload -U compinit; compinit` in `~/.zshrc`, `%[1]s completion zsh > \"${fpath[1]}/_%[1]s\"` once."},
 }
 
-// flagTable is a section of a page that lists flags, each with an anchor of its name, its type,
-// its default, or required for a flag cobra requires, and its description. A flag's help names a
-// default that is no value of the flag, such as a file found in the current directory, at its
-// end, as cobra's help would.
+// flagTable returns a section with a table of flags: name with an anchor, type, default and
+// description. A flag that cobra requires shows required as its default. If the help ends with a
+// default that is not a value of the flag, such as a file found in the current directory, the table
+// shows that.
 func flagTable(heading string, flags *pflag.FlagSet) string {
 	var rows []string
 	flags.VisitAll(func(f *pflag.Flag) {
@@ -191,11 +192,11 @@ func flagTable(heading string, flags *pflag.FlagSet) string {
 	return fmt.Sprintf("## %s\n\n| Flag | Type | Default | Description |\n| --- | --- | --- | --- |\n%s\n\n", heading, strings.Join(rows, "\n"))
 }
 
-// describedDefault is the default a flag's help names at its end.
+// describedDefault matches a default at the end of a flag's help.
 var describedDefault = regexp.MustCompile(`\s*\(default ([^()]*)\)$`)
 
-// flagTypes are the types of flags in the words of the page of config kinds, by pflag's names and
-// those of the programs' own values: [NODE=]ADDR is chalkctl's --address.
+// flagTypes maps flag types to the words of the config kinds page. The keys are pflag's names and
+// those of the programs' own values, such as [NODE=]ADDR of chalkctl's --address.
 var flagTypes = map[string]string{
 	"bool":           "boolean",
 	"duration":       "duration",
@@ -216,7 +217,7 @@ func flagType(f *pflag.Flag) string {
 	return f.Value.Type()
 }
 
-// sentence is a flag's help as a sentence of a table: with a capital and a full stop.
+// sentence returns a flag's help as a sentence for a table, with a capital letter and a full stop.
 func sentence(s string) string {
 	if s == "" {
 		return s
@@ -228,7 +229,7 @@ func sentence(s string) string {
 	return s
 }
 
-// examples are a command's examples without the two spaces of help's indent.
+// examples returns a command's examples without the two-space indent of the help.
 func examples(s string) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	for i, line := range lines {
@@ -237,13 +238,13 @@ func examples(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// collapsed reports whether cmd is a program's completion command, whose page holds every shell's
-// command instead of a page for each.
+// collapsed reports whether cmd is a program's completion command. Its page describes every shell's
+// command, so the shells get no pages of their own.
 func collapsed(cmd *cobra.Command) bool {
 	return cmd.Name() == "completion" && cmd.HasParent() && !cmd.Parent().HasParent()
 }
 
-// available are the commands below cmd a user can run.
+// available returns the commands below cmd that a user can run.
 func available(cmd *cobra.Command) []*cobra.Command {
 	var cmds []*cobra.Command
 	for _, c := range cmd.Commands() {
@@ -254,7 +255,7 @@ func available(cmd *cobra.Command) []*cobra.Command {
 	return cmds
 }
 
-// documented are the commands below cmd that get pages of their own.
+// documented returns the commands below cmd that get their own page.
 func documented(cmd *cobra.Command) []*cobra.Command {
 	if collapsed(cmd) {
 		return nil
@@ -262,13 +263,13 @@ func documented(cmd *cobra.Command) []*cobra.Command {
 	return available(cmd)
 }
 
-// pageName is the file of a command's page: its command path joined with underscores.
+// pageName returns the file name of a command's page: the command path joined with underscores.
 func pageName(cmd *cobra.Command) string {
 	return strings.ReplaceAll(cmd.CommandPath(), " ", "_") + ".md"
 }
 
-// navEntry is the navigation of cmd's page and those below it: a page of its own, or a section
-// whose first page is the command's own.
+// navEntry returns the navigation of cmd's page and those below it. A command with subcommands
+// becomes a section whose first page is its own.
 func navEntry(cmd *cobra.Command) []string {
 	page := navPrefix + pageName(cmd)
 	children := documented(cmd)
@@ -284,8 +285,8 @@ func navEntry(cmd *cobra.Command) []string {
 	return append(lines, "] },")
 }
 
-// spliceNav replaces the lines between the markers in the Zensical configuration with nav,
-// indented as the begin marker.
+// spliceNav replaces the lines between the markers in the Zensical configuration with nav, indented
+// like the begin marker.
 func spliceNav(config string, nav []string) error {
 	data, err := os.ReadFile(config)
 	if err != nil {
@@ -313,18 +314,18 @@ func spliceNav(config string, nav []string) error {
 	return os.WriteFile(config, []byte(strings.Join(out, "\n")), 0o644)
 }
 
-// frontMatter is a page's Zensical front matter. JSON strings are YAML strings.
+// frontMatter returns a page's Zensical front matter. A JSON string is also a valid YAML string.
 func frontMatter(title, description string) string {
 	t, _ := json.Marshal(title)
 	d, _ := json.Marshal(description)
 	return fmt.Sprintf("---\ntitle: %s\ndescription: %s\n---\n\n", t, d)
 }
 
-// tag is what Markdown would take for an HTML tag in the help's prose, as <node> or <file>.prev.
+// tag matches what Markdown would read as an HTML tag in the help's prose, such as <node>.
 var tag = regexp.MustCompile(`<([A-Za-z/])`)
 
-// prose escapes placeholders such as <node> in the help's prose, so they show instead of being
-// taken for HTML. Code blocks, fenced or indented, stay as they are.
+// prose escapes placeholders such as <node> in the help's prose, so that Markdown does not read
+// them as HTML. Fenced and indented code blocks stay as they are.
 func prose(text string) string {
 	lines := strings.Split(text, "\n")
 	fenced := false
@@ -340,14 +341,14 @@ func prose(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// siteLink is a link of help to a page of the site, which help names by its URL, so it reads in a
-// terminal: the page's path below the docs directory without .md, and an anchor. A section's index
-// page has a URL that looks like a page's of that name, so help links the pages of a section and
-// not its index.
+// siteLink matches a link to a page of the site in the help. The help uses full URLs, so that they
+// work in a terminal. The URL is the page's path below the docs directory without .md, and
+// optionally an anchor. The URL of a section's index page looks like that of a normal page, so the
+// help must not link to one.
 var siteLink = regexp.MustCompile(`https://chalkos\.dev/((?:[a-z0-9-]+/)*)(#[a-z0-9-]+)?`)
 
-// siteLinks makes the links of help to the site links to its pages in docs, titled by the heading
-// the anchor names or else by the page's title. A page or anchor that does not exist is an error.
+// siteLinks turns links to the site into links to its pages in docs. The link text is the heading
+// the anchor points to, or the page's title. A page or anchor that does not exist is an error.
 func siteLinks(text, docs string) (string, error) {
 	var err error
 	out := siteLink.ReplaceAllStringFunc(text, func(url string) string {
@@ -365,8 +366,8 @@ func siteLinks(text, docs string) (string, error) {
 	return out, err
 }
 
-// The front matter's title, a heading with its text and an explicit anchor, and the Markdown of
-// code and links in a heading's text.
+// Patterns for the front matter's title, a heading with its text and optional anchor, and the
+// Markdown of code and links in a heading.
 var (
 	titleLine  = regexp.MustCompile(`(?m)^title:\s*"?(.*?)"?\s*$`)
 	heading    = regexp.MustCompile(`(?m)^#{2,6}\s+(.*?)(?:\s*\{\s*#([A-Za-z0-9_-]+)\s*\})?\s*$`)
@@ -375,9 +376,9 @@ var (
 	slugBreak  = regexp.MustCompile(`[\s-]+`)
 )
 
-// linkTitle is the text of the heading of the page at path whose anchor is anchor, or the page's
-// title without an anchor. A heading's anchor is its explicit one, or its text as the site's table
-// of contents makes it a slug.
+// linkTitle returns the text of the heading with the given anchor on the page at path, or the
+// page's title if anchor is empty. A heading's anchor is its explicit one, or the slug that the
+// site's table of contents makes from its text.
 func linkTitle(path, anchor string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

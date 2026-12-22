@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// standing says where a run stands: its state and, unless every node is done or untouched, the
-// first node of its waves that is not, with its step, as "failed at w1: ensure-activated".
+// standing describes the state of a run. Unless every node is done or untouched, it adds the first
+// unfinished node in wave order and its step, for example "failed at w1: ensure-activated".
 func standing(rec *engine.Record) string {
 	state := strings.ToLower(string(rec.State))
 	if rec.State == engine.FencedOut && rec.Reason != "" {
@@ -40,21 +40,26 @@ func standing(rec *engine.Record) string {
 	return state
 }
 
-// where says what a run is and where it stands, as "upgrade, failed at w1: ensure-activated".
+// where returns a run's kind and state, for example "upgrade, failed at w1: ensure-activated".
 func where(rec *engine.Record) string { return string(rec.Kind) + ", " + standing(rec) }
 
-// unfinished reports whether rec is a run that neither succeeded nor stopped where --until asked
-// it to, which status names and a new run says it replaces.
+// unfinished reports whether a run neither succeeded nor stopped at its --until. status shows such
+// a run, and a new run says that it replaces it.
 func unfinished(rec *engine.Record) bool {
 	return rec.Unfinished() && (rec.State != engine.Stopped || rec.Reason != "until")
 }
 
-// runEnded is the error a run of e ends with, err, with the line that names its record when the
-// run failed or stopped: the command that resumes it, or, for a run that used a flag its record
-// does not keep, its own command, which plans afresh from what the nodes report, and the runs
-// describe that shows its trail. A run a stop request stopped at a safe point says how to resume
-// it; one stopped at once also says what it left open. A run another one took over ends with err
-// as a fencedRun, which fencedOut names the record of; one that never started with err alone.
+// runEnded returns the error for a run of e that ended with err. If the run failed or stopped, it
+// adds how to continue:
+//
+//   - Normally this is the command that resumes the run.
+//   - If the run used a flag that its record does not keep, it is the run's own command, which
+//     makes a new plan from what the nodes report.
+//
+// For a failed run it also gives the runs describe command that shows the trail. A run stopped at
+// once, instead of at a safe point, also lists what it left open. If another run took over, the
+// error is a fencedRun, for which fencedOut finds the record. A run that never started returns only
+// err.
 func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlags, what string) error {
 	if err == nil {
 		return nil
@@ -80,7 +85,7 @@ func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlag
 		}
 		return &cli.Exit{Status: 1, Err: fmt.Errorf("%w; resume with: %s", paused, resumeCommand(what, f))}
 	}
-	// A trial that was rolled back leaves the nodes on the config from before, and nothing to
+	// After a rollback of the trial, the nodes run the previous config and there is nothing to
 	// resume.
 	if rec.State == engine.RolledBack {
 		return &cli.Exit{Status: 1, Err: err}
@@ -97,8 +102,8 @@ func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlag
 	return &cli.Exit{Status: 1, Err: errors.Join(errs...)}
 }
 
-// fencedRun is the error of an engine run another run took over; describe is the runs describe
-// that shows its record.
+// fencedRun is the error of an engine run that another run took over. describe is the runs describe
+// command that shows its record.
 type fencedRun struct {
 	err      error
 	describe string
@@ -107,9 +112,10 @@ type fencedRun struct {
 func (f fencedRun) Error() string { return f.err.Error() }
 func (f fencedRun) Unwrap() error { return f.err }
 
-// resumeCommand is the command line that resumes the run chalkctl <what> ran with the flags f:
-// with the cluster files, cluster, credentials and run directory f names, so it finds the run's
-// record, and the addresses given, so it reaches a node the cluster files do not address.
+// resumeCommand returns the command line that resumes a run of chalkctl <what> with the flags f. It
+// repeats the cluster files, cluster, credentials and run directory, so that the run's record is
+// found. It also repeats the addresses, because the cluster files may not have an address for every
+// node.
 func resumeCommand(what string, f flavor.NodeFlags) string {
 	pairs := []string{"--file", f.File, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--client", f.Client, "--runs-dir", f.RunsDir}
 	for _, v := range f.Address.Values() {
@@ -118,13 +124,14 @@ func resumeCommand(what string, f flavor.NodeFlags) string {
 	return withFlags("chalkctl "+what+" --resume", pairs)
 }
 
-// describeCommand is the runs describe that shows the record of the cluster's run a command ran
-// with the flags f: with the secrets file and run directory f names, so it finds the record.
+// describeCommand returns the runs describe command that shows the record of a run with the flags
+// f. It repeats the secrets file and run directory, so that the record is found.
 func describeCommand(cluster string, f flavor.NodeFlags) string {
 	return withFlags("chalkctl runs describe --cluster "+shellWord(cluster), []string{"--secrets", f.Secrets.Path, "--runs-dir", f.RunsDir})
 }
 
-// withFlags is cmd with each flag of pairs, a name and its value, whose value is not empty.
+// withFlags appends flags to cmd. pairs alternates flag names and values, and flags with an empty
+// value are left out.
 func withFlags(cmd string, pairs []string) string {
 	words := []string{cmd}
 	for pair := range slices.Chunk(pairs, 2) {
@@ -135,10 +142,10 @@ func withFlags(cmd string, pairs []string) string {
 	return strings.Join(words, " ")
 }
 
-// plainWord matches a word a shell takes as it is.
+// plainWord matches words that need no shell quoting.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
 
-// shellWord is s quoted for a shell, unless it needs no quotes.
+// shellWord quotes s for a shell if it needs quoting.
 func shellWord(s string) string {
 	if plainWord.MatchString(s) {
 		return s
@@ -146,7 +153,7 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// kindCommands are the chalkctl commands that run each kind of run, as messages name them.
+// kindCommands maps each kind of run to the chalkctl command that runs it, for use in messages.
 var kindCommands = map[engine.Kind]string{
 	engine.KindUpgrade:  "upgrade",
 	engine.KindRollback: "upgrade --rollback",
@@ -154,10 +161,10 @@ var kindCommands = map[engine.Kind]string{
 	engine.KindDeliver:  "config apply",
 }
 
-// resumable takes the run lock of the cluster s reaches for chalkctl <what> --resume and loads the
-// unfinished run it continues, which must be of one of kinds. It refuses the flags of refused that
-// changed says were given, as they would change the run's recorded inputs. The caller closes the
-// store once the run ended.
+// resumable takes the run lock of the cluster in s and loads the unfinished run that chalkctl
+// <what> --resume continues. The run's kind must be one of kinds. Flags in refused would change the
+// run's recorded inputs, so resumable fails if changed reports that one was given. The caller must
+// close the store after the run.
 func (a *app) resumable(s nodeSet, f flavor.NodeFlags, what string, kinds []engine.Kind, changed func(string) bool, refused ...string) (*engine.FileStore, *engine.Record, error) {
 	store, err := a.openRun(s, f, what+" --resume")
 	if err != nil {
@@ -171,7 +178,7 @@ func (a *app) resumable(s nodeSet, f flavor.NodeFlags, what string, kinds []engi
 	return store, rec, nil
 }
 
-// resumed is the run resumable continues, which store keeps.
+// resumed returns the run in store that resumable continues, after the checks described there.
 func (a *app) resumed(store *engine.FileStore, s nodeSet, what string, kinds []engine.Kind, changed func(string) bool, refused []string) (*engine.Record, error) {
 	name := runsName(s.cluster)
 	path := filepath.Join(store.Dir(), name+".json")
@@ -184,14 +191,15 @@ func (a *app) resumed(store *engine.FileStore, s nodeSet, what string, kinds []e
 	case !rec.Unfinished():
 		return nil, fmt.Errorf("no unfinished run of %s in %s; the last one, %s, succeeded", name, path, rec.ID)
 	case !slices.Contains(kinds, rec.Kind):
-		// chalkctl runs no disruption: the chalkos controller does.
+		// Disruptions are run by the chalkos controller, not by chalkctl.
 		owner := "chalkctl " + kindCommands[rec.Kind] + "'s"
 		if rec.Kind == engine.KindDisrupt {
 			owner = "the chalkos controller's disruption"
 		}
 		return nil, fmt.Errorf("the unfinished run %s of %s is %s, which chalkctl %s --resume does not continue", rec.ID, name, owner, what)
 	case !unfinished(rec):
-		// The run went as far as it was asked to, as status and a new run see it.
+		// The run reached its --until, so there is nothing left to resume. status and new runs
+		// treat it the same way.
 		confirm := ""
 		if rec.Kind == engine.KindDeliver {
 			confirm = "chalkctl config confirm keeps a trial it left open, and "
@@ -212,13 +220,13 @@ func (a *app) resumed(store *engine.FileStore, s nodeSet, what string, kinds []e
 	return rec, nil
 }
 
-// recordedImages names the images a run recorded.
+// recordedImages lists the images a run recorded.
 func recordedImages(rec *engine.Record) string {
 	return strings.Join(slices.Sorted(maps.Keys(rec.Inputs.Images)), ", ")
 }
 
-// recordedTimeout is the run's recorded --timeout, or timeout when the command gives --timeout or
-// the record holds none.
+// recordedTimeout returns the run's recorded --timeout. It returns timeout instead if the command
+// sets --timeout or the record has none.
 func recordedTimeout(rec *engine.Record, changed func(string) bool, timeout time.Duration) time.Duration {
 	if changed("timeout") {
 		return timeout
@@ -229,8 +237,8 @@ func recordedTimeout(rec *engine.Record, changed func(string) bool, timeout time
 	return timeout
 }
 
-// sameNodes refuses nodes a command names for --resume that are not those the run recorded, in
-// their order.
+// sameNodes fails if the nodes given with --resume differ from the recorded ones, including their
+// order.
 func sameNodes(rec *engine.Record, what string, named []string) error {
 	if slices.Equal(named, rec.Inputs.Nodes) {
 		return nil
@@ -267,9 +275,11 @@ func (a *app) runsDescribeCommand() *cobra.Command {
 	return cmd
 }
 
-// runsDescribe prints the cluster's run record and its trail; both as they are with -o json.
+// runsDescribe prints the cluster's run record and its trail. With -o json both are printed as
+// stored.
 func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
-	// A cluster --cluster names needs no cluster files: its record names it.
+	// With --cluster no cluster files are needed, because the record is found by the cluster's
+	// name.
 	name := f.node.Cluster
 	if name == "" {
 		c, err := a.loadCluster(ctx, f.node.ClusterFlags)
@@ -357,7 +367,7 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 					}
 					fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", node, cmp.Or(nr.Role, "-"), nr.State, cmp.Or(nr.Step, "-"))
 					if nr.Error != "" {
-						// A node's error names the node, mostly.
+						// A node's error usually starts with the node's name already.
 						failed = append(failed, node+": "+strings.TrimPrefix(nr.Error, node+": "))
 					}
 				}
@@ -401,9 +411,9 @@ func (a *app) runsOutputsCommand() *cobra.Command {
 	return cmd
 }
 
-// runsOutputs lists the cluster's outputs record with each entry's state against the secrets
-// file: current, stale for the materials whose versions moved on, or expired. It drops entries
-// whose files are gone first.
+// runsOutputs lists the cluster's outputs record and compares each entry with the secrets file. An
+// entry is current, expired, or stale because a material has a newer version. Entries whose files
+// no longer exist are dropped first.
 func (a *app) runsOutputs(ctx context.Context, f runsOutputsFlags) error {
 	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
 	if err != nil {
@@ -445,8 +455,8 @@ func (a *app) runsOutputs(ctx context.Context, f runsOutputsFlags) error {
 	return w.Flush()
 }
 
-// outputState says whether an entry is current, expired, or stale for the materials that moved
-// on, naming the value each issues from now.
+// outputState reports whether an entry is current, expired or stale. For a stale entry it lists the
+// changed materials and the value each now issues from.
 func outputState(e outputEntry, now []operation.MaterialVersion) string {
 	if !e.Expires.IsZero() && !time.Now().Before(e.Expires) {
 		return "expired"
@@ -483,8 +493,8 @@ func (a *app) runsForgetCommand() *cobra.Command {
 	return cmd
 }
 
-// runsForget drops the entries that wrote each file given; a file no entry wrote is an error, and
-// then nothing is dropped.
+// runsForget drops the entries that wrote the given files. If no entry wrote one of them, it fails
+// and drops nothing.
 func (a *app) runsForget(ctx context.Context, f runsForgetFlags, files []string) error {
 	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
 	if err != nil {
@@ -516,8 +526,8 @@ func (a *app) runsForget(ctx context.Context, f runsForgetFlags, files []string)
 	return nil
 }
 
-// lockedOutputs reads the cluster's outputs record under its run lock, which it waits for, has
-// change change it, and saves it when change reports a change.
+// lockedOutputs waits for the cluster's run lock and reads the outputs record under it. It then
+// calls change, and saves the record if change reports that it changed something.
 func (a *app) lockedOutputs(ctx context.Context, f flavor.NodeFlags, c *cluster, what string, change func(*outputsRecord) (bool, error)) (*outputsRecord, error) {
 	store, err := a.openRunsWait(ctx, f, runsName(c), runsHolder(what), func(holder string) {
 		fmt.Fprintf(a.stderr, "waiting for %s to release the cluster's run lock\n", holder)

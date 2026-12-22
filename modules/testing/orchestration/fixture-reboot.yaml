@@ -1,4 +1,4 @@
-# The fixture's reboot of node-1 as a simulation: the trail is the orchestration test's.
+# Simulates the fixture's reboot of node-1. The trail is that of the orchestration test.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: fixture-reboot

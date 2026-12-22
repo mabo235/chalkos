@@ -92,8 +92,8 @@ func TestFakes(t *testing.T) {
 	})
 }
 
-// A node runs the bundle of the image it boots into, and the hooks of its own table; one that is
-// Down is not reached by Dial either.
+// A node uses the bundle of the image that it boots into, and the hooks of its own table. Dial does
+// not reach a node that is Down.
 func TestFakeNodesOwnBundles(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		hooks := Table(t, "acmedb", ok("quorum"))
@@ -128,9 +128,10 @@ func TestFakeNodesOwnBundles(t *testing.T) {
 	})
 }
 
-// A trial past its deadline is rolled back before a confirmation, which it then refuses; a
-// reboot keeps the bundle of the image the node ran with that image in the inactive slot; a node
-// of another flavor runs none of the cluster's hooks.
+// This covers three behaviours of chalkd:
+//   - A trial past its deadline is rolled back before a confirmation, which is then refused.
+//   - After a reboot into another image, the previous image keeps its bundle in the inactive slot.
+//   - A node of another flavor runs none of the cluster's hooks.
 func TestFakeTrialsBundlesAndFlavors(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		hooks := Table(t, "acmedb", ok("quorum"))
@@ -172,8 +173,7 @@ func TestFakeTrialsBundlesAndFlavors(t *testing.T) {
 	})
 }
 
-// A staged call runs the hooks of the image the node keeps staged, which a call of the running
-// image's does not.
+// A staged call runs the hooks of the staged image, and a normal call those of the running image.
 func TestFakeStagedHooks(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb", ok("quorum")),
@@ -194,8 +194,8 @@ func TestFakeStagedHooks(t *testing.T) {
 	})
 }
 
-// A node's contract gives the flavor facts of the image it runs, which a reboot into its staged
-// image swaps with the staged one's; a bare RETRY retries after no delay.
+// A node's contract has the flavor facts of its running image. A reboot into the staged image swaps
+// them with those of the staged image. A RETRY without a delay is asked again at once.
 func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		facts := func(v string) []byte { return []byte(`{"name": "` + v + `"}`) }
@@ -244,9 +244,9 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 	})
 }
 
-// The history records each request by its method and each change and hook call at the virtual
-// time it happened, which OnEvent hears; Events and Calls give it as text, Events without the
-// requests and replays. A node parses each hook table once.
+// The history has each request, change and hook call with its virtual time, and OnEvent receives
+// the same events. Events and Calls return them as text. Events leaves out requests and replays. A
+// node parses each hook table only once.
 func TestHistory(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		hooks := Table(t, "acmedb", ok("quorum"), hook.Write("drain", func(context.Context, hook.Call, none) hook.Result[none] { return hook.OK(none{}, "") }))
@@ -301,9 +301,9 @@ func TestHistory(t *testing.T) {
 	})
 }
 
-// A reboot takes the node down for a boot time drawn from the seed, then it comes up on its
-// activated image, falls back to the one it ran, or hangs; each request reaches the node after a
-// latency drawn from the seed.
+// A reboot takes the node down for a boot time from the seed. Then the node comes up on its
+// activated image, falls back to the previous one, or hangs. Each request reaches the node after a
+// latency from the seed.
 func TestBootTimeAndLatency(t *testing.T) {
 	boot := simrand.Range{Min: 30 * time.Second, Max: 90 * time.Second}
 	for _, tc := range []struct {
@@ -376,10 +376,10 @@ func TestBootTimeAndLatency(t *testing.T) {
 	}
 }
 
-// Each executor reaches the cluster through its own view, whose requests and changes are its
-// events. A crashed view reaches no node, on a connection it dialled before as well, while
-// another executor's view still does; a connection dialled before a reboot does not reach the
-// node until it is up.
+// Each executor has its own view of the cluster, and the events of its requests and changes carry
+// its name. A crashed view reaches no node, not even on an earlier connection, while the view of
+// another executor still does. A connection from before a reboot does not reach the node until it
+// is up again.
 func TestViewsAndCrash(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}, Staged: []byte{2}, Active: true})
@@ -438,9 +438,9 @@ func TestViewsAndCrash(t *testing.T) {
 	})
 }
 
-// A request arrives at its node at one instant, under the lock a crash is recorded under. A
-// request still in transit when its executor crashes never arrives; one the node took before the
-// crash still runs there.
+// A request arrives at its node at one instant, under the lock that also protects a crash. If the
+// executor crashes while the request is in transit, it never arrives. If the node took it before
+// the crash, it still runs there.
 func TestCrashAndRequestArrival(t *testing.T) {
 	history := func(c *Cluster) []string {
 		var got []string
@@ -455,7 +455,7 @@ func TestCrashAndRequestArrival(t *testing.T) {
 			return err
 		})
 	}
-	// An unnamed view's request in transit is dropped as a named one's is.
+	// A request in transit is dropped for an unnamed view as well as for a named one.
 	for _, name := range []string{"alice", ""} {
 		t.Run("in transit/"+cmp.Or(name, "unnamed"), func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
@@ -465,7 +465,7 @@ func TestCrashAndRequestArrival(t *testing.T) {
 				ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
 				done := make(chan error)
 				go func() { done <- reboot(ctx, v) }()
-				// The request reached db-1's connection and waits out its latency.
+				// The request is on its way to db-1 and waits for its latency to pass.
 				synctest.Wait()
 				v.Crash()
 				if err := <-done; connect.CodeOf(err) != connect.CodeUnavailable {
@@ -497,7 +497,7 @@ func TestCrashAndRequestArrival(t *testing.T) {
 					return err
 				})
 			}()
-			// The upgrade's header waits on db-1's connection out its latency.
+			// The upgrade's header is on its way to db-1 and waits for its latency to pass.
 			synctest.Wait()
 			alice.Crash()
 			if err := <-done; connect.CodeOf(err) != connect.CodeUnavailable {
@@ -530,9 +530,9 @@ func TestCrashAndRequestArrival(t *testing.T) {
 	})
 }
 
-// awaitEvent is a wait for the cluster's first event of kind. A test waits for the event rather
-// than for the time it is due at: a goroutine that wakes at that instant may run before the one
-// that makes the event.
+// awaitEvent returns a function that waits for the cluster's first event of kind. Do not wait for
+// the time of the event instead: a goroutine that wakes at that instant may run before the one that
+// makes the event.
 func awaitEvent(c *Cluster, kind Kind) (wait func()) {
 	happened := make(chan struct{})
 	c.OnEvent = func(e Event) {
@@ -544,8 +544,9 @@ func awaitEvent(c *Cluster, kind Kind) (wait func()) {
 	return func() { <-happened }
 }
 
-// Answer answers a call before the node's script; a node down from one executor is reached by
-// another; Record adds a simulator's event, which OnEvent hears; Booting holds while a boot is due.
+// Cluster.Answer answers a call before the node's script. A node that is down for one executor is
+// still reachable for another. Record adds a simulator's event, and OnEvent receives it. Booting is
+// true while a boot is due.
 func TestAnswerDownFromRecordAndBooting(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := New("lab", nil, Table(t, "acmedb", ok("quorum")), &Node{Name: "db-1", Running: []byte{1}, Script: map[string][]string{"quorum": {"RETRY"}}})
@@ -614,8 +615,8 @@ func TestAnswerDownFromRecordAndBooting(t *testing.T) {
 	})
 }
 
-// A node's status reports the materials it was given, and a delivery of materials replaces them
-// with what it delivers, described without their secret bytes.
+// A node's status reports the materials it was given. A delivery of materials replaces them. The
+// status describes them without their secret bytes.
 func TestFakeMaterials(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb"),

@@ -1,12 +1,17 @@
-// Package labtest is the harness of end-to-end tests that boot chalkos images in chalklab VMs:
-// chalkos's own and a flavor's. It sets a test run up (Setup), starts VMs with the test firmware
-// and a TPM, creates labs through chalklab, runs chalkctl, and waits for what a test checks.
+// Package labtest is a harness for end-to-end tests that boot chalkos images in chalklab VMs, for
+// chalkos itself and for flavors. Setup prepares a test run. Other functions start VMs with the
+// test firmware and a TPM, create labs through chalklab, run chalkctl, and wait for conditions.
 //
-// The tests read what they boot from environment variables, which chalkosLib.e2eCheck sets for a
-// flavor's check, and chalkos's own checks in nix/checks/e2e.nix: CHALKLAB_OVMF_CODE and
-// CHALKLAB_OVMF_VARS, the firmware; CHALKLAB_CHALKLAB and CHALKLAB_CHALKCTL, the programs;
-// CHALKLAB_SECRETS, the secrets file; CHALKLAB_FIXTURES, the fixtures' directory; and a variable
-// per image directory. A test skips while a variable it needs is unset (RequireEnv).
+// The tests get their inputs from environment variables. chalkosLib.e2eCheck sets them for a
+// flavor's check, and nix/checks/e2e.nix for chalkos's own checks:
+//
+//   - CHALKLAB_OVMF_CODE and CHALKLAB_OVMF_VARS: the firmware;
+//   - CHALKLAB_CHALKLAB and CHALKLAB_CHALKCTL: the programs;
+//   - CHALKLAB_SECRETS: the secrets file;
+//   - CHALKLAB_FIXTURES: the directory of the fixtures;
+//   - one variable for each image directory.
+//
+// A test is skipped if a variable it needs is not set (RequireEnv).
 package labtest
 
 import (
@@ -25,19 +30,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 )
 
-// FixtureImagesFile names, in the fixtures' directory, the file that maps where each of the
-// fixtures' images points to the variable that names the image directory to link there.
+// FixtureImagesFile is a file in the directory of the fixtures. It maps each place where the
+// fixtures expect an image to the variable with the image directory to link there.
 const FixtureImagesFile = "images.json"
 
-// FixtureSecretsFile names, in the copy of the fixtures' directory, the link to the secrets file
-// CHALKLAB_SECRETS, which a lab's Cluster names in spec.secrets.file, relative to its cluster file.
+// FixtureSecretsFile is the link to the secrets file CHALKLAB_SECRETS in the copy of the fixtures.
+// A lab's Cluster refers to it in spec.secrets.file, relative to its cluster file.
 const FixtureSecretsFile = "secrets.json"
 
-// Setup prepares a run of the tests, as TestMain calls it before m.Run: it denies io_uring to the
-// QEMU the tests start, as chalklab does, and copies CHALKLAB_FIXTURES to a new directory, with the
-// image directories the environment names linked where the fixtures' images.json says, and
-// CHALKLAB_SECRETS linked at secrets.json unless the fixtures hold that file. It returns
-// the copy, empty without CHALKLAB_FIXTURES, and what removes it.
+// Setup prepares a test run. Call it from TestMain before m.Run. It denies io_uring to the QEMU
+// processes of the tests, like chalklab. It copies CHALKLAB_FIXTURES to a new directory, links the
+// image directories where the fixtures' images.json says, and links CHALKLAB_SECRETS as
+// secrets.json unless the fixtures have that file. It returns the path of the copy, which is empty
+// without CHALKLAB_FIXTURES, and a function that removes it.
 func Setup() (fixtures string, cleanup func(), err error) {
 	if err := lab.DenyIOURing(); err != nil {
 		return "", nil, err
@@ -53,8 +58,8 @@ func Setup() (fixtures string, cleanup func(), err error) {
 	}, nil
 }
 
-// copyFixtures copies the fixtures to a new directory, which chalkctl may read beside the image
-// directories it links there. It removes the copy when it fails.
+// copyFixtures copies the fixtures to a new directory and links the image directories there, so
+// that chalkctl can read both. If it fails, it removes the copy.
 func copyFixtures() (dir string, err error) {
 	src := os.Getenv("CHALKLAB_FIXTURES")
 	if src == "" {
@@ -80,8 +85,8 @@ func copyFixtures() (dir string, err error) {
 	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
 		return "", err
 	}
-	// The copy leaves out the images directories, such as image directories linked there to
-	// validate the fixtures by hand: the environment names the images.
+	// Remove images directories from the copy. They may have links that were made to validate the
+	// fixtures by hand. The environment says which images to use.
 	stale, err := filepath.Glob(filepath.Join(dir, "*", "images"))
 	if err != nil {
 		return "", err
@@ -115,7 +120,7 @@ func copyFixtures() (dir string, err error) {
 	return dir, nil
 }
 
-// RequireEnv skips the test while a variable of names is unset.
+// RequireEnv skips the test if one of the variables is not set.
 func RequireEnv(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
@@ -125,9 +130,9 @@ func RequireEnv(t *testing.T, names ...string) {
 	}
 }
 
-// VMDir returns a short directory path because Unix socket paths are limited to 108 bytes.
-// The directory is kept when the test fails, and the console tail is logged too because
-// the directory is unreachable when the test runs in the Nix sandbox.
+// VMDir returns a directory with a short path, because the paths of Unix sockets are limited to 108
+// bytes. If the test fails, the directory is kept and the end of the console log is logged. The
+// latter helps in the Nix sandbox, where the directory cannot be accessed afterwards.
 func VMDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "cl")
@@ -145,12 +150,13 @@ func VMDir(t *testing.T) string {
 	return dir
 }
 
-// terminalControl matches what a serial console carries besides text: escape sequences of
-// the firmware and of systemd, and carriage returns. Nix's build log shows a line that ends
-// in a carriage return as an empty one.
+// terminalControl matches everything on a serial console that is not text: escape sequences from
+// the firmware and systemd, and carriage returns. Nix's build log shows a line that ends with a
+// carriage return as empty.
 var terminalControl = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b[]P^_X][^\x1b\x07]*(\x07|\x1b\\)?|\x1b[ -~]|\r`)
 
-// LogConsoleTail logs the last n lines of the console log at path, without terminal control.
+// LogConsoleTail logs the last n lines of the console log at path, without terminal control
+// sequences.
 func LogConsoleTail(t testing.TB, path string, n int) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -164,14 +170,14 @@ func LogConsoleTail(t testing.TB, path string, n int) {
 	t.Logf("last %d lines of %s:\n%s", len(lines), path, strings.Join(lines, "\n"))
 }
 
-// StartVM starts a VM in dir with the firmware variables vars and the disks, as BootVM does.
+// StartVM starts a VM in dir with the firmware variables vars and the disks, like BootVM.
 func StartVM(t *testing.T, dir, vars string, disks ...lab.VMDisk) *lab.VM {
 	t.Helper()
 	return BootVM(t, lab.VMConfig{Dir: dir, FirmwareVars: vars, Disks: disks})
 }
 
-// BootVM starts a VM with the test firmware, a TPM, and the resources an image needs: 2 GiB of
-// memory unless the configuration asks for another amount.
+// BootVM starts a VM with the test firmware and a TPM. It has 2 GiB of memory unless c sets another
+// amount.
 func BootVM(t testing.TB, c lab.VMConfig) *lab.VM {
 	t.Helper()
 	c.Name = "node"
@@ -184,8 +190,8 @@ func BootVM(t testing.TB, c lab.VMConfig) *lab.VM {
 	return StartVMConfig(t, c)
 }
 
-// StartVMConfig starts a VM of c as it is, which a test made from another VM's configuration, and
-// stops it when the test ends.
+// StartVMConfig starts a VM with exactly the configuration c, which a test made from that of
+// another VM. The VM is stopped when the test ends.
 func StartVMConfig(t testing.TB, c lab.VMConfig) *lab.VM {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -198,8 +204,8 @@ func StartVMConfig(t testing.TB, c lab.VMConfig) *lab.VM {
 	return vm
 }
 
-// Poll calls check every interval until it succeeds or timeout has passed, and returns check's
-// last error.
+// Poll calls check at each interval until it succeeds or timeout has passed. It returns the last
+// error of check.
 func Poll(timeout, interval time.Duration, check func() error) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -211,8 +217,7 @@ func Poll(timeout, interval time.Duration, check func() error) error {
 	}
 }
 
-// WaitFor polls check every 5 seconds and fails the test when it has not succeeded within
-// timeout.
+// WaitFor calls check every 5 seconds and fails the test if it has not succeeded within timeout.
 func WaitFor(t *testing.T, timeout time.Duration, what string, check func() error) {
 	t.Helper()
 	if err := Poll(timeout, 5*time.Second, check); err != nil {
@@ -220,7 +225,7 @@ func WaitFor(t *testing.T, timeout time.Duration, what string, check func() erro
 	}
 }
 
-// RunLogged runs cmd and logs its output under its arguments.
+// RunLogged runs cmd and logs its arguments and output.
 func RunLogged(t testing.TB, cmd *exec.Cmd) (string, error) {
 	t.Helper()
 	out, err := cmd.CombinedOutput()
@@ -228,7 +233,7 @@ func RunLogged(t testing.TB, cmd *exec.Cmd) (string, error) {
 	return string(out), err
 }
 
-// Chalkctl runs CHALKLAB_CHALKCTL with args, for at most ten minutes, and logs what it printed.
+// Chalkctl runs CHALKLAB_CHALKCTL with args for at most ten minutes and logs its output.
 func Chalkctl(t testing.TB, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -236,14 +241,14 @@ func Chalkctl(t testing.TB, args ...string) (string, error) {
 	return ChalkctlContext(ctx, t, args...)
 }
 
-// ChalkctlContext is Chalkctl ended when ctx is.
+// ChalkctlContext is like Chalkctl but also ends with ctx.
 func ChalkctlContext(ctx context.Context, t testing.TB, args ...string) (string, error) {
 	t.Helper()
 	return RunLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
 }
 
-// ConsoleFont is the font of the images' consoles, CHALKLAB_CONSOLE_FONT, with which a test reads
-// a VM's screen.
+// ConsoleFont returns the console font of the images, CHALKLAB_CONSOLE_FONT. A test needs it to
+// read a VM's screen.
 func ConsoleFont(t *testing.T) *lab.Font {
 	t.Helper()
 	f, err := lab.ReadPSF(os.Getenv("CHALKLAB_CONSOLE_FONT"))
@@ -253,7 +258,7 @@ func ConsoleFont(t *testing.T) *lab.Font {
 	return f
 }
 
-// ScreenText is the text on the VM's screen, a line per row.
+// ScreenText returns the text on the VM's screen, with one line per row.
 func ScreenText(vm *lab.VM, font *lab.Font) (string, error) {
 	s, err := vm.Screen()
 	if err != nil {
@@ -262,8 +267,8 @@ func ScreenText(vm *lab.VM, font *lab.Font) (string, error) {
 	return strings.Join(font.Text(s), "\n"), nil
 }
 
-// WaitForScreen waits until the screen shows re and returns the last match; on a timeout it fails
-// the test with the screen's text.
+// WaitForScreen waits until the screen matches re and returns the last match. After the timeout it
+// fails the test and logs the screen's text.
 func WaitForScreen(t *testing.T, vm *lab.VM, font *lab.Font, re *regexp.Regexp, timeout time.Duration) []string {
 	t.Helper()
 	var text string
@@ -286,8 +291,8 @@ func WaitForScreen(t *testing.T, vm *lab.VM, font *lab.Font, re *regexp.Regexp, 
 	return m
 }
 
-// RunChalklab runs CHALKLAB_CHALKLAB, with 30 minutes for a create to install the nodes, and logs
-// what it printed.
+// RunChalklab runs CHALKLAB_CHALKLAB and logs its output. The limit is 30 minutes, because create
+// installs the nodes.
 func RunChalklab(t testing.TB, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -295,14 +300,14 @@ func RunChalklab(t testing.TB, args ...string) (string, error) {
 	return RunLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKLAB"), args...))
 }
 
-// Node is a node of a lab: its VM and where its chalkd answers, host:port.
+// Node is a node of a lab, with its VM and the address of its chalkd as host:port.
 type Node struct {
 	VM   *lab.VM
 	Addr string
 }
 
-// Lab is a lab StartLab created: its nodes by name, chalklab's record of it, what chalklab create
-// printed and the lab's state directory, which holds its cluster files, chalkos.yaml.
+// Lab is a lab created by StartLab. It has the nodes by name, chalklab's record of the lab, the
+// output of chalklab create, and the lab's state directory with its cluster files, chalkos.yaml.
 type Lab struct {
 	Nodes map[string]*Node
 	Lab   *lab.Lab
@@ -310,11 +315,13 @@ type Lab struct {
 	State string
 }
 
-// StartLab creates the lab of the lab file, whose metadata.name is name, through chalklab, which
-// installs the nodes of each cluster with the secrets file its Cluster names, and attaches to their
-// VMs; dir holds chalklab's state and the chalkctl contexts it registers, which chalkctl reads for
-// the rest of the test. chalklab destroy removes the lab when the test ends, after the consoles of
-// a test that failed are logged. args are chalklab create's further arguments.
+// StartLab creates a lab from labFile through chalklab and attaches to its VMs. name is the lab
+// file's metadata.name. chalklab installs the nodes of each cluster with the secrets file from its
+// Cluster document. args are further arguments for chalklab create.
+//
+// dir is for chalklab's state and the chalkctl contexts that it registers. chalkctl uses these
+// contexts for the rest of the test. When the test ends, chalklab destroy removes the lab. If the
+// test failed, the consoles are logged first.
 func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
@@ -324,7 +331,8 @@ func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		// Read before destroy removes it, so a create that failed logs the consoles too.
+		// Read the lab before destroy removes it, so that the consoles are also logged after a
+		// failed create.
 		l, _ := lab.ReadLab(state)
 		if t.Failed() && l != nil {
 			for _, n := range l.Nodes {

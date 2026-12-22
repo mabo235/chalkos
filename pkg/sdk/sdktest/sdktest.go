@@ -29,19 +29,19 @@ import (
 type Node struct {
 	// Addr is the node's address.
 	Addr string
-	// Fingerprint is that of the certificate the node first served.
+	// Fingerprint is the fingerprint of the certificate that the node served first.
 	Fingerprint string
-	// Served holds the certificate the node presents; storing another replaces it, as a reboot
-	// in maintenance mode does.
+	// Served is the certificate that the node presents. A test can store another one to replace it,
+	// as a reboot in maintenance mode does.
 	Served *atomic.Pointer[tls.Certificate]
 }
 
-// StayUp is a reboot or shutdown of a test node that does not start, so the node keeps serving
-// and its change locks stay free.
+// StayUp is a reboot or shutdown function that fails. The test node then keeps serving, and its
+// change locks stay free.
 func StayUp() error { return errors.New("the test node stays up") }
 
-// Maintenance is a chalkd in maintenance mode that refuses installs unless the test sets InPlace
-// or FromParts.
+// Maintenance returns a chalkd in maintenance mode. It refuses installs unless the test sets
+// InPlace or FromParts.
 func Maintenance() *chalkd.Server {
 	return &chalkd.Server{
 		Mode:       nodev1.Mode_MODE_MAINTENANCE,
@@ -51,8 +51,8 @@ func Maintenance() *chalkd.Server {
 	}
 }
 
-// ServeTLS serves h with cfg as chalkd does and returns the address. httptest's servers would
-// add a certificate of their own, which TLS prefers to GetCertificate.
+// ServeTLS serves h with cfg as chalkd does, and returns the address. It does not use httptest,
+// because its servers add a certificate of their own, which TLS prefers to GetCertificate.
 func ServeTLS(t testing.TB, h http.Handler, cfg *tls.Config) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,13 +65,20 @@ func ServeTLS(t testing.TB, h http.Handler, cfg *tls.Config) string {
 	return ln.Addr().String()
 }
 
-// Serve serves s with the cluster CA clusterCA: in normal mode with a node certificate of
-// nodeIssuer for name, in maintenance mode with a self-signed one. It sets s's ClientCAs from
-// clusterCA, unless s already sets them or accepts any client, as chalkd does only in maintenance
-// mode on an image without a cluster CA. Serve sets s's Fingerprint and, where s leaves them unset,
-// a node certificate, an os-release naming the image test-metal on metal, a cmdline booting the
-// root hash abab… and a contract of Schemas. nodeIssuer and name matter in normal mode only. wrap,
-// when not nil, wraps the handler, as tests that record or delay requests do.
+// Serve serves s with the cluster CA clusterCA. In normal mode the node has a certificate of
+// nodeIssuer for name. In maintenance mode it has a self-signed one, and nodeIssuer and name are
+// not used.
+//
+// Serve sets s's Fingerprint. It sets ClientCAs from clusterCA, unless s already has them or
+// accepts any client, which chalkd only does in maintenance mode on an image without a cluster CA.
+//
+// Unless s has them, Serve also sets these:
+//   - a node certificate
+//   - an os-release for the image test-metal on metal
+//   - a cmdline that boots the root hash abab…
+//   - a contract with Schemas
+//
+// wrap, if not nil, wraps the handler. Tests use it to record or delay requests.
 func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, name string, wrap func(http.Handler) http.Handler) Node {
 	t.Helper()
 	var cert pki.CertKey
@@ -89,7 +96,7 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, na
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
 		writeFile(t, filepath.Join(dir, installstate.CAFile), clusterCA.Certificate)
-		// The node belongs to the cluster its node issuer names.
+		// The node belongs to the cluster in the node issuer's certificate.
 		caCert, err := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
 		if err != nil {
 			t.Fatal(err)
@@ -117,7 +124,8 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, na
 		writeFile(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=test-metal\nCHALKOS_PLATFORM=metal\n")
 	}
 	ContractDir(t, s)
-	// It boots the store of the root hash abab…, whose config slot an install in place writes.
+	// The node boots the store with the root hash abab…. An install in place writes the config
+	// slot of that store.
 	if s.Paths.Cmdline == "" {
 		s.Paths.Cmdline = filepath.Join(t.TempDir(), "cmdline")
 		writeFile(t, s.Paths.Cmdline, "init=/x usrhash="+strings.Repeat("ab", 32)+"\n")
@@ -137,8 +145,8 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, na
 	}
 	served := &atomic.Pointer[tls.Certificate]{}
 	served.Store(&pair)
-	// A node certificate Serve wrote is served as chalkd serves it, the one delivered last, until a
-	// test serves another through Served.
+	// Serve the node certificate that was delivered last, as chalkd does, until a test stores
+	// another one in Served.
 	get := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if p := served.Load(); p != &pair || !own {
 			return p, nil
@@ -149,10 +157,11 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, na
 	return Node{Addr: addr, Fingerprint: s.Fingerprint, Served: served}
 }
 
-// Schemas are the schemas a server without a contract of its own gets.
+// Schemas are the schemas of a server that has no contract of its own.
 var Schemas = []string{schematest.Builtin, schematest.Networkd}
 
-// ContractDir is the directory of s's contract; a server without one gets Schemas.
+// ContractDir returns the directory of s's contract. A server without one gets a contract with
+// Schemas.
 func ContractDir(t testing.TB, s *chalkd.Server) string {
 	t.Helper()
 	if s.Loader.Contract == nil {
@@ -163,8 +172,8 @@ func ContractDir(t testing.TB, s *chalkd.Server) string {
 	return s.Loader.Contract.Dir
 }
 
-// WriteContract writes the file name of s's contract and loads the contract again, as chalkd
-// loads the running image's as it starts.
+// WriteContract writes the file name into s's contract and loads the contract again, as chalkd does
+// for the running image at its start.
 func WriteContract(t testing.TB, s *chalkd.Server, name, content string) {
 	t.Helper()
 	dir := ContractDir(t, s)
@@ -172,7 +181,7 @@ func WriteContract(t testing.TB, s *chalkd.Server, name, content string) {
 	LoadContract(t, s, dir)
 }
 
-// LoadContract makes the contract of dir s's.
+// LoadContract makes s use the contract in dir.
 func LoadContract(t testing.TB, s *chalkd.Server, dir string) {
 	t.Helper()
 	var opts []imagecontract.Option

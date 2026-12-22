@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// An answer is a stratum 1 server's of the request's version, which carries the request's transmit
-// time as its origin time and the times given.
+// An answer has stratum 1, the version of the request, the request's transmit time as its origin
+// time, and the given times.
 func TestNTPResponse(t *testing.T) {
 	request := make([]byte, 48)
 	request[0] = 4<<3 | 3 // version 4, client mode

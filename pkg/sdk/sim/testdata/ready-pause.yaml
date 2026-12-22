@@ -1,6 +1,6 @@
-# The acmedb upgrade with a ready gate that pauses on its timeout: db-1 is not ready for three
-# minutes after its reboot, which pauses the run at its ready gate with db-1 held on its new
-# image, until the gate passes. Its trail is ready-pause.golden.
+# The acmedb upgrade with a ready gate that pauses on its timeout. db-1 is not ready for three
+# minutes after its reboot. The run pauses at the ready gate, with db-1 held on its new image, until
+# the gate passes. The trail is in ready-pause.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: ready-pause

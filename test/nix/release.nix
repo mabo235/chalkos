@@ -1,6 +1,6 @@
-# Evaluation tests of the images a release publishes, nix/release.nix, and of version.nix, which
-# release-please updates. Returns the tests in the form of lib.runTests, which the release-eval
-# check runs.
+# Evaluation tests, in the form of lib.runTests, of the images that a release publishes
+# (nix/release.nix) and of version.nix, which release-please updates. The release-eval check runs
+# them.
 {
   lib,
   self,
@@ -9,11 +9,11 @@
 let
   inherit (self.lib) version;
   tag = "v${version}";
-  # Each published image by its repository's name: its image name, platform and flavor. A release
-  # publishes no node images for now.
+  # The image name, platform and flavor of each published image, by its repository's name. It is
+  # empty, because a release publishes no node images.
   expected = { };
   config = i: i.nixos.config;
-  # The lines of each file release-please updates, an entry of its extra-files: a path or a
+  # The lines of each file that release-please updates. An entry of its extra-files is a path or a
   # {type, path}.
   extraFiles =
     map (file: file.path or file)
@@ -21,8 +21,8 @@ let
   extraFileLines = map (
     file: lib.splitString "\n" (builtins.readFile (../.. + "/${file}"))
   ) extraFiles;
-  # The mentions of a release of chalkos a line holds: the chalkos input of a flake, a page or a
-  # download of a release, and a published image by its tag.
+  # The references to a chalkos release in a line: the chalkos input of a flake, the page or a
+  # download of a release, and the tag of a published image.
   releaseMentions =
     line:
     map lib.head (
@@ -30,7 +30,7 @@ let
         builtins.split "((github:)?chalkos-dev/chalkos/(releases/(download|tag)/)?v[0-9]+\\.[0-9]+\\.[0-9]+|ghcr\\.io/chalkos-dev/chalkos/[a-z0-9.-]+:v[0-9]+\\.[0-9]+\\.[0-9]+)" line
       )
     );
-  # The pages, the README, and the files of the examples, which name releases of chalkos.
+  # The files that may refer to releases of chalkos: the pages, the README and the examples.
   mentionFiles =
     let
       root = toString ../..;
@@ -55,13 +55,13 @@ let
         ]
       )
     );
-  # The x.y.z versions a line names.
+  # The x.y.z versions in a line.
   versions =
     line: lib.concatLists (lib.filter lib.isList (builtins.split "([0-9]+\\.[0-9]+\\.[0-9]+)" line));
 in
 {
-  # The published images, each named after its repository below ghcr.io/chalkos-dev/chalkos and tagged
-  # v<version>.
+  # The published images. Each has the name of its repository below ghcr.io/chalkos-dev/chalkos and
+  # the tag v<version>.
   testImages = {
     expr = lib.mapAttrs (_: i: { inherit (i) name platform flavor; }) images;
     inherit expected;
@@ -73,8 +73,8 @@ in
       inherit tag;
     }) expected;
   };
-  # Each KVM image's containerDisk goes to the image's repository with -disk, with the same tag, and
-  # its system region is as large as the docs say; a metal image has none.
+  # Each KVM image's containerDisk goes to the image's repository with the suffix -disk and has the
+  # same tag. Its system region has the size given in the docs. A metal image has no containerDisk.
   testContainerDisks = {
     expr = lib.mapAttrs (
       _: i:
@@ -94,8 +94,8 @@ in
           repository = "ghcr.io/chalkos-dev/chalkos/${name}-disk";
           inherit tag;
           derivation = true;
-          # 1 MiB, the 1 GiB ESP, two slots of 3 GiB and 128 MiB, the 128 MiB STATE and 1 MiB, as
-          # Run an image in KubeVirt on the Releases page names it.
+          # 1 MiB, the 1 GiB ESP, two slots of 3 GiB and 128 MiB, the 128 MiB STATE and 1 MiB. The
+          # size is also in "Run an image in KubeVirt" on the Releases page.
           systemRegionSize = 7920943104;
         }
       else
@@ -107,12 +107,12 @@ in
     expr = lib.all (i: lib.isString i.drvPath && lib.isString i.oci.drvPath) (lib.attrValues images);
     expected = true;
   };
-  # Each image's SBOM, the image's own, is named after its repository: <name>.spdx.json.
+  # Each image's SBOM has the name of its repository: <name>.spdx.json.
   testSBOMs = {
     expr = lib.mapAttrs (_: i: lib.substring 33 (-1) (baseNameOf i.sbom.drvPath)) images;
     expected = lib.mapAttrs (name: _: "${name}.spdx.json.drv") expected;
   };
-  # The images carry no bootstrap CA and record the release's tag and the commit's revision.
+  # The images have no Bootstrap CA. They record the release's tag and the commit's revision.
   testProvenance = {
     expr = lib.mapAttrs (_: i: {
       inherit ((config i).chalkos.maintenance) bootstrapCA;
@@ -126,8 +126,8 @@ in
       };
     }) expected;
   };
-  # The manifests' annotations: the tag as the version, the revision, chalkos's source and
-  # licence, and the commit's time in RFC 3339.
+  # The manifests' annotations: the tag as the version, the revision, chalkos's source and licence,
+  # and the commit's time in RFC 3339.
   testAnnotations = {
     expr = lib.mapAttrs (
       _: i:
@@ -153,7 +153,7 @@ in
       }
     ) expected;
   };
-  # release-please's generic updater sets the version on the line its marker comment ends.
+  # release-please's generic updater sets the version on the line that ends with its marker comment.
   testVersionFile = {
     expr = map (builtins.match ''"([0-9]+\.[0-9]+\.[0-9]+)" # x-release-please-version'') (
       lib.filter (lib.hasInfix "x-release-please-version") (
@@ -162,8 +162,8 @@ in
     );
     expected = [ [ version ] ];
   };
-  # Between its start and end markers the generic updater replaces every x.y.z, so a block in the
-  # files it updates names no other, such as an IPv4 address.
+  # The generic updater replaces every x.y.z between its start and end markers. Such a block must
+  # therefore have no other version, and nothing similar such as an IPv4 address.
   testVersionBlocks =
     let
       blockLines =
@@ -191,10 +191,9 @@ in
       expr = lib.unique (lib.concatMap (lines: lib.concatMap versions (blockLines lines)) extraFileLines);
       expected = [ version ];
     };
-  # Every mention of a chalkos release is one release-please updates: on a line with its marker,
-  # or between its start and end markers, in a file of its extra-files. A mention it does not
-  # update names an old release once the next is out. The result names each other mention by its
-  # file and line.
+  # release-please must update every reference to a chalkos release, or the reference is outdated
+  # after the next release. The reference must be in a file of its extra-files, on a line with its
+  # marker or between its start and end markers. The result lists all others by file and line.
   testReleaseMentions = {
     expr = lib.concatMap (
       file:
@@ -232,8 +231,8 @@ in
     ) mentionFiles;
     expected = [ ];
   };
-  # The generic updater replaces every x.y.z of a line its marker comment ends, so such a line
-  # names no other, such as a dependency's version.
+  # The generic updater replaces every x.y.z on a line that ends with its marker comment. Such a
+  # line must therefore have no other version, such as a dependency's.
   testVersionLines = {
     expr = lib.unique (
       lib.concatMap versions (

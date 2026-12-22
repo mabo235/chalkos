@@ -8,25 +8,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// An EffectRule is the rule of an effect, as the image's effects.json declares it: a CEL
-// expression that is true when a delivery takes the effect, for a trigger that no output renders.
+// An EffectRule is the rule of an effect in the image's effects.json. It is a CEL expression that
+// is true if a delivery triggers the effect. Effects have rules for triggers that no output
+// renders.
 type EffectRule struct {
-	// Name is the effect's.
+	// Name is the name of the effect.
 	Name, When string
-	// Facts are the names of the facts the rule reads, as facts.<name> after the delivery or
-	// oldFacts.<name> before it, sorted.
+	// Facts are the names of the facts the rule reads, sorted. The rule reads them as facts.<name>
+	// after the delivery or oldFacts.<name> before it.
 	Facts []string
 
 	program cel.Program
 }
 
-// Where names the effect the rule decides.
+// Where returns the effect of the rule, for messages.
 func (e *EffectRule) Where() string {
 	return "effect " + e.Name
 }
 
-// CompileEffect compiles when, the rule of the effect name. It sees config, oldConfig and node,
-// and each fact it names as facts.<name> after the delivery and oldFacts.<name> before it.
+// CompileEffect compiles when, the rule of the effect called name. The rule can read config,
+// oldConfig and node. It can also read facts, as facts.<name> after the delivery and
+// oldFacts.<name> before it.
 func CompileEffect(name, when string) (*EffectRule, error) {
 	e := &EffectRule{Name: name, When: when}
 	fail := func(format string, args ...any) error {
@@ -47,20 +49,20 @@ func CompileEffect(name, when string) (*EffectRule, error) {
 	return e, nil
 }
 
-// EffectInput is what effects are evaluated against once a delivery is applied: the config the
-// node runs and the config it ran before, each with its schema defaults; the node's name; and the
-// node's facts after the delivery and before it.
+// EffectInput is the input for evaluating effects after a delivery was applied. Documents is the
+// config the node runs now, and Old is the one it ran before, both with their schema defaults.
+// Facts are the node's facts after the delivery, and OldFacts those before it.
 type EffectInput struct {
 	Documents, Old config.Redacted
-	// Node is the node's name, which effects read as node.name; they read the static addresses
-	// of Documents as node.addresses.
+	// Node is the node's name, which effects read as node.name. node.addresses comes from the
+	// static addresses in Documents.
 	Node            string
 	Facts, OldFacts Facts
 }
 
-// Due returns the effects that are due for in, in order. An effect whose rule fails to evaluate
-// is due too, so a unit restarts once more than needed rather than run on config it has not read;
-// errs say why.
+// Due returns the effects that are due for in, in order. An effect whose rule fails to evaluate is
+// due too, and errs says why. An unnecessary restart is better than a unit that runs on an outdated
+// config.
 func Due(effects []*EffectRule, in EffectInput) (due []*EffectRule, errs []error) {
 	cfg, oldCfg := ConfigOf(in.Documents), ConfigOf(in.Old)
 	node := nodeOf(in.Node, in.Documents.Documents())

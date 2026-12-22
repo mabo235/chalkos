@@ -16,8 +16,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// An install's files: the node's key readable by root alone in a directory of root's, the CAs and
-// trust world-readable, the config slot of the image whose root hash it names, and the marker last.
+// An install writes the node's key so that only root can read it, in a directory that only root can
+// access. The CAs and the trust are world-readable. The config slot is that of the image with the
+// given root hash, and the marker is written last.
 func TestWriteIdentityAndMark(t *testing.T) {
 	dir := t.TempDir()
 	if installed, err := installstate.Installed(dir); err != nil || installed {
@@ -58,7 +59,8 @@ func TestWriteIdentityAndMark(t *testing.T) {
 	}
 }
 
-// A trust file names the bundle's cluster, node issuers, generation and lists, as trustlists reads it.
+// A trust file has the bundle's cluster, node issuers, generation and lists, and trustlists can
+// read it.
 func TestTrustJSON(t *testing.T) {
 	b := &nodev1.TrustBundle{Cluster: "lab", NodeIssuer: []byte("issuer"), Generation: 3,
 		Revocations: &nodev1.SignedList{Version: 2, List: []byte("[]"), Signature: []byte("sig")}}
@@ -80,7 +82,7 @@ func TestTrustJSON(t *testing.T) {
 	}
 }
 
-// NodeFile refuses a certificate the CA did not issue through a node issuer.
+// NodeFile refuses a certificate that the CA did not issue through a node issuer.
 func TestNodeFileRefusesAStrangeChain(t *testing.T) {
 	ca, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {

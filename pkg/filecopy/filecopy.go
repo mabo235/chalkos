@@ -1,4 +1,4 @@
-// Package filecopy copies files: disk images without their holes, and plain files.
+// Package filecopy copies plain files, and disk images as sparse files.
 package filecopy
 
 import (
@@ -10,13 +10,13 @@ import (
 	"os"
 )
 
-// sparseBlock is the unit Sparse leaves a hole for when it holds only zeros.
+// sparseBlock is the block size of Sparse. A block of zeros becomes a hole.
 const sparseBlock = 64 << 10
 
-// Sparse copies a disk image to dst without materialising its holes: as cp --sparse=always does,
-// it leaves a hole for every block of zeros, also where the source holds the zeros, as an image
-// restored from a binary cache does. Images in the Nix store are read-only, so the copy is made
-// writable, for signing and fault injection.
+// Sparse copies a disk image to dst and leaves a hole for every block of zeros, like cp
+// --sparse=always. This also works if the source has the zeros written out, like an image restored
+// from a binary cache. The copy is writable, for signing and fault injection, because images in the
+// Nix store are read-only.
 func Sparse(ctx context.Context, src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -37,8 +37,8 @@ func Sparse(ctx context.Context, src, dst string) error {
 	return os.Chmod(dst, 0o644)
 }
 
-// sparseCopy writes the blocks of in that are not all zeros to out, at their offsets, and sizes out
-// as in.
+// sparseCopy writes the blocks of in that are not all zeros to the same offsets in out, and gives
+// out the size of in.
 func sparseCopy(ctx context.Context, in, out *os.File) error {
 	buf, zeros := make([]byte, sparseBlock), make([]byte, sparseBlock)
 	var off int64
@@ -62,7 +62,7 @@ func sparseCopy(ctx context.Context, in, out *os.File) error {
 	}
 }
 
-// File copies a file's content to a new file with perm.
+// File copies the content of a file to a new file with perm.
 func File(src, dst string, perm fs.FileMode) error {
 	in, err := os.Open(src)
 	if err != nil {

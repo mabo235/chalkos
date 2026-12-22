@@ -20,8 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
-// secretsChangeFlags are the flags of secrets sync and secrets prune: the cluster files, the
-// cluster, the secrets file and where its changes go.
+// secretsChangeFlags are the flags of secrets sync and secrets prune.
 type secretsChangeFlags struct {
 	cluster flavor.ClusterFlags
 	secrets flavor.SecretsFlags
@@ -35,8 +34,8 @@ func (f *secretsChangeFlags) register(fs *pflag.FlagSet) {
 	f.change.register(fs)
 }
 
-// secretsCommand is the secrets group: sync and prune, which keep the secrets file in step with
-// the images' declarations.
+// secretsCommand returns the secrets command group. Its commands sync and prune keep the secrets
+// file in step with the images' declarations.
 func (a *app) secretsCommand() *cobra.Command {
 	secrets := cli.Group(&cobra.Command{Use: "secrets", Short: "Keep the secrets file in step with what the images declare", Long: secretsLong, Example: secretsExample})
 	secrets.AddCommand(a.secretsSyncCommand(), a.secretsPruneCommand())
@@ -71,10 +70,10 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 	return cmd
 }
 
-// secretsSync generates every material the images of the cluster declare that its secrets file
-// lacks, marks orphaned
-// those no image of the cluster declares any more and names those whose generation parameters
-// changed. It writes the file only when something changed, the recipients too.
+// secretsSync generates every material that the cluster's images declare and the secrets file
+// lacks. It marks materials as orphaned if no image of the cluster declares them any more, and
+// lists those whose generation parameters changed. The file is written only if a material or the
+// recipients changed.
 func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
@@ -104,10 +103,10 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	return a.writeChanges(file, s, changes, notes)
 }
 
-// secretsPrune removes the orphaned materials of the cluster. It reads what the cluster's images
-// declare now, so a material declared again since the sync that marked it is kept, and refuses a
-// cluster whose images it cannot read, that has no pool or that the secrets file holds with
-// another flavor.
+// secretsPrune removes the orphaned materials of the cluster. It reads the images' current
+// declarations, so a material that was declared again after it was marked is kept. It refuses a
+// cluster if its images cannot be read, if it has no pool, or if the secrets file records another
+// flavor for it.
 func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
@@ -129,15 +128,15 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	}
 	defer file.Close()
 	s := file.secrets
-	// The declarations of the cluster's images are another flavor's than its materials in the file.
+	// If the flavors differ, the images' declarations say nothing about the materials in the file.
 	if err := s.CheckFlavor(fc.Spec.Flavor); err != nil {
 		return err
 	}
 	return a.writeChanges(file, s, s.Prune(d), nil)
 }
 
-// syncCluster is the cluster secrets sync and prune work on, of the cluster files, as
-// chooseCluster picks it.
+// syncCluster returns the cluster that secrets sync and prune work on. It fails without cluster
+// files.
 func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
 	c, err := a.chosenCluster(ctx, f)
 	if err != nil {
@@ -149,9 +148,9 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 	return c, nil
 }
 
-// writeChanges prints the changes and the notes and writes the secrets file when a change changed
-// it or --recipient named new recipients, saying the store version it moved to; else it says that
-// nothing changed.
+// writeChanges prints the changes and the notes. It writes the secrets file if a change or
+// --recipient altered it, and prints the new store version. Otherwise it prints that there is
+// nothing to change.
 func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes []clustersecrets.Change, notes []string) error {
 	printChanges(a.stdout, s.Cluster, changes)
 	for _, n := range notes {
@@ -173,8 +172,8 @@ func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes 
 	return nil
 }
 
-// printChanges writes a line for each change that names a material, in columns: cluster,
-// material, its type or what it is generated from, and what happened, with the detail after it.
+// printChanges writes a line for each change of a material. The columns are the cluster, the
+// material, its type or what it is generated from, and what happened, including any detail.
 func printChanges(out io.Writer, cluster string, changes []clustersecrets.Change) {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, c := range changes {
@@ -190,8 +189,8 @@ func printChanges(out io.Writer, cluster string, changes []clustersecrets.Change
 	w.Flush()
 }
 
-// syncNote is what chalkctl says of a cluster's image whose declarations were not read: to sync
-// the cluster once it is built, or once its registry can be read.
+// syncNote returns the note for an image whose declarations could not be read. It tells the user to
+// sync the cluster once the image is built or its registry can be read.
 func syncNote(u deliver.Unread) string {
 	if u.Err != nil {
 		return fmt.Sprintf("%s: the image %s cannot be read (%v); run chalkctl secrets sync --cluster %s once it can", u.Cluster, u.Image, u.Err, u.Cluster)
@@ -199,10 +198,9 @@ func syncNote(u deliver.Unread) string {
 	return fmt.Sprintf("%s: the image %s is not built yet; run chalkctl secrets sync --cluster %s once it is", u.Cluster, u.Image, u.Cluster)
 }
 
-// checkDeclared is the preflight of a command that delivers to the nodes of cluster c, as
-// deliver.CheckDeclared, warning of each material whose generation parameters changed once per
-// command. Without secrets it checks nothing; an upgrade with a client file reads them with
-// materialsSecrets.
+// checkDeclared runs deliver.CheckDeclared before a delivery to the nodes of cluster c. It warns
+// once per command about each material whose generation parameters changed. Without secrets nothing
+// is checked. An upgrade with a client file gets the secrets from materialsSecrets.
 func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string, ct sdk.Contract) error {
 	warnings, err := deliver.CheckDeclared(c.Cluster, s, image, ct)
 	if err != nil {
@@ -214,13 +212,14 @@ func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string,
 	return nil
 }
 
-// materialsSecrets are the secrets the materials check of an upgrade to the images reads: those
-// of the credentials when they are the secrets file. With a client file, chalkctl decrypts the
-// secrets file it knows of the cluster, once: the secrets of the context whose client it
-// authenticates with, else the file the Cluster's spec.secrets.file names. Only the secrets file
-// lists the cluster's materials: the public secrets file holds the CAs alone, and a node only the
-// materials shared with its role. It reads none when no image declares a material. Without a
-// secrets file, or with one it cannot read, it warns that the check is skipped and returns nil.
+// materialsSecrets returns the secrets for the materials check of an upgrade to the given images.
+// Only the secrets file lists all of the cluster's materials. The public half contains only the
+// CAs, and a node has only the materials shared with its role.
+//
+// If the credentials are the secrets file, its secrets are used. With a client file, chalkctl
+// decrypts the secrets file of the context that the client came from, or else the one in the
+// Cluster's spec.secrets.file. It reads no file if no image declares a material. If there is no
+// secrets file or it cannot be read, the function warns that the check is skipped and returns nil.
 func (a *app) materialsSecrets(ctx context.Context, sf flavor.SecretsFlags, creds *credentials, cluster string, images map[string]deliver.Image) *clustersecrets.Secrets {
 	if creds.secrets != nil {
 		return creds.secrets
@@ -252,16 +251,16 @@ func (a *app) materialsSecrets(ctx context.Context, sf flavor.SecretsFlags, cred
 	return &s
 }
 
-// warnOnce prints a warning of the materials preflight once per command: the nodes of a wave
-// deliver side by side, each with the preflight.
+// warnOnce prints each warning of the materials check only once per command. The nodes of a wave
+// are delivered to concurrently, and each delivery runs the check.
 func (a *app) warnOnce(w string) {
 	if a.declaredWarned.first(w) {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w)
 	}
 }
 
-// Label names the image in the preflight's messages: by its name and root hash, or by its
-// reference for an image a node pulls from a registry.
+// Label returns how messages of the materials check refer to the image: by its name and root hash,
+// or by its reference if nodes pull it from a registry.
 func (img *diskImage) Label() string {
 	if img.Parts == nil {
 		return deliver.ImageLabel(cmp.Or(img.source.GetOci().GetReference(), "the image"), img.header.GetRootHash())

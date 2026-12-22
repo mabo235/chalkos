@@ -15,11 +15,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// Previous is the entry a rollback boots: of the image's UKIs below the booted entry's generation,
-// the highest whose tries are not used up and that boots another store than the running one. An
-// upgrade removes such a UKI before it writes the inactive slot, so the slot still holds its
-// store; Rollback checks all the same. It is false without one, as after an install or a fallback,
-// and when the booted entry's name gives no generation.
+// Previous returns the entry that a rollback boots. Among the image's UKIs with a generation below
+// the booted entry's, it is the highest one that still has tries or is not counted, and that boots
+// another store than the running one.
+//
+// An upgrade removes such a UKI before it writes the inactive slot, so the slot should still have
+// its store. Rollback checks this anyway. Previous returns false if there is no such entry, for
+// example after an install or a fallback, or if the booted entry's name has no generation.
 func Previous(entries []esp.Entry, imageID string, booted esp.Entry, running []byte) (esp.Entry, bool) {
 	top := esp.EntryGeneration(booted.ID, imageID)
 	var prev esp.Entry
@@ -36,22 +38,31 @@ func Previous(entries []esp.Entry, imageID string, booted esp.Entry, running []b
 	return prev, generation > 0
 }
 
-// Rollback makes the image Previous names, by its root hash, boot next again; the inactive slot
-// must still hold its store. It checks the UKI as an upgrade checks a new one and renames it to
-// the image's next generation. While the running image's boot was found healthy, the name carries
-// the UKI's tries, so systemd-boot falls back to the running image should they fail. Before that,
-// as when leaving the upgrade that replaced the image, it carries none: the image, found healthy
-// before, booting with the config slot it last ran, stays the known-good entry, where a counted
-// one could leave only entries never found healthy.
+// Rollback makes the image from Previous, given by its root hash, the next boot again. The inactive
+// slot must still have its store. Rollback checks the UKI like an upgrade checks a new one, and
+// renames it to the image's next generation.
 //
-// The rename is the only change, so a rollback stopped before it changed nothing. The caller
-// keeps Install from running meanwhile, as Install retires the slot. last is the root hash of the
-// last rollback's image as the caller recorded it, nil without one. record, when set, is called
-// once every check passed, just before the rename, or when the image boots next already; its
-// error stops the rollback. A node that runs the image answers AlreadyInstalled; one that boots it
-// next already, from an entry without tries or of last, AlreadyStaged. Any other staged entry,
-// an upgrade's even of this image, replaced the image before, and Rollback refuses. A refusal is
-// a RefusalError; other errors failed to read or change the disk or the ESP.
+// The new name depends on whether the running image's boot was found healthy:
+//
+//   - If it was, the name has the UKI's tries. systemd-boot falls back to the running image if they
+//     fail.
+//   - If it was not, for example when leaving the upgrade that replaced the image, the name has no
+//     tries. The image was found healthy before and boots with the config slot it last ran, so it
+//     stays the known-good entry. If it were counted too, there might be only entries left that
+//     were never found healthy.
+//
+// The rename is the only change, so a rollback that stops earlier has changed nothing. The caller
+// must keep Install from running at the same time, because Install retires the slot.
+//
+// last is the root hash of the last rollback's image as recorded by the caller, or nil if there is
+// none. If record is set, it is called once every check has passed, just before the rename, or if
+// the image already boots next. An error from record stops the rollback.
+//
+// If the node runs the image, the result is AlreadyInstalled. If the image already boots next, from
+// an entry without tries or because it is the image in last, the result is AlreadyStaged. Rollback
+// refuses any other staged entry, even an upgrade's entry for the same image, because that upgrade
+// replaced the previous image. A refusal is a RefusalError. Other errors are failures to read or
+// change the disk or the ESP.
 func (n *Node) Rollback(ctx context.Context, rootHash, last []byte, record func() error) (Result, error) {
 	if record == nil {
 		record = func() error { return nil }
@@ -74,16 +85,16 @@ func (n *Node) Rollback(ctx context.Context, rootHash, last []byte, record func(
 				return Result{}, err
 			}
 			return Result{AlreadyStaged: true, Entry: staged.File, Active: true}, nil
-		// An upgrade counts the tries of the entry it stages. One without tries is the image a
-		// rollback from a boot not found healthy staged, or a blessed entry above the booted one,
-		// as when the boot menu picked an entry below it.
+		// An upgrade always stages an entry with tries. An entry without tries has one of two
+		// causes: a rollback from a boot that was not found healthy staged it, or it is a blessed
+		// entry above the booted one, because an entry below it was picked in the boot menu.
 		case staged.TriesLeft < 0:
 			return Result{}, refused(fmt.Errorf("the image %x is staged to boot next from %s", staged.RootHash, staged.File))
 		}
 		return Result{}, refused(fmt.Errorf("the image %x is staged to boot next from %s; its upgrade replaced the image the node ran before", staged.RootHash, staged.File))
 	}
-	// An image staged and not active yet replaced the image before too: the upgrade that staged it
-	// retired that image's UKI and wrote over the slot.
+	// An image that is staged but not yet active also replaced the previous image. The upgrade that
+	// staged it removed the previous image's UKI and overwrote the slot.
 	if staged, ok, err := esp.Staged(n.ESP, imageID); err != nil {
 		return Result{}, err
 	} else if ok {
@@ -96,8 +107,8 @@ func (n *Node) Rollback(ctx context.Context, rootHash, last []byte, record func(
 	case !bytes.Equal(prev.RootHash, rootHash):
 		return Result{}, refused(fmt.Errorf("the image the node ran before is %x, not %x", prev.RootHash, rootHash))
 	}
-	// The renamed entry boots before the others only while their names order them by generation,
-	// as for an upgrade's new entry.
+	// The renamed entry only boots before the others if their names order them by generation. The
+	// same applies to an upgrade's new entry.
 	if err := checkNames(all, imageID, booted, nil); err != nil {
 		return Result{}, refused(err)
 	}
@@ -131,10 +142,10 @@ func (n *Node) Rollback(ctx context.Context, rootHash, last []byte, record func(
 	return Result{Entry: name, Active: true}, nil
 }
 
-// checkKeptUKI checks the UKI at path, of the image a rollback or an activation boots, as CheckUKI
-// checks an upgrade's, and returns the tries it asks for. db and dbx may have changed since the
-// install, so the signature is checked again. A refusal is a RefusalError; a failure to read the
-// UKI or the firmware's variables is not.
+// checkKeptUKI checks the UKI at path, which a rollback or an activation boots, with CheckUKI and
+// returns the tries it asks for. It checks the signature again because db and dbx may have changed
+// since the install. A refusal is a RefusalError; a failure to read the UKI or the firmware's
+// variables is not.
 func (n *Node) checkKeptUKI(path, imageID string, rootHash []byte) (int, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -149,9 +160,9 @@ func (n *Node) checkKeptUKI(path, imageID string, rootHash []byte) (int, error) 
 	return CheckUKI(f, h, n.EFIVars)
 }
 
-// KnownGood reports whether a rollback from a boot not found healthy staged the known-good image:
-// uncounted while the booted entry is counted. The node falls back to it, with the config it last
-// ran, until the boot is found healthy.
+// KnownGood reports whether staged is the known-good image, staged by a rollback from a boot that
+// was not found healthy. Its entry is not counted, while the booted entry is. The node falls back
+// to it, with the config it last ran, until the boot is found healthy.
 func KnownGood(staged, booted esp.Entry) bool {
 	return staged.TriesLeft < 0 && booted.TriesLeft >= 0
 }

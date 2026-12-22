@@ -2,9 +2,9 @@
 //
 // Source: chalkos/node/v1/node.proto
 
-// The API of chalkd, the agent on every chalkos node and on the installer. chalkd serves it on
-// TCP port 50000 over TLS, whose client is chalkctl, and to the console on the machine's screen
-// through a local socket.
+// The API of chalkd, the agent on every chalkos node and on the installer. chalkd serves it to
+// chalkctl on TCP port 50000 over TLS. It also serves it through a local socket to the console on
+// the machine's screen.
 package nodev1connect
 
 import (
@@ -260,202 +260,253 @@ type NodeServiceClient interface {
 	// Disks lists the node's disks and their partitions. Available in maintenance and normal mode to
 	// readers. The console may call it.
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
-	// Contract returns the config contract of the image the node runs: its name and the platform it
-	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
-	// which chalkctl checks config against before it delivers
-	// it. The installer refuses it: config is for the image it installs, whose contract comes with
-	// that image. Available in maintenance and normal mode to readers. The console may call it.
+	// Contract returns the config contract of the image the node runs: its name, platform and flavor,
+	// the schemas of the config kinds it accepts, and its flavor's facts. chalkctl checks config
+	// against the contract before it delivers it. The installer refuses this call, because config is
+	// for the image it installs, and that image comes with its own contract. Available in maintenance
+	// and normal mode to readers. The console may call it.
 	Contract(context.Context, *v1.ContractRequest) (*v1.ContractResponse, error)
 	// Install turns a node in maintenance mode into an installed node and reboots it. The first
-	// message carries the header; when the node is the installer, the image's store data, hash
-	// tree, UKI and boot loader follow as chunks, unless the header's source names an image in a
-	// registry, which the installer pulls. The installer has the image's own checker check the
-	// config once the image's store is on the target disk, before it writes STATE or the boot
-	// loader; a refusal fails the precondition and leaves a target that boots nothing. In place,
-	// a header with a source names an image the node pulls and writes into its inactive slot; that
-	// image's checker checks the config there, and the image boots next once STATE is written,
-	// before the node counts as installed. When that image's first boot is never found healthy,
-	// the node falls back to the image it booted from, installed but without a config slot for
-	// it; RollbackImage, an Upgrade that carries config or a new machine recovers it. A power loss
-	// after the activation and before the node counts as installed boots the pulled image in
-	// maintenance mode, where the same Install repeated finishes the install. An install that did
-	// not finish continues when run again, from either. Available in maintenance mode to admins.
+	// message carries the header. An install that did not finish continues when it is run again.
+	// Available in maintenance mode to admins.
+	//
+	// On the installer, the image's store data, hash tree, UKI and boot loader follow the header as
+	// chunks. If the header's source names an image in a registry, the installer pulls that image
+	// instead. Once the image's store is on the target disk, the image's own checker checks the
+	// config. This happens before the installer writes STATE or the boot loader, so a refusal,
+	// FAILED_PRECONDITION, leaves a target that boots nothing.
+	//
+	// In place, the node installs the image it runs. If the header has a source, the node pulls that
+	// image and writes it into its inactive slot, where the image's checker checks the config. The
+	// image is set to boot next once STATE is written, before the node counts as installed. This has
+	// two consequences:
+	//
+	//   - If the pulled image's first boot is never found healthy, the node falls back to the image
+	//     it booted from. It is then installed, but has no config slot for that image. RollbackImage,
+	//     an Upgrade that carries config or a new machine recovers it.
+	//   - If power is lost after the activation and before the node counts as installed, the pulled
+	//     image boots in maintenance mode. Repeating the same Install there finishes the install.
 	Install(context.Context) (NodeServiceInstallClientStream, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
-	// certificate or cluster CAs. Destructive storage changes are
-	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
-	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
-	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
-	// FAILED_PRECONDITION. A trial whose node runs the config from before it again, as after a
-	// rollback at the deadline that failed after it wrote the config, is finished first, by a
-	// delivery of that config, and the change goes ahead; while an Upgrade, a RollbackImage or the
-	// rollback at a trial's deadline holds the lock that delivery needs, the change is refused with
-	// ABORTED. A trial whose node runs neither config ends, and the change goes ahead. A trial
-	// record the node cannot read refuses the change with FAILED_PRECONDITION and the reason
-	// chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
-	// Config for the running image goes to the image staged in the inactive slot too, or replaces
-	// the pending config, as ApplyConfigRequest.config describes. Available in normal mode to
-	// admins.
+	// ApplyConfig replaces the config of an installed node, or delivers materials, a node certificate
+	// or cluster CAs to it. It applies additive storage changes live and refuses destructive ones.
+	// Available in normal mode to admins.
+	//
+	// Config for the running image also goes to the image staged in the inactive slot, or replaces
+	// the pending config, as ApplyConfigRequest.config describes.
+	//
+	// With try, the config is on trial: the node rolls it back by itself, as RollbackConfig does,
+	// unless ConfirmConfig confirms it in time. While a config is on trial, the node refuses every
+	// ApplyConfig, Upgrade and RollbackImage with FAILED_PRECONDITION. These cases differ:
+	//
+	//   - The node runs the config from before the trial again, for example because the rollback at
+	//     the deadline wrote it and then failed. The node first delivers that config to finish the
+	//     trial, and then the change goes ahead. That delivery needs a lock. While an Upgrade, a
+	//     RollbackImage or the rollback at the deadline holds it, the change is refused with ABORTED.
+	//   - The node runs neither of the trial's configs. The trial ends and the change goes ahead.
+	//   - The node cannot read the trial's record. The change is refused with FAILED_PRECONDITION and
+	//     the reason chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes the record.
 	ApplyConfig(context.Context, *v1.ApplyConfigRequest) (*v1.ApplyConfigResponse, error)
-	// GetConfig returns the config a slot keeps, the running image's, its previous one or the staged
-	// image's, as it was delivered, with secret values replaced by their hashes. Available in normal
-	// mode to admins.
+	// GetConfig returns the config of one slot as it was delivered, with secret values replaced by
+	// their hashes. It can return the running image's config, its previous one or the staged image's.
+	// Available in normal mode to admins.
 	GetConfig(context.Context, *v1.GetConfigRequest) (*v1.GetConfigResponse, error)
 	// ResetVolume wipes one volume and creates it again as the delivered config defines it. It
 	// refuses VAR, a volume the config no longer has and a volume the config moves to another
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
-	// A section the node cannot read is left empty and named in StatusResponse.errors, and the others
-	// answer all the same. Available in normal mode to readers. The console may call it.
+	// certificates, trust, clock, boot and outputs. Each flavor reports its own state in its
+	// service's Status. If the node cannot read a section, it leaves it empty, names it in
+	// StatusResponse.errors and still returns the others. Available in normal mode to readers. The
+	// console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Logs streams the journal of the current boot, or of one unit in it. Available in maintenance
 	// and normal mode to readers. The console may call it.
 	Logs(context.Context, *v1.LogsRequest) (NodeServiceLogsClientStream, error)
-	// Reboot reboots the node once the response is sent and no change of the node runs, unless
-	// forced. Available in maintenance and normal mode to operators. The console may call it while
-	// the image allows the console's actions.
+	// Reboot reboots the node after it sent the response. Unless forced, it waits until no change of
+	// the node runs. Available in maintenance and normal mode to operators. The console may call it
+	// while the image allows the console's actions.
 	Reboot(context.Context, *v1.RebootRequest) (*v1.RebootResponse, error)
-	// Upgrade installs a new image into the node's inactive slot and stages it there, then activates
-	// it as ActivateImage does, so it boots next, counting the image's boot tries until a boot is
-	// found healthy, and reboots the node when asked to. With the header's stage_only it stops once
-	// the image is staged. The first message carries the header; the store, its hash tree and the
-	// UKI follow as chunks, unless the header's source names an image in a registry, which the node
-	// pulls. Available in normal mode to operators. Delivering config or a fallback secret with the
-	// upgrade needs the admin role, as ApplyConfig does; without them the node gives the image its
-	// pending config, else carries the running image's config over. The node checks that the image
-	// is of its platform, and, once the store is written and before the image is staged, that the
-	// image's own checker accepts the config it keeps for the image. It does not check that the
-	// image is one to trust: without Secure Boot, an operator can run any image as root, with STATE
-	// and VAR unsealed, as their keys are sealed to PCR 7 alone. Secure Boot is what limits upgrades
-	// to images signed for db. An image or config the node refuses answers FAILED_PRECONDITION, and a
-	// failure of the node, such as a full ESP, INTERNAL.
+	// Upgrade installs a new image into the node's inactive slot and stages it there. It then
+	// activates the image as ActivateImage does, so the image boots next with boot counting until a
+	// boot is found healthy. It reboots the node if asked to. With the header's stage_only it stops
+	// once the image is staged.
+	//
+	// The first message carries the header. The store, its hash tree and the UKI follow as chunks,
+	// unless the header's source names an image in a registry, which the node pulls.
+	//
+	// Available in normal mode to operators. Delivering config or a fallback secret with the upgrade
+	// needs the admin role, as ApplyConfig does. Without config, the image gets the node's pending
+	// config, or else the running image's config.
+	//
+	// The node checks that the image is for its platform. After the store is written and before the
+	// image is staged, the image's own checker must accept the config the node keeps for the image.
+	// An image or config the node refuses answers FAILED_PRECONDITION. A failure of the node, such as
+	// a full ESP, answers INTERNAL.
+	//
+	// The node does not check that the image can be trusted. Without Secure Boot, an operator can run
+	// any image as root with STATE and VAR unsealed, because their keys are sealed only to PCR 7.
+	// Secure Boot limits upgrades to images signed for db.
 	Upgrade(context.Context) (NodeServiceUpgradeClientStream, error)
-	// ActivateImage makes the image staged in the node's inactive slot boot next: it gives the
-	// image's UKI its boot entry's name, one generation above the others, with the tries the UKI
-	// asks for, so boot counting falls back to the running image should its boots fail. It checks
-	// the UKI again as an upgrade checks a new one, as the firmware's db may have changed since,
-	// and runs no check of the config: the image's own checker passed its config slot before the
-	// image was staged. It answers already_active while the image boots next, and
-	// already_installed while the node runs it, so a request sent twice activates once. It is
-	// refused with FAILED_PRECONDITION when no image is staged, when the staged image has another
-	// root hash, and when STATE keeps no config slot of the image. An activation that fails leaves
-	// the UKI under its staged name, and the node keeps booting the running image. Available in
-	// normal mode to operators.
-	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
-	// DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
-	// next, its UKI back under its staged name, so the node boots the running image again. It
-	// answers already_inactive while the staged image does not boot next. It is refused with
-	// FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+	// ActivateImage makes the image staged in the node's inactive slot boot next. It renames the
+	// image's UKI to its boot entry's name, one generation above the others, with the number of tries
+	// the UKI asks for. If the image's boots fail, boot counting falls back to the running image.
 	// Available in normal mode to operators.
+	//
+	// It checks the UKI again as an upgrade checks a new one, because the firmware's db may have
+	// changed since. It does not check the config, which the image's own checker accepted before the
+	// image was staged.
+	//
+	// A request sent twice activates once: it answers already_active while the image boots next, and
+	// already_installed while the node runs it. It is refused with FAILED_PRECONDITION when no image
+	// is staged, when the staged image has another root hash, or when STATE has no config slot for
+	// the image. If the activation fails, the UKI keeps its staged name and the node keeps booting
+	// the running image.
+	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
+	// DeactivateImage undoes ActivateImage. It gives the staged image's UKI its staged name back, so
+	// the node boots the running image again. It answers already_inactive if the staged image does
+	// not boot next. It is refused with FAILED_PRECONDITION when no image is staged or the staged
+	// image has another root hash. Available in normal mode to operators.
 	DeactivateImage(context.Context, *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error)
 	// Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as
 	// ip route get, that RunDiagnostic runs. Available in maintenance and normal mode to readers.
 	// The console may call it.
 	Diagnostics(context.Context, *v1.DiagnosticsRequest) (*v1.DiagnosticsResponse, error)
-	// RunDiagnostic runs one of the image's diagnostics with the arguments given and streams what
-	// its command prints on standard output and standard error, then how it ended. It is refused
-	// with PERMISSION_DENIED unless the caller also has the diagnostic's own role, and with
-	// INVALID_ARGUMENT unless each argument is of its parameter's type and every parameter without
-	// a default or optional is given. chalkd runs the command as a transient systemd unit under a
-	// user of its own, on a read-only file system, with no capabilities but those the diagnostic
-	// names, for at most its timeout, and stops a command that prints more than 1 MiB. Four run at
-	// a time. The console runs the diagnostics of readers and operators. Available in maintenance
-	// and normal mode to readers. The console may call it.
+	// RunDiagnostic runs one of the image's diagnostics with the given arguments. It streams the
+	// command's standard output and standard error, then how the command ended. Available in
+	// maintenance and normal mode to readers. The console may call it. From the
+	// console, only diagnostics of readers and operators run.
+	//
+	// It is refused with PERMISSION_DENIED if the caller does not also have the diagnostic's own
+	// role. It is refused with INVALID_ARGUMENT if an argument does not have its parameter's type, or
+	// if a parameter is missing that is not optional and has no default.
+	//
+	// chalkd runs the command as a transient systemd unit under a separate user, on a read-only file
+	// system, with only the capabilities the diagnostic names. It stops the command at the
+	// diagnostic's timeout, or once it prints more than 1 MiB. At most four diagnostics run at a
+	// time.
 	RunDiagnostic(context.Context, *v1.RunDiagnosticRequest) (NodeServiceRunDiagnosticClientStream, error)
-	// RollbackConfig delivers the running image's previous config again: the config the image ran
-	// before the delivery that replaced it, which the node keeps until the next delivery replaces it
-	// in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared with
-	// the config the node runs and the machine, storage changes, outputs and effects, so a refusal
-	// names the rule. The config it replaces becomes the previous one, so a second rollback undoes
-	// the first. Only the config documents return: the cluster CAs, the node certificate and the
-	// flavor's payloads stay as they are. An upgrade's image starts without a previous config. During
-	// a trial it takes only the version from before the trial, ConfigTrial.previous_version, rolls
-	// the config on trial back at once and ends the trial. Once a rollback at the trial's deadline
-	// wrote that config and failed after, the node runs it already: RollbackConfig then delivers it
-	// again, which finishes the rollback, and ends the trial. A trial record the node cannot read
-	// names no version: RollbackConfig rolls back to the version asked for, or delivers it again when
-	// the node runs it already, and removes the record once that went through. Status reports no
-	// trial then, so once a rollback at the deadline wrote the config from before the trial,
-	// previous_config_version is the config on trial, and config_version is the version that finishes
-	// the rollback. Available in normal mode to admins. The console may call it while the image
-	// allows the console's actions.
+	// RollbackConfig delivers the running image's previous config again. That is the config the image
+	// ran before the last delivery replaced it; the node keeps one such config. Available in normal
+	// mode to admins. The console may call it while the image allows the console's actions.
+	//
+	// The rollback goes through ApplyConfig's checks and steps: storage changes, outputs, effects,
+	// and the image's change rules, which compare it with the running config and the machine. A
+	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
+	// undoes the first.
+	//
+	// Only the config documents are rolled back. The cluster CAs, the node certificate and the
+	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+	// config.
+	//
+	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
+	// It rolls the config on trial back at once and ends the trial. If a rollback at the trial's
+	// deadline wrote that config and then failed, the node runs it already. RollbackConfig then
+	// delivers it again, which finishes the rollback, and ends the trial.
+	//
+	// If the node cannot read the trial's record, the record names no version. RollbackConfig then
+	// rolls back to the version asked for, or delivers it again if the node runs it already, and
+	// removes the record once that succeeded. Status reports no trial in this case. After a rollback
+	// at the deadline wrote the config from before the trial, previous_config_version is the config
+	// on trial, and config_version is the version that finishes the rollback.
 	RollbackConfig(context.Context, *v1.RollbackConfigRequest) (*v1.RollbackConfigResponse, error)
-	// RollbackImage makes the previous image boot next again: the image an upgrade replaced, whose
-	// store the inactive slot still holds, whose UKI is on the ESP and whose config slot STATE
-	// keeps, until the next upgrade writes the slot. The node writes no store: it checks the image's
-	// UKI as an upgrade checks a new one and renames it to the next generation with the tries it
-	// asks for, so boot counting falls back to the running image should its boots fail. While the
-	// running image's boot has not been found healthy, the name carries no tries instead: the image
-	// stays the node's known-good entry. The image boots with the config it last ran. The node
-	// reboots into it when asked to. Refused with FAILED_PRECONDITION when the node keeps no
-	// previous image, as while an upgrade's image is staged. Available in normal mode to operators.
-	// The console may call it while the image allows the console's actions.
+	// RollbackImage makes the previous image boot next again: the one the last upgrade replaced.
+	// Until the next upgrade overwrites the inactive slot, the node still has that image's store in
+	// the slot, its UKI on the ESP and its config slot on STATE. The image boots with the config it
+	// last ran. The node reboots into it if asked to.
+	//
+	// The node does not write a store. It checks the image's UKI as an upgrade checks a new one, and
+	// renames it to the next generation with the tries it asks for. If the image's boots fail, boot
+	// counting falls back to the running image. If the running image's boot has not been found
+	// healthy yet, the new name has no tries: the previous image stays the node's known-good entry.
+	//
+	// Refused with FAILED_PRECONDITION when the node has no previous image, for example while an
+	// upgrade's image is staged. Available in normal mode to operators. The console may call it while
+	// the image allows the console's actions.
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
-	// keeps the config from then on. The node must be healthy as the health check of a boot finds it:
-	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
-	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
-	// changed while the node's health was checked, as when the rollback at the deadline was tried
-	// meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
-	// is open, unless the node runs that version, so a request sent twice confirms once. It answers
-	// FAILED_PRECONDITION too when the node no longer runs the version on trial, and after the
-	// deadline, unless the rollback at the deadline failed: while ConfigTrial.error is set, a
-	// confirmation ends the trial and the rollback's retries. Once such a rollback failed after it
-	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
-	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
-	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
-	// cannot read the trial's record, which RollbackConfig removes. A confirmation also writes what
-	// the trial's delivery held back until then: the config slot of the image staged in the inactive
-	// slot, or the pending config the config on trial replaces. Available in normal mode to admins.
+	// keeps the config from then on. Available in normal mode to admins.
+	//
+	// The node must be healthy, as the health check of a boot defines it: chalkd serves, the image's
+	// flavor finds its services healthy, and no unit of the boot failed except those the image
+	// ignores.
+	//
+	// A confirmation also writes what the trial's delivery held back until then: the config slot of
+	// the image staged in the inactive slot, or the pending config that the config on trial replaces.
+	//
+	// It answers UNAVAILABLE, so that the client asks again, while the node is not healthy. It does
+	// so too when the trial changed during the health check, for example because the rollback at the
+	// deadline was tried meanwhile.
+	//
+	// It answers FAILED_PRECONDITION in these cases:
+	//
+	//   - No trial of the version is open, unless the node runs that version. A request sent twice
+	//     therefore confirms once.
+	//   - The node no longer runs the version on trial.
+	//   - The deadline has passed, unless the rollback at the deadline failed. While
+	//     ConfigTrial.error is set, a confirmation ends the trial and the rollback's retries.
+	//   - The rollback at the deadline failed after it changed the node. The node keeps trying to
+	//     finish the rollback, and RollbackConfig to the trial's previous version finishes it at
+	//     once.
+	//   - The node cannot read the trial's record. The reason is chalkos.dev/TRIAL_RECORD_UNREADABLE,
+	//     and RollbackConfig removes the record.
 	ConfirmConfig(context.Context, *v1.ConfirmConfigRequest) (*v1.ConfirmConfigResponse, error)
 	// EnrollSecureBoot writes Secure Boot keys into firmware in Setup Mode, as signed updates of its
-	// variables that the client made: it appends to db, then to KEK, and writes PK last, which ends
-	// Setup Mode. It refuses firmware that is not in Setup Mode, and updates that do not write
-	// EFI signature lists of X.509 certificates to KEK and PK, and of X.509 certificates and SHA-256
-	// digests of images to db, signed by the KEK and PK they bring. Unless forced, it also refuses
-	// keys under which Secure Boot would refuse the boot loader and UKI the node booted, and keys
-	// under which db would allow neither by digest nor by a Microsoft CA that signs option ROMs the
-	// drivers the TPM event log lists in PCR 2, the option ROMs of graphics and network cards, or
-	// dbx would revoke them. A node that runs from its own disk recreates STATE on its next boot,
-	// as the TPM no longer unseals it once the keys change PCR 7. Once the keys are written, the
-	// node answers and reboots. Available in maintenance mode to admins.
+	// variables that the client made. It appends to db, then to KEK, and writes PK last, which ends
+	// Setup Mode. Once the keys are written, the node answers and reboots. Available in maintenance
+	// mode to admins.
+	//
+	// It refuses firmware that is not in Setup Mode. The updates must write EFI signature lists and
+	// be signed by the KEK and PK they bring. The lists for KEK and PK hold X.509 certificates; those
+	// for db hold X.509 certificates and SHA-256 digests of images.
+	//
+	// Unless forced, it also refuses keys under which Secure Boot would refuse the boot loader or the
+	// UKI the node booted. The same goes for the drivers the TPM event log lists in PCR 2, which are
+	// the option ROMs of graphics and network cards. db must allow each of them by digest or by a
+	// Microsoft CA that signs option ROMs, and dbx must not revoke it.
+	//
+	// The keys change PCR 7, so the TPM no longer unseals STATE. A node that runs from its own disk
+	// recreates STATE on its next boot.
 	EnrollSecureBoot(context.Context, *v1.EnrollSecureBootRequest) (*v1.EnrollSecureBootResponse, error)
-	// SecureBootDrivers lists the UEFI drivers the firmware loaded from outside its own firmware,
-	// as a rule the option ROMs of graphics and network cards, as the TPM event log records their
-	// measurements into PCR 2: the SHA-256 Authenticode digest of each, which db holds to allow it
-	// under Secure Boot, and where the firmware found it. Available in maintenance mode to
-	// readers.
+	// SecureBootDrivers lists the UEFI drivers that the firmware loaded from outside its own
+	// firmware, usually the option ROMs of graphics and network cards. The list comes from the TPM
+	// event log, which records their measurements into PCR 2. For each driver it returns where the
+	// firmware found it and its SHA-256 Authenticode digest. Adding the digest to db allows the
+	// driver under Secure Boot. Available in maintenance mode to readers.
 	SecureBootDrivers(context.Context, *v1.SecureBootDriversRequest) (*v1.SecureBootDriversResponse, error)
-	// Shutdown powers the node off once the response is sent and no change of the node runs, as
-	// Reboot reboots it. Available in maintenance and normal mode to operators. The console may call
-	// it while the image allows the console's actions.
+	// Shutdown powers the node off after it sent the response. Like Reboot, it waits until no change
+	// of the node runs, unless forced. Available in maintenance and normal mode to operators. The
+	// console may call it while the image allows the console's actions.
 	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
-	// Fence raises the node's fence to the request's chalkos-fence header, as every call that
-	// changes the node does, and returns the fence the node holds then; unset when the request
-	// carries no token and the node holds none. An executor that takes a token calls it on the nodes
-	// it does not otherwise change, so their older executors stop. Refused with
-	// chalkos.dev/STALE_FENCE for an older token, and for the same token of another executor. With
-	// clear, which only the console sends, it removes the node's fence, also one the node cannot
-	// read, so calls without a token are admitted again: the break-glass way out of a fence no
-	// executor holds any more. Available in normal mode to operators. The console may call it while
-	// the image allows the console's actions.
+	// Fence raises the node's fence to the request's chalkos-fence header, as every call that changes
+	// the node does. It returns the fence the node then holds, unset when the request has no token
+	// and the node holds none. An executor that takes a token calls Fence on the nodes it does not
+	// otherwise change, so that older executors stop there too. Available in normal mode to
+	// operators. The console may call it while the image allows the console's actions.
+	//
+	// An older token, or the same token from another executor, is refused with
+	// chalkos.dev/STALE_FENCE.
+	//
+	// With clear, which only the console may send, it removes the node's fence, even one the node
+	// cannot read. Calls without a token are then admitted again. This is the break-glass way out
+	// when no executor holds the fence any more.
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
-	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
-	// revocation needs. The node keeps the highest list versions and generation it has seen,
-	// refuses lists not signed by a cluster CA it trusts, and closes connections the lists now
-	// refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
+	// urgent revocation. The node keeps the highest list versions and generation it has seen. It
+	// refuses lists that are not signed by a cluster CA it trusts, and closes connections the lists
+	// now refuse. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
-	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
-	// this node holds among its materials: for the names of the calling node's own certificate,
-	// whatever the request names. A node renews its certificate through it when it holds no node
-	// issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
-	// its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
-	// is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
-	// for a name the node's trust issues no certificate for. A node of another cluster, and one its
-	// trust revokes, cannot call it. Available in normal mode to nodes.
+	// IssueNodeCertificate signs a node certificate for the key in the request, with the node issuer
+	// among this node's materials. The certificate is always for the names in the calling node's own
+	// certificate, whatever the request names. A node that has no node issuer of its own renews its
+	// certificate this way. Available in normal mode to nodes. A node of another cluster, or one this
+	// node's trust revokes, cannot call it. It is refused with these reasons:
+	//
+	//   - chalkos.dev/NOT_AN_ISSUER: this node holds no node issuer that its trust issues with.
+	//   - chalkos.dev/BAD_CERTIFICATE_REQUEST: the request does not parse, is not signed with its
+	//     key, or is for a key other than ECDSA P-256.
+	//   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name.
 	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 
@@ -572,202 +623,253 @@ type NodeServiceHandler interface {
 	// Disks lists the node's disks and their partitions. Available in maintenance and normal mode to
 	// readers. The console may call it.
 	Disks(context.Context, *v1.DisksRequest) (*v1.DisksResponse, error)
-	// Contract returns the config contract of the image the node runs: its name and the platform it
-	// was built for, its flavor, the schemas of the config kinds it accepts and its flavor's facts,
-	// which chalkctl checks config against before it delivers
-	// it. The installer refuses it: config is for the image it installs, whose contract comes with
-	// that image. Available in maintenance and normal mode to readers. The console may call it.
+	// Contract returns the config contract of the image the node runs: its name, platform and flavor,
+	// the schemas of the config kinds it accepts, and its flavor's facts. chalkctl checks config
+	// against the contract before it delivers it. The installer refuses this call, because config is
+	// for the image it installs, and that image comes with its own contract. Available in maintenance
+	// and normal mode to readers. The console may call it.
 	Contract(context.Context, *v1.ContractRequest) (*v1.ContractResponse, error)
 	// Install turns a node in maintenance mode into an installed node and reboots it. The first
-	// message carries the header; when the node is the installer, the image's store data, hash
-	// tree, UKI and boot loader follow as chunks, unless the header's source names an image in a
-	// registry, which the installer pulls. The installer has the image's own checker check the
-	// config once the image's store is on the target disk, before it writes STATE or the boot
-	// loader; a refusal fails the precondition and leaves a target that boots nothing. In place,
-	// a header with a source names an image the node pulls and writes into its inactive slot; that
-	// image's checker checks the config there, and the image boots next once STATE is written,
-	// before the node counts as installed. When that image's first boot is never found healthy,
-	// the node falls back to the image it booted from, installed but without a config slot for
-	// it; RollbackImage, an Upgrade that carries config or a new machine recovers it. A power loss
-	// after the activation and before the node counts as installed boots the pulled image in
-	// maintenance mode, where the same Install repeated finishes the install. An install that did
-	// not finish continues when run again, from either. Available in maintenance mode to admins.
+	// message carries the header. An install that did not finish continues when it is run again.
+	// Available in maintenance mode to admins.
+	//
+	// On the installer, the image's store data, hash tree, UKI and boot loader follow the header as
+	// chunks. If the header's source names an image in a registry, the installer pulls that image
+	// instead. Once the image's store is on the target disk, the image's own checker checks the
+	// config. This happens before the installer writes STATE or the boot loader, so a refusal,
+	// FAILED_PRECONDITION, leaves a target that boots nothing.
+	//
+	// In place, the node installs the image it runs. If the header has a source, the node pulls that
+	// image and writes it into its inactive slot, where the image's checker checks the config. The
+	// image is set to boot next once STATE is written, before the node counts as installed. This has
+	// two consequences:
+	//
+	//   - If the pulled image's first boot is never found healthy, the node falls back to the image
+	//     it booted from. It is then installed, but has no config slot for that image. RollbackImage,
+	//     an Upgrade that carries config or a new machine recovers it.
+	//   - If power is lost after the activation and before the node counts as installed, the pulled
+	//     image boots in maintenance mode. Repeating the same Install there finishes the install.
 	Install(context.Context, NodeServiceInstallServerStream) (*v1.InstallResponse, error)
-	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
-	// certificate or cluster CAs. Destructive storage changes are
-	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
-	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
-	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
-	// FAILED_PRECONDITION. A trial whose node runs the config from before it again, as after a
-	// rollback at the deadline that failed after it wrote the config, is finished first, by a
-	// delivery of that config, and the change goes ahead; while an Upgrade, a RollbackImage or the
-	// rollback at a trial's deadline holds the lock that delivery needs, the change is refused with
-	// ABORTED. A trial whose node runs neither config ends, and the change goes ahead. A trial
-	// record the node cannot read refuses the change with FAILED_PRECONDITION and the reason
-	// chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes it.
-	// Config for the running image goes to the image staged in the inactive slot too, or replaces
-	// the pending config, as ApplyConfigRequest.config describes. Available in normal mode to
-	// admins.
+	// ApplyConfig replaces the config of an installed node, or delivers materials, a node certificate
+	// or cluster CAs to it. It applies additive storage changes live and refuses destructive ones.
+	// Available in normal mode to admins.
+	//
+	// Config for the running image also goes to the image staged in the inactive slot, or replaces
+	// the pending config, as ApplyConfigRequest.config describes.
+	//
+	// With try, the config is on trial: the node rolls it back by itself, as RollbackConfig does,
+	// unless ConfirmConfig confirms it in time. While a config is on trial, the node refuses every
+	// ApplyConfig, Upgrade and RollbackImage with FAILED_PRECONDITION. These cases differ:
+	//
+	//   - The node runs the config from before the trial again, for example because the rollback at
+	//     the deadline wrote it and then failed. The node first delivers that config to finish the
+	//     trial, and then the change goes ahead. That delivery needs a lock. While an Upgrade, a
+	//     RollbackImage or the rollback at the deadline holds it, the change is refused with ABORTED.
+	//   - The node runs neither of the trial's configs. The trial ends and the change goes ahead.
+	//   - The node cannot read the trial's record. The change is refused with FAILED_PRECONDITION and
+	//     the reason chalkos.dev/TRIAL_RECORD_UNREADABLE until RollbackConfig removes the record.
 	ApplyConfig(context.Context, *v1.ApplyConfigRequest) (*v1.ApplyConfigResponse, error)
-	// GetConfig returns the config a slot keeps, the running image's, its previous one or the staged
-	// image's, as it was delivered, with secret values replaced by their hashes. Available in normal
-	// mode to admins.
+	// GetConfig returns the config of one slot as it was delivered, with secret values replaced by
+	// their hashes. It can return the running image's config, its previous one or the staged image's.
+	// Available in normal mode to admins.
 	GetConfig(context.Context, *v1.GetConfigRequest) (*v1.GetConfigResponse, error)
 	// ResetVolume wipes one volume and creates it again as the delivered config defines it. It
 	// refuses VAR, a volume the config no longer has and a volume the config moves to another
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs; each flavor's own state is its service's Status.
-	// A section the node cannot read is left empty and named in StatusResponse.errors, and the others
-	// answer all the same. Available in normal mode to readers. The console may call it.
+	// certificates, trust, clock, boot and outputs. Each flavor reports its own state in its
+	// service's Status. If the node cannot read a section, it leaves it empty, names it in
+	// StatusResponse.errors and still returns the others. Available in normal mode to readers. The
+	// console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Logs streams the journal of the current boot, or of one unit in it. Available in maintenance
 	// and normal mode to readers. The console may call it.
 	Logs(context.Context, *v1.LogsRequest, NodeServiceLogsServerStream) error
-	// Reboot reboots the node once the response is sent and no change of the node runs, unless
-	// forced. Available in maintenance and normal mode to operators. The console may call it while
-	// the image allows the console's actions.
+	// Reboot reboots the node after it sent the response. Unless forced, it waits until no change of
+	// the node runs. Available in maintenance and normal mode to operators. The console may call it
+	// while the image allows the console's actions.
 	Reboot(context.Context, *v1.RebootRequest) (*v1.RebootResponse, error)
-	// Upgrade installs a new image into the node's inactive slot and stages it there, then activates
-	// it as ActivateImage does, so it boots next, counting the image's boot tries until a boot is
-	// found healthy, and reboots the node when asked to. With the header's stage_only it stops once
-	// the image is staged. The first message carries the header; the store, its hash tree and the
-	// UKI follow as chunks, unless the header's source names an image in a registry, which the node
-	// pulls. Available in normal mode to operators. Delivering config or a fallback secret with the
-	// upgrade needs the admin role, as ApplyConfig does; without them the node gives the image its
-	// pending config, else carries the running image's config over. The node checks that the image
-	// is of its platform, and, once the store is written and before the image is staged, that the
-	// image's own checker accepts the config it keeps for the image. It does not check that the
-	// image is one to trust: without Secure Boot, an operator can run any image as root, with STATE
-	// and VAR unsealed, as their keys are sealed to PCR 7 alone. Secure Boot is what limits upgrades
-	// to images signed for db. An image or config the node refuses answers FAILED_PRECONDITION, and a
-	// failure of the node, such as a full ESP, INTERNAL.
+	// Upgrade installs a new image into the node's inactive slot and stages it there. It then
+	// activates the image as ActivateImage does, so the image boots next with boot counting until a
+	// boot is found healthy. It reboots the node if asked to. With the header's stage_only it stops
+	// once the image is staged.
+	//
+	// The first message carries the header. The store, its hash tree and the UKI follow as chunks,
+	// unless the header's source names an image in a registry, which the node pulls.
+	//
+	// Available in normal mode to operators. Delivering config or a fallback secret with the upgrade
+	// needs the admin role, as ApplyConfig does. Without config, the image gets the node's pending
+	// config, or else the running image's config.
+	//
+	// The node checks that the image is for its platform. After the store is written and before the
+	// image is staged, the image's own checker must accept the config the node keeps for the image.
+	// An image or config the node refuses answers FAILED_PRECONDITION. A failure of the node, such as
+	// a full ESP, answers INTERNAL.
+	//
+	// The node does not check that the image can be trusted. Without Secure Boot, an operator can run
+	// any image as root with STATE and VAR unsealed, because their keys are sealed only to PCR 7.
+	// Secure Boot limits upgrades to images signed for db.
 	Upgrade(context.Context, NodeServiceUpgradeServerStream) (*v1.UpgradeResponse, error)
-	// ActivateImage makes the image staged in the node's inactive slot boot next: it gives the
-	// image's UKI its boot entry's name, one generation above the others, with the tries the UKI
-	// asks for, so boot counting falls back to the running image should its boots fail. It checks
-	// the UKI again as an upgrade checks a new one, as the firmware's db may have changed since,
-	// and runs no check of the config: the image's own checker passed its config slot before the
-	// image was staged. It answers already_active while the image boots next, and
-	// already_installed while the node runs it, so a request sent twice activates once. It is
-	// refused with FAILED_PRECONDITION when no image is staged, when the staged image has another
-	// root hash, and when STATE keeps no config slot of the image. An activation that fails leaves
-	// the UKI under its staged name, and the node keeps booting the running image. Available in
-	// normal mode to operators.
-	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
-	// DeactivateImage undoes ActivateImage: the image staged in the inactive slot no longer boots
-	// next, its UKI back under its staged name, so the node boots the running image again. It
-	// answers already_inactive while the staged image does not boot next. It is refused with
-	// FAILED_PRECONDITION when no image is staged, or the staged image has another root hash.
+	// ActivateImage makes the image staged in the node's inactive slot boot next. It renames the
+	// image's UKI to its boot entry's name, one generation above the others, with the number of tries
+	// the UKI asks for. If the image's boots fail, boot counting falls back to the running image.
 	// Available in normal mode to operators.
+	//
+	// It checks the UKI again as an upgrade checks a new one, because the firmware's db may have
+	// changed since. It does not check the config, which the image's own checker accepted before the
+	// image was staged.
+	//
+	// A request sent twice activates once: it answers already_active while the image boots next, and
+	// already_installed while the node runs it. It is refused with FAILED_PRECONDITION when no image
+	// is staged, when the staged image has another root hash, or when STATE has no config slot for
+	// the image. If the activation fails, the UKI keeps its staged name and the node keeps booting
+	// the running image.
+	ActivateImage(context.Context, *v1.ActivateImageRequest) (*v1.ActivateImageResponse, error)
+	// DeactivateImage undoes ActivateImage. It gives the staged image's UKI its staged name back, so
+	// the node boots the running image again. It answers already_inactive if the staged image does
+	// not boot next. It is refused with FAILED_PRECONDITION when no image is staged or the staged
+	// image has another root hash. Available in normal mode to operators.
 	DeactivateImage(context.Context, *v1.DeactivateImageRequest) (*v1.DeactivateImageResponse, error)
 	// Diagnostics lists the diagnostics the image declares: read-only commands of the image, such as
 	// ip route get, that RunDiagnostic runs. Available in maintenance and normal mode to readers.
 	// The console may call it.
 	Diagnostics(context.Context, *v1.DiagnosticsRequest) (*v1.DiagnosticsResponse, error)
-	// RunDiagnostic runs one of the image's diagnostics with the arguments given and streams what
-	// its command prints on standard output and standard error, then how it ended. It is refused
-	// with PERMISSION_DENIED unless the caller also has the diagnostic's own role, and with
-	// INVALID_ARGUMENT unless each argument is of its parameter's type and every parameter without
-	// a default or optional is given. chalkd runs the command as a transient systemd unit under a
-	// user of its own, on a read-only file system, with no capabilities but those the diagnostic
-	// names, for at most its timeout, and stops a command that prints more than 1 MiB. Four run at
-	// a time. The console runs the diagnostics of readers and operators. Available in maintenance
-	// and normal mode to readers. The console may call it.
+	// RunDiagnostic runs one of the image's diagnostics with the given arguments. It streams the
+	// command's standard output and standard error, then how the command ended. Available in
+	// maintenance and normal mode to readers. The console may call it. From the
+	// console, only diagnostics of readers and operators run.
+	//
+	// It is refused with PERMISSION_DENIED if the caller does not also have the diagnostic's own
+	// role. It is refused with INVALID_ARGUMENT if an argument does not have its parameter's type, or
+	// if a parameter is missing that is not optional and has no default.
+	//
+	// chalkd runs the command as a transient systemd unit under a separate user, on a read-only file
+	// system, with only the capabilities the diagnostic names. It stops the command at the
+	// diagnostic's timeout, or once it prints more than 1 MiB. At most four diagnostics run at a
+	// time.
 	RunDiagnostic(context.Context, *v1.RunDiagnosticRequest, NodeServiceRunDiagnosticServerStream) error
-	// RollbackConfig delivers the running image's previous config again: the config the image ran
-	// before the delivery that replaced it, which the node keeps until the next delivery replaces it
-	// in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared with
-	// the config the node runs and the machine, storage changes, outputs and effects, so a refusal
-	// names the rule. The config it replaces becomes the previous one, so a second rollback undoes
-	// the first. Only the config documents return: the cluster CAs, the node certificate and the
-	// flavor's payloads stay as they are. An upgrade's image starts without a previous config. During
-	// a trial it takes only the version from before the trial, ConfigTrial.previous_version, rolls
-	// the config on trial back at once and ends the trial. Once a rollback at the trial's deadline
-	// wrote that config and failed after, the node runs it already: RollbackConfig then delivers it
-	// again, which finishes the rollback, and ends the trial. A trial record the node cannot read
-	// names no version: RollbackConfig rolls back to the version asked for, or delivers it again when
-	// the node runs it already, and removes the record once that went through. Status reports no
-	// trial then, so once a rollback at the deadline wrote the config from before the trial,
-	// previous_config_version is the config on trial, and config_version is the version that finishes
-	// the rollback. Available in normal mode to admins. The console may call it while the image
-	// allows the console's actions.
+	// RollbackConfig delivers the running image's previous config again. That is the config the image
+	// ran before the last delivery replaced it; the node keeps one such config. Available in normal
+	// mode to admins. The console may call it while the image allows the console's actions.
+	//
+	// The rollback goes through ApplyConfig's checks and steps: storage changes, outputs, effects,
+	// and the image's change rules, which compare it with the running config and the machine. A
+	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
+	// undoes the first.
+	//
+	// Only the config documents are rolled back. The cluster CAs, the node certificate and the
+	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+	// config.
+	//
+	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
+	// It rolls the config on trial back at once and ends the trial. If a rollback at the trial's
+	// deadline wrote that config and then failed, the node runs it already. RollbackConfig then
+	// delivers it again, which finishes the rollback, and ends the trial.
+	//
+	// If the node cannot read the trial's record, the record names no version. RollbackConfig then
+	// rolls back to the version asked for, or delivers it again if the node runs it already, and
+	// removes the record once that succeeded. Status reports no trial in this case. After a rollback
+	// at the deadline wrote the config from before the trial, previous_config_version is the config
+	// on trial, and config_version is the version that finishes the rollback.
 	RollbackConfig(context.Context, *v1.RollbackConfigRequest) (*v1.RollbackConfigResponse, error)
-	// RollbackImage makes the previous image boot next again: the image an upgrade replaced, whose
-	// store the inactive slot still holds, whose UKI is on the ESP and whose config slot STATE
-	// keeps, until the next upgrade writes the slot. The node writes no store: it checks the image's
-	// UKI as an upgrade checks a new one and renames it to the next generation with the tries it
-	// asks for, so boot counting falls back to the running image should its boots fail. While the
-	// running image's boot has not been found healthy, the name carries no tries instead: the image
-	// stays the node's known-good entry. The image boots with the config it last ran. The node
-	// reboots into it when asked to. Refused with FAILED_PRECONDITION when the node keeps no
-	// previous image, as while an upgrade's image is staged. Available in normal mode to operators.
-	// The console may call it while the image allows the console's actions.
+	// RollbackImage makes the previous image boot next again: the one the last upgrade replaced.
+	// Until the next upgrade overwrites the inactive slot, the node still has that image's store in
+	// the slot, its UKI on the ESP and its config slot on STATE. The image boots with the config it
+	// last ran. The node reboots into it if asked to.
+	//
+	// The node does not write a store. It checks the image's UKI as an upgrade checks a new one, and
+	// renames it to the next generation with the tries it asks for. If the image's boots fail, boot
+	// counting falls back to the running image. If the running image's boot has not been found
+	// healthy yet, the new name has no tries: the previous image stays the node's known-good entry.
+	//
+	// Refused with FAILED_PRECONDITION when the node has no previous image, for example while an
+	// upgrade's image is staged. Available in normal mode to operators. The console may call it while
+	// the image allows the console's actions.
 	RollbackImage(context.Context, *v1.RollbackImageRequest) (*v1.RollbackImageResponse, error)
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
-	// keeps the config from then on. The node must be healthy as the health check of a boot finds it:
-	// chalkd serves, no unit of the boot failed but those the image ignores, and the image's flavor
-	// finds its services healthy. It answers UNAVAILABLE while the node is not, and when the trial
-	// changed while the node's health was checked, as when the rollback at the deadline was tried
-	// meanwhile, so a client asks again. It answers FAILED_PRECONDITION when no trial of the version
-	// is open, unless the node runs that version, so a request sent twice confirms once. It answers
-	// FAILED_PRECONDITION too when the node no longer runs the version on trial, and after the
-	// deadline, unless the rollback at the deadline failed: while ConfigTrial.error is set, a
-	// confirmation ends the trial and the rollback's retries. Once such a rollback failed after it
-	// changed the node, it answers FAILED_PRECONDITION all the same: the node keeps trying to finish
-	// the rollback, and RollbackConfig to the trial's previous version finishes it at once. It
-	// answers FAILED_PRECONDITION with the reason chalkos.dev/TRIAL_RECORD_UNREADABLE when the node
-	// cannot read the trial's record, which RollbackConfig removes. A confirmation also writes what
-	// the trial's delivery held back until then: the config slot of the image staged in the inactive
-	// slot, or the pending config the config on trial replaces. Available in normal mode to admins.
+	// keeps the config from then on. Available in normal mode to admins.
+	//
+	// The node must be healthy, as the health check of a boot defines it: chalkd serves, the image's
+	// flavor finds its services healthy, and no unit of the boot failed except those the image
+	// ignores.
+	//
+	// A confirmation also writes what the trial's delivery held back until then: the config slot of
+	// the image staged in the inactive slot, or the pending config that the config on trial replaces.
+	//
+	// It answers UNAVAILABLE, so that the client asks again, while the node is not healthy. It does
+	// so too when the trial changed during the health check, for example because the rollback at the
+	// deadline was tried meanwhile.
+	//
+	// It answers FAILED_PRECONDITION in these cases:
+	//
+	//   - No trial of the version is open, unless the node runs that version. A request sent twice
+	//     therefore confirms once.
+	//   - The node no longer runs the version on trial.
+	//   - The deadline has passed, unless the rollback at the deadline failed. While
+	//     ConfigTrial.error is set, a confirmation ends the trial and the rollback's retries.
+	//   - The rollback at the deadline failed after it changed the node. The node keeps trying to
+	//     finish the rollback, and RollbackConfig to the trial's previous version finishes it at
+	//     once.
+	//   - The node cannot read the trial's record. The reason is chalkos.dev/TRIAL_RECORD_UNREADABLE,
+	//     and RollbackConfig removes the record.
 	ConfirmConfig(context.Context, *v1.ConfirmConfigRequest) (*v1.ConfirmConfigResponse, error)
 	// EnrollSecureBoot writes Secure Boot keys into firmware in Setup Mode, as signed updates of its
-	// variables that the client made: it appends to db, then to KEK, and writes PK last, which ends
-	// Setup Mode. It refuses firmware that is not in Setup Mode, and updates that do not write
-	// EFI signature lists of X.509 certificates to KEK and PK, and of X.509 certificates and SHA-256
-	// digests of images to db, signed by the KEK and PK they bring. Unless forced, it also refuses
-	// keys under which Secure Boot would refuse the boot loader and UKI the node booted, and keys
-	// under which db would allow neither by digest nor by a Microsoft CA that signs option ROMs the
-	// drivers the TPM event log lists in PCR 2, the option ROMs of graphics and network cards, or
-	// dbx would revoke them. A node that runs from its own disk recreates STATE on its next boot,
-	// as the TPM no longer unseals it once the keys change PCR 7. Once the keys are written, the
-	// node answers and reboots. Available in maintenance mode to admins.
+	// variables that the client made. It appends to db, then to KEK, and writes PK last, which ends
+	// Setup Mode. Once the keys are written, the node answers and reboots. Available in maintenance
+	// mode to admins.
+	//
+	// It refuses firmware that is not in Setup Mode. The updates must write EFI signature lists and
+	// be signed by the KEK and PK they bring. The lists for KEK and PK hold X.509 certificates; those
+	// for db hold X.509 certificates and SHA-256 digests of images.
+	//
+	// Unless forced, it also refuses keys under which Secure Boot would refuse the boot loader or the
+	// UKI the node booted. The same goes for the drivers the TPM event log lists in PCR 2, which are
+	// the option ROMs of graphics and network cards. db must allow each of them by digest or by a
+	// Microsoft CA that signs option ROMs, and dbx must not revoke it.
+	//
+	// The keys change PCR 7, so the TPM no longer unseals STATE. A node that runs from its own disk
+	// recreates STATE on its next boot.
 	EnrollSecureBoot(context.Context, *v1.EnrollSecureBootRequest) (*v1.EnrollSecureBootResponse, error)
-	// SecureBootDrivers lists the UEFI drivers the firmware loaded from outside its own firmware,
-	// as a rule the option ROMs of graphics and network cards, as the TPM event log records their
-	// measurements into PCR 2: the SHA-256 Authenticode digest of each, which db holds to allow it
-	// under Secure Boot, and where the firmware found it. Available in maintenance mode to
-	// readers.
+	// SecureBootDrivers lists the UEFI drivers that the firmware loaded from outside its own
+	// firmware, usually the option ROMs of graphics and network cards. The list comes from the TPM
+	// event log, which records their measurements into PCR 2. For each driver it returns where the
+	// firmware found it and its SHA-256 Authenticode digest. Adding the digest to db allows the
+	// driver under Secure Boot. Available in maintenance mode to readers.
 	SecureBootDrivers(context.Context, *v1.SecureBootDriversRequest) (*v1.SecureBootDriversResponse, error)
-	// Shutdown powers the node off once the response is sent and no change of the node runs, as
-	// Reboot reboots it. Available in maintenance and normal mode to operators. The console may call
-	// it while the image allows the console's actions.
+	// Shutdown powers the node off after it sent the response. Like Reboot, it waits until no change
+	// of the node runs, unless forced. Available in maintenance and normal mode to operators. The
+	// console may call it while the image allows the console's actions.
 	Shutdown(context.Context, *v1.ShutdownRequest) (*v1.ShutdownResponse, error)
-	// Fence raises the node's fence to the request's chalkos-fence header, as every call that
-	// changes the node does, and returns the fence the node holds then; unset when the request
-	// carries no token and the node holds none. An executor that takes a token calls it on the nodes
-	// it does not otherwise change, so their older executors stop. Refused with
-	// chalkos.dev/STALE_FENCE for an older token, and for the same token of another executor. With
-	// clear, which only the console sends, it removes the node's fence, also one the node cannot
-	// read, so calls without a token are admitted again: the break-glass way out of a fence no
-	// executor holds any more. Available in normal mode to operators. The console may call it while
-	// the image allows the console's actions.
+	// Fence raises the node's fence to the request's chalkos-fence header, as every call that changes
+	// the node does. It returns the fence the node then holds, unset when the request has no token
+	// and the node holds none. An executor that takes a token calls Fence on the nodes it does not
+	// otherwise change, so that older executors stop there too. Available in normal mode to
+	// operators. The console may call it while the image allows the console's actions.
+	//
+	// An older token, or the same token from another executor, is refused with
+	// chalkos.dev/STALE_FENCE.
+	//
+	// With clear, which only the console may send, it removes the node's fence, even one the node
+	// cannot read. Calls without a token are then admitted again. This is the break-glass way out
+	// when no executor holds the fence any more.
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
-	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
-	// revocation needs. The node keeps the highest list versions and generation it has seen,
-	// refuses lists not signed by a cluster CA it trusts, and closes connections the lists now
-	// refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
+	// urgent revocation. The node keeps the highest list versions and generation it has seen. It
+	// refuses lists that are not signed by a cluster CA it trusts, and closes connections the lists
+	// now refuse. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
-	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
-	// this node holds among its materials: for the names of the calling node's own certificate,
-	// whatever the request names. A node renews its certificate through it when it holds no node
-	// issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
-	// its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
-	// is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
-	// for a name the node's trust issues no certificate for. A node of another cluster, and one its
-	// trust revokes, cannot call it. Available in normal mode to nodes.
+	// IssueNodeCertificate signs a node certificate for the key in the request, with the node issuer
+	// among this node's materials. The certificate is always for the names in the calling node's own
+	// certificate, whatever the request names. A node that has no node issuer of its own renews its
+	// certificate this way. Available in normal mode to nodes. A node of another cluster, or one this
+	// node's trust revokes, cannot call it. It is refused with these reasons:
+	//
+	//   - chalkos.dev/NOT_AN_ISSUER: this node holds no node issuer that its trust issues with.
+	//   - chalkos.dev/BAD_CERTIFICATE_REQUEST: the request does not parse, is not signed with its
+	//     key, or is for a key other than ECDSA P-256.
+	//   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name.
 	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 

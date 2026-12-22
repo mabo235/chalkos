@@ -1,7 +1,7 @@
-# How the image's nodes renew their node certificates. A node that holds its cluster's node
-# issuer, with its key, signs its own renewal; any other node asks the chalkd at the Endpoint
-# renewVia names, which must hold the node issuer. Without either, chalkctl node renew renews it.
-# The image carries /etc/chalkos/node-certificate.json, which chalkos-rules check compiles.
+# How nodes renew their node certificates. A node with its cluster's node issuer and key signs its
+# own renewal. Any other node asks the chalkd at the Endpoint set in renewVia, which must have the
+# node issuer. Without either, chalkctl node renew does it. The settings are in
+# /etc/chalkos/node-certificate.json, which chalkos-rules check compiles.
 {
   config,
   lib,

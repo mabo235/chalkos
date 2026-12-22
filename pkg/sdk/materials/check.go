@@ -1,6 +1,5 @@
-// Package materials is the SDK's part of the managed materials images declare: the preflight of a
-// command that delivers to a cluster's nodes, which refuses images that declare materials the
-// secrets file lacks.
+// Package materials handles the managed materials that images declare. It checks that the secrets
+// file has them and selects the materials each node receives.
 package materials
 
 import (
@@ -11,11 +10,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// CheckDeclared is the preflight of a command that delivers to a cluster's nodes: it refuses
-// images that declare materials the secrets file lacks, naming chalkctl secrets sync, or holds as
-// another type, which no sync fixes, and returns a warning for each material whose generation
-// parameters changed. image names the image in messages, as <name>@<the first 12 hex digits of
-// its root hash>. Nil declarations, an image that declares nothing, pass.
+// CheckDeclared runs before a command delivers to a cluster's nodes. It refuses an image that
+// declares materials the secrets file lacks, and points to chalkctl secrets sync. It also refuses a
+// material that the secrets file holds as another type, which a sync cannot fix. It returns a
+// warning for each material whose generation parameters changed.
+//
+// image identifies the image in messages, as <name>@<the first 12 hex digits of its root hash>. Nil
+// declarations mean that the image declares nothing, and pass.
 func CheckDeclared(s clustersecrets.Secrets, image string, d *materials.Declarations) (warnings []string, err error) {
 	if d == nil {
 		return nil, nil

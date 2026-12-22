@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// validDescriptor is the descriptor of testdata/orchestration.json, which checks clean.
+// validDescriptor returns the descriptor of testdata/orchestration.json, which passes the check.
 func validDescriptor(t *testing.T) *Descriptor {
 	t.Helper()
 	d, err := Decode(descriptorJSON(t))
@@ -63,7 +63,7 @@ func TestCheck(t *testing.T) {
 			"chalkos.orchestration.facts: hook leader-transfer is a write hook; facts hooks are read hooks",
 			"chalkos.orchestration.health.node[0]: hook leader-transfer is a write hook; health hooks are read hooks",
 			"chalkos.orchestration.plan: hook leader-transfer is a write hook; plan hooks are read hooks",
-			// The facts hook gives none, so roles over facts fail.
+			// Without facts from the facts hook, roles that read facts fail.
 			"chalkos.orchestration.roles.leader: ERROR: <input>:1:19: undefined field 'leader'",
 			"chalkos.orchestration.roles.voter: ERROR: <input>:1:19: undefined field 'member'",
 		}},
@@ -154,7 +154,7 @@ func TestCheck(t *testing.T) {
 		"cluster health without on": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Health.Cluster[0].On = On{}
 		}, []string{"chalkos.orchestration.health.cluster[0].on: a step of hook replication runs on.target, on.anyOf or on.each"}},
-		// The ready gates pause the run once they outlast the timeout they name.
+		// The ready gates may pause the run if they have a timeout.
 		"ready pauses on its timeout": {func(d *Descriptor, _ map[string]hook.Handler) {
 			p := d.Phases["ready"]
 			p.OnTimeout, p.Timeout = "pause", Duration(10*time.Minute)
@@ -219,9 +219,9 @@ func TestCheckCostNamesNodes(t *testing.T) {
 	}
 }
 
-// A descriptor reads the documents of a node's running config when an expression reads them, a
-// change's documents, or gives or compares a value that carries a config whole, as a node, a
-// list of nodes or a change; of its desired config when one reads those.
+// An expression counts as reading the running config if it reads its documents or a change's
+// documents. It also counts if it returns or compares a value that contains a whole config, such as
+// a node, a list of nodes or a change. The same applies to the desired config.
 func TestReadsConfig(t *testing.T) {
 	for expr, want := range map[string]configReads{
 		"node.name == 'db-1'":         {},
@@ -262,7 +262,7 @@ func TestReadsConfig(t *testing.T) {
 	}
 }
 
-// A bundle of a hook table alone compiles, with nothing to read.
+// A bundle with only a hook table compiles and reads no config.
 func TestCompileHooksAlone(t *testing.T) {
 	b, err := Load(nil, tableOf(t, acmeHandlers()))
 	if err != nil {
@@ -273,8 +273,8 @@ func TestCompileHooksAlone(t *testing.T) {
 	}
 }
 
-// The status hooks read alone, need no argument, answer the display schema, and take the reader
-// and the admin role.
+// The status hooks must be read hooks without required arguments, and their facts must follow the
+// display schema. They take the reader and the admin role.
 func TestCheckStatus(t *testing.T) {
 	type nodeArgs struct {
 		Node string `json:"node"`
@@ -332,11 +332,14 @@ func TestCheckStatus(t *testing.T) {
 	}
 }
 
-// A rotation names a material without a group or a group of the image's secrets.json; before,
-// gate and finishGuards call read hooks; before, gate and hooks run on the node in turn, the
-// others on.anyOf or on.each; finishAfter gives a duration. A finish guard has a name in camel
-// case, positive durations, and refreshOnRetry only where the rotation has a refresh; its
-// expressions read the rotation's switch and refresh times.
+// The rules for a rotation:
+//   - Its key is a group in the image's secrets.json, or a material without a group.
+//   - before, gate and finishGuards call read hooks.
+//   - before, gate and hooks run on the node in turn, the others on.anyOf or on.each.
+//   - finishAfter gives a duration.
+//   - A finish guard has a camel case name and positive durations. It may set refreshOnRetry only
+//     if the rotation has a refresh. Its expressions can read the rotation's switch and refresh
+//     times.
 func TestCheckRotations(t *testing.T) {
 	decl := &materials.Declarations{Materials: map[string]materials.Material{
 		"ca": {Type: materials.X509CA, Group: "cas"}, "proxyCA": {Type: materials.X509CA, Group: "cas"},
@@ -453,9 +456,11 @@ func TestCheckRotations(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-// bootstrap and join go together; bootstrap's actions run somewhere and its done reasons are its
-// hooks'; clusterId reads steps and gives a string, joined reads node and role; the remove and
-// revoke phases have actions alone, and only revoke's see entry.
+// The rules for bootstrap, join and the remove and revoke phases:
+//   - bootstrap and join are set together.
+//   - bootstrap's actions say where they run, and its done reasons come from its hooks.
+//   - clusterId reads steps and gives a string. joined reads node and role.
+//   - The remove and revoke phases have only actions, and only those of revoke can read entry.
 func TestCheckBootstrapJoinRemoveRevoke(t *testing.T) {
 	const at = "chalkos.orchestration."
 	valid := func(d *Descriptor) {

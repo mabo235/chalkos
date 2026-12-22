@@ -34,6 +34,7 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1
 - [chalkbuild compare](chalkbuild_compare.md): Compare two image directories' config kinds and effective defaults
 - [chalkbuild completion](chalkbuild_completion.md): Write a shell completion script
 - [chalkbuild copy](chalkbuild_copy.md): Copy container images by digest between registries and a directory
+- [chalkbuild index](chalkbuild_index.md): Offer pushed images of several architectures under one tag
 - [chalkbuild inspect](chalkbuild_inspect.md): Report the image of an OCI image layout through its format
 - [chalkbuild oci](chalkbuild_oci.md): Write an image directory as an OCI image layout
 - [chalkbuild pull](chalkbuild_pull.md): Pull an image from a registry into an image directory or an OCI image layout

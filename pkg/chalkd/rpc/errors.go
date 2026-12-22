@@ -9,33 +9,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// Errorf is an error that answers an RPC with code: the handlers of chalkd and of its plugins
-// return it for a decision of their own, such as an argument they refuse, and wrap everything
-// else with fmt.Errorf. It formats as fmt.Errorf does, so %w keeps the error it wraps.
+// Errorf returns an error that answers an RPC with code. The handlers of chalkd and its plugins use
+// it for their own decisions, such as refusing an argument. They wrap all other errors with
+// fmt.Errorf. The format works like fmt.Errorf's, including %w.
 func Errorf(code connect.Code, format string, args ...any) error {
 	return &codedError{code: code, err: fmt.Errorf(format, args...)}
 }
 
-// Reasonf is Errorf with a reason, for a refusal a client acts on: the client reads the reason, as
-// client.ReasonOf does, and never matches the message.
+// Reasonf is Errorf with a reason, for a refusal that a client acts on. A client reads the reason
+// with client.ReasonOf and must not match the message.
 func Reasonf(code connect.Code, r reason.Reason, format string, args ...any) error {
 	return &codedError{code: code, reason: r, err: fmt.Errorf(format, args...)}
 }
 
-// ReasonWith is Reasonf with metadata a client may print or act on, such as the fence a node
+// ReasonWith is Reasonf with metadata that a client may print or act on, such as the fence a node
 // accepted. Keys are camelCase.
 func ReasonWith(code connect.Code, r reason.Reason, metadata map[string]string, format string, args ...any) error {
 	return &codedError{code: code, reason: r, metadata: metadata, err: fmt.Errorf(format, args...)}
 }
 
-// ConfigRefusedf is Reasonf for a refusal of the config by chalkd's own check that stands until the
-// config or the image changes, as a refusal by the image's checks does: it carries
+// ConfigRefusedf is Reasonf for config that chalkd's own check refused. Like a refusal by the
+// image's checks, it stands until the config or the image changes. It includes
 // reason.ConfigRefusedMetadata, so a client that retries stops.
 func ConfigRefusedf(code connect.Code, r reason.Reason, format string, args ...any) error {
 	return &codedError{code: code, reason: r, metadata: reason.ConfigRefusedMetadata(), err: fmt.Errorf(format, args...)}
 }
 
-// codedError is an error, the code it answers an RPC with, and its reason and metadata, if any.
+// codedError is an error with the code it answers an RPC with, and optionally a reason and
+// metadata.
 type codedError struct {
 	code     connect.Code
 	reason   reason.Reason
@@ -51,18 +52,18 @@ func (e *codedError) Code() connect.Code { return e.code }
 
 func (e *codedError) ReasonDetail() (reason.Reason, map[string]string) { return e.reason, e.metadata }
 
-// Coded is an error that carries its code: a *connect.Error, an error of Errorf, or a domain error
-// of a flavor with a Code method.
+// Coded is an error with a code of its own. It is a *connect.Error, an error from Errorf, or a
+// flavor's domain error with a Code method.
 type Coded interface {
 	error
 	Code() connect.Code
 }
 
-// Codes are the codes of domain errors that carry none themselves, such as the errors of a package
-// that knows nothing of RPCs.
+// Codes map domain errors without a code of their own to codes. Such errors come, for example, from
+// packages that know nothing about RPCs.
 type Codes []func(error) (connect.Code, bool)
 
-// CodeFor is code for an error of type T.
+// CodeFor returns an entry for Codes that maps errors of type T to code.
 func CodeFor[T error](code connect.Code) func(error) (connect.Code, bool) {
 	return func(err error) (connect.Code, bool) {
 		_, ok := err.(T)
@@ -70,9 +71,9 @@ func CodeFor[T error](code connect.Code) func(error) (connect.Code, bool) {
 	}
 }
 
-// Of is the code of the first error in err's tree, depth first, that carries one or that c maps:
-// the outermost, so a handler that wraps an error with a code of its own decides. An error with
-// neither is a failure of the node itself, CodeInternal. No error has no code, 0.
+// Of returns the code of the first error in err's tree, depth first, that has one or that c maps.
+// The outermost error wins, so a handler can set its own code when it wraps an error. If no error
+// has a code, the node itself failed, and the code is CodeInternal. For a nil error it is 0.
 func (c Codes) Of(err error) connect.Code {
 	if err == nil {
 		return 0
@@ -94,7 +95,7 @@ func (c Codes) Of(err error) connect.Code {
 	return code
 }
 
-// firstIn is the first error in err's tree, depth first, that match matches, or nil.
+// firstIn returns the first error in err's tree, depth first, that match accepts, or nil.
 func firstIn(err error, match func(error) bool) error {
 	if err == nil || match(err) {
 		return err
@@ -118,12 +119,15 @@ type Detailed interface {
 	Details() []*connect.ErrorDetail
 }
 
-// Error is err as connect sends it: a *connect.Error of the handler as it is, one of a peer, such
-// as another node, with its code, message and details, and any other error with the code Of finds,
-// its whole text, the details of the first error in its tree with that code and, as a
-// nodev1.ReasonDetail, the reason and metadata of the first reason.Detailed error in its tree that
-// gives one. connect sends no other error's text, and answers with a peer's error as CodeInternal
-// without its message.
+// Error returns err in the form connect sends it. A handler's own *connect.Error is unchanged. An
+// error from a peer, such as another node, keeps its code, message and details.
+//
+// Any other error gets the code from Of and its whole text. It also gets the details of the first
+// error in its tree with that code. The reason and metadata of the first reason.Detailed error in
+// the tree that has a reason are added as a nodev1.ReasonDetail.
+//
+// The conversion is needed because connect does not send the text of other errors, and turns a
+// peer's error into CodeInternal without its message.
 func (c Codes) Error(err error) *connect.Error {
 	if ce, ok := err.(*connect.Error); ok {
 		if !ce.IsRemote() {
@@ -154,7 +158,7 @@ func (c Codes) Error(err error) *connect.Error {
 	return ce
 }
 
-// withDetails is ce with details added.
+// withDetails returns ce with details added.
 func withDetails(ce *connect.Error, details []*connect.ErrorDetail) *connect.Error {
 	for _, d := range details {
 		ce = ce.WithDetail(d)
@@ -162,6 +166,6 @@ func withDetails(ce *connect.Error, details []*connect.ErrorDetail) *connect.Err
 	return ce
 }
 
-// CodeOf is the code err answers an RPC with, as Codes.Of finds it without domain errors: 0 for no
-// error.
+// CodeOf returns the code that err answers an RPC with, like Codes.Of without domain errors. It is
+// 0 for a nil error.
 func CodeOf(err error) connect.Code { return Codes(nil).Of(err) }

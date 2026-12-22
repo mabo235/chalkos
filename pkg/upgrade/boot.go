@@ -12,9 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
-// Booted finds the entry the node booted: the one systemd-boot says it selected, which must boot
-// the running store; without that variable, as when firmware started the UKI itself, the one
-// that boots the running store.
+// Booted returns the entry the node booted. This is the entry systemd-boot says it selected, and it
+// must boot the running store. Without that variable, for example because the firmware started the
+// UKI itself, it is the entry that boots the running store.
 func Booted(entries []esp.Entry, efivars string, running []byte) (esp.Entry, error) {
 	selected, err := loaderString(efivars, "LoaderEntrySelected")
 	if err != nil {
@@ -40,7 +40,7 @@ func Booted(entries []esp.Entry, efivars string, running []byte) (esp.Entry, err
 // loaderVendor is the vendor of systemd-boot's EFI variables.
 const loaderVendor = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 
-// loaderString reads a string variable of systemd-boot; "" when it is not set.
+// loaderString reads a string variable of systemd-boot. It returns "" if the variable is not set.
 func loaderString(efivars, name string) (string, error) {
 	data, err := secureboot.ReadVariable(efivars, name, loaderVendor)
 	if err != nil || data == nil {
@@ -56,11 +56,11 @@ func loaderString(efivars, name string) (string, error) {
 	return strings.TrimRight(string(utf16.Decode(units)), "\x00"), nil
 }
 
-// RebootHelps says whether rebooting after a boot that was not found healthy leads systemd-boot
-// on, and why: to another try while the booted entry has tries left, or on its last try to an
-// entry it falls back to. Rebooting a boot the loader does not count, or one with nothing to fall
-// back to, would boot the same image again, endlessly. running is the root hash of the store the
-// node runs.
+// RebootHelps reports whether a reboot after a boot that was not found healthy gets systemd-boot
+// any further, and why. It does if the booted entry has tries left, or if its tries are used up and
+// there is an entry to fall back to. If the loader does not count the boot, or there is nothing to
+// fall back to, a reboot would boot the same image again and again. running is the root hash of the
+// store the node runs.
 func RebootHelps(entries []esp.Entry, efivars string, running []byte) (bool, string) {
 	booted, err := Booted(entries, efivars, running)
 	if err != nil {

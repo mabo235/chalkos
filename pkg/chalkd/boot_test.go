@@ -20,17 +20,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// TestStatusReportsTheBoot reads the boot from the ESP: the entry booted and whether it was
-// blessed, an upgrade staged or active, which boots next, and one the node fell back from, with
-// what chalkd and the health check logged during its last boot, as the check recorded it; a record
-// of another store or generation is not shown, nor UKIs of other images. It names each image by
-// its root hash and generation, with the provenance the record of installed images knows.
+// TestStatusReportsTheBoot checks the boot status read from the ESP. It covers the booted entry and
+// whether it was blessed, a staged or active upgrade, and an upgrade the node fell back from. For
+// the last it shows what chalkd and the health check logged. Records of another store or generation
+// and UKIs of other images are not shown. Each image has its root hash, generation and recorded
+// provenance.
 func TestStatusReportsTheBoot(t *testing.T) {
 	journal := "2026-10-09T12:00:00+0000 node chalkd[401]: not healthy yet: units failed: broken.service\n" +
 		"2026-10-09T12:00:30+0000 node chalkd[401]: rebooting\n"
 	header := "usrhash=" + strings.Repeat("33", 32) + " generation=3\n"
-	// The root hashes of the stores of generations 2, which the node runs, and 3, as writeESP
-	// writes them.
+	// These are the root hashes writeESP uses: generation 2, which the node runs, and generation 3.
 	running, next := bytes.Repeat([]byte{0x32}, 32), bytes.Repeat([]byte{0x33}, 32)
 	runs := &nodev1.BootImage{RootHash: running, Generation: 2, Revision: "a1b2c3d4e5f6", Tag: "v1.4.0"}
 	for _, tc := range []struct {
@@ -46,11 +45,13 @@ func TestStatusReportsTheBoot(t *testing.T) {
 			&nodev1.BootStatus{Running: runs, Entry: "chalkos_2+2-1.efi"}},
 		{"active", []string{"chalkos_2.efi", "chalkos_3+3.efi"}, nil, "",
 			&nodev1.BootStatus{Running: runs, Entry: "chalkos_2.efi", Blessed: true, Staged: &nodev1.BootImage{RootHash: next, Generation: 3}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE}},
-		// An image staged and not active boots from no entry; its staged name gives its generation.
+		// An image that is staged but not active has no boot entry. Its staged name has the
+		// generation.
 		{"staged", []string{"chalkos_2.efi", ".staged-chalkos_3.efi"}, nil, "",
 			&nodev1.BootStatus{Running: runs, Entry: "chalkos_2.efi", Blessed: true, Staged: &nodev1.BootImage{RootHash: next, Generation: 3}, StagedState: nodev1.SlotState_SLOT_STATE_STAGED}},
-		// A rollback before the boot was found healthy stages the image before without tries; once
-		// that image boots, the image it rolled back from is counted below it and boots no more.
+		// A rollback before the boot was found healthy stages the previous image without a boot
+		// counter. Once that image runs, the other one is a counted entry below it and does not
+		// boot again.
 		{"a rollback staged uncounted", []string{"chalkos_2+2-1.efi", "chalkos_3.efi"}, nil, "",
 			&nodev1.BootStatus{Running: runs, Entry: "chalkos_2+2-1.efi", Staged: &nodev1.BootImage{RootHash: next, Generation: 3}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE, StagedKnownGood: true}},
 		{"rolled back uncounted", []string{"chalkos_1+1-1.efi", "chalkos_2.efi"}, nil, "",
@@ -90,8 +91,8 @@ func TestStatusReportsTheBoot(t *testing.T) {
 	}
 }
 
-// TestStatusReportsTheBootsHealth checks the boot's health only when the request asks for it, also
-// of a boot of a blessed entry, and says why the node is not healthy.
+// TestStatusReportsTheBootsHealth checks that Status includes the boot's health only on request,
+// even for a blessed entry, and says why the node is not healthy.
 func TestStatusReportsTheBootsHealth(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	writeESP(t, s.Paths.ESP, s.Paths.EFIVars, s.Paths.Cmdline, "chalkos_2.efi", "chalkos_2.efi")
@@ -124,9 +125,9 @@ func TestStatusReportsTheBootsHealth(t *testing.T) {
 	}
 }
 
-// TestStatusReportsWhetherTheBootSettled reports a boot settled once systemd finished starting it,
-// running or degraded, and the image's health timeout passed since; a boot still starting, one
-// that finished within the timeout, and a state that cannot be read are not settled.
+// TestStatusReportsWhetherTheBootSettled checks when a boot counts as settled. systemd must have
+// finished starting it, running or degraded, and the image's health timeout must have passed since.
+// A state that cannot be read is not settled.
 func TestStatusReportsWhetherTheBootSettled(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -160,8 +161,9 @@ func TestStatusReportsWhetherTheBootSettled(t *testing.T) {
 	}
 }
 
-// TestStatusWithoutTheRecordOfImages names images by their root hashes alone when the record of
-// installed images is missing or cannot be read: it is shown, never relied on.
+// TestStatusWithoutTheRecordOfImages checks that images have only their root hashes when the record
+// of installed images is missing or unreadable. The record is informational, so Status must work
+// without it.
 func TestStatusWithoutTheRecordOfImages(t *testing.T) {
 	for name, record := range map[string]string{"missing": "", "unreadable": "{"} {
 		t.Run(name, func(t *testing.T) {
@@ -185,8 +187,8 @@ func TestStatusWithoutTheRecordOfImages(t *testing.T) {
 	}
 }
 
-// TestStatusReportsTheBootID names the boot by the ID the kernel gives it, also when the boot
-// cannot be read otherwise, and names none when the ID cannot be read.
+// TestStatusReportsTheBootID checks that Status has the kernel's boot ID, even when nothing else
+// about the boot can be read. The field is empty when the ID cannot be read.
 func TestStatusReportsTheBootID(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	if got := status(t, s).Boot.GetBootId(); got != "" {
@@ -199,9 +201,9 @@ func TestStatusReportsTheBootID(t *testing.T) {
 	}
 }
 
-// TestStatusReportsThePreviousImage names the image a rollback boots: the entry below the booted
-// one, not bad, while STATE keeps its config slot, without which it would boot without config,
-// and while no other image boots next.
+// TestStatusReportsThePreviousImage checks which image a rollback would boot. It is the entry below
+// the booted one, unless that is bad. STATE must still have its config slot, or it would boot
+// without config. No other image may be due to boot next.
 func TestStatusReportsThePreviousImage(t *testing.T) {
 	previous := bytes.Repeat([]byte{0x31}, 32)
 	for _, tc := range []struct {
@@ -236,9 +238,9 @@ func TestStatusReportsThePreviousImage(t *testing.T) {
 	}
 }
 
-// TestStatusReportsTheRollback names the image the last rollback rolled back to while the node
-// runs or stages it, counted or, as a rollback before the boot was found healthy leaves it, not,
-// and not once an upgrade replaced it.
+// TestStatusReportsTheRollback checks that Status shows the image of the last rollback while the
+// node runs or stages it, and no longer once an upgrade replaced it. The staged entry has no boot
+// counter if the rollback came before the boot was found healthy.
 func TestStatusReportsTheRollback(t *testing.T) {
 	record := func(s *Server, h []byte) {
 		write(t, filepath.Join(s.Paths.StateDir, "chalkd", "rollback"), hex.EncodeToString(h)+"\n")
@@ -269,7 +271,7 @@ func TestStatusReportsTheRollback(t *testing.T) {
 			if !proto.Equal(resp.Boot.Rollback, tc.want) {
 				t.Errorf("rollback = %v, want %v", resp.Boot.Rollback, tc.want)
 			}
-			// The image the node stages is named as staged too.
+			// A staged rollback image is also reported as staged.
 			if tc.want != nil && !bytes.Equal(tc.want.RootHash, resp.Boot.Running.RootHash) && !proto.Equal(resp.Boot.Staged, tc.want) {
 				t.Errorf("staged = %v, want %v", resp.Boot.Staged, tc.want)
 			}

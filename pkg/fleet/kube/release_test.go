@@ -16,9 +16,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// importedLab is a fake API server holding the objects of the fixture cluster lab, its secrets
-// store, the pool's inline machine n1 as the controller makes it, holding the remove finalizer,
-// and a remove Operation that waits for the paused cluster.
+// importedLab returns a fake API server with the objects of the fixture cluster lab, its secrets
+// store, and a remove Operation that waits for the paused cluster. It also has the Machine that the
+// controller makes for the pool's inline machine n1, with the remove finalizer.
 func importedLab(t *testing.T) (client.Client, Import) {
 	t.Helper()
 	im, err := FromCluster(importFixture(t), "chalkos", fileValues{})
@@ -42,16 +42,15 @@ func importedLab(t *testing.T) (client.Client, Import) {
 }
 
 // Release waits for the cluster's run to end, annotates the paused Cluster and returns once the
-// controller says Released; then
-// DeleteImported deletes the pools and Machines, waits until the last Machine went, and deletes
-// the rest.
+// controller sets Released. DeleteImported then deletes the pools and Machines, waits until the
+// last Machine is gone, and deletes the rest.
 func TestReleaseAndDelete(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, im := importedLab(t)
 		ctx, stop := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { defer close(done); fakeRelease(ctx, t, c, "chalkos", "lab", 10*time.Second) }()
-		// The bubble ends once its goroutines did.
+		// The bubble ends only once its goroutines have ended.
 		defer func() { stop(); <-done }()
 		if err := Release(t.Context(), c, client.ObjectKey{Namespace: "chalkos", Name: "lab"}, time.Second, time.Minute); err != nil {
 			t.Fatal(err)
@@ -67,8 +66,8 @@ func TestReleaseAndDelete(t *testing.T) {
 	})
 }
 
-// A controller that does not know release runs nothing on the paused Cluster but never says
-// Released: Release says so after its timeout.
+// A controller that does not know the release annotation never sets Released, although it runs
+// nothing on the paused Cluster. Release reports that after its timeout.
 func TestReleaseWithoutTheController(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _ := importedLab(t)
@@ -90,9 +89,9 @@ func TestReleaseWithoutTheController(t *testing.T) {
 	})
 }
 
-// fakeRelease stands in for the controller: it ends the cluster's run after runFor, and once the
-// Cluster asks for a release, it drops the Machines' finalizers and writes Released. A release
-// asked for while the run goes on fails the test.
+// fakeRelease stands in for the controller. It ends the cluster's run after runFor. Once the
+// Cluster asks for a release, it removes the Machines' finalizers and sets Released. Asking for a
+// release while the run is in progress fails the test.
 func fakeRelease(ctx context.Context, t *testing.T, c client.Client, ns, cluster string, runFor time.Duration) {
 	end := time.Now().Add(runFor)
 	for ctx.Err() == nil {

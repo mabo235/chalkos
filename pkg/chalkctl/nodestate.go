@@ -41,8 +41,8 @@ func (a *app) nodeStateCommand() *cobra.Command {
 	return cmd
 }
 
-// nodeState writes into f.out the state an install leaves on the node called name, whose image
-// is of the container platform, from the cluster files and the secrets file.
+// nodeState writes the state that an install would leave on the node to f.out. It needs only the
+// cluster files and the secrets file. The node's image must be for the container platform.
 func (a *app) nodeState(ctx context.Context, f nodeStateFlags, name string) error {
 	c, err := a.loadCluster(ctx, f.node.ClusterFlags, name)
 	if err != nil {
@@ -62,8 +62,8 @@ func (a *app) nodeState(ctx context.Context, f nodeStateFlags, name string) erro
 		return fmt.Errorf("node %s runs the image %s, built for %s: node state writes the state of container nodes alone; install the node with chalkctl install", name, nc.ImageName, md.Platform)
 	}
 	rootHash, _ := hex.DecodeString(md.RootHash) // c.Image's Resolve checked it
-	// The node starts with the fence the cluster's last command took, as an install seeds it, so it
-	// refuses older executors from its first start.
+	// Seed the node with the last fence of the cluster, as an install does, so it refuses older
+	// executors from its first start.
 	rec, _, err := a.readRecord(f.node, runsName(c))
 	if err != nil {
 		return err

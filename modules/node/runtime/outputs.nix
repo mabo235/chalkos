@@ -1,5 +1,5 @@
-# Outputs: sets of files a program renders from the node's documents, which chalkd checks before
-# a delivery changes anything and swaps in once it is stored.
+# Outputs: sets of files that a program renders from the node's documents. chalkd checks them before
+# a delivery changes anything, and swaps them in once the delivery is stored.
 {
   chalkosLib,
   config,
@@ -17,8 +17,8 @@ let
     argv
     ;
 
-  # The name of the file a renderer of path writes: the path's own, less suffix, and less the hash
-  # a file the store holds by itself starts with.
+  # The name of the file that a renderer for path writes: the file name of path without suffix. If
+  # path is a store path itself, its hash is removed too.
   fileName =
     suffix: path:
     let
@@ -27,8 +27,8 @@ let
     in
     lib.removeSuffix suffix (if hashed == null then name else lib.head hashed);
   render = lib.getExe chalkos-render;
-  # The argv of an output's render: that of a command, or that of a renderer of chalkosLib.render;
-  # null for anything else.
+  # The argv of an output's render, which is a command or a renderer of chalkosLib.render. null for
+  # anything else.
   renderArgv =
     r:
     if lib.isString r || lib.isList r then
@@ -56,8 +56,8 @@ let
       ++ lib.toList r.documents
     else
       null;
-  # The argv of an output's check: [ ] for none, that of a command, or that of a check of
-  # chalkosLib.check; null for anything else.
+  # The argv of an output's check, which is a command or a check of chalkosLib.check. [ ] if there
+  # is none, and null for anything else.
   checkArgv =
     c:
     if c == null then
@@ -165,12 +165,13 @@ let
     };
 
   outputs = config.chalkos.outputs;
-  # Whether chalkd runs programs on the node's documents: renderers and checks, or validators,
-  # which run in the same sandbox and keep their files below the outputs' root.
+  # Whether chalkd runs programs on the node's documents. These are renderers, checks and
+  # validators. Validators run in the same sandbox and keep their files below the outputs' root too.
   runsPrograms = outputs != { } || config.chalkos.validators != { };
-  # Where chalkd renders the outputs, outputs.DefaultRoot.
+  # Where chalkd renders the outputs. Must match outputs.DefaultRoot.
   outputsRoot = "/run/chalkos/outputs";
-  # The directories of /run that systemd, NixOS and chalkd keep their state in, outputs.runOwned.
+  # The directories in /run where systemd, NixOS and chalkd keep their state. Must match
+  # outputs.runOwned.
   runOwned = [
     "systemd"
     "credentials"
@@ -185,14 +186,14 @@ let
     "lock"
     "log"
   ];
-  # Why chalkd may not replace dir, the dir of the output name, with a link, or null. As in
+  # Why chalkd may not replace dir, the directory of the output name, with a link, or null. As in
   # outputs.checkDir, dir must:
-  # - be a clean path below /run, a tmpfs;
-  # - have no component that starts with a dot, as the links and directories chalkd keeps beside
-  #   the outputs' do;
-  # - stay out of the directories of /run that systemd, NixOS and chalkd keep their state in,
-  #   runOwned, except for networkd's /run/systemd/network;
-  # - stay out of /run/chalkos, which holds the node's config and credentials, except for
+  #
+  # - be a clean path below /run, a tmpfs,
+  # - have no component that starts with a dot, because chalkd uses such names for the links and
+  #   directories it keeps next to the outputs',
+  # - stay out of the directories in runOwned, except for networkd's /run/systemd/network,
+  # - stay out of /run/chalkos, which has the node's config and credentials, except for
   #   /run/chalkos/outputs/<name> and the paths below it.
   dirProblem =
     name: dir:
@@ -211,8 +212,8 @@ let
       "is in /run/chalkos, where an output may take only ${own}"
     else
       null;
-  # An output's dir that is another's, or inside another's, whose link a swap of the other would
-  # replace or leave dangling.
+  # Outputs whose dir is the same as another's, or inside it. Swapping the other output would
+  # replace this one's link or leave it dangling.
   clashes = lib.concatLists (
     lib.mapAttrsToList (
       name: o:
@@ -227,8 +228,8 @@ let
       )
     ) outputs
   );
-  # Why the kinds a renderer of chalkosLib.render.documents copies do not suit the output: chalkd
-  # hands a renderer the documents of the output's inputs alone, so each kind is one of them.
+  # Problems with the kinds that chalkosLib.render.documents copies. chalkd only passes a renderer
+  # the documents of the output's inputs, so each kind must be one of them.
   documentsProblems =
     where: o:
     let
@@ -243,7 +244,7 @@ let
         lib.optional (lib.isList kinds && missing != [ ])
           "${where}.render: chalkosLib.render.documents names ${lib.concatStringsSep ", " missing}, which ${where}.inputs does not hold; the renderer reads the documents of the output's inputs alone"
     );
-  # What is wrong with an output; its name names its directories on the node, so it is a plain
+  # Problems with an output. Its name is used for directories on the node, so it must be a plain
   # name.
   outputProblems =
     name: o:
@@ -262,7 +263,7 @@ let
     ++
       lib.optional (checkArgv o.check == null)
         "${where}.check: a check is a command, a list of a program and its arguments or one of chalkosLib.check.run and .each, each with a non-empty list of a program and its arguments, not ${attrsetText o.check}";
-  # An output as chalkd reads it.
+  # An output in the format chalkd reads.
   outputJSON = _: o: {
     inherit (o)
       inputs
@@ -298,8 +299,8 @@ in
     system.build.chalkosOutputs = pkgs.writeText "chalkos-outputs.json" outputsJSON;
     environment.etc."chalkos/outputs.json".text = outputsJSON;
 
-    # The unprivileged user chalkd runs renderers, checks and validators as. Users are fixed when
-    # the image is built, so it exists when chalkos-config renders at boot.
+    # The unprivileged user that runs renderers, checks and validators. It must be part of the
+    # image, because users are fixed at build time and chalkos-config already renders at boot.
     users = lib.mkIf runsPrograms {
       users.chalkos-render = {
         isSystemUser = true;
@@ -308,11 +309,12 @@ in
       };
       groups.chalkos-render = { };
     };
-    # The outputs' files, those the node serves and those a render stages, and the validators'
-    # empty directories, on a tmpfs of their own, so a renderer that writes without end fills it
-    # and not /run. An output's files may take 16 MiB, chalkd's MaxSize, and each output may have
-    # both, with room for one more: the standard output of the program that runs, a renderer's
-    # or a validator's, which LimitFSIZE bounds to MaxSize as well.
+    # A separate tmpfs for the outputs' files, both served and staged, and for the validators' empty
+    # directories. A renderer that never stops writing fills this and not /run.
+    #
+    # An output's files may take 16 MiB, chalkd's MaxSize. Each output may need that twice, once
+    # served and once staged. There is room for one more, for the standard output of the running
+    # renderer or validator, which LimitFSIZE also limits to MaxSize.
     fileSystems = lib.mkIf runsPrograms {
       ${outputsRoot} = {
         device = "tmpfs";

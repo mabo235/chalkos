@@ -13,11 +13,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
-// TestPrevious finds the image a rollback boots: of the image's entries below the booted one's
-// generation, the highest that is not bad and boots another store.
+// TestPrevious checks which image a rollback boots. Among the image's entries below the booted
+// one's generation, it is the highest one that is not bad and boots another store.
 func TestPrevious(t *testing.T) {
 	root := func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
-	// entry is a UKI of the image as esp.Entries lists it: its ID is its name without the tries.
+	// entry returns a UKI of the image as esp.Entries lists it. Its ID is its name without the
+	// tries.
 	entry := func(file string, left int, r []byte) esp.Entry {
 		id := file
 		if plus := strings.LastIndexByte(file, '+'); plus >= 0 {
@@ -51,9 +52,10 @@ func TestPrevious(t *testing.T) {
 	}
 }
 
-// TestRollback boots the image before an upgrade again without writing its slot: its UKI is
-// renamed to the next generation with its tries, boot counting falls back to the running image
-// while it is not blessed, and once it is, a second rollback boots the upgrade's image again.
+// TestRollback boots the previous image again after an upgrade, without writing its slot. Its UKI
+// is renamed to the next generation with its tries. Boot counting falls back to the running image
+// until the rollback's boot is blessed. After that, a second rollback boots the upgrade's image
+// again.
 func TestRollback(t *testing.T) {
 	a, b := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, a)
@@ -78,19 +80,19 @@ func TestRollback(t *testing.T) {
 		t.Errorf("result %+v, writes %v; want a's UKI as generation 3 and nothing written", res, l.writes)
 	}
 	l.boots(a, 3)
-	// The record names the rollback, so asking again finds its counted entry staged.
+	// The record contains the rollback, so a second request finds its counted entry staged.
 	if again, err := l.node.Rollback(ctx, a.Root, a.Root, record); err != nil || !again.AlreadyStaged || again.Entry != "chalkos_3+3.efi" {
 		t.Errorf("a second request = %+v, %v; want it staged already", again, err)
 	}
 	if same, err := l.node.Rollback(ctx, b.Root, nil, record); err != nil || !same.AlreadyInstalled {
 		t.Errorf("a rollback to the running image = %+v, %v", same, err)
 	}
-	// The rollback and the request that found its image staged are recorded; one to the running
-	// image is not.
+	// The rollback and the request that found its image staged are recorded. A rollback to the
+	// running image is not.
 	if recorded != 2 {
 		t.Errorf("recorded %d times, want 2", recorded)
 	}
-	// Boots that are never found healthy use the tries up, and the disk boots b again.
+	// Boots that are never found healthy use up the tries, and the disk boots b again.
 	for range 3 {
 		if e := l.attempt(); !bytes.Equal(e.RootHash, a.Root) {
 			t.Fatalf("booted %s", e.File)
@@ -104,8 +106,8 @@ func TestRollback(t *testing.T) {
 	}
 }
 
-// TestRollbackStopped stops a rollback before it renames the UKI, by a failed record or a failed
-// rename: the disk keeps booting the running image, and the rollback asked for again does it.
+// TestRollbackStopped stops a rollback before it renames the UKI, by making the record or the
+// rename fail. The disk still boots the running image, and a second attempt succeeds.
 func TestRollbackStopped(t *testing.T) {
 	a, b := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, a)
@@ -139,8 +141,8 @@ func TestRollbackStopped(t *testing.T) {
 	l.boots(a, 3)
 }
 
-// TestRollbackTwice rolls back, blesses the boot and rolls back again, to the image the first
-// rollback left.
+// TestRollbackTwice rolls back, blesses the boot, and rolls back again to the image that the first
+// rollback replaced.
 func TestRollbackTwice(t *testing.T) {
 	a, b := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, a)
@@ -161,10 +163,14 @@ func TestRollbackTwice(t *testing.T) {
 	l.boots(b, 2)
 }
 
-// TestRollbackRefuses refuses a node without an image it ran before, another root hash than that
-// image's, a staged upgrade, which replaced it, also when asked for its own image, a UKI its
-// check refuses and an inactive slot that no longer holds the store; the disk keeps booting the
-// running image.
+// TestRollbackRefuses checks that a rollback is refused in these cases, and that the disk still
+// boots the running image:
+//
+//   - The node has no previous image, or the root hash is another image's.
+//   - An upgrade is staged, which replaced the previous image. This also applies to a request for
+//     the upgrade's own image.
+//   - The UKI does not pass its check.
+//   - The inactive slot no longer has the store.
 func TestRollbackRefuses(t *testing.T) {
 	a, b, c := newImage(t, "a", 3), newImage(t, "b", 2), newImage(t, "c", 1)
 	ctx := context.Background()
@@ -183,7 +189,8 @@ func TestRollbackRefuses(t *testing.T) {
 	if _, err := l.node.Rollback(ctx, c.Root, nil, record); err == nil || !strings.Contains(err.Error(), "is staged to boot next from chalkos_2+2.efi") {
 		t.Errorf("a staged upgrade: %v", err)
 	}
-	// The upgrade's own image, staged with tries, is no rollback's unless the record names it.
+	// The upgrade's own image is staged with tries. It only counts as a rollback's image if the
+	// record names it.
 	for _, last := range [][]byte{nil, c.Root} {
 		if _, err := l.node.Rollback(ctx, b.Root, last, record); err == nil || !strings.Contains(err.Error(), "is staged to boot next from chalkos_2+2.efi; its upgrade replaced") {
 			t.Errorf("the staged upgrade's image, last %x: %v", last, err)
@@ -194,7 +201,7 @@ func TestRollbackRefuses(t *testing.T) {
 	if _, err := l.node.Rollback(ctx, c.Root, nil, record); err == nil || !strings.Contains(err.Error(), "the image the node ran before is") {
 		t.Errorf("another root hash: %v", err)
 	}
-	// The UKI is checked again, as an upgrade checks a new one.
+	// The UKI is checked again, like an upgrade checks a new one.
 	platform := l.node.OSRelease["CHALKOS_PLATFORM"]
 	l.node.OSRelease["CHALKOS_PLATFORM"] = "elsewhere"
 	if _, err := l.node.Rollback(ctx, a.Root, nil, record); err == nil || !strings.Contains(err.Error(), "the UKI's platform is") {
@@ -210,10 +217,10 @@ func TestRollbackRefuses(t *testing.T) {
 	}
 }
 
-// TestRollbackBeforeTheBootIsHealthy rolls back while the upgrade's boot has not been found
-// healthy: the image before gets the highest generation without tries, so the node keeps a
-// known-good entry, and asking again finds it staged. From that image, whose entry is uncounted,
-// a rollback to the upgrade's image is counted again.
+// TestRollbackBeforeTheBootIsHealthy rolls back before the upgrade's boot was found healthy. The
+// previous image gets the highest generation without tries, so the node keeps a known-good entry. A
+// second request finds it staged. A rollback from that image, whose entry is not counted, to the
+// upgrade's image is counted again.
 func TestRollbackBeforeTheBootIsHealthy(t *testing.T) {
 	a, b := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, a)
@@ -246,8 +253,9 @@ func TestRollbackBeforeTheBootIsHealthy(t *testing.T) {
 	if _, err := l.node.Rollback(ctx, newImage(t, "c", 1).Root, nil, nil); err == nil || !strings.Contains(err.Error(), "is staged to boot next from chalkos_3.efi") {
 		t.Errorf("a rollback to another image: %v", err)
 	}
-	// An upgrade to the image finds it staged, the node's known-good image, which boots with the
-	// config it last ran: its store is neither checked nor given config again, and it stays.
+	// An upgrade to this image finds it staged. It is the node's known-good image and boots with
+	// the config it last ran. Its store is therefore not checked and it gets no new config. It
+	// stays staged.
 	l.node.CheckStore = func(context.Context, Store) error {
 		t.Error("checked the known-good image again")
 		return nil
@@ -270,9 +278,9 @@ func TestRollbackBeforeTheBootIsHealthy(t *testing.T) {
 	l.boots(b, 2)
 }
 
-// TestCheckKeptUKIRefusesOnlyWhatItChecks refuses a kept UKI the check refuses, one of another
-// platform or one that is no UKI at all, and passes a failure to read the UKI or the firmware's
-// variables on as it is, which refuses nothing.
+// TestCheckKeptUKIRefusesOnlyWhatItChecks checks that a kept UKI is refused if it is for another
+// platform or is not a UKI at all. A failure to read the UKI or the firmware's variables is
+// returned as it is and is not a refusal.
 func TestCheckKeptUKIRefusesOnlyWhatItChecks(t *testing.T) {
 	a := newImage(t, "a", 3)
 	l := newLab(t, a)
@@ -301,7 +309,7 @@ func TestCheckKeptUKIRefusesOnlyWhatItChecks(t *testing.T) {
 	if _, err := l.node.checkKeptUKI(dir, "chalkos", a.Root); err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "read the UKI: ") {
 		t.Errorf("a UKI that cannot be read = %v, want a failure that refuses nothing", err)
 	}
-	// The firmware's SecureBoot variable cannot be read, as a directory.
+	// The firmware's SecureBoot variable cannot be read because it is a directory.
 	if err := os.Mkdir(filepath.Join(l.efivars, "SecureBoot-"+secureboot.GlobalVendor), 0o755); err != nil {
 		t.Fatal(err)
 	}

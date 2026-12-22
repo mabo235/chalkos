@@ -16,12 +16,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// consoleFacts say that the console runs on tty1 without restarting and the getty it replaces does
-// not.
+// consoleFacts are the facts of a console that runs on tty1 without restarts, in place of the
+// getty.
 var consoleFacts = map[string]string{"console_active": "active", "console_restarts": "0", "getty_tty1": "inactive"}
 
-// bootstrapClientFile writes a bootstrap client of the test Bootstrap CA, which the test images
-// carry, to a file as chalkbuild bootstrap-ca client writes it, and returns its path.
+// bootstrapClientFile writes a bootstrap client of the test images' Bootstrap CA to a file, in the
+// format of chalkbuild bootstrap-ca client, and returns its path.
 func bootstrapClientFile(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Dir(os.Getenv("CHALKLAB_SECRETS"))
@@ -48,13 +48,15 @@ func bootstrapClientFile(t *testing.T) string {
 }
 
 // TestInstallInPlace enrols the test Secure Boot keys in firmware in Setup Mode, which reboots the
-// node with Secure Boot on, installs the test image where it runs with a bootstrap client of the
-// image's own Bootstrap CA and checks the installed node: VAR is mounted, STATE and VAR have a
-// TPM2 and a fallback keyslot, chalkd requires client certificates of the cluster CA, the base
-// diagnostics run in their sandbox, and config applies additive storage changes live and refuses
-// destructive ones. An extension kind reaches the unit
-// granted it, with its secret, and an apply that changes it restarts the unit. The console runs on
-// the screen in either mode, in place of the getty on tty1.
+// node with Secure Boot on. It then installs the running test image in place, with a bootstrap
+// client of the image's own Bootstrap CA, and checks the installed node:
+//
+//   - VAR is mounted, and STATE and VAR have a TPM2 and a fallback keyslot.
+//   - chalkd requires client certificates of the cluster CA.
+//   - The base diagnostics run in their sandbox.
+//   - Config applies additive storage changes live and refuses destructive ones.
+//   - An extension kind and its secret reach the unit with the grant, and a change restarts the unit.
+//   - The console runs on the screen before and after the install, instead of the getty on tty1.
 func TestInstallInPlace(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_SB_KEYS", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
@@ -66,16 +68,16 @@ func TestInstallInPlace(t *testing.T) {
 	extra := lab.VMDisk{Path: extraPath, Serial: "chalk-extra"}
 	n := startNode(t, lab.VMConfig{Dir: dir, FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"), Disks: []lab.VMDisk{system, extra}})
 	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), consoleFacts)
-	// The facts come from a unit of their own, which may finish before chalkd listens.
+	// The facts come from a separate unit, which may finish before chalkd listens.
 	waitForChalkd(t, n, time.Minute)
 
-	// The image carries the cluster CA, so even in maintenance mode a client needs its certificate.
+	// The image has the cluster CA, so a client needs a certificate even in maintenance mode.
 	if err := refusesAnonymous(n, time.Minute); err != nil {
 		t.Errorf("in maintenance mode: %v", err)
 	}
-	// The firmware starts in Setup Mode. Enrolling the test keys, whose db key signed the image, and
-	// Microsoft's CAs, which make db and KEK hold several lists, turns Secure Boot on; the node
-	// boots again, with a STATE its TPM seals to the new PCR 7.
+	// The firmware starts in Setup Mode. Enrolling the test keys turns Secure Boot on. Their db key
+	// signed the image. Adding Microsoft's CAs makes db and KEK contain several lists. The node
+	// then reboots with a new STATE, which its TPM seals to the new PCR 7.
 	out, err := chalkctl(t, n, "", "secureboot", "enroll", "--keys", os.Getenv("CHALKLAB_SB_KEYS"), "--microsoft", "--insecure")
 	if err != nil {
 		t.Fatalf("secureboot enroll: %v", err)
@@ -86,8 +88,8 @@ func TestInstallInPlace(t *testing.T) {
 		}
 	}
 	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{"secureboot": "1", "state_tpm2": "1", "state_boots": "1"})
-	// The image carries a Bootstrap CA of its own besides the cluster CA; chalkctl presents the
-	// bootstrap client of that CA, which it gets before its admin certificate, and says so.
+	// The image has the cluster CA and its own Bootstrap CA. chalkctl must prefer the bootstrap
+	// client of the latter to its admin certificate, and say so.
 	if _, err := chalkdInfo(n, 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -108,9 +110,8 @@ func TestInstallInPlace(t *testing.T) {
 	assertFacts(t, installed, consoleFacts)
 	waitForNode(t, n, "chalklab")
 
-	// The test image declares the Greeting kind; chalktest-greeting reads the node's Greeting with
-	// chalkcfg and its token from the credential chalkd writes for it. The unit may still be
-	// starting when chalkd answers, so its journal is read until it logged.
+	// chalktest-greeting reads the node's Greeting with chalkcfg, and its token from the credential
+	// that chalkd writes. The unit may still be starting when chalkd answers, so poll its journal.
 	sum := sha256.Sum256([]byte("s3cret"))
 	token := hex.EncodeToString(sum[:])[:16]
 	greeted := func(message string) {
@@ -141,9 +142,8 @@ func TestInstallInPlace(t *testing.T) {
 		t.Errorf("a reader could not call Info: %v", err)
 	}
 
-	// The image's base diagnostics run in transient units of their own: one without arguments,
-	// one with, two with a capability under a dynamic user, and bash's /dev/tcp to chalkd's own
-	// port.
+	// The image's base diagnostics run in transient units. Test one without arguments, one with
+	// arguments, two with a capability under a dynamic user, and bash's /dev/tcp to chalkd's port.
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -166,8 +166,8 @@ func TestInstallInPlace(t *testing.T) {
 	if out, err := chalkctl(t, n, "destructive", "config", "apply", "chalklab"); err == nil || !strings.Contains(out, "only a reinstall of chalklab carries it out") {
 		t.Errorf("destructive config was not refused naming a reinstall: %v", err)
 	}
-	// The test image's validator greeting, which runs in the renderers' sandbox, refuses a
-	// Greeting that shouts, which the schema and chalkctl validate accept.
+	// The test image's validator greeting runs in the renderers' sandbox. It refuses a Greeting in
+	// capitals, which the schema and chalkctl validate accept.
 	if out, err := chalkctl(t, n, "shout", "config", "apply", "--dry-run", "chalklab"); err == nil || !strings.Contains(out, "the config is refused: Greeting/hello: spec.message: the message shouts; write it in lower case") {
 		t.Errorf("a dry run of a Greeting that shouts: %v\n%s", err, out)
 	}
@@ -181,7 +181,7 @@ func TestInstallInPlace(t *testing.T) {
 		t.Errorf("the new volume is not mounted: %v", err)
 	}
 
-	// After a reboot the new volume opens like the others, with its fallback keyslot.
+	// After a reboot, the new volume opens like the others and has a fallback keyslot.
 	if _, err := chalkctl(t, n, "added", "node", "reboot", "chalklab", "--no-drain"); err != nil {
 		t.Fatal(err)
 	}

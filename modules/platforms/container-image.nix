@@ -1,11 +1,15 @@
-# The container platform's image, mkImage's output: image/, the directory chalkctl reads
-# (metadata.json, the schemas and the contract files), and stream, a program that writes the
-# runnable OCI image as a docker archive, for docker load and for chalkbuild oci, which writes the
-# image's OCI layout from both. The OCI image holds the system's closure, /etc laid out as NixOS's
-# setup-etc lays it out at boot, the file that names the image's store to chalkd and the mount
-# points the runtime fills; chalkd container-init is its entry point. The root hash is the SHA-256
-# of the system's store path: it names the image's content, as a node's dm-verity root hash does,
-# and its config slot.
+# The container platform's image, as mkImage returns it. It has two parts, from which chalkbuild oci
+# writes the image's OCI layout:
+#
+# - image/: the directory chalkctl reads, with metadata.json, the schemas and the contract files.
+# - stream: a program that writes the runnable OCI image as a docker archive, also for docker load.
+#
+# The OCI image has the system's closure, /etc in the layout that NixOS's setup-etc creates at boot,
+# the file that tells chalkd the image's store, and the mount points for the runtime. Its entry
+# point is chalkd container-init.
+#
+# The root hash is the SHA-256 of the system's store path. Like a node's dm-verity root hash, it
+# identifies the image's content and its config slot.
 {
   config,
   lib,
@@ -17,8 +21,8 @@ let
   toplevel = config.system.build.toplevel;
   chalkd = pkgs.chalkos.chalkd;
   rootHash = builtins.hashString "sha256" (builtins.unsafeDiscardStringContext toplevel.outPath);
-  # The image's root, whose /etc holds NixOS's links and .mode files; the OCI image's layer
-  # copies it and applies the modes, which the store does not keep.
+  # The image's root. Its /etc has NixOS's links and .mode files. The Nix store does not keep modes,
+  # so the OCI image's layer copies the root and applies them.
   rootfs = pkgs.runCommand "${name}-rootfs" { } ''
     mkdir -p $out/etc
     cp -a ${config.system.build.etc}/etc/. $out/etc/
@@ -27,14 +31,14 @@ let
     mkdir -p $out/etc/chalkos $out/etc/credstore $out/etc/credstore.encrypted
     ln -s ${toplevel} $out/etc/chalkos/system
     echo "usrhash=${rootHash}" > $out/etc/chalkos/cmdline
-    # systemd mounts a machine ID of the start over the empty file.
+    # systemd mounts a generated machine ID over the empty file at each start.
     : > $out/etc/machine-id
     # systemd refuses to run with an empty /usr.
     mkdir -p $out/usr/lib
     ln -s ../../etc/os-release $out/usr/lib/os-release
     mkdir -p $out/state $out/var $out/run $out/tmp $out/srv $out/home $out/root $out/proc $out/sys $out/dev
-    # container.nix leaves the network namespace's sysctls alone in sysctl.d; any other key is the
-    # host kernel's.
+    # container.nix leaves only the sysctls of the network namespace in sysctl.d. Any other key
+    # belongs to the host's kernel.
     if grep -HnEv '^[[:space:]]*([#;]|$|-?net\.)' $out/etc/sysctl.d/*.conf; then
       echo "the container platform's /etc/sysctl.d sets keys outside net.*, which are its host kernel's" >&2
       exit 1
@@ -43,8 +47,9 @@ let
   stream = pkgs.dockerTools.streamLayeredImage {
     name = "chalkos/${name}";
     tag = builtins.substring 0 12 rootHash;
-    # The root as files rather than links into the store. setup-etc copies an entry with a .mode
-    # file, with that mode, and links the others; fakeroot keeps the modes, root's, for the layer.
+    # The root as files instead of links into the store. Like setup-etc, copy each entry that has a
+    # .mode file with that mode, and link the others. fakeroot keeps the modes and the owner root
+    # for the layer.
     fakeRootCommands = ''
       cp -a ${rootfs}/. .
       chmod -R u+w .
@@ -58,7 +63,7 @@ let
           cp --remove-destination "$(readlink -f "$f")" "$f"
           chmod "$mode" "$f"
         fi
-        # Every file of the layer is root's; an entry of another owner would lose it.
+        # Every file in the layer belongs to root, so refuse an entry with another owner.
         for owner in "$f.uid" "$f.gid"; do
           if [ -e "$owner" ] && ! grep -qxE '\+0|root' "$owner"; then
             echo "/$f belongs to $(cat "$owner") rather than root, which the container image cannot keep" >&2
@@ -75,15 +80,15 @@ let
       ];
       Env = [ "container=docker" ];
       StopSignal = "SIGRTMIN+3";
-      # The image's name and root hash, which docker inspect shows; the OCI layout's manifests
-      # carry them as annotations.
+      # The image's name and root hash, shown by docker inspect. The manifests of the OCI layout
+      # have them as annotations.
       Labels = {
         "dev.chalkos.image.name" = name;
         "dev.chalkos.image.root-hash" = rootHash;
       };
     };
   };
-  # The OCI image holds no shell: the system's check, on what the image packs besides.
+  # The shell check of the system, repeated for everything else the OCI image packs.
   noShell = pkgs.runCommand "${name}-oci-no-shell" { } ''
     ${lib.optionalString config.system.build.chalkosShellsChecked ''
       source ${config.system.build.chalkosNoShell}
@@ -105,7 +110,7 @@ let
   };
 in
 {
-  # chalkbuild oci writes the OCI layout from the image directory and the stream beside it.
+  # chalkbuild oci writes the OCI layout from the image directory and the stream.
   system.build.chalkosOCIBuild = lib.mkForce {
     directory = "${config.system.build.chalkosImage}/image";
     inputs.stream = "${config.system.build.chalkosImage}/stream";

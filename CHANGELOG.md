@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.39.0](https://github.com/chalkos-dev/chalkos/compare/v0.38.0...v0.39.0) (2026-12-22)
+
+
+### Features
+
+* **engine:** run upgrades and deliveries over nodes of several architectures ([#622](https://github.com/chalkos-dev/chalkos/issues/622)) ([22d72ef](https://github.com/chalkos-dev/chalkos/commit/22d72ef5288898fe04bb029e50b981c321b79db9))
+* **images:** build arm64 images for metal and kvm ([#616](https://github.com/chalkos-dev/chalkos/issues/616)) ([1aad87b](https://github.com/chalkos-dev/chalkos/commit/1aad87bf319ec06700685290aad6470961507def))
+* **images:** select a node's image from a multi-architecture index ([#619](https://github.com/chalkos-dev/chalkos/issues/619)) ([a6b41dd](https://github.com/chalkos-dev/chalkos/commit/a6b41dd45a854bc505ca9ddbb2883ebe32c78b9a))
+* **images:** support experimental arm64 installs on Raspberry Pi 4 ([#609](https://github.com/chalkos-dev/chalkos/issues/609)) ([e2b0f68](https://github.com/chalkos-dev/chalkos/commit/e2b0f68f679af52fa9386057f0159e89a4daf333))
+
+
+### Dependencies
+
+* update the flake inputs ([#608](https://github.com/chalkos-dev/chalkos/issues/608)) ([8915a2d](https://github.com/chalkos-dev/chalkos/commit/8915a2d0387b6353ae3da21ae2e89cf227ad3262))
+* update the go modules ([#606](https://github.com/chalkos-dev/chalkos/issues/606)) ([c2c5138](https://github.com/chalkos-dev/chalkos/commit/c2c5138842a95c8de47e41e2bb0849d36b78cb3d))
+* update the golang.org/x modules ([#607](https://github.com/chalkos-dev/chalkos/issues/607)) ([48e536e](https://github.com/chalkos-dev/chalkos/commit/48e536efe88cd97d0fbf16754048cfcb2dcf5f0f))
+
 ## [0.38.0](https://github.com/chalkos-dev/chalkos/compare/v0.37.0...v0.38.0) (2026-12-17)
 
 

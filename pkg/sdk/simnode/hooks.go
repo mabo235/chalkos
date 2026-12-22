@@ -22,8 +22,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// Table is the hooks.json of a flavor's hooks, as an image's hook program describes them, for New,
-// a Node's own Hooks or an Image. Each hook runs with the reader role; its schema is the handler's.
+// Table returns the hooks.json for the hooks of a flavor, in the form in which an image's hook
+// program describes them. Use it for New, for Node.Hooks or for an Image. Each hook runs with the
+// reader role, and its schema comes from its handler.
 func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
 	t.Helper()
 	entries := map[string]any{}
@@ -41,21 +42,22 @@ func Table(t testing.TB, flavor string, hooks ...hook.Handler) []byte {
 	return data
 }
 
-// hookService is a node's HookService: each hook answers from the node's script, a hook that
-// gives facts with the node's HookFacts of it, else its Facts. As chalkd, a write hook's final
-// result is kept by run and step and answered again, replayed, to a call of the same step, which
-// does not run the hook.
+// hookService is the HookService of a node. Hooks answer from the node's script. A hook with facts
+// returns the node's HookFacts for it, or else its Facts.
+//
+// As in chalkd, the final result of a write hook is kept by run and step. Another call for the same
+// step gets this result, marked as replayed, and the hook does not run.
 type hookService struct{ n *Node }
 
 func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	n, unlock := s.n, s.n.c.Lock()
 	defer func() { unlock() }()
 	c := n.c
-	// The node runs the hooks of the image it runs, or with staged of the one it keeps staged; an
-	// image of another flavor than the cluster's has none.
+	// Normally the hooks of the running image apply, and for a staged call those of the staged
+	// image. An image of another flavor than the cluster's has no hooks.
 	_, hooks := n.running()
 	if req.Staged {
-		// A staged call is fenced, whatever its hook does, as chalkd fences it: it holds the
+		// As in chalkd, a staged call always needs a fence, even for a read hook. It occupies the
 		// inactive slot while it runs.
 		if err := n.fenced(ctx); err != nil {
 			return nil, err
@@ -111,8 +113,8 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	c.record(e)
 	if answer == "HANG" {
-		// The node never answers: the call ends with the caller's, with the code connect gives
-		// ctx's error, deadline_exceeded once the call's deadline ran out, as chalkd's does.
+		// The node never answers, so the call ends when the caller's context ends. As with chalkd,
+		// connect turns ctx's error into the code, for example deadline_exceeded after a deadline.
 		unlock()
 		<-ctx.Done()
 		unlock = c.Lock()
@@ -145,9 +147,10 @@ func hookFacts(s *hookv1.HookSchema) bool {
 	return len(s.GetFacts().GetFields()["properties"].GetStructValue().GetFields()) > 0
 }
 
-// ParseAnswer reads a script's answer: "OK [message]", "RETRY [<delay> [message]]", "DENIED
-// <REASON> [message]", a reason without a domain in the flavor's, or "FAILED [message]", which
-// is the error chalkd gives a failed hook. rotationtest's nodes answer from scripts with it too.
+// ParseAnswer parses an answer from a script. The forms are "OK [message]", "RETRY [<delay>
+// [message]]", "DENIED <REASON> [message]" and "FAILED [message]". A reason without a domain
+// belongs to the flavor. FAILED gives the error that chalkd returns for a failed hook. The nodes of
+// rotationtest use this function too.
 func ParseAnswer(answer, flavor string) (*hookv1.RunResponse, error) {
 	word, rest, _ := strings.Cut(answer, " ")
 	switch word {

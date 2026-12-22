@@ -22,252 +22,259 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
-	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// RolloutTrial is how long an ordered delivery keeps a coordinator's config on trial without a
-// trial of the run's own: long enough for its components to pull their images and start, which the
-// delivered gates wait for.
+// RolloutTrial is the trial of a coordinator's config in an ordered delivery, unless the run sets
+// its own. It must be long enough for the coordinator's components to pull their images and start,
+// because the delivered gates wait for them.
 const RolloutTrial = 10 * time.Minute
 
-// DefaultTimeout is Request.Timeout when it is zero.
+// DefaultTimeout is used when Request.Timeout is zero.
 const DefaultTimeout = 30 * time.Minute
 
-// ErrNotHandedOver is HandOver's error when it handed the node to nobody.
+// ErrNotHandedOver is returned by HandOver when nothing took over the node.
 var ErrNotHandedOver = errors.New("the node was not handed over")
 
-// Request is what a run changes and how.
+// Request describes what a run changes and how.
 type Request struct {
 	Kind Kind
-	// Nodes are the nodes the run changes: for an upgrade those the front end chose, each with its
-	// image; for a rollback those named, else every node of All; for a reboot or a disruption one;
-	// for a delivery those named, in order.
+	// Nodes are the nodes the run changes. For an upgrade, they are the nodes the front end chose,
+	// each with its image. For a rollback, they are the named nodes, or every node of All if none
+	// is named. A reboot or a disruption has one. A delivery has the named nodes, in order.
 	Nodes []string
-	// Named are the nodes the command named, empty for every node, and Image the image it named,
-	// as the record keeps them for a resume.
+	// Named are the nodes given on the command line, or empty for every node. Image is the image
+	// given there. The record keeps both for a resume.
 	Named []string
 	Image string
-	// All are every node of the cluster: the cluster files', or without one those the front end
-	// reaches.
+	// All are all nodes of the cluster, from the cluster files. Without cluster files, they are the
+	// nodes the front end reaches.
 	All []string
-	// Observed are what the front end read of nodes already, as Observe reads it; Plan reads the
+	// Observed holds what the front end has already read of nodes with Observe. Plan reads the
 	// others.
 	Observed map[string]Observation
-	// Images are the images an upgrade stages, by node.
+	// Images maps each node to the image an upgrade stages on it.
 	Images map[string]Image
-	// Until is how far the run takes its nodes; zero is UntilReboot, and a delivery's
-	// UntilConfirm.
+	// Until is how far the run takes its nodes. Zero stands for UntilReboot, or UntilConfirm for a
+	// delivery.
 	Until Until
-	// MaxUnavailable is how many nodes that are no coordinators change at once.
+	// MaxUnavailable is how many nodes may change at once. It does not apply to coordinators.
 	MaxUnavailable int
-	// Recover takes the named nodes through their core API alone: no constraints, holds or
-	// roles.
+	// Recover uses only the core API of the named nodes, without constraints, holds or roles.
 	Recover bool
-	// RetryFailed installs an image again, once, on nodes that fell back from it.
+	// RetryFailed installs an image once more on nodes that fell back from it.
 	RetryFailed bool
 	// RecoverFirst names a node still held by an earlier upgrade. The
 	// replacement must reboot it first, without crossing a stage boundary.
 	// Supply the same name when resuming the replacement.
 	RecoverFirst string
-	// NoHold reboots without the policies' holds, as node reboot --no-drain.
+	// NoHold reboots without the policies' holds, like node reboot --no-drain.
 	NoHold bool
-	// HandOver, for a disruption, is called once the node is held: it lets the infrastructure
-	// interrupt the node and returns once the interruption is over. It may be called again for
-	// the same node after a resume, and must then wait for the same interruption, or return at
-	// once when it is over. ErrNotHandedOver says that nothing interrupted the node, as when the
-	// request was withdrawn before approval: the node is released at once, without the wait for
-	// its boot. This is a disruption's hand-over, not the Record's Handover of a cluster's runs.
+	// HandOver is for a disruption. It is called once the node is held, lets the infrastructure
+	// interrupt the node, and returns when the interruption is over. After a resume it may be
+	// called again for the same node. It must then wait for the same interruption, or return at
+	// once if that is over.
+	//
+	// It returns ErrNotHandedOver if nothing interrupted the node, for example because the request
+	// was withdrawn before approval. The node is then released at once, without waiting for its
+	// boot. This is unrelated to the Record's Handover between a cluster's runs.
 	HandOver func(ctx context.Context, node string) error
-	// Try is a delivery's trial; 0 delivers for good, unless an ordered coordinator's
-	// RolloutTrial.
+	// Try is the length of a delivery's trial. 0 applies the config for good, except that an
+	// ordered coordinator gets RolloutTrial.
 	Try time.Duration
-	// NoConfirm leaves a delivery's trial open.
+	// NoConfirm leaves a delivery's trial unconfirmed.
 	NoConfirm bool
-	// Timeout bounds each wait for a node and each policy action, such as a drain; 0 is
+	// Timeout limits each wait for a node and each policy action, such as a drain. 0 stands for
 	// DefaultTimeout.
 	Timeout time.Duration
 	Options Options
-	// Set are the values of flags of flavors' orchestration descriptors, by flavor and then by
-	// flag, as --set gives them: {"acmedb": {"maxLag": "5"}}. Plan refuses one its flavor's
-	// descriptor does not declare.
+	// Set holds values for the flags of orchestration descriptors, by flavor and flag, as given
+	// with --set: {"acmedb": {"maxLag": "5"}}. Plan refuses a flag that the flavor's descriptor
+	// does not declare.
 	Set Options
-	// AllowDisruption lets gates pass that say the cluster loses availability, as
-	// --allow-disruption does: their reason goes into the trail.
+	// AllowDisruption, set by --allow-disruption, lets a gate pass that reports a loss of
+	// availability. The gate's reason is recorded in the trail.
 	AllowDisruption bool
-	// AllowDegraded, as --allow-degraded gives it, is the reason the run starts on a cluster whose
-	// health is not OK, which its record keeps; empty refuses to start on one.
+	// AllowDegraded, set by --allow-degraded, is the reason for starting the run on a cluster whose
+	// health is not OK. The record keeps it. If empty, the run does not start on such a cluster.
 	AllowDegraded string
-	// MaxPause bounds each pause for the cluster's health, after which the run stops Paused; 0 is
-	// DefaultMaxPause.
+	// MaxPause limits each pause for the cluster's health. After that the run stops as Paused. 0
+	// stands for DefaultMaxPause.
 	MaxPause time.Duration
-	// Resume is the unfinished run a resume continues, which Engine.Resume starts in place of
-	// Start. Plan then reads the version of the config each node of a delivery gets, and leaves
-	// alone a trial the run left open, which Resume settles.
+	// Resume is the unfinished run to continue. Call Engine.Resume in place of Start. Plan then
+	// reads the version of the config that each node of a delivery gets. It does not touch a trial
+	// that the run left open, because Resume settles it.
 	Resume *Record
-	// RefuseOrdered, when set, is Plan's error for a delivery that must go in order, as one that
-	// carries payloads, which a trial does not take.
+	// RefuseOrdered, if set, is the error Plan returns for a delivery that must be ordered. An
+	// ordered delivery uses trials, and a delivery with payloads cannot be put on trial.
 	RefuseOrdered error
 	// Command is the command line, for the record.
 	Command string
-	// Flags are the front end's flags the run was given whose values the record does not keep, as
-	// "--ignore-unit", for the record: a resume cannot give them again.
+	// Flags lists the front end's flags whose values the record does not keep, for example
+	// "--ignore-unit". A resume cannot set them again.
 	Flags []string
 }
 
-// Image is an image an upgrade stages: chalkctl's disk image or a reference the node pulls.
+// Image is an image that an upgrade stages. It is either chalkctl's disk image or a reference that
+// the node pulls.
 type Image interface {
 	// Name is the image's name in messages.
 	Name() string
-	// Header describes the image to the node, its root hash among it.
+	// Header describes the image to the node, including its root hash.
 	Header() *nodev1.ImageHeader
-	// Source is where the node takes the image from; nil when the engine streams it.
+	// Source is where the node gets the image from. It is nil if the engine streams it.
 	Source() *nodev1.ImageSource
-	// Size is the bytes Stream gives.
+	// Size is the number of bytes that Stream returns.
 	Size() uint64
-	// Stream opens the image's parts, which done closes; called only for an image without a
-	// Source.
+	// Stream opens the image's parts, and done closes them. It is only called for an image without
+	// a Source.
 	Stream() (r io.Reader, done func(), err error)
-	// Facts are the image's flavor-facts.json, which constraints check; nil without.
+	// Facts returns the image's flavor-facts.json, which constraints check, or nil if it has none.
 	Facts() []byte
-	// Bundle is the image's orchestration descriptor and hook table; nil without either.
+	// Bundle returns the image's orchestration descriptor and hook table, or nil if it has neither.
 	Bundle() (*orchestration.Bundle, error)
-	// Origin is where the front end read the image, for the record: an image directory, a raw
-	// image or a registry reference.
+	// Origin says where the front end read the image, for the record. It is an image directory, a
+	// raw image or a registry reference.
 	Origin() string
 }
 
-// Refresher is a FrontEnd that has a node that runs the config already get a delivery all the
-// same, such as one that does not hold the materials the delivery carries.
+// Refresher is a FrontEnd that can request a delivery for a node that already runs the config, for
+// example because the node lacks the materials that the delivery carries.
 type Refresher interface {
-	// Refresh reports whether node, read on conn, gets a delivery although it runs the config.
+	// Refresh reports whether the node behind conn gets a delivery although it already runs the
+	// config.
 	Refresh(ctx context.Context, conn *client.Conn, node string) (bool, error)
 }
 
-// FrontEnd is what a run asks its front end in the middle of a node's steps.
+// FrontEnd is what the engine calls while it runs a node's steps.
 type FrontEnd interface {
-	// BeforeStage runs on the node's connection before ensure-staged sends the image: chalkctl
-	// prints what the config Engine.Delivery gives the node changes, and calls Engine.Withhold for
-	// a node that refuses to show its config, which withholds config from it and every later one.
+	// BeforeStage is called on the node's connection before ensure-staged sends the image. chalkctl
+	// prints what the config from Engine.Delivery changes. If the node refuses to show its config,
+	// it calls Engine.Withhold, which withholds config from this node and every later one.
 	BeforeStage(ctx context.Context, conn *client.Conn, node string) error
-	// Progress receives how much of an image of total bytes was sent to node; nil prints nothing.
+	// Progress returns a callback that receives how much of the image's total bytes was sent to
+	// node. It may return nil.
 	Progress(node string, total uint64) func(sent uint64)
-	// Version is the version of the config a delivery gives node, read on conn, which a delivery to
-	// several nodes compares with the one the node runs.
+	// Version returns the version of the config that a delivery gives the node behind conn. A
+	// delivery to several nodes compares it with the version the node runs.
 	Version(ctx context.Context, conn *client.Conn, node string) (string, error)
-	// Delivery builds the request that delivers node its config, on conn; try is the trial the
-	// engine sends with it. It prints what the front end prints before a delivery.
+	// Delivery builds the request that delivers the node its config. try is the trial that the
+	// engine sends with it. The front end also prints here what it shows before a delivery.
 	Delivery(ctx context.Context, conn *client.Conn, node string, try time.Duration) (*nodev1.ApplyConfigRequest, DeliveredConfig, error)
-	// Applied receives the answer to a delivery that went through, which chalkctl prints.
+	// Applied receives the answer to a successful delivery. chalkctl prints it.
 	Applied(node string, resp *nodev1.ApplyConfigResponse)
-	// Finish ends node's delivery with err, nil once it went through, and returns the error it
-	// ends with.
+	// Finish ends the node's delivery. err is nil if it succeeded. Finish returns the error that
+	// the delivery ends with.
 	Finish(ctx context.Context, node string, err error) error
 }
 
-// DeliveredConfig is what a FrontEnd's Delivery delivers: the config's version and the one the
-// node ran.
+// DeliveredConfig says what a FrontEnd's Delivery delivers: the config's version, and the version
+// the node ran before.
 type DeliveredConfig struct {
 	Version, Running string
 }
 
-// Observation is what a run reads of a node before it changes it.
+// Observation is what a run reads from a node before it changes it.
 type Observation struct {
 	Info   *nodev1.InfoResponse
 	Status *nodev1.StatusResponse
-	// Role is the node's role, as its flavor's flavor.Roles observes it; Roled is set when its
-	// flavor has a Policy, which holds it through its phases.
+	// Role is the node's role as observed by its flavor's flavor.Roles. Roled is set when the
+	// flavor has a Policy, which holds the node through its phases.
 	Role  flavor.Role
 	Roled bool
-	// Bundle is the running image's orchestration descriptor and hook table, nil without, and
-	// Image its flavor facts as JSON, nil without.
+	// Bundle is the running image's orchestration descriptor and hook table, and Image its flavor
+	// facts as JSON. Each is nil if the image has none.
 	Bundle *orchestration.Bundle
 	Image  map[string]any
-	// Config is the config the node runs, read with roles for a flavor with a descriptor that
-	// reads it, and Facts what its descriptor's facts hook answered, nil without one; inputs is
-	// the digest of the bundle whose descriptor they were read for.
+	// Config is the config the node runs. It is only read together with the roles, and only if the
+	// flavor's descriptor uses it. Facts is the answer of the descriptor's facts hook, or nil if
+	// there is none. inputs is the digest of the bundle whose descriptor they were read for.
 	Config *config.Redacted
 	Facts  map[string]any
 	inputs string
-	// contract is set once the running image's contract was read, or kept from a read before.
+	// contract is set once the running image's contract is known, from this read or an earlier one.
 	contract bool
 }
 
-// Engine runs a rollout: Plan, then Start, then Run, once.
+// Engine runs one rollout. Call Plan, then Start, then Run, each once.
 type Engine struct {
-	// Nodes reaches the cluster's nodes; its Cluster is the cluster the run changes.
+	// Nodes reaches the cluster's nodes. Its Cluster is the cluster that the run changes.
 	Nodes flavor.Nodes
-	// Flavors are the flavors the run knows: those with a Policy hold and order their nodes, and
-	// their flavor.Roles read the nodes' roles.
+	// Flavors are the flavors the run knows. Those with a Policy hold and order their nodes. Their
+	// flavor.Roles read the nodes' roles.
 	Flavors flavor.Set
-	// Store keeps the run record; nil keeps it in memory.
+	// Store keeps the run record. If nil, it is kept in memory.
 	Store Store
-	// Lease is checked before every side effect; nil is FileLease.
+	// Lease is checked before every side effect. If nil, FileLease is used.
 	Lease Lease
-	// Executor names the run on the nodes, as "chalkctl/alice@x1".
+	// Executor identifies the run on the nodes, for example "chalkctl/alice@x1".
 	Executor string
 	// RequireAllFences requires a confirmed fence on every node before
 	// starting or resuming, including nodes with no changes to apply.
 	RequireAllFences bool
 	// RequireCurrentFence refuses to take over from a writer ahead of the store.
 	RequireCurrentFence bool
-	// Say prints a line of progress; Warn a warning. The engine serialises them, and calls neither
-	// while it holds the record.
+	// Say prints a progress line and Warn a warning. The engine serialises the calls and makes none
+	// while it holds the lock on the record.
 	Say, Warn func(format string, args ...any)
 	FrontEnd  FrontEnd
-	// Dial connects to node anew, as a trial's confirmation needs, and as a delivery uses.
+	// Dial opens a new connection to node. Confirming a trial needs one, and deliveries use it.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
 	// VerifyTrial optionally checks a trial after the flavor's delivered gates
 	// and before dispatching its confirmation. It may read the node but must
 	// not change it. A failure is retried up to the trial deadline unless it
 	// is a poll.Permanent. Supply the same check when resuming an open trial.
 	VerifyTrial func(ctx context.Context, conn *client.Conn, node string) error
-	// Renewer issues node certificates the run renews before a node's other steps; nil renews
-	// none, as for a cluster whose flavor renews them.
+	// Renewer issues the node certificates that the run renews after a node's other steps. If nil,
+	// the run renews none, for example because the cluster's flavor does.
 	Renewer Renewer
-	// TrustGeneration and Secrets are the trust generation and the name of the secrets file the
-	// run delivers from, which Start and Resume refuse while a node holds a newer generation, as
-	// TakeRequest says; zero, as with a client file, checks nothing.
+	// TrustGeneration is the trust generation of the secrets file the run delivers from, and
+	// Secrets the file's name. Start and Resume refuse to run while a node has a newer generation;
+	// see TakeRequest. Zero, as with a client file, checks nothing.
 	TrustGeneration uint64
 	Secrets         string
-	// Trust is the secrets file's trust bundle that Start and Resume give the nodes reporting an
-	// older generation, as TakeRequest says; nil gives none.
+	// Trust is the secrets file's trust bundle. Start and Resume give it to nodes that report an
+	// older generation; see TakeRequest. If nil, no node gets one.
 	Trust *nodev1.TrustBundle
-	// Poll is the time between two looks at a node waited for (3s); Grace how long a settled boot
-	// may stay unhealthy before the wait for it stops (1m); GateWait how long gates are retried
-	// (1m, at most Request.Timeout); TrialEnd how long a confirmation and the wait for a trial's
-	// end may run past its deadline (2m).
+	// These durations have defaults:
+	//
+	//   - Poll (3s) is the time between two checks of a node.
+	//   - Grace (1m) is how long a settled boot may stay unhealthy before the wait for it ends.
+	//   - GateWait (1m, at most Request.Timeout) is how long gates are retried.
+	//   - TrialEnd (2m) is how far past a trial's deadline its confirmation and the wait for its
+	//     end may run.
 	Poll, Grace, GateWait, TrialEnd time.Duration
 
 	req      Request
 	policies map[string]Policy
 	selected map[string]PolicySelection
-	// flagsOf is the run whose descriptor flags a confirmation without a plan follows, as
-	// ConfirmFlags gives them.
+	// flagsOf is the run whose descriptor flags are used by a confirmation without a plan; see
+	// ConfirmFlags.
 	flagsOf string
 	nodes   map[string]*node
-	// coordinators are the cluster's nodes that act for the others.
+	// coordinators are the cluster's nodes that act on behalf of the others.
 	coordinators []string
 	// ordered are the flavors whose constraints a delivery changes.
 	ordered map[string]bool
-	// descriptorWaves are the waves of the run's nodes of flavors with a descriptor.
+	// descriptorWaves are the waves of the run's nodes whose flavor has a descriptor.
 	descriptorWaves [][]string
-	// rollbackTo is the image a rollback boots.
-	rollbackTo *nodev1.BootImage
+	// rollbackTo has the images that a rollback boots.
+	rollbackTo rollback
 	withheld   atomic.Bool
-	// withholdOnce makes the front end's withhold line print once.
+	// withholdOnce limits the front end's message about withheld config to one.
 	withholdOnce sync.Once
-	// cancel ends the run's context once a node refused it for a newer fence.
+	// cancel ends the run's context once a node refused the run because of a newer fence.
 	cancel context.CancelCauseFunc
-	// fenced ends, through fence, once a node refused the run for a newer fence, which ends its
-	// completion steps too, also those a stop let run; fenceOnce makes it.
+	// fenced is a context that ends once a node refused the run because of a newer fence. fence
+	// ends it, and fenceOnce creates it. It also ends the completion steps that continue after a
+	// stop.
 	fenceOnce sync.Once
 	fenced    context.Context
 	fence     context.CancelCauseFunc
 
-	// seen is what the run read of the cluster's nodes, refreshed before each wave, which
-	// descriptors' variables are made of; bundles are the descriptors compiled, by digest. seenMu
-	// guards both.
+	// seen is what the run last read of the cluster's nodes. It is refreshed before each wave, and
+	// the descriptors' variables are built from it. bundles are the compiled descriptors by digest.
+	// seenMu guards both.
 	seenMu  sync.Mutex
 	seen    map[string]Observation
 	bundles map[string]*orchestration.Compiled
@@ -275,33 +282,34 @@ type Engine struct {
 	mu      sync.Mutex
 	rec     *Record
 	version string
-	// at is the index of the stage of the record's plan step runs, wave the index of its next
-	// wave, and ran counts the waves the run ran. planners are the descriptor policies whose plan
-	// hooks answered the record's stages, by stage; nil for a stage of the run's kind or the rest.
+	// at is the index of the current stage in the record's plan, wave is the index of its next
+	// wave, and ran counts the waves the run has run. planners holds, for each stage, the
+	// descriptor policy whose plan hook returned it. It is nil for a stage of the run's own kind or
+	// for the rest.
 	at, wave, ran int
 	planners      []*descriptorPolicy
-	// firsts are the run's nodes that go first, as its plan's waves made them, which a stage not
-	// of a plan keeps.
+	// firsts are the nodes that go first according to the run's plan. A stage that does not come
+	// from a plan hook keeps them.
 	firsts map[string]bool
 
-	// healths are the cluster healths of the run's flavors, which the run watches; degradedStart
-	// is the AllowDegraded reason a run started with on a cluster whose health was not OK.
+	// healths are the cluster healths of the run's flavors, which the run watches. degradedStart is
+	// the AllowDegraded reason if the run started on a cluster whose health was not OK.
 	healths       []*health
 	degradedStart string
-	// settledOnce is set once the run settled before the first node it changes, and settleErr is
-	// how that settle ended; settleMu makes the nodes of a delivery's wave wait for the one that
-	// settles.
+	// settledOnce is set once the run has settled before the first node it changes, and settleErr
+	// is the result. settleMu makes the other nodes of a delivery's wave wait for that settle.
 	settleMu    sync.Mutex
 	settledOnce bool
 	settleErr   error
-	// pauseMu lets one node pause the run at a time; pausedOut is the error of a pause that
-	// lasted MaxPause, or that a stop request ended, which stops every node at its next safe
-	// point. stopRequested is closed once the Stopper of Run's context asks the run to stop.
+	// pauseMu lets only one node pause the run at a time. pausedOut is the error of a pause that
+	// reached MaxPause or was ended by a stop request. It stops every node at its next safe point.
+	// stopRequested is closed once the Stopper in Run's context asks the run to stop.
 	pauseMu       sync.Mutex
 	pausedOut     error
 	stopRequested <-chan struct{}
 
-	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
+	// out serialises Say, Warn and the trail. trailOnce limits the warning about a failing trail to
+	// one.
 	out       sync.Mutex
 	trailOnce sync.Once
 }
@@ -329,12 +337,12 @@ func (e *Engine) lease() Lease {
 	return e.Lease
 }
 
-// trailTimeout bounds each append to the trail, so a store that does not answer holds the run up
-// only so long.
+// trailTimeout limits each append to the trail, so that a store that does not answer cannot hold up
+// the run.
 const trailTimeout = 10 * time.Second
 
-// say prints a line of progress, from any node's goroutine, and adds it to the trail. A trail
-// that cannot be written warns once; the run goes on without it.
+// say prints a progress line and adds it to the trail. Any node's goroutine may call it. If the
+// trail cannot be written, say warns once and the run continues without it.
 func (e *Engine) say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
 	e.mu.Lock()
@@ -371,45 +379,47 @@ func (e *Engine) warn(format string, args ...any) {
 // node is a node of a run.
 type node struct {
 	name string
-	// flavor is the flavor of the image it runs, and platform the platform, as its Info names them.
+	// flavor and platform are those of the image it runs, from its Info.
 	flavor, platform string
-	// policy is its flavor's; nil when the flavor has none, so the node has no role.
+	// policy is the policy of its flavor. It is nil if the flavor has none, and the node then has
+	// no role.
 	policy Policy
 	role   flavor.Role
-	// image is what an upgrade stages on it; delivery the config it gets with the image, nil when
-	// the run withholds config, and secret the fallback secret of the config's new volumes.
+	// image is what an upgrade stages on the node. delivery is the config it gets with the image,
+	// or nil if the run withholds config. secret is the fallback secret for new volumes in that
+	// config.
 	image    Image
 	delivery *sdk.Delivery
 	secret   string
-	// uncounted is set once a rollback staged its image without tries; held once its policy held
-	// it before its reboot.
+	// uncounted is set once a rollback staged its image without boot tries. held is set once the
+	// policy holds the node before its reboot.
 	uncounted, held bool
-	// status is the node's status as the plan read it.
+	// status is the node's status as read by the plan.
 	status *nodev1.StatusResponse
-	// rebooted is the boot a resume waits for, of a reboot the resumed run sent the node, which
-	// the node took or answered; nil otherwise.
+	// rebooted is the boot that a resume waits for, if the interrupted run already sent the reboot
+	// and the node took or answered it. It is nil otherwise.
 	rebooted *bootTarget
-	// handedOver is set once a disruption is about to call HandOver for the node: from then on a
-	// stop keeps it held.
+	// handedOver is set just before a disruption calls HandOver for the node. From then on, a stop
+	// keeps the node held.
 	handedOver bool
-	// version is the config a delivery gives it, and runs the config it runs.
+	// version is the config that a delivery gives the node, and runs is the config it runs.
 	version, runs string
-	// refresh is set for a node that runs the config but gets a delivery all the same, as a
-	// Refresher says.
+	// refresh is set if a Refresher asks for a delivery although the node already runs the config.
 	refresh bool
-	// first is set for a node of a flavor with a descriptor that an order entry of maxParallel 1
-	// takes: a delivery holds it, puts its config on trial and confirms it before the next.
+	// first is set if an order entry with maxParallel 1 takes the node, in a flavor with a
+	// descriptor. A delivery holds such a node, puts its config on trial and confirms it before the
+	// next node.
 	first bool
 }
 
-// coordinator reports whether the node acts for the others in its flavor's cluster.
+// coordinator reports whether the node acts on behalf of the others in its flavor's cluster.
 func (n *node) coordinator() bool { return n.policy != nil && n.role.Coordinator }
 
 // member reports whether the node serves its flavor's cluster.
 func (n *node) member() bool { return n.policy != nil && n.role.Member }
 
-// heldNote says that the node stays held after an error, in the words of the flavor that holds
-// it, such as "it stays cordoned", or as held by its flavor when it gives none.
+// heldNote says that the node stays held after an error, in the flavor's own words, for example "it
+// stays cordoned". If the flavor gives none, the note says that the node is held by its flavor.
 func (n *node) heldNote() string {
 	if n.policy == nil || n.role.Held == "" {
 		return "it stays held by its flavor"
@@ -417,8 +427,8 @@ func (n *node) heldNote() string {
 	return "it stays " + n.role.Held
 }
 
-// stillHeld adds to err, when the node's flavor holds it, that it stays held and that the command
-// run again waits for it and releases it.
+// stillHeld adds to err that the node stays held, if its flavor holds it, and that running the
+// command again waits for it and releases it.
 func (n *node) stillHeld(err error) error {
 	if n.held && n.member() {
 		return fmt.Errorf("%w; %s; run the command again to wait for it and release it", err, n.heldNote())
@@ -446,10 +456,11 @@ func (e *Engine) buildPolicies() {
 	}
 }
 
-// Observe reads what a node runs and its status and, with roles, its image's orchestration bundle
-// and its role in its flavor's cluster; for a flavor with a descriptor, the one the run follows or
-// else the one the node runs, also its config and the answer of that descriptor's facts hook.
-// Without roles, as for a recovery, it reads the core API alone.
+// Observe reads what a node runs and its status. With roles, it also reads its image's
+// orchestration bundle and its role in its flavor's cluster. If the flavor has a descriptor,
+// Observe also reads the config that descriptor needs and calls its facts hook. The descriptor is
+// the one the run follows, or else the one the node runs. Without roles, as for a recovery, it uses
+// only the core API.
 func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observation, error) {
 	var o Observation
 	err := e.Nodes.Call(ctx, name, func(conn *client.Conn) error {
@@ -462,12 +473,12 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 			return err
 		}
 		o.Info, o.Status = info, st
-		// A plain image carries no orchestration.
+		// A plain image has no orchestration.
 		if info.GetFlavor() == "" || !roles {
 			return nil
 		}
-		// An image's contract is the image's: a node that runs the image it ran at the last read
-		// is not asked for it again.
+		// The contract belongs to the image. If the node still runs the same image as at the last
+		// read, do not ask for it again.
 		if prev, ok := e.seenAs(name); ok && sameImage(prev, o) {
 			o.Bundle, o.Image = prev.Bundle, prev.Image
 		} else if o.Bundle, o.Image, err = e.contractOf(ctx, conn, false); err != nil {
@@ -479,9 +490,9 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 			if err != nil {
 				return err
 			}
-			// Only the admin role reads a node's config: it is read only for a descriptor that
-			// reads its documents, or reads the desired ones of a cluster known without its
-			// documents, which are the running ones.
+			// Reading a node's config needs the admin role, so do it only if the descriptor uses
+			// the config. In a partial cluster this includes the desired documents, because the
+			// running ones stand in for them there.
 			if c.ReadsConfig || c.ReadsDesiredConfig && e.Nodes.Cluster().Partial() {
 				running, err := sdk.SlotConfig(ctx, conn, false)
 				if err != nil {
@@ -503,17 +514,17 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 	return o, err
 }
 
-// sameImage reports whether o was read of a node that runs the image, of the same flavor, that it
-// ran when prev was read, and prev holds that image's contract: an observation given without one
-// does not stand for it.
+// sameImage reports whether the node still runs the image and flavor it ran when prev was read. It
+// is false if prev has no contract, because then there is nothing to reuse.
 func sameImage(prev, o Observation) bool {
 	root := o.Status.GetBoot().GetRunning().GetRootHash()
 	return prev.contract && len(root) > 0 && bytes.Equal(root, prev.Status.GetBoot().GetRunning().GetRootHash()) &&
 		prev.Info.GetFlavor() == o.Info.GetFlavor()
 }
 
-// readRole reads the node's role in the cluster of its flavor, called name, as its flavor.Roles
-// observes it: none when the flavor has no Policy, the zero Role when it has no Roles.
+// readRole reads the node's role in the cluster of the flavor called name, using its flavor.Roles.
+// The bool is false if the flavor has no Policy. A flavor with a Policy but without Roles gives the
+// zero Role.
 func (e *Engine) readRole(ctx context.Context, conn *client.Conn, name string) (flavor.Role, bool, error) {
 	if !e.orchestrated(name) {
 		return flavor.Role{}, false, nil
@@ -527,8 +538,9 @@ func (e *Engine) readRole(ctx context.Context, conn *client.Conn, name string) (
 	return flavor.Role{}, true, nil
 }
 
-// Withhold keeps the run's config and fallback secrets from the nodes from now on and prints the
-// line once, as below the admin role, which may not deliver config with an image.
+// Withhold stops the run from giving nodes config and fallback secrets from now on, and prints the
+// line once. It is used, for example, for credentials below the admin role, which may not deliver
+// config with an image.
 func (e *Engine) Withhold(format string, args ...any) {
 	e.withholdOnce.Do(func() {
 		e.withheld.Store(true)
@@ -539,8 +551,8 @@ func (e *Engine) Withhold(format string, args ...any) {
 // Withheld reports whether the run withholds config.
 func (e *Engine) Withheld() bool { return e.withheld.Load() }
 
-// SetDelivery gives node d, the config it gets with its image, and the fallback secret of its new
-// encrypted volumes; an error for a node the run does not change.
+// SetDelivery sets the config that node gets with its image, and the fallback secret for its new
+// encrypted volumes. It returns an error for a node the run does not change.
 func (e *Engine) SetDelivery(node string, d *sdk.Delivery, secret string) error {
 	n, ok := e.nodes[node]
 	if !ok {
@@ -550,7 +562,7 @@ func (e *Engine) SetDelivery(node string, d *sdk.Delivery, secret string) error 
 	return nil
 }
 
-// Delivery is the config node gets with its image: nil while the run withholds config.
+// Delivery returns the config that node gets with its image, or nil while the run withholds config.
 func (e *Engine) Delivery(node string) *sdk.Delivery {
 	if n := e.nodes[node]; n != nil && !e.withheld.Load() {
 		return n.delivery
@@ -558,14 +570,14 @@ func (e *Engine) Delivery(node string) *sdk.Delivery {
 	return nil
 }
 
-// RollbackTo is the image a rollback boots.
-func (e *Engine) RollbackTo() *nodev1.BootImage { return e.rollbackTo }
+// RollbackTo names the image that a rollback boots, or the image of each architecture.
+func (e *Engine) RollbackTo() string { return e.rollbackTo.String() }
 
-// Coordinators are the cluster's nodes that act for the others.
+// Coordinators returns the cluster's nodes that act on behalf of the others.
 func (e *Engine) Coordinators() []string { return slices.Clone(e.coordinators) }
 
-// Ordered reports whether a delivery goes in order: its constraints', or one a descriptor's order
-// makes, in which a node goes first.
+// Ordered reports whether a delivery must go in order. This is the case if it changes something
+// that a constraint limits, or if a descriptor's order makes a node go first.
 func (e *Engine) Ordered() bool {
 	if len(e.ordered) > 0 {
 		return true
@@ -578,8 +590,9 @@ func (e *Engine) Ordered() bool {
 	return false
 }
 
-// goesFirst reports whether the node goes first, one at a time: a coordinator, and in a delivery
-// one of a flavor the delivery orders, or one an order entry of maxParallel 1 takes.
+// goesFirst reports whether the node goes first, one at a time. That applies to coordinators. In a
+// delivery, it applies only to coordinators of a flavor that the delivery orders, and to nodes
+// taken by an order entry with maxParallel 1.
 func (e *Engine) goesFirst(n *node) bool {
 	if _, ok := n.policy.(*descriptorPolicy); ok && e.req.Kind == KindDeliver {
 		return n.first
@@ -590,10 +603,10 @@ func (e *Engine) goesFirst(n *node) bool {
 	return n.coordinator()
 }
 
-// Order is the order the run takes its nodes in.
+// Order returns the run's nodes in the order the run takes them.
 func (e *Engine) Order() []string { return slices.Concat(e.waves()...) }
 
-// waves are the run's waves, as planWaves makes them of its nodes.
+// waves returns the run's waves, as computed by planWaves from its nodes.
 func (e *Engine) waves() [][]string {
 	w := waveInputs{kind: e.req.Kind, named: e.req.Nodes, maxUnavailable: e.req.MaxUnavailable, descriptorWaves: e.descriptorWaves, ordered: len(e.ordered) > 0, first: map[string]bool{}}
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -605,13 +618,13 @@ func (e *Engine) waves() [][]string {
 	return planWaves(w)
 }
 
-// planWaves orders the run's nodes of each flavor with a descriptor, flavor by flavor, as its
-// order says.
+// planWaves orders the run's nodes whose flavor has a descriptor. It goes flavor by flavor and
+// follows each descriptor's order.
 func (e *Engine) planWaves() error {
 	e.descriptorWaves = nil
 	ds := e.descriptors()
 	for _, fl := range slices.Sorted(maps.Keys(ds)) {
-		// The nodes' variables were made before the plan gave them their images.
+		// Drop the cached variables. They were built before the plan assigned the images.
 		ds[fl].forget()
 		var names []string
 		for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -622,8 +635,8 @@ func (e *Engine) planWaves() error {
 		if len(names) == 0 {
 			continue
 		}
-		// A delivery of a flavor whose order has no entries goes as one of a flavor without a
-		// descriptor: one node at a time, in the order the nodes were named.
+		// If the order has no entries, a delivery works as for a flavor without a descriptor: one
+		// node at a time, in the order the nodes were named.
 		if e.req.Kind == KindDeliver && len(ds[fl].d.Order) == 0 {
 			for _, name := range e.req.Nodes {
 				if slices.Contains(names, name) {
@@ -639,7 +652,7 @@ func (e *Engine) planWaves() error {
 		for name, f := range first {
 			e.nodes[name].first = f
 		}
-		// A delivery until deliver leaves one trial open: its nodes go one at a time.
+		// A delivery until deliver leaves one trial open, so its nodes must go one at a time.
 		if e.req.Kind == KindDeliver && e.req.Until == UntilDeliver {
 			var one [][]string
 			for _, w := range waves {
@@ -662,8 +675,9 @@ func (e *Engine) take(ctx context.Context, cluster string) (context.Context, Tak
 	})
 }
 
-// Start takes the run's fence over every node of the cluster, through Take, names the run and
-// saves its record. It returns the context every call of the run carries the token with.
+// Start takes the run's fence over every node of the cluster with Take, gives the run its ID and
+// saves its record. It returns the context that carries the fencing token. Every call of the run
+// must use it.
 func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken, error) {
 	if err := e.allowed(ctx); err != nil {
 		return ctx, Taken{}, err
@@ -689,8 +703,8 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 	return ctx, taken, nil
 }
 
-// decidedInputs records in rec's inputs what the front end decided after Plan: whether the run
-// withholds config, and the version of the config each node gets.
+// decidedInputs records what the front end decided after Plan: whether the run withholds config,
+// and the version of the config each node gets.
 func (e *Engine) decidedInputs(rec *Record) {
 	rec.Inputs.ConfigWithheld = e.Withheld()
 	for name, n := range e.nodes {
@@ -724,8 +738,8 @@ func (e *Engine) save(ctx context.Context) error {
 	return nil
 }
 
-// nodeRecord is the record of the node in the stage the run is in, else in the stage of the plan
-// that took it last; nil before Start.
+// nodeRecord returns the node's record in the run's current stage, or else in the last stage of the
+// plan that took the node. It is nil before Start.
 func (e *Engine) nodeRecord(name string) *NodeRecord {
 	if e.rec == nil {
 		return nil
@@ -738,8 +752,8 @@ func (e *Engine) nodeRecord(name string) *NodeRecord {
 	return resumedNode(e.rec, name)
 }
 
-// mark records where the node stands, without the error a resumed run left once it is done, and
-// saves the record.
+// mark records the node's state and step and saves the record. Once a node is done, an error left
+// by an interrupted run is cleared.
 func (e *Engine) mark(ctx context.Context, n *node, state NodeState, step string) error {
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
@@ -752,19 +766,24 @@ func (e *Engine) mark(ctx context.Context, n *node, state NodeState, step string
 	return e.save(ctx)
 }
 
-// saveAfterStop bounds a save that runs also after the run's context ended, so a store that does
-// not answer holds the run's end up only so long.
+// saveAfterStop limits a save that runs after the run's context has ended, so that a store that
+// does not answer cannot delay the end for long.
 const saveAfterStop = time.Minute
 
-// afterStop is ctx without its end, bounded by saveAfterStop.
+// afterStop returns a context that outlives ctx but ends after saveAfterStop.
 func afterStop(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), saveAfterStop)
 }
 
-// markFailed records the node's error, and Failed unless it fell back or a stop ended the run,
-// which leaves the node where it stands, or its trial was rolled back, which leaves it Pending, as
-// before the delivery; and saves the record also after the run's context ended, for
-// saveAfterStop at most; a record it cannot save warns.
+// markFailed records the node's error and saves the record. The state becomes Failed, with these
+// exceptions:
+//
+//   - A node that fell back keeps that state.
+//   - A stop leaves the node's state as it is.
+//   - A node whose trial was rolled back becomes Pending, as before the delivery.
+//
+// The save also runs after the run's context has ended, for at most saveAfterStop. If it fails,
+// this is a warning.
 func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
 	stopped := stopping(ctx)
 	_, rolledBack := errors.AsType[*TrialRolledBackError](err)
@@ -786,8 +805,8 @@ func (e *Engine) markFailed(ctx context.Context, n *node, err error) {
 	}
 }
 
-// allowed fails once the run may send nothing more: its context ended, a node refused it for a
-// newer fence, or its lease lapsed.
+// allowed returns an error once the run may not send anything more. This happens when its context
+// ended, when a node refused it because of a newer fence, or when its lease lapsed.
 func (e *Engine) allowed(ctx context.Context) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
@@ -798,7 +817,7 @@ func (e *Engine) allowed(ctx context.Context) error {
 	return checkLease(e.lease())
 }
 
-// checkLease fails once the lease lapsed.
+// checkLease returns an error once the lease has lapsed.
 func checkLease(l Lease) error {
 	if err := l.Check(time.Now().Round(0)); err != nil {
 		return fmt.Errorf("the run's lease: %w", err)
@@ -806,17 +825,17 @@ func checkLease(l Lease) error {
 	return nil
 }
 
-// fencedSignal is the context that ends once a node refused the run for a newer fence.
+// fencedSignal returns the context that ends once a node refused the run because of a newer fence.
 func (e *Engine) fencedSignal() context.Context {
 	e.fenceOnce.Do(func() { e.fenced, e.fence = context.WithCancelCause(context.Background()) })
 	return e.fenced
 }
 
-// isFenced reports whether a node refused the run for a newer fence.
+// isFenced reports whether a node refused the run because of a newer fence.
 func (e *Engine) isFenced() bool { return e.fencedSignal().Err() != nil }
 
-// noteFenced ends the run, and its completion steps, when err is a node's refusal for a newer
-// fence, so no other goroutine of the run sends anything.
+// noteFenced ends the run and its completion steps if err is a node's refusal because of a newer
+// fence. No other goroutine of the run then sends anything.
 func (e *Engine) noteFenced(err error) {
 	if _, fenced := Fenced(err); !fenced {
 		return
@@ -828,16 +847,16 @@ func (e *Engine) noteFenced(err error) {
 	}
 }
 
-// stopping reports whether the run's context ended for a stop, as with Ctrl-C, rather than for a
-// newer fence.
+// stopping reports whether the run's context ended because of a stop, such as Ctrl-C, and not
+// because of a newer fence.
 func stopping(ctx context.Context) bool {
 	return ctx.Err() != nil && !errors.Is(context.Cause(ctx), ErrFenced)
 }
 
-// completing is the context of a completion step, such as a node's release, which runs also after
-// a stop: ctx without its end, bounded by the run's timeout, which a newer fence still ends, also
-// one found after the stop. It fails at once after a newer fence: the newer executor owns the
-// nodes.
+// completing returns the context for a completion step, such as releasing a node. Such a step also
+// runs after a stop, so the context outlives ctx and is limited by the run's timeout. A newer fence
+// still ends it, even if it is found after the stop. If there already is a newer fence, completing
+// returns an error, because the newer executor now owns the nodes.
 func (e *Engine) completing(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	if cause := context.Cause(ctx); errors.Is(cause, ErrFenced) {
 		return nil, nil, cause
@@ -861,10 +880,10 @@ func (e *Engine) completing(ctx context.Context) (context.Context, context.Cance
 	}, nil
 }
 
-// dispatch records the side effect it is about to send the node, with what the node reports
-// once it took effect, after the lease and the run's context allow it, and saves the record; the
-// lease and the context must allow it still once the record is saved. Nothing is sent after it
-// fails.
+// dispatch must be called before each side effect on a node. It records the step and, in expect,
+// what the node will report once the step took effect. It checks before and after saving the record
+// that the lease and the run's context still allow it. If dispatch returns an error, the side
+// effect must not be sent.
 func (e *Engine) dispatch(ctx context.Context, n *node, state NodeState, step string, expect *Expect) error {
 	if err := e.allowed(ctx); err != nil {
 		return err
@@ -880,8 +899,8 @@ func (e *Engine) dispatch(ctx context.Context, n *node, state NodeState, step st
 	return e.allowed(ctx)
 }
 
-// runNode is the run's node called name, or one the run did not plan, as a confirmation's
-// without a plan.
+// runNode returns the run's node called name. For a node the run did not plan, such as in a
+// confirmation without a plan, it returns a new one.
 func (e *Engine) runNode(name string) *node {
 	if n := e.nodes[name]; n != nil {
 		return n
@@ -889,7 +908,7 @@ func (e *Engine) runNode(name string) *node {
 	return &node{name: name}
 }
 
-// Record is a copy of the run's record as it stands; nil before Start or Resume named the run.
+// Record returns a copy of the run's current record, or nil before Start or Resume.
 func (e *Engine) Record() *Record {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -900,24 +919,24 @@ func (e *Engine) Record() *Record {
 	return &rec
 }
 
-// started reports whether Start named the run.
+// started reports whether the run has a record, which Start or Resume sets.
 func (e *Engine) started() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.rec != nil
 }
 
-// progress is what a step did.
+// progress is the result of a step.
 type progress struct {
-	// Wave are the nodes the step took; Done is set once no wave is left.
+	// Wave are the nodes the step took. Done is set once no wave is left.
 	Wave []string
 	Done bool
 }
 
-// step runs the next wave: a coordinator alone, or a batch of nodes side by side, each as far as
-// the run's Until takes it. A batch's errors are joined; each node of a failed batch still reaches
-// its next safe point. The first node refused for a newer fence ends the run's context, so no
-// other node is sent anything, and records the run Fenced.
+// step runs the next wave, which is one coordinator or a batch of nodes in parallel. It takes each
+// node as far as the run's Until. If nodes of a batch fail, the others still reach their next safe
+// point, and the errors are joined. If a node refuses the run because of a newer fence, the run's
+// context ends, no other node is sent anything, and the run is recorded as Fenced.
 func (e *Engine) step(ctx context.Context) (progress, error) {
 	var waves [][]string
 	for {
@@ -944,24 +963,26 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	wave := waves[e.wave]
 	e.wave++
 	e.ran++
-	// The facts a descriptor reads are read once per wave; the plan read them for the first, and
-	// a stage of a plan's start, also the first's, for its own.
+	// A descriptor's facts are read once per wave. The plan already read them for the first wave,
+	// and the start of a planned stage read them for the stage's first wave.
 	if e.wave > 1 {
 		e.refresh(ctx)
 	}
-	// A stage of a plan gives config alone in an upgrade too, and the config of its own.
+	// A planned stage can deliver only config, even in an upgrade, and it has its own version of
+	// the config.
 	configStage, planned := e.configStage(), e.at < len(e.planners)
-	// A delivery changes a node that does not run the config yet, which deliverNode finds out, and
-	// settles before the first such node; a reboot or an upgrade settles before its first wave.
+	// Decide when the run settles before its first change. A reboot or an upgrade settles before
+	// its first wave. A delivery settles before the first node that does not run the config yet,
+	// which only deliverNode finds out.
 	deliveries := e.req.Kind == KindDeliver || planned && configStage
-	// A resume first ends the settle the resumed run stopped in.
+	// If the interrupted run stopped while it settled, finish that first.
 	if e.ran == 1 {
 		if err := e.settleResumed(ctx); err != nil {
 			return progress{}, e.halt(ctx, err)
 		}
 	}
-	// A wave the resumed run finished is settled around only once the run changes one of its
-	// nodes again, as a delivery's wave is: before that node and after the wave.
+	// If the interrupted run already finished this wave, the run settles only if it changes one of
+	// its nodes again. As in a delivery, it then settles before that node and after the wave.
 	finished := e.finishedBefore(wave)
 	if finished {
 		e.say("%s: finished before the run was resumed; settled around only if changed again", strs.And(wave))
@@ -1002,18 +1023,18 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 			if err == nil && deliveries && !e.req.NoConfirm && e.req.Until != UntilDeliver {
 				err = e.deliveryActions(ctx, n, delivered[i])
 			}
-			// The certificate follows the node's steps, so a node that gets its first config gets it
-			// before chalkd takes a certificate alone.
+			// Renew the certificate after the node's other steps. chalkd accepts a certificate on
+			// its own only from a node with config, so a first config must come before it.
 			if err == nil {
 				err = e.renewAfter(ctx, n)
 			}
-			// A node a pause stopped at its safe point stays where it stands.
+			// A node that stopped at its safe point because of a pause keeps its state.
 			if haltedAt(err) {
 				errs[i] = err
 				return
 			}
 			if err == nil {
-				// A trial the delivery leaves open keeps the node on trial.
+				// If the delivery leaves its trial open, the node stays in the state Trial.
 				state, step := Done, ""
 				e.mu.Lock()
 				if r := e.nodeRecord(name); r != nil && r.State == Trial {
@@ -1035,13 +1056,13 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	if err := errors.Join(errs...); err != nil {
 		return progress{Wave: wave}, e.halt(ctx, err)
 	}
-	// A run that stops at its first delivery leaves that trial open, which it neither settles
-	// after nor pauses with.
+	// With --until deliver, the run stops after its first delivery and leaves the trial open. It
+	// does not settle afterwards.
 	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
 		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
 	}
-	// The degradation the wave's nodes expect lasts until the cluster settled after them. A wave
-	// that changed no node, as deliveries to nodes that run the config already, has nothing to
+	// The degradation expected for the wave's nodes is allowed until the cluster has settled. If
+	// the wave changed no node, because all of them already ran the config, there is nothing to
 	// settle.
 	if settling {
 		if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
@@ -1057,8 +1078,8 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	return progress{Wave: wave, Done: e.at == len(e.rec.Plan)-1 && e.wave >= len(waves)}, nil
 }
 
-// finishedBefore reports whether the resumed run finished every node of wave, in the stage the
-// run is at.
+// finishedBefore reports whether the interrupted run finished every node of wave in the current
+// stage.
 func (e *Engine) finishedBefore(wave []string) bool {
 	old := e.req.Resume
 	if old == nil || e.at >= len(old.Plan) || old.Plan[e.at].Stage != e.rec.Plan[e.at].Stage {
@@ -1071,8 +1092,8 @@ func (e *Engine) finishedBefore(wave []string) bool {
 	})
 }
 
-// settleFirst settles the run before the first node it changes, of the wave, once: the nodes
-// of a wave that call it together wait for the one that settles, and all get how it ended.
+// settleFirst settles the run once, before the first node it changes. If several nodes of a wave
+// call it at the same time, they wait for one settle and all get its result.
 func (e *Engine) settleFirst(ctx context.Context, wave []string) error {
 	e.settleMu.Lock()
 	defer e.settleMu.Unlock()
@@ -1083,9 +1104,9 @@ func (e *Engine) settleFirst(ctx context.Context, wave []string) error {
 	return e.settleErr
 }
 
-// change is called before a step that changes the node of the wave the run takes: a stage, an
-// activation, a reboot or a delivery. The run settles before the first such step, and after the
-// wave.
+// change must be called before a step that changes a node of the current wave: a stage, an
+// activation, a reboot or a delivery. The run then settles before the first such step, and again
+// after the wave.
 func (e *Engine) change(ctx context.Context) error {
 	e.mu.Lock()
 	wave := e.rec.Current
@@ -1094,8 +1115,9 @@ func (e *Engine) change(ctx context.Context) error {
 	return e.settleFirst(ctx, wave)
 }
 
-// settleResumed ends the settle after a wave the resumed run stopped in, once that wave's nodes
-// were done. It counts as the settle before the first node the resume changes.
+// settleResumed finishes the settle after a wave if the interrupted run stopped in it. It only
+// applies if all nodes of that wave were done. This settle also counts as the one before the first
+// node that the resume changes.
 func (e *Engine) settleResumed(ctx context.Context) error {
 	old := e.req.Resume
 	if old == nil || len(old.Settling) == 0 || slices.ContainsFunc(old.Settling, func(name string) bool {
@@ -1113,9 +1135,9 @@ func (e *Engine) settleResumed(ctx context.Context) error {
 	return e.settleErr
 }
 
-// halt ends the run after err: Paused when a pause that lasted MaxPause stopped it, Stopped,
-// requested, when a stop request ended a pause or a settle, and nothing else failed; as fail
-// records it otherwise.
+// halt ends the run after err. The run is Paused if a pause reached MaxPause. It is Stopped, with
+// the reason requested, if a stop request ended a pause or a settle. If anything else failed, fail
+// records the end.
 func (e *Engine) halt(ctx context.Context, err error) error {
 	joined, ok := err.(interface{ Unwrap() []error })
 	errs := []error{err}
@@ -1142,17 +1164,18 @@ func (e *Engine) halt(ctx context.Context, err error) error {
 	return halted
 }
 
-// haltedAt reports whether err stopped a node at a safe point: a pause that lasted MaxPause, or a
-// stop request during a pause or a settle.
+// haltedAt reports whether err stopped a node at a safe point. This happens when a pause reached
+// MaxPause, or when a stop was requested during a pause or a settle.
 func haltedAt(err error) bool {
 	_, paused := errors.AsType[*PausedError](err)
 	_, stopped := errors.AsType[*StoppedError](err)
 	return paused || stopped
 }
 
-// Run steps until every wave ran, a step failed or a stop request of the context's Stopper stopped
-// it between two waves, a *StoppedError then. It says what a run that went through did and records
-// how the run ended, also when its context ended after the last node was done.
+// Run steps until every wave has run, a step fails, or the context's Stopper requests a stop. Such
+// a stop takes effect between two waves and returns a *StoppedError. Run prints a summary of a
+// successful run and records how the run ended. A context that ends after the last node was done
+// does not change the result.
 func (e *Engine) Run(ctx context.Context) error {
 	var stop <-chan struct{}
 	if s := StopperOf(ctx); s != nil {
@@ -1202,11 +1225,15 @@ func (e *Engine) Run(ctx context.Context) error {
 	return e.end(saveCtx, state, reason)
 }
 
-// fail records the run Fenced, with the newer fence, when a node refused it for one; Stopped,
-// requested, when its context ended for a stop; RolledBack when each node's error is a trial
-// that was rolled back; Failed otherwise; and returns err. A delivery that
-// failed says what the nodes run. It saves the record also after the run's context ended, for
-// saveAfterStop at most.
+// fail records why the run failed and returns err:
+//
+//   - Fenced, with the newer fence, if a node refused the run because of one.
+//   - Stopped, with the reason requested, if the run's context ended because of a stop.
+//   - RolledBack, if every node's error is a trial that was rolled back.
+//   - Failed otherwise.
+//
+// A failed delivery also prints what the nodes run. The record is saved even after the run's
+// context has ended, for at most saveAfterStop.
 func (e *Engine) fail(ctx context.Context, err error) error {
 	state, reason := Failed, ""
 	saveCtx, cancel := afterStop(ctx)
@@ -1231,7 +1258,8 @@ func (e *Engine) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// rolledBackAlone reports whether err, or each error joined in it, is a trial that was rolled back.
+// rolledBackAlone reports whether err, or every error joined in it, is a trial that was rolled
+// back.
 func rolledBackAlone(err error) bool {
 	errs := []error{err}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
@@ -1243,15 +1271,17 @@ func rolledBackAlone(err error) bool {
 	})
 }
 
-// fencedError is the error of a run a newer fence stopped: it matches ErrFenced and says the
-// node's refusal alone, so the caller says that another run took over once.
+// fencedError is the error of a run that was stopped by a newer fence. It matches ErrFenced, but
+// its text is only the node's refusal. The caller adds that another run took over, so the message
+// says it once.
 type fencedError struct{ err error }
 
 func (f fencedError) Error() string   { return f.err.Error() }
 func (f fencedError) Unwrap() []error { return []error{ErrFenced, f.err} }
 
-// withoutCancels is err, joined of a batch's errors, without the calls the run's own end
-// cancelled, as the other nodes' calls a fence stopped; err itself when nothing else is left.
+// withoutCancels removes the calls that the run's own end cancelled from err, the joined errors of
+// a batch. When a fence stops the run, these are the calls to the other nodes. If nothing else is
+// left, err is returned unchanged.
 func withoutCancels(err error) error {
 	joined, ok := err.(interface{ Unwrap() []error })
 	if !ok {
@@ -1269,17 +1299,17 @@ func withoutCancels(err error) error {
 	return errors.Join(kept...)
 }
 
-// cancelled reports whether err is a call the run's end cancelled, by its context or its cause.
+// cancelled reports whether err is a call that was cancelled because the run ended.
 func cancelled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, ErrFenced) || connect.CodeOf(err) == connect.CodeCanceled
 }
 
-// end records how the run ended, and what a run that failed or a stop request ended left open on
-// its nodes.
+// end records how the run ended. If it failed or a stop was requested, it also records what is left
+// open on the nodes.
 func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	e.mu.Lock()
 	e.rec.State, e.rec.Reason = state, reason
-	// A stage the run finished keeps its state, as one a refused resume kept does.
+	// A stage that already succeeded keeps its state. A refused resume can leave such a stage.
 	if i := min(e.at, len(e.rec.Plan)-1); i >= 0 && e.rec.Plan[i].State != Succeeded {
 		e.rec.Plan[i].State = state
 	}
@@ -1294,7 +1324,7 @@ func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 	return e.save(ctx)
 }
 
-// summary says what a run that went through did, as chalkctl said it.
+// summary prints what a successful run did.
 func (e *Engine) summary() {
 	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot || e.req.Kind == KindDisrupt {
 		return
@@ -1308,9 +1338,9 @@ func (e *Engine) summary() {
 	rollback := e.req.Kind == KindRollback
 	switch {
 	case rollback && e.req.Until == UntilActivate:
-		e.say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", statusview.BootImageName(e.rollbackTo), count)
+		e.say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", e.rollbackTo, count)
 	case rollback:
-		e.say("rolled back %s to %s", count, statusview.BootImageName(e.rollbackTo))
+		e.say("rolled back %s to %s", count, e.rollbackTo)
 	case e.req.Until == UntilStage:
 		e.say("staged %s on %s; chalkctl node activate makes it boot next", names, count)
 	case e.req.Until == UntilActivate:
@@ -1320,8 +1350,8 @@ func (e *Engine) summary() {
 	}
 }
 
-// call is Nodes.Call that ends the run's context once a node refuses a call for a newer fence,
-// so no other goroutine of the run sends anything.
+// call is Nodes.Call, but it ends the run's context if the node refuses the call because of a newer
+// fence. No other goroutine of the run then sends anything.
 func (e *Engine) call(ctx context.Context, name string, fn func(conn *client.Conn) error) error {
 	err := e.Nodes.Call(ctx, name, fn)
 	e.noteFenced(err)

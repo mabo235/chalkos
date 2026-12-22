@@ -1,5 +1,5 @@
-# Checks that run the units' scripts of the test image as on a node, in namespaces of their own,
-# one file each: the check of <name>.nix is the check <name>.
+# Checks that run the scripts of the test image's units as on a node, each in its own namespaces.
+# The check <name> is in <name>.nix.
 { pkgs, checkLib, ... }:
 let
   inherit (pkgs) lib;

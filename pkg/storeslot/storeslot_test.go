@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
-// TestSlotLabels names a slot's store by its root hash's first 16 hex digits, and reads that ID
-// back from a slot's labels, which retired and foreign slots do not carry.
+// TestSlotLabels checks that the ID in a slot's labels is the first 16 hex digits of the root hash,
+// and that it can be read back. Retired and foreign slots have no such ID.
 func TestSlotLabels(t *testing.T) {
 	root := bytes.Repeat([]byte{0x3f, 0xa9}, 16)
 	if got := LabelID(root); got != "3fa93fa93fa93fa9" {
@@ -32,7 +32,7 @@ func TestSlotLabels(t *testing.T) {
 	}
 }
 
-// skipStream counts the bytes Skip passed over without reading them.
+// skipStream counts the bytes that Skip skipped without reading them.
 type skipStream struct {
 	io.Reader
 	skipped int64
@@ -40,8 +40,8 @@ type skipStream struct {
 
 func (s *skipStream) Skip(n int64) error { s.skipped += n; return nil }
 
-// TestSkipPassesOverASkipper passes over the store and hash tree of a stream that can pass over
-// bytes without reading them, as a pull does over layers it has not fetched.
+// TestSkipPassesOverASkipper checks that Skip does not read the store and hash tree if the stream
+// can skip them, as in a pull for layers that are not fetched yet.
 func TestSkipPassesOverASkipper(t *testing.T) {
 	s := &skipStream{Reader: strings.NewReader("uki")}
 	if err := Skip(Image{Store: imagepart.Part{Size: 3}, Verity: imagepart.Part{Size: 2}}, s); err != nil || s.skipped != 5 {

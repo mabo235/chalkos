@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
-// checkDiskLayout checks a disk-format layout's store against its hash tree, every block as
-// dm-verity reads it.
+// checkDiskLayout checks the store in a layout of the disk format against its hash tree, block by
+// block like dm-verity.
 func checkDiskLayout(tmp string, a *ociimage.Artifact) error {
 	blob := func(mediaType types.MediaType) (*os.File, int64, error) {
 		d, err := a.Descriptor(mediaType)
@@ -37,9 +37,9 @@ func checkDiskLayout(tmp string, a *ociimage.Artifact) error {
 	return checkStore(store, tree, storeSize, treeSize, a.Header.RootHash)
 }
 
-// checkStore checks the store of size bytes that data holds against the hash tree of treeSize
-// bytes that tree holds and the root hash, in hex, every block as dm-verity reads it. The tree
-// must cover exactly the store, as an image's build makes its parts.
+// checkStore checks the size bytes of the store in data against the treeSize bytes of the hash tree
+// in tree and the root hash, given in hex. It checks every block like dm-verity. The tree must
+// cover exactly the store, as it does in an image's build.
 func checkStore(data, tree io.ReaderAt, size, treeSize int64, rootHash string) error {
 	root, err := hex.DecodeString(rootHash)
 	if err != nil {

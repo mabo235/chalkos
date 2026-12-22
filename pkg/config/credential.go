@@ -5,18 +5,18 @@ import (
 	"strings"
 )
 
-// CredentialPrefix is the ID a granted unit's LoadCredential= gives its credentials directory.
-// systemd loads each file in it as the credential <CredentialPrefix>_<file>, so the Nix module's
-// LoadCredential= must use the same prefix for CheckCredential to hold.
+// CredentialPrefix is the ID that a granted unit's LoadCredential= gives its credentials directory.
+// systemd loads each file in it as the credential <CredentialPrefix>_<file>. The Nix module's
+// LoadCredential= must use the same prefix, or CheckCredential checks the wrong name.
 const CredentialPrefix = "secret"
 
-// CredentialFile is the name of the file that carries the value ref names in a granted unit's
-// credentials directory.
+// CredentialFile returns the name of the file with ref's value in a granted unit's credentials
+// directory.
 func CredentialFile(ref SecretRef) string { return ref.Name + "." + ref.Key }
 
-// CheckCredential refuses a reference whose file would not become a credential: systemd fails a
-// unit whose credentials directory holds a file whose credential ID is not valid. Secret and key
-// do not start with a dot, as the slot package's own temporary files do.
+// CheckCredential refuses a reference whose file cannot become a credential. systemd fails a unit
+// if a file in its credentials directory has an invalid credential ID. The Secret's name and the
+// key must not start with a dot either, because the slot package's temporary files do.
 func CheckCredential(ref SecretRef) error {
 	if ref.Name == "" || ref.Key == "" || strings.HasPrefix(ref.Name, ".") || strings.HasPrefix(ref.Key, ".") ||
 		!credentialNameValid(CredentialPrefix+"_"+CredentialFile(ref)) {
@@ -25,11 +25,12 @@ func CheckCredential(ref SecretRef) error {
 	return nil
 }
 
-// maxCredentialName is systemd's FDNAME_MAX and NAME_MAX, which both bound a credential name.
+// maxCredentialName is systemd's FDNAME_MAX and NAME_MAX. Both limit a credential name.
 const maxCredentialName = 255
 
-// credentialNameValid is systemd's credential_name_valid: a valid file name (not empty, . or ..,
-// no /, at most NAME_MAX bytes) that is also a valid fd name (bytes 32 to 126 alone, no :).
+// credentialNameValid mirrors systemd's credential_name_valid. A name must be a valid file name:
+// not empty, . or .., without / and at most NAME_MAX bytes. It must also be a valid fd name: only
+// bytes 32 to 126, without a colon.
 func credentialNameValid(s string) bool {
 	if s == "" || s == "." || s == ".." || len(s) > maxCredentialName {
 		return false

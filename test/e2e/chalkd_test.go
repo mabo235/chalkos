@@ -17,14 +17,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// chalkdEnv is what tests that talk to chalkd need besides the firmware and an image.
+// chalkdEnv has the variables that tests with chalkd need in addition to the firmware and an image.
 var chalkdEnv = []string{"CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES"}
 
 // node is a VM whose chalkd is reachable from the host.
 type node = labtest.Node
 
-// startNode boots a VM with a user-mode NIC that forwards a host port to chalkd, besides the
-// forwards the configuration has.
+// startNode boots a VM with a user-mode NIC. It adds a forward from a host port to chalkd to those
+// of the configuration.
 func startNode(t testing.TB, c lab.VMConfig) *node {
 	t.Helper()
 	port, err := lab.FreePort()
@@ -35,7 +35,7 @@ func startNode(t testing.TB, c lab.VMConfig) *node {
 	return &node{VM: bootVM(t, c), Addr: fmt.Sprintf("127.0.0.1:%d", port)}
 }
 
-// The node helpers of package labtest, under the names the tests use.
+// Short names for the node helpers of package labtest.
 var (
 	readSecrets            = labtest.ReadSecrets
 	clientCertificate      = labtest.ClientCertificate
@@ -48,8 +48,8 @@ var (
 	info                   = labtest.Info
 )
 
-// waitForChalkd polls chalkd until it answers Info, as a node in maintenance mode does once it
-// booted, and returns the answer.
+// waitForChalkd polls chalkd until it answers Info, and returns the answer. A node in maintenance
+// mode answers once it has booted.
 func waitForChalkd(t *testing.T, n *node, timeout time.Duration) *nodev1.InfoResponse {
 	t.Helper()
 	info, err := chalkdInfo(n, timeout)
@@ -59,9 +59,9 @@ func waitForChalkd(t *testing.T, n *node, timeout time.Duration) *nodev1.InfoRes
 	return info
 }
 
-// chalkctl runs the chalkctl binary for the node, or for the cluster when n is nil, against the
-// test cluster, with the named cluster files of the fixtures, or none for "", as chalkctl client
-// new takes none.
+// chalkctl runs the chalkctl binary for the node, or for the cluster if n is nil, with the test
+// cluster's secrets and the named cluster files of the fixtures. With an empty name it passes no
+// cluster files, for commands such as chalkctl client new.
 func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -69,7 +69,7 @@ func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, 
 	return chalkctlContext(ctx, t, n, fleetName, args...)
 }
 
-// chalkctlContext is chalkctl ended when ctx is.
+// chalkctlContext is like chalkctl, but stops the command when ctx ends.
 func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
 	fleet := ""
@@ -79,8 +79,8 @@ func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName strin
 	return labtest.ChalkctlAtContext(ctx, t, n, fleet, args...)
 }
 
-// chalkctlWith runs chalkctl for the node, or for the cluster when n is nil, with a client file
-// instead of the secrets file, which chalkctl refuses beside it.
+// chalkctlWith runs chalkctl for the node, or for the cluster if n is nil, with a client file.
+// chalkctl refuses a client file together with a secrets file.
 func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
 	t.Helper()
 	args = append(args, "--file", fleetPath(fleetName), "--client", config)
@@ -90,12 +90,12 @@ func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...strin
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...)
-	// No secrets file is at hand.
+	// Use a directory without a secrets file.
 	cmd.Dir = t.TempDir()
 	return runLogged(t, cmd)
 }
 
-// installInPlace waits for the node's maintenance boot and installs it in place.
+// installInPlace waits for the node to boot into maintenance mode and installs it in place.
 func installInPlace(t *testing.T, n *node, name string) {
 	t.Helper()
 	if err := install(t, n, name); err != nil {
@@ -103,12 +103,12 @@ func installInPlace(t *testing.T, n *node, name string) {
 	}
 }
 
-// install is installInPlace for other goroutines than the test's: it only logs to t.
+// install is installInPlace for goroutines other than the test's. It only logs to t.
 func install(t *testing.T, n *node, name string) error {
 	return installFrom(t, n, name, "base")
 }
 
-// installFrom installs the node as the named cluster files of the fixtures defines it.
+// installFrom installs the node with its definition in the named cluster files of the fixtures.
 func installFrom(t *testing.T, n *node, name, fleetName string) error {
 	info, err := chalkdInfo(n, 5*time.Minute)
 	if err != nil {
@@ -125,10 +125,11 @@ func installFrom(t *testing.T, n *node, name, fleetName string) error {
 
 var fingerprintRE = regexp.MustCompile(`certificate fingerprint ([0-9a-f]{64})`)
 
-// refusesAnonymous reports nil once chalkd refuses a client without a certificate with TLS's
-// certificate required alert. In TLS 1.3 the client's handshake ends before chalkd checks for a
-// certificate, so a call sees the alert only as a broken connection at times; this reads it on a
-// connection of its own. Any other answer is tried again until the timeout, and then returned.
+// refusesAnonymous returns nil once chalkd refuses a client without a certificate with TLS's
+// "certificate required" alert. It retries on any other answer, which it returns after the timeout.
+//
+// In TLS 1.3 the client's handshake ends before chalkd checks for a certificate, so a call may only
+// see a broken connection. This function therefore reads the alert on its own connection.
 func refusesAnonymous(n *node, timeout time.Duration) error {
 	return poll(timeout, 2*time.Second, func() error {
 		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", n.Addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})

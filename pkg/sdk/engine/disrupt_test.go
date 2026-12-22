@@ -11,7 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// A disruption takes one node and needs HandOver; it stops only at reboot and takes no NoHold.
+// TestDisruptPlanChecks proves that a disruption takes exactly one node and needs HandOver. It
+// accepts no Until other than reboot, and no NoHold.
 func TestDisruptPlanChecks(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	hand := func(context.Context, string) error { return nil }
@@ -36,8 +37,7 @@ func TestDisruptPlanChecks(t *testing.T) {
 	}
 }
 
-// disrupt plans and runs a disruption of w1 whose HandOver is hand, and returns the record it
-// ended with.
+// disrupt plans and runs a disruption of w1 with hand as HandOver, and returns the final record.
 func (l *lab) disrupt(t *testing.T, out *lines, hand func(context.Context, string) error) (*Record, error) {
 	t.Helper()
 	store := &MemoryStore{}
@@ -49,13 +49,14 @@ func (l *lab) disrupt(t *testing.T, out *lines, hand func(context.Context, strin
 	return rec, err
 }
 
-// disruptRequest is a disruption of w1 whose HandOver is hand.
+// disruptRequest returns a disruption of w1 with hand as HandOver.
 func (l *lab) disruptRequest(hand func(context.Context, string) error) Request {
 	return Request{Kind: KindDisrupt, Nodes: []string{"w1"}, All: l.names(), HandOver: hand, Timeout: 5 * time.Second}
 }
 
-// A disruption holds the node, hands it over, waits for it to be healthy in the boot it kept, as
-// after a live migration, and releases it, without a Reboot of its own.
+// TestDisruptKeepsTheBoot covers a node that keeps its boot, as after a live migration. The run
+// holds the node, hands it over, waits until it is healthy and releases it. It does not reboot the
+// node itself.
 func TestDisruptKeepsTheBoot(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -81,7 +82,8 @@ func TestDisruptKeepsTheBoot(t *testing.T) {
 	}
 }
 
-// A policy whose hold is gates alone still releases the node, as after a reboot.
+// TestDisruptReleasesWithoutHoldActions proves that the node is released as after a reboot even if
+// the policy's hold has only gates.
 func TestDisruptReleasesWithoutHoldActions(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.noDrain = true
@@ -92,7 +94,8 @@ func TestDisruptReleasesWithoutHoldActions(t *testing.T) {
 	}
 }
 
-// A node rebooted while handed over, as by a firmware update, is found healthy in its new boot.
+// TestDisruptAcrossAReboot proves that a node that rebooted while handed over, for example for a
+// firmware update, is found healthy in its new boot.
 func TestDisruptAcrossAReboot(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -105,7 +108,8 @@ func TestDisruptAcrossAReboot(t *testing.T) {
 	}
 }
 
-// A request withdrawn before approval releases the node at once: no wait for its health.
+// TestDisruptNotHandedOver proves that the node is released at once, without a health check, if the
+// request is withdrawn before approval.
 func TestDisruptNotHandedOver(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -121,7 +125,8 @@ func TestDisruptNotHandedOver(t *testing.T) {
 	}
 }
 
-// A HandOver that fails leaves the node held: the infrastructure may have interrupted it.
+// TestDisruptHandOverFails proves that the node stays held if HandOver fails, because the
+// infrastructure may have interrupted it.
 func TestDisruptHandOverFails(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -134,7 +139,8 @@ func TestDisruptHandOverFails(t *testing.T) {
 	}
 }
 
-// A resume of a run recorded at hand-over calls HandOver again and does not hold the node again.
+// TestDisruptResumesAtHandedOver proves that resuming a run recorded at the hand-over calls
+// HandOver again but does not hold the node again.
 func TestDisruptResumesAtHandedOver(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	store := &MemoryStore{}
@@ -165,8 +171,8 @@ func TestDisruptResumesAtHandedOver(t *testing.T) {
 	}
 }
 
-// A stop before the hand-over releases the node with its completion actions and calls no
-// HandOver.
+// TestDisruptStopsBeforeTheHandOver proves that a stop before the hand-over releases the node with
+// its completion actions and does not call HandOver.
 func TestDisruptStopsBeforeTheHandOver(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -190,7 +196,8 @@ func TestDisruptStopsBeforeTheHandOver(t *testing.T) {
 	}
 }
 
-// A beforeReboot gate that denies fails the run before anything held the node or handed it over.
+// TestDisruptGateDenies proves that a denial by a beforeReboot gate fails the run before the node
+// is held or handed over.
 func TestDisruptGateDenies(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.gate = func(context.Context, Exec, string) error { return poll.Permanent{Err: errors.New("DENIED quorum")} }
@@ -205,7 +212,8 @@ func TestDisruptGateDenies(t *testing.T) {
 	}
 }
 
-// A disruption refuses Recover: without the flavor's policy its hold would hold nothing.
+// TestDisruptRefusesRecover proves that a disruption cannot be combined with Recover. Without the
+// flavor's policy, nothing would hold the node.
 func TestDisruptRefusesRecover(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	req := l.disruptRequest(func(context.Context, string) error { return nil })
@@ -215,8 +223,8 @@ func TestDisruptRefusesRecover(t *testing.T) {
 	}
 }
 
-// A failure after the hold and before the hand-over, as a lost status, releases the node: nothing
-// interrupted it.
+// TestDisruptReleasesWhenTheStatusUnderTheHoldFails proves that a failure between the hold and the
+// hand-over releases the node, because nothing has interrupted it.
 func TestDisruptReleasesWhenTheStatusUnderTheHoldFails(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	failing := false
@@ -242,7 +250,7 @@ func TestDisruptReleasesWhenTheStatusUnderTheHoldFails(t *testing.T) {
 	}
 }
 
-// stopAt is a store that stops the run once it saved a record where w1 stands at the step.
+// stopAt is a store that stops the run once it has saved a record with w1 at the given step.
 type stopAt struct {
 	MemoryStore
 	step   string
@@ -257,8 +265,9 @@ func (s *stopAt) Save(ctx context.Context, rec *Record, version string) (string,
 	return v, err
 }
 
-// A stop once the hand-over was recorded, before HandOver was called, releases the node and
-// records that nothing was handed over, so a resume holds it again before it hands it over.
+// TestDisruptStopBeforeHandOverIsSent stops the run after the hand-over was recorded but before
+// HandOver was called. The node is released and the record says that it was not handed over. A
+// resume then holds the node again before it hands it over.
 func TestDisruptStopBeforeHandOverIsSent(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -284,8 +293,8 @@ func TestDisruptStopBeforeHandOverIsSent(t *testing.T) {
 	}
 }
 
-// A stop while the run waits for the node after HandOver returned keeps it held: its boot is not
-// known healthy.
+// TestDisruptStopAfterHandOverKeepsTheHold proves that a stop during the wait after HandOver keeps
+// the node held, because it is not yet known to be healthy.
 func TestDisruptStopAfterHandOverKeepsTheHold(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -307,8 +316,8 @@ func TestDisruptStopAfterHandOverKeepsTheHold(t *testing.T) {
 	}
 }
 
-// endFails is a store whose saves of an ended record fail, as an executor that exits before it
-// saved the run's end.
+// endFails is a store that fails to save an ended record, like an executor that exits before it
+// saves the run's end.
 type endFails struct{ MemoryStore }
 
 func (s *endFails) Save(ctx context.Context, rec *Record, version string) (string, error) {
@@ -318,7 +327,8 @@ func (s *endFails) Save(ctx context.Context, rec *Record, version string) (strin
 	return s.MemoryStore.Save(ctx, rec, version)
 }
 
-// A resume of a withdrawn disruption whose end was never saved still ends with its reason.
+// TestDisruptWithdrawalSurvivesAResume proves that a resumed withdrawn disruption still ends with
+// its reason if its end was never saved.
 func TestDisruptWithdrawalSurvivesAResume(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	store := &endFails{}

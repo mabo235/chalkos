@@ -21,21 +21,21 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// PushReport is what pushes of a trust bundle reached.
+// PushReport is the result of pushing a trust bundle to nodes.
 type PushReport struct {
-	// Asked counts the nodes asked.
+	// Asked is the number of nodes that the bundle was sent to.
 	Asked int
-	// Pushed are the nodes that took the bundle.
+	// Pushed are the nodes that accepted the bundle.
 	Pushed []string
-	// Unreachable are the nodes that did not answer; they get the lists with their next delivery.
+	// Unreachable are the nodes that did not answer. They get the lists with their next delivery.
 	Unreachable []string
-	// Failed are the nodes that answered and refused the bundle, with why.
+	// Failed are the nodes that answered but refused the bundle, with their errors.
 	Failed map[string]error
 	// Closed counts the connections the nodes closed, by peer and by the node that closed them.
 	Closed map[string]map[string]int
 }
 
-// Add adds the pushes of another cluster.
+// Add merges the report of another cluster into r.
 func (r *PushReport) Add(o PushReport) {
 	r.Asked += o.Asked
 	r.Pushed = append(r.Pushed, o.Pushed...)
@@ -63,14 +63,15 @@ func (r *PushReport) close(peer, node string, n int) {
 	r.Closed[peer][node] += n
 }
 
-// closedConn reads a connection chalkd closed, as "cp2 (2 connections)".
+// closedConn matches a connection that chalkd reports as closed, such as "cp2 (2 connections)".
 var closedConn = regexp.MustCompile(`^(.*) \((\d+) connections?\)$`)
 
-// PushTrust gives every node of names, of the cluster nodes reaches, the trust bundle of the
-// secrets, which are that cluster's, with UpdateTrust, side by side, under the fence ctx carries, and reports
-// who got it, who was unreachable, who refused it and which connections the nodes closed. A node
-// that can't be reached gets the lists with its next delivery; the report's Refused names those
-// that answered and did not take them.
+// PushTrust sends the trust bundle of the secrets to the named nodes in parallel, with UpdateTrust
+// and under the fence in ctx. The secrets must belong to the cluster of nodes.
+//
+// The report lists the nodes that accepted the bundle, were unreachable or refused it, and the
+// connections that the nodes closed. An unreachable node gets the lists with its next delivery.
+// Check the report's Refused for the nodes that did not take them.
 func PushTrust(ctx context.Context, nodes flavor.Nodes, secrets clustersecrets.Secrets, names []string) (PushReport, error) {
 	if err := secrets.CheckCluster(nodes.Cluster().Name()); err != nil {
 		return PushReport{}, err
@@ -114,7 +115,7 @@ func PushTrust(ctx context.Context, nodes flavor.Nodes, secrets clustersecrets.S
 	return r, nil
 }
 
-// Unreachable reports whether a call's error is that of a node that did not answer.
+// Unreachable reports whether err means that the node did not answer.
 func Unreachable(err error) bool {
 	if client.NotSent(err) {
 		return true
@@ -126,9 +127,9 @@ func Unreachable(err error) bool {
 	return false
 }
 
-// Refused is the error of the nodes that answered but did not take the trust bundle, nil when
-// none did: unlike a node that does not answer, such a node may refuse the bundle again with its
-// next delivery, so the lists it holds are not known to follow.
+// Refused returns an error for the nodes that answered but refused the trust bundle, or nil if
+// there are none. Such a node may also refuse the bundle with its next delivery, so its lists may
+// stay out of date. An unreachable node gets them then.
 func (r PushReport) Refused() error {
 	var errs []error
 	for _, name := range slices.Sorted(maps.Keys(r.Failed)) {
@@ -137,8 +138,8 @@ func (r PushReport) Refused() error {
 	return errors.Join(errs...)
 }
 
-// Lines say what the pushes reached: how many nodes took the bundle and which did not answer, then
-// one line per peer whose connections the nodes closed.
+// Lines describes the report as text: how many nodes accepted the bundle and which did not answer,
+// then one line for each peer whose connections were closed.
 func (r PushReport) Lines() []string {
 	line := fmt.Sprintf("pushed to %d of %s", len(r.Pushed), strs.Count(r.Asked, "node"))
 	var missed []string
@@ -159,10 +160,10 @@ func (r PushReport) Lines() []string {
 	return lines
 }
 
-// CatchUpTrust is the trust bundle a run gives the nodes that report an older trust generation
-// than Secrets', as a node that missed a revocation's push. It is nil without Secrets, as with a
-// client file, which holds no lists, and while Secrets record a rotation, whose steps move each
-// node's trust in their order.
+// CatchUpTrust returns the trust bundle for nodes that report an older trust generation than
+// Secrets, such as a node that missed the push of a revocation. It is nil without Secrets, as with
+// a client file, which has no lists. It is also nil during a rotation, whose steps update the
+// nodes' trust in their own order.
 func (s *Setup) CatchUpTrust() *nodev1.TrustBundle {
 	if s.Secrets == nil || s.Secrets.Rotating() {
 		return nil

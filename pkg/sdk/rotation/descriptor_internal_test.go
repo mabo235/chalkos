@@ -9,9 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// A target the descriptor declares a rotation of runs as declared, one it does not generically. A
-// recorded rotation whose materials the images regrouped since its begin continues generically,
-// though the descriptor declares its target; one whose materials are unchanged stays declared.
+// A target rotates as the descriptor declares it, and generically if it declares nothing. If the
+// images regrouped the materials since the begin, a recorded rotation continues generically, even
+// though the descriptor declares its target. With unchanged materials it stays the declared one.
 func TestRotatorOf(t *testing.T) {
 	b := &orchestration.Bundle{Descriptor: &orchestration.Descriptor{Flavor: "db", Rotations: map[string]orchestration.Rotation{"keys": {}}}}
 	keys := clustersecrets.Target{Cluster: "db", Name: "keys"}
@@ -44,8 +44,8 @@ func TestRotatorOf(t *testing.T) {
 	}
 }
 
-// unitsGranted is nil for a node whose Node carries no declarations, so UnitsRestarted waits for
-// every pending unit, and an empty list for one whose declarations grant the materials to none.
+// unitsGranted returns nil for a node without declarations, so UnitsRestarted waits for every
+// pending unit. If the declarations grant the materials to no unit, it returns an empty list.
 func TestUnitsGrantedWithoutDeclarations(t *testing.T) {
 	declared := &materials.Declarations{GrantTo: map[string][]string{"db.service": {"clusterToken"}}}
 	r := &Run{all: []Node{{Name: "bare"}, {Name: "declared", Declarations: declared}}}

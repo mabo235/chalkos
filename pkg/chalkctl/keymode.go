@@ -9,13 +9,15 @@ import (
 	"syscall"
 )
 
-// warnedOnce are what a command warned of, such as files or warnings, so it warns of each once.
+// warnedOnce remembers what a command has already warned about, such as files, so each warning
+// appears once.
 type warnedOnce struct {
 	mu   sync.Mutex
 	seen map[string]bool
 }
 
-// first reports whether path was not warned of yet, and marks it; nil reports true.
+// first marks path as warned about and reports whether it was new. A nil receiver always reports
+// true.
 func (w *warnedOnce) first(path string) bool {
 	if w == nil {
 		return true
@@ -32,10 +34,10 @@ func (w *warnedOnce) first(path string) bool {
 	return true
 }
 
-// warnReadable warns, once per command, when the regular file at path, which holds what holds
-// says and the user owns, grants its group or others any permission, as a copied or checked-out
-// file does. It warns and never refuses: the file works all the same. A file of another owner,
-// such as one in the Nix store, is left alone, as the user cannot chmod it.
+// warnReadable warns, once per command, if the group or others have any permission on the regular
+// file at path. holds says what the file contains, for the message. Copied or checked-out files
+// often have such a mode. The file is still used. A file of another owner, such as one in the Nix
+// store, gives no warning, because the user cannot chmod it.
 func (a *app) warnReadable(path, holds string) {
 	fi, err := os.Stat(path)
 	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 == 0 || !ownFile(path, fi) || !a.warnedFiles.first(path) {
@@ -44,8 +46,8 @@ func (a *app) warnReadable(path, holds string) {
 	fmt.Fprintf(a.stderr, "chalkctl: warning: %s holds %s and is readable by others (mode %04o); chmod 600 it\n", path, holds, fi.Mode().Perm())
 }
 
-// ownFile reports whether the user owns the file at path, which fi describes, outside the Nix
-// store, whose files no one changes, root included.
+// ownFile reports whether the user owns the file at path, described by fi. It is false for files in
+// the Nix store, which nobody can change, not even root.
 func ownFile(path string, fi os.FileInfo) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) != os.Getuid() {

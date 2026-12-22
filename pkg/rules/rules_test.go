@@ -20,8 +20,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// kindSchema is the schema of a kind of the group t.example.org with the spec and rules given, as
-// lib/kinds/schema.nix writes one.
+// kindSchema returns the schema of a kind in the group t.example.org with the given spec and rules,
+// in the form that lib/kinds/schema.nix writes.
 func kindSchema(kind string, multiple bool, spec map[string]any, rules []any) map[string]any {
 	xk := map[string]any{"group": "t.example.org", "version": "v1", "kind": kind, "multiple": multiple}
 	if rules != nil {
@@ -90,14 +90,14 @@ func compiled(t *testing.T, kinds ...map[string]any) *Set {
 	return set
 }
 
-// doc is a document of the kind of t.example.org/v1 with the spec, given as JSON.
+// doc returns a document of a kind in t.example.org/v1. spec is JSON.
 func doc(t *testing.T, kind, name, spec string) config.Document {
 	t.Helper()
 	return builtinDoc(t, "t.example.org/v1", kind, name, spec)
 }
 
-// builtinDoc is a document of the kind with the spec, given as JSON, its numbers exact as a
-// delivery's are.
+// builtinDoc returns a document of the kind. spec is JSON, and its numbers stay exact, as in a
+// delivery.
 func builtinDoc(t *testing.T, apiVersion, kind, name, spec string) config.Document {
 	t.Helper()
 	var s any
@@ -110,8 +110,8 @@ func builtinDoc(t *testing.T, apiVersion, kind, name, spec string) config.Docume
 	})
 }
 
-// wantFailures evaluates the rules over in, on the node r1 unless in names one, wants the
-// failures' messages want, in order, and returns the failures.
+// wantFailures evaluates the rules over in and checks that the messages of the failures are want,
+// in order. It returns the failures. The node is r1 unless in sets another name.
 func wantFailures(t *testing.T, set *Set, in Input, want []string) []Failure {
 	t.Helper()
 	if in.Node == "" {
@@ -150,9 +150,9 @@ func (f *fakeFacts) Fact(name string) (any, error) {
 	return f.values[name], f.errs[name]
 }
 
-// A field's rule binds self and oldSelf at its path; one that reads oldSelf runs only where the
-// running config holds the field, one that does not wherever the delivered config does. A kind
-// with one document compares it with the running one whatever its name.
+// A field's rule reads self and oldSelf at its path. If it reads oldSelf, it runs only if the
+// running config has the field. Otherwise it runs whenever the delivered config has the field. For
+// a kind that allows only one document, the running document is used whatever its name.
 func TestFieldRules(t *testing.T) {
 	spec := object(map[string]any{
 		"size":  withRules(map[string]any{"type": "integer"}, rule("self >= oldSelf", "the size only grows", "takes", "reset")),
@@ -188,7 +188,7 @@ func TestFieldRules(t *testing.T) {
 	if failures[2].Takes != schema.Reset || failures[0].Takes != schema.Refuse {
 		t.Errorf("takes = %s and %s, want reset and the default refuse", failures[2].Takes, failures[0].Takes)
 	}
-	// Without a running config, as at an install, only the rules that read no oldSelf run.
+	// Without a running config, as in an install, rules that read oldSelf do not run.
 	failures, err = set.Evaluate(Input{Documents: config.Redact(next)})
 	if err != nil {
 		t.Fatal(err)
@@ -198,10 +198,10 @@ func TestFieldRules(t *testing.T) {
 	}
 }
 
-// A rule of the spec, which chalkos.kinds.<name>.specRules declares, binds self to one document's
-// spec and oldSelf to the running document's of the same name, and its message names the
-// document and spec. It compares two lists of a document within the cost limit, where the same
-// comparison over documents, a loop more, exceeds it.
+// A rule of the spec, declared in chalkos.kinds.<name>.specRules, reads one document's spec as self
+// and that of the running document of the same name as oldSelf. Its message includes the document
+// and spec. Comparing two lists of one document is within the cost limit. The same comparison over
+// all documents needs one more loop and exceeds it.
 func TestSpecRules(t *testing.T) {
 	ranges := `self.pools.all(p, self.reserved.all(r, r < p.first || r > p.last))`
 	spec := withRules(object(map[string]any{
@@ -233,9 +233,9 @@ func TestSpecRules(t *testing.T) {
 	}
 }
 
-// The build estimates a list, map or string at the bound its schema sets with maxItems,
-// maxProperties or maxLength, and at sizeHint without one, so bounding the lists of a rule that
-// loops over documents and over two lists of each lets it compile.
+// The build estimates the size of a list, map or string from maxItems, maxProperties or maxLength,
+// or uses sizeHint without one. A rule that loops over documents and over two lists of each
+// therefore compiles only if the schema limits the lists.
 func TestSchemaBoundsLowerTheEstimate(t *testing.T) {
 	e, err := newEnv()
 	if err == nil {
@@ -265,8 +265,8 @@ func TestSchemaBoundsLowerTheEstimate(t *testing.T) {
 		t.Errorf("estimates = %v, want bounded far below unbounded", estimates)
 	}
 
-	// A kind of closed objects, as lib/kinds/schema.nix writes one, whose lists take maxItems
-	// items at most, or any number with maxItems 0.
+	// A kind with closed objects, as lib/kinds/schema.nix writes it. Its lists take at most
+	// maxItems items, or any number if maxItems is 0.
 	closed := func(props map[string]any) map[string]any {
 		o := object(props)
 		o["additionalProperties"] = false
@@ -295,8 +295,8 @@ func TestSchemaBoundsLowerTheEstimate(t *testing.T) {
 	}
 }
 
-// A kind's rules see the documents of the kind by name, and every rule the whole config by
-// apiVersion, kind and name, Secret values hashed.
+// A kind's rules read the documents of the kind by name. Every rule can read the whole config by
+// apiVersion, kind and name, with Secret values hashed.
 func TestKindRulesAndConfig(t *testing.T) {
 	set := compiled(t,
 		kindSchema("Demo", true, object(nil), []any{
@@ -326,8 +326,8 @@ func TestKindRulesAndConfig(t *testing.T) {
 	}
 }
 
-// Every rule and its messageExpression see the node's name as node.name, "" where it is not
-// given.
+// Every rule and its messageExpression can read the node's name as node.name. It is "" if no name
+// is given.
 func TestNodeName(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true,
 		object(map[string]any{"label": withRules(map[string]any{"type": "string"}, rule(`self != node.name`, "a label is not the node's name"))}),
@@ -347,9 +347,9 @@ func TestNodeName(t *testing.T) {
 	}
 }
 
-// networks are Network documents that give the node the static addresses 10.0.0.11, fd00::11
-// and 10.0.1.5, in the order of the networks' names, and two Address= values that are no IP
-// addresses a certificate names.
+// networks returns Network documents with the static addresses 10.0.0.11, fd00::11 and 10.0.1.5, in
+// the order of the networks' names. They also have two Address= values that are not IP addresses
+// for a certificate.
 func networks(t *testing.T) []config.Document {
 	t.Helper()
 	return []config.Document{
@@ -358,9 +358,10 @@ func networks(t *testing.T) []config.Document {
 	}
 }
 
-// Every rule sees the node's static addresses as node.addresses: the Address= values of the
-// delivered Network documents without prefix length that are IP addresses, in the order of the
-// networks' names; none without a Network. A field node does not have fails the rule's check.
+// Every rule can read the node's static addresses as node.addresses. These are the Address= values
+// of the delivered Network documents that are IP addresses, without prefix length and in the order
+// of the networks' names. The list is empty without a Network. Reading a field that node does not
+// have fails the check.
 func TestNodeAddresses(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true, object(nil), []any{
 		rule(`node.addresses == ["10.0.0.11", "fd00::11", "10.0.1.5"]`, "the node has the addresses"),
@@ -378,8 +379,8 @@ func TestNodeAddresses(t *testing.T) {
 	}
 }
 
-// A messageExpression's message has its control characters, C1 and bidirectional controls among
-// them, as spaces, so that a value it quotes cannot act on the operator's terminal.
+// Control characters in the result of a messageExpression are replaced by spaces, including C1 and
+// bidirectional controls. A value it quotes can therefore not control the operator's terminal.
 func TestMessageExpressionPrintable(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true, object(nil),
 		[]any{rule(`size(documents) == 0`, "", "messageExpression", `"a\nb\x1b[2J" + documents.a.spec.label`)}))
@@ -393,8 +394,8 @@ func TestMessageExpressionPrintable(t *testing.T) {
 	}
 }
 
-// A rule loads the facts it reads when it reads them, each once per evaluation; without facts,
-// as in chalkctl, the rules that read facts are left out. A fact that cannot be loaded refuses.
+// A rule loads a fact when it reads it, once per evaluation. Without facts, as in chalkctl, rules
+// that read facts are skipped. If a fact cannot be loaded, the delivery is refused.
 func TestFacts(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true, object(nil), []any{
 		rule(`size(documents) == 0 || facts.limit == null || size(documents) <= facts.limit`, "", "messageExpression",
@@ -414,7 +415,7 @@ func TestFacts(t *testing.T) {
 	if got := messages(failures); !slices.Equal(got, []string{"at most 1 Demos"}) {
 		t.Errorf("failures = %q", got)
 	}
-	// big is left unread: the rule's first operand holds.
+	// big is not loaded, because the first operand of the rule is already true.
 	if f.loads["big"] != 0 {
 		t.Errorf("loads = %v, want big unread", f.loads)
 	}
@@ -428,9 +429,9 @@ func TestFacts(t *testing.T) {
 	}
 }
 
-// A messageExpression that fails falls back to the rule's message, and without one to a message
-// that names the kind or field, the rule, cut to its first 80 runes, and what kind of error it is,
-// without the values it read.
+// If a messageExpression fails, the rule's message is used. Without one, the message has the kind
+// or field, the rule cut to 80 runes, and the kind of error. It does not contain the values the
+// rule read.
 func TestMessageExpressionFallsBack(t *testing.T) {
 	long := strings.Repeat("x", 2000)
 	set := compiled(t, kindSchema("Demo", true, object(map[string]any{
@@ -447,7 +448,7 @@ func TestMessageExpressionFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The rule's text, cut to 80 runes.
+	// The text of the rule, cut to 80 runes.
 	cut := `the rule "self.secret == \"` + strings.Repeat("x", 63) + `…"`
 	want := []string{
 		"the static message",
@@ -466,9 +467,9 @@ func TestMessageExpressionFallsBack(t *testing.T) {
 	}
 }
 
-// A rule that cannot be evaluated refuses the config with an error that names the field or kind
-// that declares the rule, the rule and what kind of error it is, without the values it read. An error of a kind it does not know says only that the rule cannot be
-// evaluated.
+// A rule that cannot be evaluated refuses the config. The error has the field or kind that declares
+// the rule, the rule and the kind of error, but not the values it read. For an unknown kind of
+// error it says only that the rule cannot be evaluated.
 func TestEvaluateErrors(t *testing.T) {
 	items := make([]string, 2000)
 	for i := range items {
@@ -514,7 +515,7 @@ func TestEvaluateErrors(t *testing.T) {
 	}
 }
 
-// A kind's rule that cannot be evaluated names the kind and the rule, by its description.
+// The error of a kind's rule that cannot be evaluated has the kind and the rule's description.
 func TestEvaluateKindRuleError(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true, object(nil), []any{rule(`documents.a.spec.missing == 1`, "", "description", "Demo a keeps its missing field.")}))
 	_, err := set.Evaluate(Input{Documents: config.Redact([]config.Document{doc(t, "Demo", "a", `{}`)})})
@@ -523,9 +524,10 @@ func TestEvaluateKindRuleError(t *testing.T) {
 	}
 }
 
-// A rule that reads a declared field the config leaves out names the field, which comes from the
-// schema. A rule that looks a key up by a value names no missing key, even one spelt like a field
-// it reads; a loop over documents looks its names up by no value.
+// If a rule reads a declared field that the config leaves out, the error names the field, because
+// the name comes from the schema. If a rule looks up a key by a value, the error never names a
+// missing key, even if it is spelt like a field the rule reads. A loop over documents does not
+// count as such a lookup.
 func TestEvaluateNamesMissingField(t *testing.T) {
 	spec := closed(map[string]any{
 		"name":   map[string]any{"type": "string"},
@@ -561,7 +563,7 @@ func TestEvaluateNamesMissingField(t *testing.T) {
 	}
 }
 
-// A nullOr submodule holding null reads as null.
+// A nullOr submodule that is null reads as null.
 func TestEvaluateNullSubmodule(t *testing.T) {
 	spec := withRules(closed(map[string]any{
 		"peer": map[string]any{"anyOf": []any{
@@ -582,8 +584,8 @@ func TestEvaluateNullSubmodule(t *testing.T) {
 	}
 }
 
-// A rule's description annotates it for the reference and names it in a refusal without a
-// message; the rule never reads it.
+// A rule's description is for the reference pages, and identifies the rule in a refusal without a
+// message. The rule itself cannot read it.
 func TestDescriptionNamesRule(t *testing.T) {
 	set := compiled(t, kindSchema("Demo", true, object(nil), []any{
 		rule("size(documents) <= 1", "", "description", "A node holds one Demo at most."),
@@ -618,7 +620,8 @@ func TestCompileErrors(t *testing.T) {
 			"items": withRules(map[string]any{"type": "string"}, rule("self != \"\"", ""))}}), nil, "Demo spec.list[]: a rule below a list item"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// A rule that does not decode fails the schema's load; one that does not compile, Compile.
+			// A rule that does not decode fails when the schema is loaded. One that does not
+			// compile fails in Compile.
 			data, err := json.Marshal(kindSchema("Demo", true, tc.spec, tc.rules))
 			if err != nil {
 				t.Fatal(err)
@@ -634,9 +637,9 @@ func TestCompileErrors(t *testing.T) {
 	}
 }
 
-// A field of a definition that a field takes either alone or in a list, as networkd's sections
-// are, is refused a rule: schema.WalkSchema reaches the definition below the list's items too,
-// where self has no path to bind to.
+// Some definitions are used by a field either alone or in a list, such as networkd's sections. A
+// rule on a field of such a definition is refused. schema.WalkSchema also reaches the definition
+// through the list's items, where self has no path.
 func TestCompileRefusesRuleOfOneOrMany(t *testing.T) {
 	section := map[string]any{"$ref": "#/$defs/Section"}
 	sch := kindSchema("Demo", true, object(map[string]any{"section": map[string]any{"anyOf": []any{
@@ -651,7 +654,7 @@ func TestCompileRefusesRuleOfOneOrMany(t *testing.T) {
 	}
 }
 
-// A refusal names the most a change takes first, and each rule's message.
+// A refusal starts with the strongest consequence of the change, followed by each rule's message.
 func TestRefusal(t *testing.T) {
 	reset := Failure{Refusal: refusals.Refusal{Kind: "Volume", Message: "Volume extra: format xfs instead of ext4; reset it"}, Takes: schema.Reset}
 	reinstall := Failure{Refusal: refusals.Refusal{Kind: "Volume", Message: "Volume data: removed; only a reinstall removes it"}, Takes: schema.Reinstall}
@@ -670,8 +673,8 @@ func TestRefusal(t *testing.T) {
 	}
 }
 
-// The running config as a node serves it, redacted and read back, meets the rules as the config
-// redacted from its values does: reading it back hides nothing again.
+// A node serves its running config redacted. Read back, it gives the same results for the rules as
+// the config redacted from its values. Reading it back must not hash the values a second time.
 func TestServedOld(t *testing.T) {
 	set := compiled(t, kindSchema("Solo", false, object(nil), []any{
 		rule(`config["chalkos.dev/v1alpha1"].Secret.s.spec.data.token == oldConfig["chalkos.dev/v1alpha1"].Secret.s.spec.data.token`, "the token changes"),
@@ -706,11 +709,11 @@ func TestServedOld(t *testing.T) {
 	}
 }
 
-// bundleAPI is the group and version of the Bundle kind.
+// bundleAPI is the apiVersion of the Bundle kind.
 const bundleAPI = "demo.example.org/v1alpha1"
 
-// bundleSchema is a kind that embeds objects, among them Secret objects, its objects fixed by a
-// rule, and a rule that sees the value of the Secrets it embeds.
+// bundleSchema returns the schema of a kind that embeds objects, including Secret objects. One of
+// its rules forbids changing the objects, and another reads the value of the embedded Secrets.
 func bundleSchema() map[string]any {
 	objects := withRules(map[string]any{"type": "array"}, rule("self == oldSelf", "the objects are fixed"))
 	sch := kindSchema("Bundle", true, object(map[string]any{"objects": objects}), []any{
@@ -731,9 +734,9 @@ func bundle(token string) config.Document {
 		}}})
 }
 
-// Rules see the Secret objects a document embeds with their values hashed, as a node serves
-// them, so a rule comparing a document with the running one agrees whether the running config is
-// the node's own, redacted, or the one it serves, read back.
+// Rules see the Secret objects embedded in a document with hashed values, as a node serves them. A
+// rule that compares a document with the running one therefore gives the same result for the node's
+// own redacted config and for the config it serves, read back.
 func TestEmbeddedSecretsHashed(t *testing.T) {
 	data, err := json.Marshal(bundleSchema())
 	if err != nil {
@@ -774,7 +777,7 @@ func TestEmbeddedSecretsHashed(t *testing.T) {
 	}
 }
 
-// What a refusal shows of a fact that cannot be loaded is bounded, cut at a character's start.
+// A refusal shows only a limited part of a fact's loading error, without splitting a character.
 func TestFactErrorBounded(t *testing.T) {
 	err := &FactError{Name: "disks", Err: errors.New(strings.Repeat("é", maxErrorText))}
 	got := strings.TrimPrefix(err.Error(), "cannot check: fact disks: ")
@@ -783,15 +786,16 @@ func TestFactErrorBounded(t *testing.T) {
 	}
 }
 
-// closed is an object of the properties given that allows no others, as lib/kinds/schema.nix
-// writes a submodule.
+// closed returns an object schema with only the given properties, as lib/kinds/schema.nix writes a
+// submodule.
 func closed(props map[string]any) map[string]any {
 	o := object(props)
 	o["additionalProperties"] = false
 	return o
 }
 
-// closedKind is kindSchema with its root and metadata closed, as lib/kinds/schema.nix writes them.
+// closedKind is kindSchema with a closed root and closed metadata, as lib/kinds/schema.nix writes
+// them.
 func closedKind(spec map[string]any, rules []any) map[string]any {
 	sch := kindSchema("Demo", true, spec, rules)
 	sch["additionalProperties"] = false
@@ -799,9 +803,9 @@ func closedKind(spec map[string]any, rules []any) map[string]any {
 	return sch
 }
 
-// A rule that reads a field the schema does not declare on an object that allows no other fields
-// fails its compilation, naming the kind, the rule's path and the field. A map's keys and the
-// fields of an object that allows others are read as they come.
+// A rule must not read an undeclared field of an object that allows no other fields. It does not
+// compile, and the error has the kind, the rule's path and the field. The keys of a map, and the
+// fields of an object that allows others, are not checked.
 func TestCompileRefusesUnknownField(t *testing.T) {
 	spec := func(rules ...any) map[string]any {
 		s := closed(map[string]any{
@@ -858,16 +862,16 @@ func TestCompileRefusesUnknownField(t *testing.T) {
 	if _, err := Compile(schemasOf(t, sch)); err != nil {
 		t.Error(err)
 	}
-	// A value indexed by a string reads as dyn, also beside null in a kind whose schema declares
-	// no object type.
+	// A value indexed by a string has the type dyn. This must also work beside null in a kind whose
+	// schema declares no object type.
 	byName := rule(`documents.all(n, cel.bind(r, n in facts.recorded ? facts.recorded[n] : null, r == null || r.format == ""))`, "")
 	if _, err := Compile(schemasOf(t, kindSchema("Open", true, object(nil), []any{byName}))); err != nil {
 		t.Error(err)
 	}
 }
 
-// A value is estimated at the bound of each type its schema allows, and at sizeHint for a type
-// it allows without a bound: maxLength bounds no list.
+// The estimated size of a value uses the maximum for each type its schema allows, and sizeHint for
+// a type without one. maxLength, for example, does not limit a list.
 func TestSizeTakesTheBoundOfTheType(t *testing.T) {
 	typed := func(maxItems, maxLength int, types ...string) *jsonschema.Schema {
 		s := &jsonschema.Schema{Types: new(jsonschema.Types(0)), MaxItems: &maxItems, MaxLength: &maxLength}

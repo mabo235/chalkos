@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// TestNodesCallNamesTheNode checks a call's errors: Check's refusal as it is, a call's error
-// named by the node, and a failed dial as one that sent nothing.
+// TestNodesCallNamesTheNode checks the errors of a call. The refusal of Check is returned
+// unchanged, the error of a call includes the node's name, and a failed dial counts as not sent.
 func TestNodesCallNamesTheNode(t *testing.T) {
 	sim := simnode.New("lab", nil, nil, &simnode.Node{Name: "n1"})
 	n := runsetup.Nodes{

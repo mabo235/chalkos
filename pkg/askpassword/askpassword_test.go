@@ -45,8 +45,8 @@ func TestParseRefuses(t *testing.T) {
 	}
 }
 
-// Pending lists the requests oldest first and leaves out those past NotAfter, but keeps those without an end, those whose
-// process is gone, files of other names and files it cannot parse.
+// Pending lists the requests oldest first and keeps those without an end. It leaves out requests past
+// NotAfter, requests whose process is gone, files with other names and files it cannot parse.
 func TestPending(t *testing.T) {
 	dir := t.TempDir()
 	base := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
@@ -87,7 +87,7 @@ func TestPendingWithoutDirectory(t *testing.T) {
 	}
 }
 
-// Answer sends + and the password as one datagram, Cancel a lone -.
+// Answer sends + and the password as one datagram. Cancel sends a single -.
 func TestAnswerAndCancel(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, askpasswordtest.Request{Name: "1", Message: "m"})
@@ -121,7 +121,8 @@ func TestAnswerWithoutSocket(t *testing.T) {
 	}
 }
 
-// Watch signals when a request comes and when one goes, and closes its channel with ctx.
+// Watch signals when a request appears and when one is removed, and closes its channel when ctx
+// ends.
 func TestWatch(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -144,8 +145,8 @@ func TestWatch(t *testing.T) {
 	}
 	askpasswordtest.Ask(t, dir, askpasswordtest.Request{Name: "1", Message: "m"})
 	wait(changes, "a request came")
-	// The write and the rename may signal twice; a watch that starts after them sees the removal
-	// alone.
+	// The write and the rename may cause two signals. A watch that starts after them only sees the
+	// removal.
 	gone := watch()
 	askpasswordtest.Remove(t, dir, "1")
 	wait(gone, "a request went")
@@ -163,7 +164,7 @@ func TestWatchWithoutDirectory(t *testing.T) {
 	}
 }
 
-// A value that does not parse leaves its field at the default, as systemd's agents read it.
+// As in systemd's agents, a field keeps its default when its value does not parse.
 func TestParseRelaxed(t *testing.T) {
 	r, err := askpassword.Parse("ask.x", []byte("[Ask]\nSocket=/s\nPID=x\nEcho=maybe\nNotAfter=-1\nMessage=m\n"))
 	if err != nil {
@@ -174,8 +175,8 @@ func TestParseRelaxed(t *testing.T) {
 	}
 }
 
-// NotAfter of zero or of systemd's infinity, USEC_INFINITY, never ends; one past what the clock
-// can reach ends never either.
+// A request never ends when NotAfter is zero, systemd's infinity (USEC_INFINITY), or later than the
+// clock can reach.
 func TestEnded(t *testing.T) {
 	for _, c := range []struct {
 		notAfter uint64
@@ -195,7 +196,7 @@ func TestEnded(t *testing.T) {
 	}
 }
 
-// A password the asking process would drop as too long is not sent.
+// A password that is too long for the asking process is not sent.
 func TestAnswerTooLong(t *testing.T) {
 	dir := t.TempDir()
 	answers := askpasswordtest.Ask(t, dir, askpasswordtest.Request{Name: "1", Message: "m"})
@@ -211,7 +212,7 @@ func TestAnswerTooLong(t *testing.T) {
 	}
 }
 
-// A watch ends when its directory goes, so the caller watches the directory made anew.
+// A watch ends when its directory is removed, so that the caller can watch a new directory.
 func TestWatchEndsWhenTheDirectoryGoes(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ask-password")
 	if err := os.Mkdir(dir, 0o755); err != nil {

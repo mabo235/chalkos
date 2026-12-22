@@ -17,17 +17,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// What the transition table sets up and observes of a trial.
+// The conditions and outcomes used in the transition table.
 const (
-	// The trial's record: as written, after a rollback at the deadline that failed without
-	// changing the node, and after one that failed once it had changed the node.
+	// The trial's record: as first written, after a failed rollback that did not change the node,
+	// and after a failed rollback that did.
 	recFresh   = "fresh"
 	recFailed  = "failed"
 	recChanged = "changed"
 
-	// The trial's slot: it runs the config on trial and keeps the one before (applied), was never
-	// written, as after a crash between the record and the slot (unpublished), runs the config
-	// from before the trial again (ended), runs neither (lost), or cannot be read (unreadable).
+	// The trial's slot:
+	//   - applied: it runs the config on trial, with the one from before as its previous config.
+	//   - unpublished: it was never written, as after a crash between the record and the slot.
+	//   - ended: it runs the config from before the trial again.
+	//   - lost: it runs neither config.
+	//   - unreadable: it cannot be read.
 	slotApplied     = "applied"
 	slotUnpublished = "unpublished"
 	slotEnded       = "ended"
@@ -35,22 +38,22 @@ const (
 	slotUnreadable  = "unreadable"
 )
 
-// trialRow is a row of the trial's transition table: what follows the event for the record and
-// slot, before or past the deadline.
+// trialRow is a row of the transition table. It says what happens after an event, given the record,
+// the slot and whether the deadline has passed.
 type trialRow struct {
 	record, slot string
-	// past says the deadline passed.
+	// past says that the deadline has passed.
 	past  bool
 	event trialEvent
 	do    trialAction
-	// why, code and msg are the refusal's, for trialRefuse.
+	// why, code and msg describe the refusal, for trialRefuse.
 	why  trialRefusal
 	code connect.Code
 	msg  string
 }
 
-// trialTable is how chalkd treats an open trial: each event, for each record, slot and time that
-// tells a decision apart.
+// trialTable lists what chalkd does with an open trial for each event, and for each record, slot
+// and time that makes a difference.
 var trialTable = []trialRow{
 	{record: recFresh, slot: slotApplied, event: trialStarted, do: trialArm},
 	{record: recFresh, slot: slotApplied, past: true, event: trialStarted, do: trialRollBack},
@@ -62,7 +65,7 @@ var trialTable = []trialRow{
 	{record: recFresh, slot: slotUnreadable, event: trialStarted, do: trialArm},
 	{record: recFresh, slot: slotUnreadable, past: true, event: trialStarted, do: trialRetry},
 
-	// The timer that fires is the deadline: the record's time is not looked at again.
+	// When the timer fires, the deadline has passed. The time in the record is not checked again.
 	{record: recFresh, slot: slotApplied, event: trialExpired, do: trialRollBack},
 	{record: recFresh, slot: slotApplied, past: true, event: trialExpired, do: trialRollBack},
 	{record: recFailed, slot: slotApplied, past: true, event: trialExpired, do: trialRollBack},
@@ -101,7 +104,8 @@ func (row trialRow) name() string {
 	return strings.Join([]string{event, row.record, row.slot, when}, "/")
 }
 
-// trial is the record of row's trial at now, as decideTrial sees it without a slot to read.
+// trial returns the record of row's trial at now, as passed to decideTrial. It does not set up a
+// slot.
 func (row trialRow) trial(now time.Time) trialRecord {
 	r := trialRecord{Version: "v2", Previous: "v1", Deadline: now.Add(time.Hour)}
 	if row.past {
@@ -116,9 +120,10 @@ func (row trialRow) trial(now time.Time) trialRecord {
 	return r
 }
 
-// TestDecideTrial decides each row of trialTable as the node does, and a trial's delivery as
-// chalkd's start: a deadline is armed at the record's deadline, at once when it passed, and an
-// unreadable slot is the evidence of the decisions that rest on it.
+// TestDecideTrial checks decideTrial against each row of trialTable. It also checks that the end of
+// a trial's delivery is decided like chalkd's start, that the deadline is armed for the recorded
+// time or at once if it has passed, and that decisions caused by an unreadable slot carry its
+// error.
 func TestDecideTrial(t *testing.T) {
 	now := time.Now()
 	states := map[string]trialState{slotApplied: trialApplied, slotUnpublished: trialEnded, slotEnded: trialEnded, slotLost: trialLost, slotUnreadable: trialLost}
@@ -136,7 +141,8 @@ func TestDecideTrial(t *testing.T) {
 		for _, ev := range events {
 			d := decideTrial(ev, r, states[row.slot], slotErr, now)
 			want := trialDecision{action: row.do, refusal: row.why, err: slotErr}
-			// On the node, a deadline that passed fires as it is armed, and its expiry decides.
+			// On a node, a deadline that has passed fires as soon as it is armed, and trialExpired
+			// decides what happens.
 			if ev != trialExpired && (row.do == trialRollBack || row.do == trialRetry) {
 				if e := decideTrial(trialExpired, r, states[row.slot], slotErr, now); e != want {
 					t.Errorf("%s: the expiry's decision %+v, want %+v", row.name(), e, want)
@@ -196,7 +202,7 @@ func tableTrial(t *testing.T, s *Server, row trialRow) trialRecord {
 	return rec
 }
 
-// slotLinks is where the running image's slot and its previous link point.
+// slotLinks returns the targets of the running image's slot link and its previous link.
 func slotLinks(t *testing.T, s *Server) [2]string {
 	t.Helper()
 	dir := slotOf(t, s)
@@ -205,8 +211,8 @@ func slotLinks(t *testing.T, s *Server) [2]string {
 	return [2]string{running, previous}
 }
 
-// runTrialEvent has the event of row happen to the trial on s, and waits until a deadline it
-// armed to fire at once went off.
+// runTrialEvent triggers row's event for the trial on s. If that arms a deadline that fires at
+// once, it waits for it.
 func runTrialEvent(s *Server, row trialRow, rec trialRecord) error {
 	switch row.event {
 	case trialStarted:
@@ -224,8 +230,8 @@ func runTrialEvent(s *Server, row trialRow, rec trialRecord) error {
 	return nil
 }
 
-// TestTrialTransitions checks every row of trialTable against the node: what the slot runs, the
-// record, the deadline and the commands run afterwards.
+// TestTrialTransitions checks every row of trialTable on a test server: what the slot runs, the
+// record, the deadline and the commands that ran.
 func TestTrialTransitions(t *testing.T) {
 	for _, row := range trialTable {
 		t.Run(row.name(), func(t *testing.T) {
@@ -243,7 +249,7 @@ func TestTrialTransitions(t *testing.T) {
 	}
 }
 
-// checkTrialRow checks that what followed the event on s is what row says.
+// checkTrialRow checks that the state of s after the event matches row.
 func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err error, before [2]string, runner *tooltest.Runner) {
 	t.Helper()
 	if row.do == trialRefuse {
@@ -290,7 +296,7 @@ func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err e
 	}
 	switch row.do {
 	case trialFinish:
-		// Delivering again a config whose delivery never began restarts nothing.
+		// If the delivery never started, delivering the previous config again restarts nothing.
 		if running != rec.Previous || row.slot != slotUnpublished && len(runner.Calls) == 0 {
 			t.Errorf("the node runs %s after %v, want %s delivered again", running, runner.Calls, rec.Previous)
 		}
@@ -307,8 +313,8 @@ func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err e
 	}
 }
 
-// TestTrialExpiryAfterConfirmation leaves the node alone when the deadline of a trial fires after
-// the trial was confirmed: the confirmation stopped it, and the stale deadline finds that out.
+// TestTrialExpiryAfterConfirmation checks that a deadline that fires after the trial was confirmed
+// changes nothing. The confirmation stopped the deadline, and it finds that out.
 func TestTrialExpiryAfterConfirmation(t *testing.T) {
 	s := trialServer(t)
 	rec := openTrialOf(t, s, nextConfig)
@@ -329,10 +335,10 @@ func TestTrialExpiryAfterConfirmation(t *testing.T) {
 	}
 }
 
-// TestTrialConfirmationMeetsItsExpiry has a confirmation and the trial's deadline wait for the
-// lock together: whichever goes first, the other finds the trial ended, and the node runs the
-// config the first one left. A deadline that goes during the confirmation's health check rolls the
-// trial back, and the confirmation is refused.
+// TestTrialConfirmationMeetsItsExpiry lets a confirmation and the trial's deadline wait for the
+// lock together. Whichever runs first ends the trial, and the other finds it ended and does not
+// change the node's config. If the deadline runs during the confirmation's health check, the trial
+// is rolled back and the confirmation is refused.
 func TestTrialConfirmationMeetsItsExpiry(t *testing.T) {
 	t.Run("at the lock", func(t *testing.T) {
 		s := trialServer(t)

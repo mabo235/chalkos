@@ -1,5 +1,5 @@
-// Package client connects to chalkd. It verifies a node in maintenance mode by its certificate's
-// fingerprint and an installed node by the cluster CA, and presents a client certificate when it
+// Package client connects to chalkd. A node in maintenance mode is verified by its certificate's
+// fingerprint, an installed node by the cluster CA. The client presents a client certificate if it
 // has one.
 package client
 
@@ -25,22 +25,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Port is where chalkd listens.
+// Port is the port chalkd listens on.
 const Port = "50000"
 
 // Options say how to verify the node and how to authenticate to it.
 type Options struct {
-	// Verify checks the node's certificate. Whichever it is, Conn.Fingerprint reports the
-	// certificate the node presented.
+	// Verify checks the node's certificate. Conn.Fingerprint reports the presented certificate with
+	// any Verifier.
 	Verify Verifier
-	// Certificate is presented to the node; nil presents none. GetClientCertificate, when set,
+	// Certificate is presented to the node, unless it is nil. GetClientCertificate, when set,
 	// replaces it.
 	Certificate          *tls.Certificate
 	GetClientCertificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
-	// Source says where the address came from, such as --address; an error reaching it names it.
+	// Source says where the address came from, such as --address. It is part of the error when the
+	// address cannot be reached.
 	Source string
-	// Untrusted, when set, replaces the error of a call whose TLS handshake failed for want of
-	// trust in either direction; refused tells whether the node refused Certificate.
+	// Untrusted, when set, replaces the error of a call whose TLS handshake failed because one side
+	// does not trust the other. refused reports whether the node refused Certificate.
 	Untrusted func(err error, refused bool) error
 }
 
@@ -50,11 +51,12 @@ type Conn struct {
 	transport   *http.Transport
 	mu          sync.Mutex
 	fingerprint string
-	// peer is the chain the node presented, its certificate first, once the handshake completed.
+	// peer is the chain the node presented in a completed handshake, with its own certificate
+	// first.
 	peer []*x509.Certificate
-	// conns are the open connections, which Close ends.
+	// conns are the open connections, for Close.
 	conns map[*trackedConn]struct{}
-	// closed is set by Close: a dial still under way then gets a connection nothing would end.
+	// closed is set by Close. A dial that completes later must then close its connection itself.
 	closed bool
 	// netDial connects to the node; tests replace it.
 	netDial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -62,27 +64,27 @@ type Conn struct {
 	source string
 	// rpc reaches the node's services.
 	rpc *connect.Client
-	// endpoint is the node's address, which a call that ran out of time names.
+	// endpoint is the node's address, for the error of a call that timed out.
 	endpoint string
-	// callTimeout bounds a unary call whose context has no deadline; 0 leaves it unbounded.
+	// callTimeout limits a unary call whose context has no deadline. 0 means no limit.
 	callTimeout time.Duration
-	// fence is the fence of a call whose context carries none, as SetFence sets it; mu guards it.
+	// fence is set by SetFence and used for calls whose context has none. It is guarded by mu.
 	fence *Fence
-	// pinned, as PinPeer sets it, is the only certificate a later handshake accepts; mu guards it.
+	// pinned is set by PinPeer. Later handshakes accept only this certificate. It is guarded by mu.
 	pinned *x509.Certificate
 }
 
-// errClosed is what calls after Close fail with.
+// errClosed is the error of calls after Close.
 var errClosed = errors.New("the client of the node is closed")
 
-// Close ends every connection to the node and fails later calls. It also ends a connection that a
-// timed-out call left waiting on HTTP/2's ping, and one whose dial completes later.
+// Close ends every connection to the node and makes later calls fail. This includes a connection
+// that a timed-out call left waiting for HTTP/2's ping, and one whose dial completes later.
 func (c *Conn) Close() {
 	c.mu.Lock()
 	conns := c.conns
 	c.conns, c.closed = nil, true
 	c.mu.Unlock()
-	// A client of a handler in this process has no transport of its own.
+	// An in-process client has no transport.
 	if c.transport != nil {
 		c.transport.CloseIdleConnections()
 	}
@@ -91,7 +93,7 @@ func (c *Conn) Close() {
 	}
 }
 
-// dial connects to the node and keeps the connection for Close.
+// dial connects to the node and records the connection for Close.
 func (c *Conn) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	c.mu.Lock()
 	closed := c.closed
@@ -120,7 +122,7 @@ func (c *Conn) dial(ctx context.Context, network, addr string) (net.Conn, error)
 	return t, nil
 }
 
-// trackedConn is a connection of a Conn, which forgets it once it is closed.
+// trackedConn is a connection that removes itself from its Conn when it is closed.
 type trackedConn struct {
 	net.Conn
 	owner *Conn
@@ -133,28 +135,29 @@ func (t *trackedConn) Close() error {
 	return t.Conn.Close()
 }
 
-// Fingerprint returns the fingerprint of the certificate the node presented, once connected.
+// Fingerprint returns the fingerprint of the certificate the node presented. It is empty before the
+// first connection.
 func (c *Conn) Fingerprint() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.fingerprint
 }
 
-// PeerCertificates returns the chain the node presented, its certificate first, once a TLS
-// handshake with the node completed. It is nil after a handshake that failed, even though the node
-// presented a chain: only a chain that passed verification, from a node that proved it holds the
-// certificate's key, tells anything about the node.
+// PeerCertificates returns the chain the node presented in a completed TLS handshake, with its own
+// certificate first. After a failed handshake it is nil, even if the node presented a chain. A
+// chain only says something about the node once it was verified and the node has proved that it has
+// the certificate's key.
 func (c *Conn) PeerCertificates() []*x509.Certificate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.peer
 }
 
-// PinPeer has every later TLS handshake of c refuse a node that presents another certificate
-// than leaf, besides what its Verifier checks, so that no request reaches it, also when a call
-// connects anew. It ends the connections made before, which were not held to leaf, so it is called
-// between calls. A client without TLS, as of a socket or a handler in this process, cannot pin and
-// returns an error.
+// PinPeer makes every later TLS handshake of c accept only leaf as the node's certificate, in
+// addition to the Verifier's checks. No request then reaches another node, even when a call opens a
+// new connection. PinPeer ends the existing connections, which were not checked against leaf, so
+// call it between calls. It returns an error for a client without TLS, such as one of a socket or
+// an in-process handler.
 func (c *Conn) PinPeer(leaf *x509.Certificate) error {
 	if c.transport == nil || c.transport.TLSClientConfig == nil {
 		return errors.New("the client of the node has no TLS connection to pin the node's certificate on")
@@ -171,7 +174,7 @@ func (c *Conn) PinPeer(leaf *x509.Certificate) error {
 	return nil
 }
 
-// Dial prepares a client of the node at endpoint, host or host:port; the port defaults to
+// Dial prepares a client for the node at endpoint, which is host or host:port. The default port is
 // chalkd's. The TLS handshake happens with the first call, before any request is sent.
 func Dial(endpoint string, o Options) (*Conn, error) {
 	if o.Verify == nil {
@@ -184,8 +187,8 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	if _, _, err := net.SplitHostPort(endpoint); err != nil {
 		endpoint = net.JoinHostPort(endpoint, Port)
 	}
-	// The host is checked in the URL that requests use: there, an address such as user@:50000
-	// names no host either.
+	// Check the host in the URL that requests will use, because an address such as user@:50000 has
+	// no host there.
 	u, err := url.Parse("https://" + endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("the node's address %q is not valid: %w", address, err)
@@ -196,8 +199,8 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	c := &Conn{netDial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, source: o.Source, endpoint: endpoint, callTimeout: CallTimeout}
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS13,
-		// Verification is VerifyConnection's job: by fingerprint, or by the CA for the node's
-		// name, which may differ from the address it is reached at.
+		// VerifyConnection does the verification: by fingerprint, or by the CA for the node's name,
+		// which may differ from its address.
 		InsecureSkipVerify: true,
 		VerifyConnection:   func(cs tls.ConnectionState) error { return c.verifyConnection(cs, o.Verify) },
 	}
@@ -222,8 +225,8 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	return c, nil
 }
 
-// DialSocket prepares a client of chalkd's console socket at path, which serves the node API
-// without TLS to root alone. Calls dial the socket again after chalkd restarts.
+// DialSocket prepares a client for chalkd's console socket at path. The socket serves the node API
+// without TLS, and only to root. Calls dial the socket again after chalkd restarts.
 func DialSocket(path string) *Conn {
 	c := &Conn{}
 	c.netDial = func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -239,21 +242,19 @@ func DialSocket(path string) *Conn {
 	return c
 }
 
-// connect calls the node's services at baseURL through hc. A response may be as large as the node
-// makes it, such as a node's diagnostics: connect would otherwise refuse one over 4 MiB. Every
-// call carries the fence of its context, as WithFence sets it, else the Conn's, as SetFence sets
-// it.
+// connect sets up the clients of the node's services at baseURL. Responses have no size limit,
+// because connect would refuse more than 4 MiB and a node's diagnostics can be larger. Every call
+// sends the fence of its context (WithFence), or else that of the Conn (SetFence).
 func (c *Conn) connect(hc *http.Client, baseURL string) {
 	hc.Transport = brokenUnavailable{hc.Transport}
 	c.rpc = connect.NewClient(connecthttp.NewTransport(hc, baseURL, connecthttp.WithReadMaxBytes(0)), c.bounded, c.fenced)
 	c.NodeServiceClient = nodev1connect.NewNodeServiceClient(c.rpc)
 }
 
-// brokenUnavailable fails a call whose connection the node reset or closed under it as
-// unavailable. connect takes a reset or broken pipe for its handler's client going away and
-// codes it canceled, also on the client, where the caller canceled nothing: a node that refuses a
-// client's certificate after TLS 1.3's handshake, or restarts, would then answer canceled or
-// unavailable by timing.
+// brokenUnavailable makes a call fail as unavailable when the node resets or closes its connection.
+// connect codes a reset or a broken pipe as canceled, which fits a server whose client went away
+// but is wrong on the client. Without this, a node that restarts or refuses a client's certificate
+// after TLS 1.3's handshake would give canceled or unavailable depending on timing.
 type brokenUnavailable struct{ http.RoundTripper }
 
 func (b brokenUnavailable) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -265,7 +266,7 @@ func (b brokenUnavailable) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// brokenBody is a response's body whose connection breaking fails the call as unavailable.
+// brokenBody is a response body whose reads fail as unavailable when the connection breaks.
 type brokenBody struct {
 	io.ReadCloser
 	ctx context.Context
@@ -276,8 +277,8 @@ func (b brokenBody) Read(p []byte) (int, error) {
 	return n, unavailable(b.ctx, err)
 }
 
-// unavailable codes err unavailable when it is a broken connection and ctx, the call's, is not
-// done.
+// unavailable gives err the code unavailable if it is a broken connection and the call's ctx has
+// not ended.
 func unavailable(ctx context.Context, err error) error {
 	if ctx.Err() != nil || !(errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)) {
 		return err
@@ -290,8 +291,8 @@ type unsent struct{ error }
 
 func (u unsent) Unwrap() error { return u.error }
 
-// Unsent marks err as the error of a call that never left this client, as when its connection
-// could not be made: the node cannot have run it.
+// Unsent marks err as the error of a call that never left this client, for example because no
+// connection could be made. The node cannot have run such a call.
 func Unsent(err error) error {
 	if err == nil {
 		return nil
@@ -299,36 +300,37 @@ func Unsent(err error) error {
 	return unsent{err}
 }
 
-// NotSent reports whether err is the error of a call that never left this client, as Unsent
-// marks it.
+// NotSent reports whether err was marked by Unsent, so the call never left this client.
 func NotSent(err error) bool {
 	_, ok := errors.AsType[unsent](err)
 	return ok
 }
 
-// FromNode reports whether err is an error the node answered a call with, rather than a failure to
+// FromNode reports whether err is the node's own answer to a call. It is false for a failure to
 // reach the node or to read its answer.
 func FromNode(err error) bool {
 	ce, ok := errors.AsType[*connect.Error](err)
 	return ok && answered(ce)
 }
 
-// answered reports whether ce came from the node. connect marks every error of a call remote, also
-// one its client side made, such as of a failed dial; those keep the cause they were made from,
-// and an error read from the node's answer has none.
+// answered reports whether ce came from the node. connect marks every error of a call as remote,
+// even one made on the client such as a failed dial. Those errors have a cause, and an error read
+// from the node's answer has none.
 func answered(ce *connect.Error) bool {
 	return ce.IsRemote() && ce.Unwrap() == nil
 }
 
-// RPC reaches the node's other services, such as a flavor's, over the connections and checks of
-// this client: connect's generated New…Client takes it.
+// RPC returns the client for the node's other services, such as a flavor's. Pass it to connect's
+// generated New…Client. It uses the same connections and checks.
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 
-// dialTLS connects to the node and runs the TLS handshake with cfg, the transport's. It keeps the
-// node's chain for PeerCertificates only once the handshake completed: VerifyConnection runs
-// before the node proves it holds the key of its certificate, so a chain that passed it may still
-// be one anyone can replay. In TLS 1.3 the client's handshake completes before the node checks the
-// client's certificate, so a node that then refuses it has still proven its own.
+// dialTLS connects to the node and runs the TLS handshake with the transport's cfg. It keeps the
+// node's chain for PeerCertificates only after the handshake has completed. VerifyConnection runs
+// before the node proves that it has the certificate's key, so a chain that passed it may still be
+// a replay.
+//
+// In TLS 1.3 the client's handshake completes before the node checks the client's certificate. A
+// node that then refuses the client has still proved its own identity.
 func (c *Conn) dialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
 	raw, err := c.dial(ctx, network, addr)
 	if err != nil {
@@ -357,7 +359,7 @@ func (c *Conn) dialTLS(ctx context.Context, network, addr string, cfg *tls.Confi
 }
 
 // verifyConnection records the fingerprint of the node's certificate and checks the certificate
-// with v, and against the one PinPeer pinned.
+// with v and against the one set by PinPeer.
 func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	if len(cs.PeerCertificates) == 0 {
 		return errors.New("the node presented no certificate")
@@ -376,8 +378,8 @@ func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	return nil
 }
 
-// untrusted replaces the error of a request whose TLS handshake failed for want of trust. Every
-// call, unary or streaming, goes through the transport, so wrapping it covers all of them.
+// untrusted replaces the error of a request whose TLS handshake failed because one side does not
+// trust the other. It wraps the transport, so it covers unary and streaming calls.
 type untrusted struct {
 	http.RoundTripper
 	conn     *Conn
@@ -395,8 +397,8 @@ func (u *untrusted) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, u.replace(err, refused)
 	}
 	// In TLS 1.3 the client's handshake ends before the node checks the client's certificate, so
-	// the node's alert may reach the request only as a broken connection; a fresh connection
-	// reads the alert itself.
+	// the request may only see a broken connection and not the node's alert. Read the alert on a
+	// new connection.
 	if req.Context().Err() != nil || !alertShaped(err) {
 		return nil, err
 	}
@@ -407,10 +409,10 @@ func (u *untrusted) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, err
 }
 
-// alertShaped reports whether err may hide the node's TLS alert: an alert of any kind, a
-// connection the node closed or reset, or one the client closed on reading the alert while the call
-// still wrote to it. When the alert closes the connection before the first stream, http2 returns an
-// unexported sentinel that wraps nothing, so only its text identifies it.
+// alertShaped reports whether err may hide a TLS alert from the node. This can be an alert of any
+// kind, a connection that the node closed or reset, or one that the client closed on reading the
+// alert while the call was still writing. If the alert closes the connection before the first
+// stream, http2 returns an unexported error that wraps nothing, so it is recognised by its text.
 func alertShaped(err error) bool {
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "remote error" {
 		return true
@@ -427,8 +429,8 @@ func alertShaped(err error) bool {
 }
 
 // readAlert connects to addr with cfg and reads the node's first bytes without sending any. It
-// returns the error when the node and the client distrust each other, and nil otherwise, also when
-// the node cannot be reached.
+// returns the error if the node or the client distrusts the other. Otherwise it returns nil, even
+// if the node cannot be reached.
 func readAlert(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), addr string, cfg *tls.Config) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -453,10 +455,11 @@ func readAlert(ctx context.Context, dial func(context.Context, string, string) (
 	return nil
 }
 
-// RefusesCertificate reports whether the node at addr, host or host:port, refused cert for an
-// unknown issuer, given err from a call to it; it reconnects unverified when err may hide the
-// alert. Only the unknown certificate authority alert counts: the node sends a bad certificate
-// alert for other reasons too, such as an expired certificate.
+// RefusesCertificate reports whether the node at addr, host or host:port, refused cert because it
+// does not know the issuer. err is the error of a call to the node. If err may hide an alert,
+// RefusesCertificate connects again without verifying the node. Only the alert "unknown certificate
+// authority" counts. The alert "bad certificate" can have other reasons, such as an expired
+// certificate.
 func RefusesCertificate(ctx context.Context, err error, addr string, cert *tls.Certificate) bool {
 	if cert == nil || err == nil {
 		return false
@@ -470,21 +473,22 @@ func RefusesCertificate(ctx context.Context, err error, addr string, cert *tls.C
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, Port)
 	}
-	// cert goes to the node even when it names other CAs than cert's, as the call presented it.
+	// Present cert even if the node asks for certificates of other CAs, because the call did so
+	// too.
 	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return cert, nil }}
 	return unknownAuthority(readAlert(ctx, (&net.Dialer{}).DialContext, addr, cfg))
 }
 
-// unknownAuthority reports whether err is the node's alert that it does not know the issuer of
-// the client's certificate.
+// unknownAuthority reports whether err is the node's alert that it does not know the issuer of the
+// client's certificate.
 func unknownAuthority(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "remote error: tls: unknown certificate authority")
 }
 
-// distrusted reports whether err is a TLS handshake's failure for want of trust, and whether the
-// node refused the client's certificate. A remote alert arrives as a net.OpError of an unexported
-// type, so only its text tells which alert it was.
+// distrusted reports whether a TLS handshake failed because one side does not trust the other, and
+// whether it was the node that refused the client's certificate. A remote alert is a net.OpError of
+// an unexported type, so it is recognised by its text.
 func distrusted(err error) (bad, refused bool) {
 	if err == nil {
 		return false, false

@@ -294,7 +294,11 @@ registry. An image of `mkImage` carries it as
 `oci`, such as `images.node-kvm.oci`, and [`chalkbuild oci`](cli/chalkbuild_oci.md) writes it from
 an image directory. Both write an OCI image layout: the file `oci-layout`, an `index.json` that
 names one manifest, and the blobs below `blobs/sha256/`. The manifest has the artifact type
-`application/vnd.chalkos.image.v1`, and no index wraps it.
+`application/vnd.chalkos.image.v1`.
+
+A registry can offer the images of several architectures under one tag, through an OCI image index
+that [`chalkbuild index`](cli/chalkbuild_index.md) writes. Each entry names an image's manifest, with
+the platform `linux/amd64` or `linux/arm64`. The images themselves do not change.
 
 | Part | Media type | Content |
 | --- | --- | --- |

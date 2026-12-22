@@ -11,18 +11,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// publishTimeout bounds the restarts that follow a new node certificate.
+// publishTimeout limits the restarts that follow a new node certificate.
 const publishTimeout = 2 * time.Minute
 
-// nodeDir is where chalkd keeps the node's public trust and certificate for the flavor's services,
-// below the loader's run directory: /run/chalkos/node on a node.
+// nodeDir returns the directory with the node's public trust and certificate for the flavor's
+// services. It is below the loader's run directory, which makes it /run/chalkos/node on a node.
 func (s *Server) nodeDir() string {
 	return filepath.Join(s.Loader.RunDir, filepath.Base(nodetrust.Dir))
 }
 
-// PublishNode writes the node's public trust and certificate for the flavor's services, and has
-// the node certificate call nodeChanged whenever either changes. A node without a certificate, in
-// maintenance mode, publishes nothing.
+// PublishNode writes the node's public trust and certificate for the flavor's services. It also
+// registers nodeChanged to run whenever either changes. In maintenance mode the node has no
+// certificate, and nothing is published.
 func (s *Server) PublishNode() error {
 	if s.Certificate == nil {
 		return nil
@@ -40,9 +40,9 @@ func (s *Server) writePublicTrust() error {
 	return nodetrust.Write(s.nodeDir(), s.Certificate.ClusterCA(), s.Certificate.PublicTrust(), chain.String())
 }
 
-// nodeChanged publishes the node's new trust or certificate. A new certificate, as a renewal or a
-// delivery brings, also renews the copies the units granted node read as credentials, and
-// restarts those units, which read credentials only when they start.
+// nodeChanged publishes the node's new trust or certificate. For a new certificate it also updates
+// the copies of the units that are granted node. It then restarts those units, because a unit reads
+// its credentials only when it starts.
 func (s *Server) nodeChanged(certificate bool) {
 	if err := s.writePublicTrust(); err != nil {
 		log.Printf("publish the node's trust: %v", err)

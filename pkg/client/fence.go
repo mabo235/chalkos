@@ -9,28 +9,28 @@ import (
 	"connectrpc.com/connect/v2"
 )
 
-// FenceHeader carries a call's fencing token, as "lab/43"; ExecutorHeader names who sent it, as
-// "chalkctl/alice@x1#3f9a", which tells two executors of the same generation apart: a node
-// admits a token equal to its own only from the executor it stored with it.
+// FenceHeader has a call's fencing token, such as "lab/43". ExecutorHeader has its sender, such as
+// "chalkctl/alice@x1#3f9a", which tells two executors of the same generation apart. If a token
+// equals the one a node has stored, the node accepts it only from the executor stored with it.
 const (
 	FenceHeader    = "Chalkos-Fence"
 	ExecutorHeader = "Chalkos-Executor"
 )
 
-// Fence is a fencing token: the cluster its executor runs and its generation, a higher one being
-// newer, with the executor that sends it. A node refuses calls that change it with a token older
-// than the newest it accepted, so a run another executor took over stops at its next call.
+// Fence is a fencing token: the cluster of a run, its generation and the executor that sends it. A
+// higher generation is newer. A node refuses changes from calls whose token is older than the
+// newest it has accepted. A run that another executor took over therefore stops at its next call.
 type Fence struct {
 	Cluster    string
 	Generation uint64
 	Executor   string
 }
 
-// String is the token as FenceHeader carries it: cluster/generation.
+// String returns the token in the form of FenceHeader: cluster/generation.
 func (f Fence) String() string { return f.Cluster + "/" + strconv.FormatUint(f.Generation, 10) }
 
-// ParseFence reads a token as String writes it. The cluster is the text before the last slash and
-// the generation a number of 1 or more.
+// ParseFence parses a token written by String. The cluster is the text before the last slash. The
+// generation is a number of at least 1.
 func ParseFence(token string) (Fence, error) {
 	i := strings.LastIndexByte(token, '/')
 	if i <= 0 {
@@ -45,29 +45,27 @@ func ParseFence(token string) (Fence, error) {
 
 type fenceKey struct{}
 
-// WithFence is ctx whose calls carry f: every call a Conn makes with it, or with a context derived
-// from it, sends the token and the executor in their headers. A node ignores them on calls that
-// change nothing.
+// WithFence returns a context whose calls send the token and executor of f in their headers.
+// Contexts derived from it do the same. A node ignores them on calls that change nothing.
 func WithFence(ctx context.Context, f Fence) context.Context {
 	return context.WithValue(ctx, fenceKey{}, f)
 }
 
-// FenceOf is the fence ctx carries; false without one.
+// FenceOf returns the fence of ctx, and false if it has none.
 func FenceOf(ctx context.Context) (Fence, bool) {
 	f, ok := ctx.Value(fenceKey{}).(Fence)
 	return f, ok
 }
 
-// SetFence has every call of the connection whose context carries no fence carry f, as for a
-// caller that runs functions on connections to nodes of several clusters, each with a token of
-// its own cluster.
+// SetFence sets the fence for calls whose context has none. This helps a caller that has
+// connections to nodes of several clusters, each with its own token.
 func (c *Conn) SetFence(f Fence) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.fence = &f
 }
 
-// fenced sets the headers of the fence a call's context carries, else of the Conn's.
+// fenced sets the headers from the fence of a call's context, or else from the Conn's fence.
 func (c *Conn) fenced(next connect.ClientFunc) connect.ClientFunc {
 	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 		f, ok := FenceOf(ctx)

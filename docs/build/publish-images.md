@@ -118,6 +118,32 @@ type they do not recognise until an operator allow-lists `application/vnd.chalko
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
 
+### Offer several architectures under one tag
+
+Cluster files can name one reference for x86-64 and arm64 machines. Push the image of each
+architecture under a tag of its own, then join them with
+[`chalkbuild index`](../reference/cli/chalkbuild_index.md):
+
+```sh
+chalkbuild push oci/node-metal-x86-64 ghcr.io/example/node-metal:v1.5.0-x86-64
+chalkbuild push oci/node-metal-arm64 ghcr.io/example/node-metal:v1.5.0-arm64
+chalkbuild index ghcr.io/example/node-metal:v1.5.0 \
+  ghcr.io/example/node-metal:v1.5.0-x86-64 ghcr.io/example/node-metal:v1.5.0-arm64
+```
+
+The images must be built from the same revision. They keep their digests, so their signatures stay
+valid. The command prints the digest of the index, which you can pin in the cluster files.
+
+Set `architecture: arm64` on the arm64 machines or their pool, as
+[Cluster files](../reference/cluster-files.md#architecture) describes. A machine without it gets
+the x86-64 image.
+
+!!! warning
+
+    Older versions of chalkctl and chalkbuild refuse an index. Upgrade them before you move a tag
+    they use to one. The chalkos controller does not support an index yet: keep the tags it uses on
+    a single image.
+
 ### Push to a cluster's registry or a registry of a private CA
 
 A registry that asks for a client certificate needs `--client-file`, a client file that
@@ -403,8 +429,8 @@ and each registry destination costs a referrers lookup and a read of the contrac
 it holds the image already.
 
 A runnable image whose contract the source lacks, such as one pushed with `docker push`, fails its
-copy with `no chalkos referrer`. So does an index that holds a chalkos image; copy the image by its
-own digest. An image of no chalkos format, a KubeVirt containerDisk included, is copied as it is.
+copy with `no chalkos referrer`. An index is copied with all its images and their referrers, and
+fails the same way if one of its chalkos images lacks its contract. An image of no chalkos format, a KubeVirt containerDisk included, is copied as it is.
 `chalkbuild copy` copies no cosign signatures; `cosign copy` copies those.
 
 ## Install from the registry

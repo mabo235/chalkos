@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/constants"
 )
 
-// Core is chalkos's core API group, as the Nix library names it too.
+// Core is chalkos's core API group, with the same value as in the Nix library.
 func TestCoreIsTheCoreGroup(t *testing.T) {
 	if Core != constants.Groups["core"] {
 		t.Errorf("Core = %q, the core group %q", Core, constants.Groups["core"])
@@ -40,8 +40,8 @@ func TestParseRuleAndString(t *testing.T) {
 	}
 }
 
-// A change rule cannot name a reason in chalkos.dev, which holds the node's own: a rule's refusal
-// with INSTALLED_AND_REBOOTS would read as an accepted install. A flavor's group is its own.
+// A change rule cannot use a reason in chalkos.dev, the domain of the node's own reasons. A refusal
+// with INSTALLED_AND_REBOOTS would look like an accepted install. A flavor's group is allowed.
 func TestParseRuleRefusesTheCoreDomain(t *testing.T) {
 	for _, in := range []string{"chalkos.dev/INSTALLED_AND_REBOOTS", "chalkos.dev/CONFIG_REFUSED"} {
 		_, err := ParseRule(in)
@@ -51,8 +51,8 @@ func TestParseRuleRefusesTheCoreDomain(t *testing.T) {
 	}
 }
 
-// Every refusal by an image's own checks carries the configRefused metadata, which
-// IsConfigRefused finds and nothing else gives.
+// Every refusal by an image's own checks has the configRefused metadata. IsConfigRefused finds it,
+// and does not match other metadata.
 func TestConfigRefusedMetadata(t *testing.T) {
 	md := ConfigRefusedMetadata()
 	if !IsConfigRefused(md) || md["configRefused"] != "true" {
@@ -69,7 +69,7 @@ func TestConfigRefusedMetadata(t *testing.T) {
 	}
 }
 
-// The fencing reasons are the node's own, in the core domain.
+// The fencing reasons are in the core domain.
 func TestFenceReasons(t *testing.T) {
 	for r, want := range map[Reason]string{
 		StaleFence:    "chalkos.dev/STALE_FENCE",
@@ -81,7 +81,7 @@ func TestFenceReasons(t *testing.T) {
 	}
 }
 
-// The hook reasons are the node's own, in the core domain.
+// The hook reasons are in the core domain.
 func TestHookReasons(t *testing.T) {
 	for r, want := range map[Reason]string{
 		HookFailed:   "chalkos.dev/HOOK_FAILED",

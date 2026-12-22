@@ -34,8 +34,8 @@ func TestSignAndVerifyList(t *testing.T) {
 		t.Errorf("flipped signature: err = %v, want %q", err, refused)
 	}
 
-	// During a cluster CA rotation a list signed by the accepted (old) CA verifies when the old
-	// certificate is among those given.
+	// During a cluster CA rotation, a list signed by the old CA still verifies if the old
+	// certificate is among the given ones.
 	newCA, err := NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestSignAndVerifyList(t *testing.T) {
 		t.Errorf("list signed by the accepted cluster CA: %v", err)
 	}
 
-	// A node issuer's key is no cluster CA key.
+	// The key of a node issuer cannot sign a list.
 	nodeIssuer, err := NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)

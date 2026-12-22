@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// The acmedb flavor's hooks, as spec examples write them.
+// The hooks of the example flavor acmedb.
 type (
 	acmeFacts struct {
 		Member bool `json:"member"`
@@ -45,7 +45,7 @@ func write[A, F any](name string, opts ...hook.Option) hook.Handler {
 	}, opts...)
 }
 
-// acmeHandlers are the hooks of acmedb's program, by name.
+// acmeHandlers returns the hooks of acmedb's program, by name.
 func acmeHandlers() map[string]hook.Handler {
 	hs := map[string]hook.Handler{}
 	for _, h := range []hook.Handler{
@@ -61,14 +61,15 @@ func acmeHandlers() map[string]hook.Handler {
 	return hs
 }
 
-// tableOf is the hooks.json of the handlers, as acmedb's program, each of the operator role.
+// tableOf returns the hooks.json of the handlers for acmedb's program. Every hook takes the
+// operator role.
 func tableOf(t *testing.T, hs map[string]hook.Handler) []byte {
 	t.Helper()
 	return tableOfRoles(t, hs, nil)
 }
 
-// tableOfRoles is the hooks.json of the handlers with the roles roles gives by name, operator for
-// the others.
+// tableOfRoles is like tableOf, but roles sets the role of some hooks by name. The others take the
+// operator role.
 func tableOfRoles(t *testing.T, hs map[string]hook.Handler, roles map[string]string) []byte {
 	t.Helper()
 	entries := map[string]any{}

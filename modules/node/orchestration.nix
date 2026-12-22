@@ -1,10 +1,11 @@
-# The hooks of the image's flavor and its orchestration descriptor: chalkos.hooks names the hook
-# programs, chalkos.nodeHooks those chalkd itself calls, and chalkos.orchestration tells fleet
-# tools how to upgrade, reconfigure and rotate the materials of the flavor's nodes. A check
-# derivation runs each program's Describe, checks the descriptor against them with chalkd
-# orchestration check, and
-# gives the image /etc/chalkos/hooks.json and /etc/chalkos/orchestration.json only when every check
-# passes. Nothing it builds is read back into the evaluation.
+# The hooks and the orchestration descriptor of the image's flavor. chalkos.hooks declares the hook
+# programs, and chalkos.nodeHooks those that chalkd itself calls. chalkos.orchestration tells fleet
+# tools how to upgrade and reconfigure the flavor's nodes and rotate their materials.
+#
+# A check derivation runs each program's Describe and checks the descriptor against the results with
+# chalkd orchestration check. The image only gets /etc/chalkos/hooks.json and
+# /etc/chalkos/orchestration.json if every check passes. The evaluation never reads the results of
+# these builds.
 {
   chalkosLib,
   config,
@@ -20,13 +21,13 @@ let
   declaredMaterials = config.chalkos.secrets.materials // config.chalkos.secrets.leaves;
   image = chalkosLib.internal.imageText config.chalkos.image.name;
 
-  # types.attrs would give an option of it without a definition the value { }.
+  # types.attrs would give an option without a definition the value { }.
   celType = types.addCheck types.attrs (v: v ? __cel) // {
     name = "cel";
     description = "CEL expression, as chalkosLib.cel \"…\" gives it";
     emptyValue = { };
   };
-  # An argument: CEL, or a Nix value, which the descriptor gives as its CEL literal.
+  # An argument: CEL, or a Nix value, which becomes a CEL literal in the descriptor.
   argType = types.either celType (
     types.oneOf [
       types.bool
@@ -54,7 +55,7 @@ let
       description = "chalkosLib.on.anyOf or chalkosLib.on.each of a CEL expression";
     }
   );
-  # A hook given where a step goes, as health.node takes them, is a step that calls it.
+  # A hook used in place of a step, as in health.node, means a step that calls it.
   hookValue = types.addCheck types.attrs (v: v ? program && v ? name);
   stepOptions = {
     hook = mkOption {
@@ -113,7 +114,7 @@ let
   stepType = types.coercedTo hookValue (h: { hook = h.name; }) (
     types.submodule { options = stepOptions; }
   );
-  # A finish guard is a read-hook step with what the finish does while it holds.
+  # A finish guard is a step with a read hook, plus what the finish does while the guard holds.
   finishGuardType = types.submodule {
     options = stepOptions // {
       expectWithin = mkOption {
@@ -377,8 +378,8 @@ let
           };
       maxParallel = if s.maxParallel == 1 then null else s.maxParallel;
     };
-  # An operation's step: a hook step's on and args, the issue step's subject and validity and the
-  # render step's values as CEL, a Nix value as its CEL literal.
+  # A step of an operation. A hook step's on and args, the issue step's subject and validity, and
+  # the render step's values are CEL. Nix values become CEL literals.
   opStepJSON =
     s:
     removeAttrs s [
@@ -507,7 +508,7 @@ let
   };
   descriptorJSON = builtins.toJSON descriptor;
 
-  # What is wrong with the hooks and the descriptor before any build.
+  # Problems of the hooks and the descriptor that can be found without a build.
   problems =
     lib.optional (
       hooks != { } && flavor == null
@@ -531,7 +532,7 @@ let
     ) "chalkos.nodeHooks.deliveryCheck names ${deliveryCheck.name}, which is no hook of chalkos.hooks";
 
   programs = lib.unique (lib.filter (p: p != null) (lib.mapAttrsToList (_: h: h.program) hooks));
-  # Each distinct program describes itself once, into describe-<its index>.json.
+  # Each distinct program describes itself once, into describe-<index>.json.
   describeOf = p: "describe-${toString (lib.lists.findFirstIndex (q: q == p) null programs)}.json";
   hooksSpec = pkgs.writeText "chalkos-hooks-spec.json" (
     builtins.toJSON (
@@ -547,7 +548,7 @@ let
     )
   );
   source = pkgs.writeText "chalkos-orchestration-source.json" descriptorJSON;
-  # The image's declarations of materials, which an operation's issue step names.
+  # The image's declarations of materials, which an operation's issue step refers to.
   secrets = config.environment.etc."chalkos/secrets.json".source or null;
   envelope = builtins.toJSON {
     apiVersion = "hook.chalkos.dev/v1";
@@ -898,7 +899,8 @@ in
 
   config = lib.mkIf (chalkosLib.internal.refuse problems (hooks != { } || cfg != null)) {
     system.build = {
-      # The descriptor's JSON, before its check, and the hooks as the check derivation reads them.
+      # The unchecked JSON of the descriptor, and the hooks in the format the check derivation
+      # reads.
       chalkosOrchestrationSource = lib.mkIf (cfg != null) descriptorJSON;
       chalkosHooksSpec = hooksSpec;
       chalkosOrchestration = checked;

@@ -21,15 +21,15 @@ type Console struct {
 	lines  []string
 	cursor int
 	closed bool
-	// read is how far into the console's log the lines read reach, and skipTo the offset Skip
-	// saw the log end at: lines read later that end before it are skipped too. size returns the
-	// log's size; nil for a console that is no file.
+	// read is the offset in the console's log up to which lines were read. skipTo is the size of
+	// the log when Skip was called. Lines that end before it are skipped even if they are read
+	// later. size returns the size of the log. It is nil for a console that is not a file.
 	read, skipTo int64
 	size         func() int64
 }
 
-// newConsole reads lines from r until EOF and writes each to log when log is non-nil. r starts at
-// the offset from of the console's log.
+// newConsole reads lines from r until EOF and writes each to log, unless that is nil. r starts at
+// the offset from in the console's log.
 func newConsole(r io.Reader, log io.Writer, from int64, size func() int64) *Console {
 	c := &Console{read: from, size: size}
 	c.cond = sync.NewCond(&c.mu)
@@ -37,8 +37,8 @@ func newConsole(r io.Reader, log io.Writer, from int64, size func() int64) *Cons
 	return c
 }
 
-// FollowConsole follows a VM's console log from its start, as the QEMU of the VM appends to it,
-// without reaching the VM itself, until stop is called.
+// FollowConsole follows a VM's console log from its start while the VM's QEMU appends to it. It
+// does not connect to the VM itself. It ends when stop is called.
 func FollowConsole(path string) (c *Console, stop func(), err error) {
 	c, fr, err := followConsole(path, 0)
 	if err != nil {
@@ -47,7 +47,7 @@ func FollowConsole(path string) (c *Console, stop func(), err error) {
 	return c, func() { fr.Close() }, nil
 }
 
-// followConsole follows the console log QEMU appends to from the offset given, until the
+// followConsole follows a console log from the given offset while QEMU appends to it, until the
 // follower is closed.
 func followConsole(path string, from int64) (*Console, *follower, error) {
 	f, err := os.Open(path)
@@ -69,7 +69,7 @@ func followConsole(path string, from int64) (*Console, *follower, error) {
 	return newConsole(fr, nil, from, size), fr, nil
 }
 
-// follower reads a file another process appends to as far as it is written, until closed.
+// follower reads a file while another process appends to it, until it is closed.
 type follower struct {
 	f         *os.File
 	closed    chan struct{}
@@ -90,13 +90,14 @@ func (r *follower) Read(p []byte) (int, error) {
 	}
 }
 
-// Close ends the reads; the file is closed once the reader returned.
+// Close ends the reads. The file is closed once the reader has returned.
 func (r *follower) Close() error {
 	r.closeOnce.Do(func() { close(r.closed) })
 	return nil
 }
 
-// scanLines splits lines keeping their ends, so the console counts the bytes it read.
+// scanLines splits text into lines with their line ends, so that the console can count the bytes it
+// has read.
 func scanLines(data []byte, atEOF bool) (int, []byte, error) {
 	if i := bytes.IndexByte(data, '\n'); i >= 0 {
 		return i + 1, data[:i+1], nil
@@ -165,8 +166,8 @@ func (c *Console) WaitFor(ctx context.Context, re *regexp.Regexp) ([]string, err
 	}
 }
 
-// Skip discards the lines written so far, so the next WaitFor sees only later output, such as the
-// output of the next boot.
+// Skip discards the lines written so far. The next WaitFor then only sees later output, such as
+// that of the next boot.
 func (c *Console) Skip() {
 	var size int64
 	if c.size != nil {

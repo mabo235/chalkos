@@ -39,9 +39,9 @@ func sum(s string) string {
 	return hex.EncodeToString(b[:])
 }
 
-// TestRedact replaces the values of Secrets and of the Secret objects a document embeds, also in a
-// list's items, of a kind in other casing and of apiVersion /v1, by their SHA-256, as Hash hashes a
-// Secret's, keeps everything else and leaves its input as it was.
+// TestRedact checks that the values of Secrets and of embedded Secret objects are replaced by their
+// SHA-256, as Hash does. Embedded ones are found in list items too, with the kind in other casing
+// and with the apiVersion /v1. Everything else is kept, and the input does not change.
 func TestRedact(t *testing.T) {
 	docs := parseDocs(t, withSecrets)
 	before, err := json.Marshal(docs[1].Object)
@@ -66,13 +66,14 @@ func TestRedact(t *testing.T) {
 	if after, _ := json.Marshal(docs[1].Object); string(after) != string(before) {
 		t.Errorf("the input changed: %s", after)
 	}
-	// The same documents redact the same, so two redacted sets compare as the sets do.
+	// Redacting the same documents gives the same result, so redacted sets can be compared instead
+	// of the originals.
 	if !reflect.DeepEqual(Redact(docs).docs, got) {
 		t.Error("redacting the same documents again differs")
 	}
 }
 
-// TestSecretField tells the fields whose values Redact replaces.
+// TestSecretField checks which fields are reported as containing values that Redact replaces.
 func TestSecretField(t *testing.T) {
 	docs := parseDocs(t, withSecrets)
 	for _, tc := range []struct {
@@ -111,9 +112,9 @@ func mustHash(t *testing.T, docs []Document) string {
 	return h
 }
 
-// Redacted holds documents with their values hidden once: it converts to no slice of documents,
-// so Redact cannot take it, and has no field another package can set, so only Redact and the
-// readers of redacted documents produce it.
+// Redacted does not convert to a slice of documents, so its documents cannot be passed to Redact
+// again. It has no field that another package can set, so only Redact and the readers of redacted
+// documents can create one.
 func TestRedactedIsNoSliceOfDocuments(t *testing.T) {
 	r := reflect.TypeFor[Redacted]()
 	for _, raw := range []reflect.Type{reflect.TypeFor[[]Document](), reflect.TypeFor[Documents]()} {
@@ -128,9 +129,9 @@ func TestRedactedIsNoSliceOfDocuments(t *testing.T) {
 	}
 }
 
-// Redacted documents read back as they were written, by RedactedObjects or ParseRedacted, are
-// those Redact gave: reading them hides nothing again, so their hashes and their Secret values
-// stay those of the documents with their values.
+// Redacted documents read back by RedactedObjects or ParseRedacted equal those Redact returned.
+// Reading does not hide anything again, so their hashes and Secret values still match the original
+// documents.
 func TestRedactedReadBack(t *testing.T) {
 	docs := parseDocs(t, withSecrets)
 	want := Redact(docs)
@@ -153,8 +154,8 @@ func TestRedactedReadBack(t *testing.T) {
 	}
 }
 
-// Hash is the hash of the documents Redact gives, so it hides every value Redact hides, an
-// embedded Secret object's among them.
+// Hash is the hash of the documents Redact returns. It therefore hides every value Redact hides,
+// including those of an embedded Secret object.
 func TestHashIsOfRedact(t *testing.T) {
 	docs := parseDocs(t, withSecrets)
 	rotated := parseDocs(t, strings.Replace(withSecrets, "stringData: {p: plain}", "stringData: {p: other}", 1))
@@ -166,9 +167,9 @@ func TestHashIsOfRedact(t *testing.T) {
 	}
 }
 
-// CheckRedacted accepts a set without a SystemDisk, fills in its defaults and keeps it redacted,
-// and refuses what Translate refuses of a set: an unknown kind, a reference that does not
-// resolve, and a Mirror that RegistriesOf refuses.
+// CheckRedacted accepts a set without a SystemDisk, fills in its defaults and keeps it redacted.
+// Like Translate, it refuses an unknown kind, a reference that does not resolve, and a Mirror that
+// RegistriesOf refuses.
 func TestCheckRedacted(t *testing.T) {
 	got, err := CheckRedacted(Redact(parseDocs(t, registriesDocs)), schemas(t), Target{})
 	if err != nil {
@@ -181,7 +182,8 @@ func TestCheckRedacted(t *testing.T) {
 	if got.Len() != 4 || !strings.Contains(string(text), `"token":"`+sum("s3cret")+`"`) || strings.Contains(string(text), `"s3cret"`) {
 		t.Errorf("CheckRedacted = %s, want the four documents with the Secret's value hidden", text)
 	}
-	// The documents are those the translation gives of the set with a SystemDisk, but for that.
+	// Apart from the SystemDisk, the documents are the same as those from translating the set with
+	// a SystemDisk.
 	translated, _, err := TranslateRedacted("n1", Redact(parseDocs(t, minimal+"---\n"+registriesDocs)), schemas(t), Target{Platform: "metal"})
 	if err != nil {
 		t.Fatal(err)
@@ -203,9 +205,10 @@ func TestCheckRedacted(t *testing.T) {
 	}
 }
 
-// A Secret value that is no string keeps its JSON type in Redact's form, with no content of its
-// own, so a schema of strings refuses it as it refuses the value. Hash hashes the redacted form,
-// so two such values hash alike; no schema accepts either, so no delivery is named by them.
+// Redact replaces a Secret value that is not a string with an empty value of the same JSON type, so
+// a schema that expects strings refuses it like the original. Hash uses the redacted form, so two
+// such values have the same hash. That is harmless, because no schema accepts either and neither is
+// ever delivered.
 func TestRedactKeepsTheTypeOfOtherValues(t *testing.T) {
 	for value, want := range map[string]string{
 		"12345":  `0`,
@@ -229,7 +232,7 @@ func TestRedactKeepsTheTypeOfOtherValues(t *testing.T) {
 	if mustHash(t, a) != mustHash(t, b) {
 		t.Error("two numbers hash apart")
 	}
-	// A number Go built, not parsed, hides as a parsed one does.
+	// A number created in Go is hidden like a parsed one.
 	for _, v := range []any{1.5, 7, int64(7)} {
 		got := hideValue(v)
 		if got != json.Number("0") {
@@ -238,8 +241,9 @@ func TestRedactKeepsTheTypeOfOtherValues(t *testing.T) {
 	}
 }
 
-// A Secret whose spec.data, or spec, is no object, which no schema accepts, still reaches no
-// checker with its value: Redact hides it whole by its type's zero value, or a string's hash.
+// A Secret whose spec or spec.data is not an object is never accepted by a schema, but its value
+// must still not reach a checker. Redact replaces it as a whole with its type's zero value, or with
+// the hash of a string.
 func TestRedactHidesDataThatIsNoObject(t *testing.T) {
 	for in, want := range map[string]string{
 		"spec: {data: s3cret}":   `{"data":"` + sum("s3cret") + `"}`,

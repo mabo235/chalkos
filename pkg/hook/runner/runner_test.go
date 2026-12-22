@@ -42,7 +42,7 @@ func TestSystemdArgv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// systemd keeps the program's arguments as they are, "${v}" too. The floor comes after
+	// systemd must not change the program's arguments, not even "${v}". The floor comes after
 	// command.Hardened and before the hook's sandbox, which may widen it.
 	want := []string{"systemd-run", "--pipe", "--wait", "--quiet", "--collect", "--expand-environment=no", "--unit=" + unit}
 	want = append(want, command.Hardened...)
@@ -66,7 +66,8 @@ func TestSystemdArgv(t *testing.T) {
 	}
 }
 
-// A staged hook runs from the staged image's store, its program's links followed within it.
+// A hook of a staged image runs from that image's store, and links to its program are followed
+// within it.
 func TestSystemdArgvStaged(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "nix", "store")
 	if err := os.MkdirAll(filepath.Join(store, "y/bin"), 0o755); err != nil {
@@ -139,7 +140,7 @@ func fakeSystemdRun(t *testing.T) (units func() []string) {
 	}
 }
 
-// A cancelled call stops its own unit at once, not another call's of the same call ID.
+// A cancelled call stops its own unit at once, but not that of another call with the same call ID.
 func TestSystemdStopsTheUnitOnCancel(t *testing.T) {
 	units := fakeSystemdRun(t)
 	stops := make(chan string, 4)
@@ -172,7 +173,7 @@ func TestSystemdStopsTheUnitOnCancel(t *testing.T) {
 	}
 }
 
-// A call that ends by itself stops no unit.
+// A call that ends by itself does not stop any unit.
 func TestSystemdLeavesAFinishedUnit(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\necho '{}'\n"), 0o755); err != nil {
@@ -189,7 +190,7 @@ func TestSystemdLeavesAFinishedUnit(t *testing.T) {
 	cancel()
 }
 
-// A hook granted materials loads their directory as its credentials.
+// A hook that is granted materials loads their directory as its credentials.
 func TestSystemdArgvMaterials(t *testing.T) {
 	p := program()
 	p.Materials = "/run/chalkos/hooks/materials/caught-up"
@@ -200,9 +201,9 @@ func TestSystemdArgvMaterials(t *testing.T) {
 	if !slices.Contains(got, "--property=LoadCredential=material:/run/chalkos/hooks/materials/caught-up") {
 		t.Errorf("argv %q", got)
 	}
-	// systemd hides the other units' credentials below /run/credentials itself and mounts the
-	// hook's own there; a property of chalkd's own for /run/credentials would keep the hook, which
-	// runs without capabilities, from them.
+	// systemd already hides other units' credentials in /run/credentials and mounts the hook's own
+	// there. If chalkd set a property for /run/credentials, the hook could not read its
+	// credentials, because it has no capabilities.
 	if slices.ContainsFunc(got, func(a string) bool { return strings.Contains(a, "/run/credentials") }) {
 		t.Errorf("argv %q names /run/credentials, which keeps the hook from its own credentials", got)
 	}

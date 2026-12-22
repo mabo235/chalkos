@@ -33,9 +33,10 @@ func modeOf(t *testing.T, path string) os.FileMode {
 	return fi.Mode()
 }
 
-// context set imports a handed-over client file with mode 0600 whatever its own, also under umask
-// 0, in a config directory created 0700; it refuses one of another cluster, a secrets file of -,
-// and a cluster the cluster files do not declare. The first context becomes the current one.
+// context set copies a client file from someone else with mode 0600, whatever its mode was, even
+// with umask 0. It creates the config directory with mode 0700. It refuses a client file of another
+// cluster, a secrets file of "-", and a cluster that the cluster files do not declare. The first
+// context becomes the current one.
 func TestContextSet(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
@@ -94,7 +95,7 @@ func TestContextSet(t *testing.T) {
 	if err != nil || !strings.Contains(out, "context site: cluster site, with the secrets file "+filepath.Join(mustGetwd(t), "site.age")) || strings.Contains(out, "current") {
 		t.Errorf("set site = %q, %v", out, err)
 	}
-	// An empty value removes a field; removing the client deletes the copy.
+	// An empty value removes a field. Removing the client also deletes the copied file.
 	if _, err := contextRun(t, ta, "set", "bob-lab", "--client", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +113,8 @@ func mustGetwd(t *testing.T) string {
 	return wd
 }
 
-// context list, use, current, show and delete; the config file's mode draws a warning when others
-// may write it.
+// Covers context list, use, current, show and delete. chalkctl warns when others can write the
+// config file.
 func TestContextCommands(t *testing.T) {
 	ta := newTestApp(t)
 	elsewhere := t.TempDir()
@@ -157,7 +158,7 @@ func TestContextCommands(t *testing.T) {
 		t.Errorf("current --context old = %q", out)
 	}
 	t.Setenv(contexts.Env, "")
-	// ./chalkos.yaml of other cluster files beats the current context.
+	// A ./chalkos.yaml that is not one of the current context's files overrides that context.
 	t.Chdir(t.TempDir())
 	writeFile(t, "chalkos.yaml", siteCluster)
 	if out, _ := contextRun(t, ta, "current"); out != "./chalkos.yaml\n" {
@@ -176,7 +177,7 @@ func TestContextCommands(t *testing.T) {
 	if _, err := contextRun(t, ta, "use", "nope"); err == nil || !strings.Contains(err.Error(), "context nope does not exist") {
 		t.Errorf("use nope: %v", err)
 	}
-	// Without a name and a terminal, use names the contexts.
+	// Without a name and a terminal, use fails and lists the contexts.
 	if _, err := contextRun(t, ta, "use"); err == nil || !strings.Contains(err.Error(), "name a context: gone, lab, old or site") {
 		t.Errorf("use without a terminal: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestContextCommands(t *testing.T) {
 		t.Errorf("show -o json = %s, %v", out, err)
 	}
 
-	// A config file others may write draws a warning, and works.
+	// If others can write the config file, chalkctl warns but still uses it.
 	if err := os.Chmod(filepath.Join(ta.configDir, "config.yaml"), 0o666); err != nil {
 		t.Fatal(err)
 	}

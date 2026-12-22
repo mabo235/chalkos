@@ -1,7 +1,8 @@
-# The directories below a noexec file system that programs run from. VAR and the root tmpfs, which
-# holds /var until the node is installed, are mounted noexec, so a flavor whose services run
-# programs from below /var declares the directories here. chalkos-storage's generator
-# (storage.nix) mounts each onto itself with exec, or mounts the volume at it with these options.
+# Directories on a noexec file system from which programs may run. VAR is mounted noexec, and so is
+# the root tmpfs, which has /var until the node is installed. A flavor whose services run programs
+# from below /var declares the directories here. chalkos-storage's generator (see storage.nix)
+# bind-mounts each onto itself with exec. If a volume is mounted at the directory, the volume gets
+# these options.
 { lib, ... }:
 let
   inherit (lib) mkOption types;

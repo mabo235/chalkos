@@ -18,9 +18,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// The record keeps one entry per operation and set of files, replaces it when a run writes the
-// same files again, forgets an entry by any of its files, drops entries whose files are gone,
-// and gives the command that refreshes an entry.
+// Checks the record's operations:
+//
+//   - It has one entry per operation and set of files. A run that writes the same files replaces
+//     it.
+//   - forget removes an entry by any of its files.
+//   - Entries whose files are gone are dropped.
+//   - refresh returns the command that writes an entry's files again.
 func TestOutputsRecord(t *testing.T) {
 	dir := t.TempDir()
 	admin, ci := filepath.Join(dir, "admin.kubeconfig"), filepath.Join(dir, "ci.kubeconfig")
@@ -65,8 +69,8 @@ func TestOutputsRecord(t *testing.T) {
 	}
 }
 
-// As a rotation.Outputs the record lists the entries of the materials named, each with its
-// refresh command.
+// As a rotation.Outputs, the record lists the entries that derive from the given materials, each
+// with its refresh command.
 func TestOutputsRecordDerived(t *testing.T) {
 	rec := &outputsRecord{Cluster: "lab", Outputs: []outputEntry{
 		{Operation: "k8s/kubeconfig", Files: map[string]string{"kubeconfig": "/a"}, Materials: []operation.MaterialVersion{{Name: "ca"}}},
@@ -78,15 +82,15 @@ func TestOutputsRecordDerived(t *testing.T) {
 	}
 }
 
-// certDescriptor gives the chalktest flavor the operation cert, which issues a client
-// certificate from ca and so derives from it.
+// certDescriptor gives the chalktest flavor the operation cert. Its output is a client certificate
+// issued by ca, so it derives from ca.
 const certDescriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "commands": {"names": ["chalktest"]},
   "operations": {"cert": {"help": "Issue a client certificate", "derivesFrom": ["ca"],
     "args": {"type": "object", "properties": {"user": {"type": "string", "default": "admin"}}},
     "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "args.user"}, "validity": "'1h'"},
       "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}}}`
 
-// withCertOperation writes certDescriptor into the lab's images.
+// withCertOperation adds certDescriptor to the lab's images.
 func withCertOperation(t *testing.T, l *rotationLab) {
 	t.Helper()
 	table := simnode.Table(t, secretstest.Flavor)
@@ -96,9 +100,9 @@ func withCertOperation(t *testing.T, l *rotationLab) {
 	}
 }
 
-// A run of an operation with derivesFrom that wrote a file records it beside the run record,
-// with the versions it read; one written to standard output is not recorded, and chalkctl says
-// so. runs outputs lists the record, runs forget drops an entry.
+// When an operation with derivesFrom writes a file, the run is recorded beside the run record with
+// the material versions it read. Output on standard output is not recorded, and chalkctl says so.
+// runs outputs lists the record, and runs forget removes an entry.
 func TestRunRecordsItsOutputs(t *testing.T) {
 	l := newRotationLab(t)
 	withCertOperation(t, l)
@@ -124,7 +128,7 @@ func TestRunRecordsItsOutputs(t *testing.T) {
 	if out := l.ta.stdout.String(); !strings.Contains(out, "OUTPUT") || !strings.Contains(out, path+"  chalktest/cert  ca") || !strings.Contains(out, "current") {
 		t.Errorf("runs outputs:\n%s", out)
 	}
-	// Once the accept phase is applied, ca issues from its new value and the output is stale.
+	// After the accept phase, ca issues from its new value, so the output is outdated.
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
 		if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), time.Now()); err != nil {
 			return err
@@ -147,9 +151,9 @@ func TestRunRecordsItsOutputs(t *testing.T) {
 	}
 }
 
-// A rotation of the cas group says, once the accept phase is applied, which recorded outputs
-// derive from ca, waits at its finish for them with their refresh commands, finishes once they
-// were run again, and then advises refreshing them once more to drop the old CA.
+// After the accept phase, a rotation of the group cas lists the recorded outputs that derive from
+// ca. Its finish waits for them and prints their refresh commands. Once they have been run, the
+// rotation finishes and advises running them again to drop the old CA.
 func TestRotateWaitsForRecordedOutputs(t *testing.T) {
 	l := newRotationLab(t)
 	withCertOperation(t, l)
@@ -164,7 +168,7 @@ func TestRotateWaitsForRecordedOutputs(t *testing.T) {
 	if err := l.rotate("lab/cas"); err != nil {
 		t.Fatalf("rotate: %v\n%s", err, l.ta.stdout)
 	}
-	// The test app passes --secrets, which the commands repeat.
+	// The test app passes --secrets, so the refresh commands repeat it.
 	refresh := "chalkctl run chalktest cert --cluster lab --cert " + path + " --overwrite --secrets " + filepath.Join(l.ta.dir, "secrets.json")
 	out := l.ta.stdout.String()
 	for _, want := range []string{
@@ -188,7 +192,7 @@ func TestRotateWaitsForRecordedOutputs(t *testing.T) {
 	}
 }
 
-// --finish-now passes the Outputs guard and names the outputs that stop working at the finish.
+// --finish-now skips the wait for recorded outputs and lists those that stop working at the finish.
 func TestRotateFinishNowPassesRecordedOutputs(t *testing.T) {
 	l := newRotationLab(t)
 	withCertOperation(t, l)

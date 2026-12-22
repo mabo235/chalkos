@@ -1,4 +1,5 @@
-// Package golden compares a test's output with a golden file, which go test -update rewrites.
+// Package golden compares a test's output with a golden file. go test -update rewrites the golden
+// files.
 package golden
 
 import (
@@ -14,7 +15,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-// Check compares got with the file at path or, with -update, writes got there.
+// Check compares got with the file at path. With -update it writes got to the file instead.
 func Check(t testing.TB, path, got string) {
 	t.Helper()
 	if *update {
@@ -35,13 +36,13 @@ func Check(t testing.TB, path, got string) {
 	}
 }
 
-// Updating reports whether go test runs with -update, which rewrites golden files rather than
+// Updating reports whether go test runs with -update, which rewrites golden files instead of
 // comparing them.
 func Updating() bool { return *update }
 
-// Diff is a line diff of want and got: the lines only want has with "-", those only got has with
-// "+", and up to three lines both have around each with a space; "..." stands for the lines
-// between. It is empty when they are equal.
+// Diff returns a line diff of want and got, or an empty string if they are equal. Lines only in
+// want start with "-", lines only in got with "+". Up to three common lines around each change
+// start with a space. "..." replaces the lines between.
 func Diff(want, got string) string {
 	if want == got {
 		return ""
@@ -103,7 +104,7 @@ func Diff(want, got string) string {
 	return out.String()
 }
 
-// JSON is v as indented JSON without HTML escaping, with a final newline.
+// JSON returns v as indented JSON with a final newline and without HTML escaping.
 func JSON(t testing.TB, v any) string {
 	t.Helper()
 	var b bytes.Buffer

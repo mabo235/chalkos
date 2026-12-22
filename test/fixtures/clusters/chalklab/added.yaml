@@ -1,5 +1,5 @@
-# The main cluster with a new encrypted volume on an empty disk for chalklab, an additive
-# change, and another Greeting, whose consumer restarts.
+# The main cluster with an additive change for chalklab, a new encrypted volume on an empty disk,
+# and another Greeting, which restarts the unit that reads it.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

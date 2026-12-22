@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// --address takes ADDR, the address of the one node a command reaches, and NODE=ADDR of any
-// node, repeated; the later value for a node counts.
+// --address may be repeated. ADDR is the address of the one node a command reaches, and NODE=ADDR
+// that of any node. The last value for a node wins.
 func TestAddresses(t *testing.T) {
 	parse := func(args ...string) (Addresses, error) {
 		var a Addresses

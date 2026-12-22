@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// busyNode answers busy the first busy calls, then applies.
+// busyNode answers the first busy calls with a refusal and then applies the config.
 type busyNode struct {
 	t           *testing.T
 	busy, calls int

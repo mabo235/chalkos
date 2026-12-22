@@ -1,4 +1,4 @@
-# Servers by name and address, with and without NTS, one on a port of its own.
+# Servers by name and address, with and without NTS, and one with its own port.
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: time}

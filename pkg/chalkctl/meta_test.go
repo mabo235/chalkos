@@ -21,7 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// commands are the commands of chalkctl's tree other than groups, by their names below chalkctl.
+// commands returns the commands of chalkctl's tree that are not groups, by their path without
+// chalkctl.
 func commands(t *testing.T) map[string]*cobra.Command {
 	t.Helper()
 	all := map[string]*cobra.Command{}
@@ -38,10 +39,14 @@ func commands(t *testing.T) map[string]*cobra.Command {
 	return all
 }
 
-// Every command declares its credentials, takes --client exactly when a client file works for it,
-// but the context group's, whose --client sets a context's,
-// and takes --yes exactly when it confirms; client new's help names the commands a client file
-// works for, and no command registers --force, whose meaning would differ from one to the next.
+// Every command must declare its credentials and follow these rules:
+//
+//   - It has --client only if it can run with a client file. The context group is an exception: its
+//     --client sets the client of a context.
+//   - It has --yes only if it asks for confirmation.
+//   - It has no --force, because that would mean something different for each command.
+//
+// The help of client new must list the commands a client file works for.
 func TestCommandMeta(t *testing.T) {
 	var clientCommands []string
 	for name, cmd := range commands(t) {
@@ -72,7 +77,7 @@ func TestCommandMeta(t *testing.T) {
 	}
 }
 
-// procedures are the procedures each command that takes a client file calls to do its work.
+// procedures lists, for each command that accepts a client file, the procedures it calls.
 var procedures = map[string][]string{
 	"disks":         {nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceDisksProcedure},
 	"logs":          {nodev1connect.NodeServiceLogsProcedure},
@@ -89,14 +94,13 @@ var procedures = map[string][]string{
 		nodev1connect.NodeServiceActivateImageProcedure, nodev1connect.NodeServiceRebootProcedure},
 }
 
-// The credentials each command declares are the least role that chalkd's procedures grant
-// everything the command calls.
+// Each command must declare the lowest role that may call all its procedures on chalkd.
 func TestCredentialsMatchChalkdRoles(t *testing.T) {
 	roles := map[string]pki.Role{}
 	for procedure, p := range chalkd.Permissions() {
 		roles[procedure] = p.Role
 	}
-	// HookService.Run admits readers; each hook's own role is checked by the call.
+	// HookService.Run accepts readers. The role of the hook itself is checked at each call.
 	roles[hookv1connect.HookServiceRunProcedure] = pki.RoleReader
 	all := commands(t)
 	for name, calls := range procedures {
@@ -127,15 +131,16 @@ func TestCredentialsMatchChalkdRoles(t *testing.T) {
 	}
 }
 
-// storage reset refuses without a terminal unless --yes is given, and on a terminal asks for the
-// node's name, which must be typed as it is.
+// storage reset asks for the node's name, which must be typed exactly. Without a terminal it fails
+// unless --yes is given.
 func TestStorageResetConfirms(t *testing.T) {
 	ta := newTestApp(t)
 	withPassword(t, ta, storage.EncryptionNone)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	reset := ta.args([]string{"storage", "reset", "n1", "data"}, addr)
-	// The node refuses the reset of a volume it has no partition of, which shows the reset reached it.
+	// The node refuses to reset a volume for which it has no partition. This error shows that the
+	// reset reached the node.
 	reached := "volume data has no recorded partition"
 
 	err := ta.run(context.Background(), reset)
@@ -164,8 +169,8 @@ func TestStorageResetConfirms(t *testing.T) {
 	}
 }
 
-// An upgrade of every node of the cluster files asks once it printed the nodes, before the first
-// change; one of the nodes named, or one that stops at the stage step, does not.
+// An upgrade of all nodes in the cluster files lists the nodes and then asks before the first
+// change. It does not ask if nodes are named or if it stops at the stage step.
 func TestUpgradeConfirmsEveryNode(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -206,8 +211,8 @@ func TestUpgradeConfirmsEveryNode(t *testing.T) {
 	}
 }
 
-// install --wipe-disk asks for the node's name, naming the disk, before the installer is sent
-// anything, and refuses without a terminal unless --yes is given.
+// install --wipe-disk shows the disk and asks for the node's name before anything is sent to the
+// installer. Without a terminal it fails unless --yes is given.
 func TestInstallWipeDiskConfirms(t *testing.T) {
 	ta := newTestApp(t)
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")

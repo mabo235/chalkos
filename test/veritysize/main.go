@@ -1,5 +1,5 @@
-// Command veritysize prints the bytes of an image's store data and of its hash tree as package
-// verity reads them from the verity superblock. The image-size check compares its output with
+// Command veritysize prints the size in bytes of an image's store data and of its hash tree, which
+// package verity reads from the verity superblock. The image-size check compares the output with
 // that of chalkos-image-size measure, which every image build runs.
 //
 //	veritysize RAW REPART_OUTPUT

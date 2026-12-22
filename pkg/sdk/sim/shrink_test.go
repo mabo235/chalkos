@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// ddmin keeps the keys whose set still fails, and no more.
+// ddmin keeps exactly the keys that are needed for the failure.
 func TestDdmin(t *testing.T) {
 	keys := strings.Split("a b c d e f g h", " ")
 	got := ddmin(keys, func(k []string) bool { return slices.Contains(k, "c") && slices.Contains(k, "f") })
@@ -20,8 +20,9 @@ func TestDdmin(t *testing.T) {
 	}
 }
 
-// An exploration whose model breaks once a node is down shrinks to one fault, a node down, on
-// one node of the group; the shrunk scenario, written and loaded again, breaks the same.
+// The model breaks once a node is down. Its exploration shrinks to a single fault that takes down
+// one node of the group. The smaller scenario still breaks in the same way after it was written and
+// loaded again.
 func TestShrink(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "explore.yaml"))
 	if err != nil {
@@ -43,7 +44,8 @@ func TestShrink(t *testing.T) {
 	if only := shrunk.Explore.Only; len(only) != 1 || !strings.HasPrefix(only[0], "minute/") {
 		t.Errorf("shrunk to faults %q, want one node down", only)
 	}
-	// The group keeps the nodes up to the one that is down, db-N of minute/M/db-N/down.
+	// The group must still include the node that goes down, which is db-N in the key
+	// minute/M/db-N/down.
 	if g, only := shrunk.Clusters[0].Nodes[0].Group, shrunk.Explore.Only; len(only) == 1 && !strings.Contains(only[0], fmt.Sprintf("/db-%d/", g.Count)) {
 		t.Errorf("shrunk to %d nodes for %q", g.Count, only)
 	}
@@ -69,9 +71,8 @@ func TestShrink(t *testing.T) {
 	}
 }
 
-// A crash sweep crashes the upgrade's executor right after each side effect of a clean run, and
-// right after each save of a node's step, before what it dispatched is sent, and resumes it:
-// every resume succeeds, and reboots and releases each node once.
+// A crash sweep of an upgrade crashes the executor after each side effect, and after each saved
+// step before its call is sent. Every resume succeeds, and reboots and releases each node once.
 func TestCrashSweep(t *testing.T) {
 	sc := lab(t)
 	runs, saves := 0, 0
@@ -92,9 +93,9 @@ func TestCrashSweep(t *testing.T) {
 	}
 }
 
-// A crash sweep of a disruption whose infrastructure reboots the node, and of one that keeps its
-// boot: every resume succeeds and releases the node; the infrastructure interrupts it at most
-// once, and the engine never reboots it.
+// A crash sweep of a disruption, both with an infrastructure that reboots the node and with one
+// that keeps its boot. Every resume succeeds and releases the node. The infrastructure interrupts
+// the node at most once, and the engine never reboots it.
 func TestCrashSweepDisruption(t *testing.T) {
 	for _, h := range []HandOver{{Do: HandOverReboot, For: 3 * time.Minute}, {Do: HandOverKeep, For: time.Minute}} {
 		t.Run(string(h.Do), func(t *testing.T) {
@@ -108,7 +109,7 @@ func TestCrashSweepDisruption(t *testing.T) {
 	}
 }
 
-// A crash sweep of a reboot: every resume succeeds, and reboots and releases the node once.
+// A crash sweep of a reboot. Every resume succeeds, and reboots and releases the node once.
 func TestCrashSweepReboot(t *testing.T) {
 	sc := lab(t)
 	sc.Runs = []Run{{Name: "reboot", Cluster: "lab", Kind: engine.KindReboot, Nodes: []string{"db-1"}}}
@@ -120,8 +121,8 @@ func TestCrashSweepReboot(t *testing.T) {
 	})
 }
 
-// Two reboots share an executor, the second long after the first ended: the sweep crashes each at its
-// own side effects and saves, and resumes the run that crashed.
+// Two reboots share an executor, and the second starts long after the first ended. The sweep
+// crashes each at its own side effects and saves, and resumes the run that crashed.
 func TestCrashSweepSharedExecutor(t *testing.T) {
 	sc := lab(t)
 	sc.Hooks, sc.Health = nil, nil
@@ -162,8 +163,8 @@ func TestSweepCrashReplacedRecord(t *testing.T) {
 
 func TestResumeProblem(t *testing.T) {
 	before := &engine.Record{ID: "first", Resumes: []engine.Resumed{{}}}
-	// Take persists the new fence before raising it on the nodes. If that
-	// fails, the last attempt still belongs to the intervening resume.
+	// Take saves the new fence before it raises the nodes. If raising them fails, the last attempt
+	// still belongs to the resume in between.
 	other := engine.RecordFence{Cluster: "lab", Generation: 2, Executor: "bob"}
 	current := engine.RecordFence{Cluster: "lab", Generation: 3, Executor: "alice"}
 	taken := &engine.Record{ID: "first", Fence: current, Resumes: []engine.Resumed{{}, {Fence: other}}}

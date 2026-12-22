@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// fixtureDisk is a disk as sysfs and the udev database describe it.
+// fixtureDisk is a disk as described by sysfs and the udev database.
 type fixtureDisk struct {
 	name       string
 	devnum     string
@@ -18,7 +18,7 @@ type fixtureDisk struct {
 	rotational string
 	sysModel   string
 	props      map[string]string
-	// links are /dev paths, without the /dev/ prefix, that udev points at the disk.
+	// links are the links to the disk that udev creates below /dev, without the /dev/ prefix.
 	links []string
 }
 
@@ -52,7 +52,7 @@ var (
 			"ID_PATH":         "pci-0000:00:17.0-ata-2",
 		},
 	}
-	// virtio disks without a serial have nothing but their path.
+	// A virtio disk without a serial has only its path as identifier.
 	virtioDisk = fixtureDisk{
 		name: "vdb", devnum: "253:16", sectors: 2 << 30 / 512, rotational: "1",
 		props: map[string]string{"ID_PATH": "pci-0000:00:05.0"},
@@ -200,8 +200,8 @@ func TestResolvePath(t *testing.T) {
 	if err := os.Symlink("../../gone", filepath.Join(h.DevRoot, "disk", "by-id", "dangling")); err != nil {
 		t.Fatal(err)
 	}
-	// Only a path at which nothing exists, or a link to nothing, finds no disk; the others name
-	// something else.
+	// Resolve reports ErrNoDisk only if nothing exists at the path or the link is dangling. The
+	// other paths lead to something that is not a whole disk.
 	for p, none := range map[string]bool{"/dev/sda1": false, "/dev/disk/by-id/missing": true, "/dev/disk/by-id/dangling": true, "/srv/disk": false} {
 		d, err := h.ResolvePath(p)
 		if err == nil {
@@ -231,7 +231,7 @@ func TestResolveAndFindWhenTheDisksCannotBeListed(t *testing.T) {
 
 func TestFindPinnedDisk(t *testing.T) {
 	h := newHost(t, nvmeSystem, sataSSD, virtioDisk)
-	// The disk moved to another controller port; its serial still identifies it.
+	// The disk was moved to another controller port. Its serial still identifies it.
 	pinned := Identity{Serial: "S6PFNX0T100001", Model: "Samsung SSD 870 QVO 4TB", Path: "pci-0000:00:17.0-ata-4"}
 	d, ok, err := h.Find(pinned)
 	if err != nil || !ok || d.Device != "/dev/sda" {
@@ -260,14 +260,15 @@ func TestIdentitySame(t *testing.T) {
 		// A pin made before udev reported the WWN still matches by serial.
 		{Identity{Serial: "s1", Model: "m"}, Identity{WWN: "w1", Serial: "s1", Model: "m"}, true},
 		{Identity{Path: "p", Size: 1}, Identity{WWN: "w1", Serial: "s1", Path: "p", Size: 1}, true},
-		// In the initrd udev may not know the identifiers yet: port and size still match.
+		// In the initrd udev may not know the identifiers yet. The port and the size still match.
 		{Identity{Serial: "s1", Model: "m", Path: "p", Size: 1}, Identity{Path: "p", Size: 1}, true},
 		{Identity{WWN: "w1", Path: "p", Size: 1}, Identity{Model: "m", Path: "p", Size: 1}, true},
 		// A blank replacement disk in the pinned disk's port differs in size or model.
 		{Identity{Serial: "s1", Model: "m", Path: "p", Size: 1}, Identity{Path: "p", Size: 2}, false},
 		{Identity{Serial: "s1", Model: "m", Path: "p", Size: 1}, Identity{Model: "n", Path: "p", Size: 1}, false},
 		{Identity{WWN: "w1", Serial: "s1", Model: "m"}, Identity{WWN: "w2", Serial: "s1", Model: "m"}, false},
-		// Neither identity has what identifies the other; a shared port proves nothing.
+		// Each identity lacks the identifier that the other has. The same port does not prove that
+		// it is the same disk.
 		{Identity{WWN: "w1", Path: "p"}, Identity{Serial: "s1", Path: "p"}, false},
 	} {
 		if got := c.a.Same(c.b); got != c.want {
@@ -299,8 +300,8 @@ func TestResolveWWNIgnoresHexPrefix(t *testing.T) {
 }
 
 func TestFindRefusesTwinsByWeakerIdentifier(t *testing.T) {
-	// Two disks share serial and model but have different WWNs; a pin without the WWN cannot
-	// tell them apart.
+	// Two disks have the same serial and model but different WWNs. A pin without the WWN cannot
+	// distinguish them.
 	a, b := sataSSD, sataSSD
 	b.name, b.devnum = "sdc", "8:32"
 	a.props = map[string]string{"ID_MODEL": "Samsung_SSD_870_QVO_4TB", "ID_SERIAL_SHORT": "S6PFNX0T100001", "ID_WWN": "0x1"}
@@ -321,7 +322,8 @@ func TestIdentityUpdate(t *testing.T) {
 	if want := (Identity{WWN: "w1", Serial: "s1", Model: "m", Path: "p2", Size: 1 << 30, Type: "ssd"}); !changed || got != want {
 		t.Errorf("gained WWN: Update = %+v, %v, want %+v", got, changed, want)
 	}
-	// Nothing gained: the pin stays as it is, even when the disk moved or lost an identifier.
+	// The disk reports no new identifier, so the pin does not change, even if the disk moved or
+	// lost an identifier.
 	for _, cur := range []Identity{
 		{Serial: "s1", Model: "m", Path: "p2", Size: 1 << 30, Type: "ssd"},
 		{Serial: "s1", Model: "m", Size: 1 << 30, Type: "ssd"},
@@ -330,7 +332,7 @@ func TestIdentityUpdate(t *testing.T) {
 			t.Errorf("Update(%+v) = %+v, %v, want the pin unchanged", cur, got, changed)
 		}
 	}
-	// A pin made by the path alone gains the serial.
+	// A pin with only the path gains the serial.
 	got, changed = Identity{Path: "p1", Size: 1 << 30}.Update(Identity{Serial: "s1", Model: "m", Path: "p1", Size: 1 << 30})
 	if want := (Identity{Serial: "s1", Model: "m", Path: "p1", Size: 1 << 30}); !changed || got != want {
 		t.Errorf("Update = %+v, %v, want %+v", got, changed, want)

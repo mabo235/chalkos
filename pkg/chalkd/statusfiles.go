@@ -16,9 +16,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// materialCertificates are the certificates of the x509-ca materials and leaves the node holds,
-// as "material <name>" and "leaf <name>", in the order of their names; none without materials. A
-// leaf is due as the running image declares it.
+// materialCertificates returns the certificates of the node's x509-ca materials and leaves, sorted
+// by name. They are called "material <name>" and "leaf <name>". The running image's declaration
+// decides when a leaf is due for renewal. Without materials, it returns none.
 func (s *Server) materialCertificates(now time.Time) []*nodev1.CertificateStatus {
 	snap, err := materials.Open(materialsDir(s.Paths.StateDir))
 	if err != nil {
@@ -66,8 +66,9 @@ func (s *Server) materialCertificates(now time.Time) []*nodev1.CertificateStatus
 	return list
 }
 
-// fileCertificates are the certificates of the files the image declares, by their names. A file
-// that cannot be read is named as the certificate's problem, unless it is optional and missing.
+// fileCertificates returns the certificates in the files the image declares, sorted by name. If a
+// file cannot be read, that is reported as the certificate's problem, unless the file is optional
+// and missing.
 func (s *Server) fileCertificates(now time.Time) []*nodev1.CertificateStatus {
 	declared := s.Loader.Contract.StatusFiles.Certificates
 	var list []*nodev1.CertificateStatus
@@ -85,9 +86,9 @@ func (s *Server) fileCertificates(now time.Time) []*nodev1.CertificateStatus {
 	return list
 }
 
-// fileTrust is what the image's services trust, from the files the image declares: the
-// fingerprints of each certificate and public key, and of the one that issued the declared leaf.
-// A trust none of whose files can be read is left out.
+// fileTrust returns what the image's services trust, read from the files the image declares. It has
+// the fingerprint of each certificate and public key, and of the one that issued the declared leaf.
+// A trust is left out if none of its files can be read.
 func (s *Server) fileTrust() []*nodev1.TrustStatus {
 	declared := s.Loader.Contract.StatusFiles.Trusts
 	var list []*nodev1.TrustStatus

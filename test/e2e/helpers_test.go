@@ -1,6 +1,6 @@
-// Package e2e boots chalkos images in chalklab VMs. The dev shell sets the firmware, key and font
-// variables; a test skips while another variable it needs is unset. nix/testing/env.nix says what
-// each variable names, and nix/checks/e2e.nix sets them for each check.
+// Package e2e boots chalkos images in chalklab VMs. The dev shell sets the variables for the
+// firmware, the keys and the font. A test is skipped if another variable it needs is not set.
+// nix/testing/env.nix describes the variables, and nix/checks/e2e.nix sets them for each check.
 package e2e
 
 import (
@@ -20,13 +20,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// TestMain sets the run up through labtest.Setup, which denies io_uring to the QEMU the tests
-// start, as chalklab does, and copies the fixtures.
+// TestMain sets up the run with labtest.Setup, which copies the fixtures and denies io_uring to the
+// tests' QEMU, like chalklab does.
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
 }
 
-// runTests runs the tests with a copy of the fixtures, which it removes once they ran.
+// runTests runs the tests with a copy of the fixtures, which it removes afterwards.
 func runTests(m *testing.M) int {
 	dir, cleanup, err := labtest.Setup()
 	if err != nil {
@@ -38,12 +38,12 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// fixtures is a copy of CHALKLAB_FIXTURES, the e2e clusters' cluster files and config files,
-// with the image directories the environment names linked where their cluster files point; empty
-// without CHALKLAB_FIXTURES.
+// fixtures is a copy of CHALKLAB_FIXTURES, the cluster files and config files of the e2e clusters.
+// The image directories from the environment are linked at the paths in the cluster files. It is
+// empty if CHALKLAB_FIXTURES is not set.
 var fixtures string
 
-// The harness of package labtest, under the names the tests use.
+// Short names for the helpers of package labtest.
 var (
 	requireEnv    = labtest.RequireEnv
 	vmDir         = labtest.VMDir
@@ -58,8 +58,7 @@ var (
 	waitForScreen = labtest.WaitForScreen
 )
 
-// cluster files maps the tests' short names to the fixtures' files of cluster files, which
-// chalkctl takes with --file.
+// fleetFiles maps the tests' short names to the fixtures' cluster files, for chalkctl's --file.
 var fleetFiles = map[string]string{
 	"base":         "chalklab/chalkos.yaml",
 	"added":        "chalklab/added.yaml",
@@ -69,14 +68,14 @@ var fleetFiles = map[string]string{
 	"upgrade-stay": "chalklab/upgrade-stay.yaml",
 }
 
-// fleetPath is the copied cluster file of the name.
+// fleetPath returns the path of the copied cluster file with the given short name.
 func fleetPath(name string) string {
 	return filepath.Join(fixtures, fleetFiles[name])
 }
 
-// rootHash is the root hash of the store of the image directory the variable names, in hex, as
-// its metadata.json gives it: an image is its root hash. chalkctl names an image by its first 12
-// hex digits, and a slot's labels by its first 16.
+// rootHash returns the root hash in hex from the metadata.json of the image directory in the
+// variable env. The root hash identifies an image. chalkctl shows its first 12 hex digits, and a
+// slot's labels have its first 16.
 func rootHash(t *testing.T, env string) string {
 	t.Helper()
 	md, err := schema.ReadMetadata(os.Getenv(env))
@@ -87,15 +86,15 @@ func rootHash(t *testing.T, env string) string {
 }
 
 type diskOpts struct {
-	// imageEnv names the variable holding the image directory; empty means CHALKLAB_IMAGE_DIR.
+	// imageEnv is the variable with the image directory. The default is CHALKLAB_IMAGE_DIR.
 	imageEnv string
 	sign     bool
 	mutate   func(t *testing.T, raw string, parts []image.Partition)
 }
 
-// prepareDisk returns a 16 GiB qcow2 overlay of the test image in dir, so first-boot repart has
-// room for slot B, STATE, and VAR. An image to modify or sign is copied into dir first; otherwise
-// the overlay is backed by the image itself, which QEMU only reads.
+// prepareDisk returns a 16 GiB qcow2 overlay of the test image in dir, so that repart has room for
+// slot B, STATE and VAR at the first boot. An image that is modified or signed is copied to dir
+// first. Otherwise the overlay uses the image itself, which QEMU only reads.
 func prepareDisk(t *testing.T, dir string, o diskOpts) lab.VMDisk {
 	t.Helper()
 	ctx := context.Background()
@@ -140,8 +139,8 @@ func prepareDisk(t *testing.T, dir string, o diskOpts) lab.VMDisk {
 	return lab.VMDisk{Path: disk}
 }
 
-// signedImage signs a copy of the image directory the variable names in dir with the test's db
-// key, as chalkbuild sign does, and returns the copy's path.
+// signedImage copies the image directory in the variable env to dir, signs the copy with the test's
+// db key like chalkbuild sign does, and returns its path.
 func signedImage(t *testing.T, dir, env string) string {
 	t.Helper()
 	keys := os.Getenv("CHALKLAB_SB_KEYS")
@@ -152,7 +151,8 @@ func signedImage(t *testing.T, dir, env string) string {
 	return out
 }
 
-// prepareDataDisk creates the empty second disk chalklab-storage's config selects by its serial.
+// prepareDataDisk creates the empty second disk, which chalklab-storage's config selects by its
+// serial.
 func prepareDataDisk(t *testing.T, dir string) lab.VMDisk {
 	t.Helper()
 	path := filepath.Join(dir, "data.qcow2")

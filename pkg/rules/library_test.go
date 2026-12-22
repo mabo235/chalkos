@@ -7,7 +7,7 @@ import (
 	"cel.dev/cel-go/cel"
 )
 
-// eval evaluates expr with x bound to the value given.
+// eval evaluates expr with the given value of x.
 func eval(t *testing.T, expr string, x any) (any, error) {
 	t.Helper()
 	e, err := newEnv("x")
@@ -35,14 +35,14 @@ func TestLibrary(t *testing.T) {
 		x    any
 		want any
 	}{
-		// Ranges and addresses compare as what they denote.
+		// Ranges and addresses compare by value.
 		{`cidr("fd00:0::/108") == cidr("fd00::/108")`, nil, true},
 		{`cidr("10.244.1.0/16") == cidr("10.244.0.0/16")`, nil, true},
 		{`cidr("10.244.0.0/16") == cidr("10.245.0.0/16")`, nil, false},
 		{`ip("fd00:10:96:0::a") == ip("fd00:10:96::a")`, nil, true},
 		{`string(cidr("fd00:0:0::1/108"))`, nil, "fd00::/108"},
 		{`string(ip("FD00::A"))`, nil, "fd00::a"},
-		// The 10th address of the service range is the cluster DNS's default.
+		// The 10th address of the service range is the default for the cluster DNS.
 		{`cidr(x).ip(10) == ip("10.96.0.10")`, "10.96.0.0/12", true},
 		{`string(cidr("fd00:10:96::/112").ip(10))`, nil, "fd00:10:96::a"},
 		{`cidr("10.96.0.0/12").prefix()`, nil, int64(12)},
@@ -50,12 +50,12 @@ func TestLibrary(t *testing.T) {
 		{`cidr("10.96.0.0/12").contains(ip("10.112.0.1"))`, nil, false},
 		{`ip("10.0.0.1").family()`, nil, "ipv4"},
 		{`ip("fd00::1").family() == "ipv6"`, nil, true},
-		// Sizes are powers of 1024, as repart reads them.
+		// Sizes use powers of 1024, as in repart.
 		{`bytes("1G") == bytes("1024M")`, nil, true},
 		{`bytes(x)`, "512M", int64(512 << 20)},
 		{`bytes("2T") > bytes("1T")`, nil, true},
 		{`isSize("1024M") && !isSize("1X") && !isSize("8192P") && isSize("8191P")`, nil, true},
-		// The extensions are there.
+		// The extensions are available.
 		{`[3, 1, 2].sort()`, nil, nil},
 		{`sets.contains([1, 2, 3], [2])`, nil, true},
 		{`["a", "b"].join(", ")`, nil, "a, b"},
@@ -72,8 +72,8 @@ func TestLibrary(t *testing.T) {
 	}
 }
 
-// A function's error names the function and not its argument, which may be a value of the config
-// or a fact that a message must not show.
+// The error of a function includes the function but not its argument. The argument may be a value
+// from the config or a fact that a message must not show.
 func TestLibraryErrors(t *testing.T) {
 	for _, tc := range []struct{ expr, input, want string }{
 		{`cidr("10.0.0.7")`, "10.0.0.7", "cidr: the argument is not an address range"},
@@ -93,8 +93,8 @@ func TestLibraryErrors(t *testing.T) {
 	}
 }
 
-// Maps iterate in key order, so lists built from them, such as of document names, are sorted,
-// also in the maps they hold.
+// Maps iterate in key order, also nested ones. Lists made from them, such as lists of document
+// names, are therefore sorted.
 func TestMapsIterateInKeyOrder(t *testing.T) {
 	inner := map[string]any{}
 	outer := map[string]any{"in": inner}
@@ -113,8 +113,8 @@ func TestMapsIterateInKeyOrder(t *testing.T) {
 	}
 }
 
-// An address range's last address, addresses in order, and ranges of ports as a kind may
-// write them.
+// Covers the last address of a range, the order of addresses, and the ways a kind may write port
+// ranges.
 func TestLibraryAddressesAndPorts(t *testing.T) {
 	for _, tc := range []struct {
 		expr string
@@ -160,8 +160,8 @@ func TestLibraryAddressesAndPorts(t *testing.T) {
 	}
 }
 
-// isDNSName and isRecordData accept what Unbound's local zones take, as chalkos-render's unbound
-// output checks it.
+// isDNSName and isRecordData accept what Unbound's local zones accept. The unbound output of
+// chalkos-render checks the same.
 func TestLibraryDNS(t *testing.T) {
 	long := strings.Repeat("a", 63)
 	for _, tc := range []struct {
@@ -215,15 +215,15 @@ func TestLibraryDNS(t *testing.T) {
 	}
 }
 
-// The library's functions cost one step, and isDNSName and isRecordData a tenth of a step more
-// per character of the string they check, as CEL's own contains() does: the build estimates them
-// with sizeHint characters, 26 steps more, and a node counts the characters it meets.
+// The library's functions cost one step. isDNSName and isRecordData cost a tenth of a step more per
+// character of the string, like CEL's own contains(). The build assumes sizeHint characters, which
+// adds 26 steps. A node counts the actual characters.
 func TestLibraryCosts(t *testing.T) {
 	e, err := newEnv("x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each estimate holds a step for each literal and variable the call reads.
+	// Each estimate includes one step for every variable the call reads.
 	for expr, want := range map[string]uint64{
 		`ip("10.0.0.1").compare(ip("10.0.0.2"))`: 3,
 		`cidr("10.0.0.0/8").last()`:              2,

@@ -1,6 +1,6 @@
-// Package dns holds the syntax of DNS names and of the record data Unbound's local-data takes,
-// which the rules' isDNSName() and isRecordData() check. It takes the standard library alone, so
-// that a renderer built without chalkos's other packages can share it.
+// Package dns checks the syntax of DNS names and of the record data in Unbound's local-data, for
+// the rules' isDNSName() and isRecordData(). It only imports the standard library, so that a
+// renderer built without chalkos's other packages can use it too.
 package dns
 
 import (
@@ -10,18 +10,18 @@ import (
 	"strings"
 )
 
-// name is a lower-case DNS name without the root's dot. Its labels may hold underscores, which
-// SRV records' names take.
+// name matches a lower-case DNS name without the root's dot. Labels may contain underscores,
+// because the names of SRV records do.
 var name = regexp.MustCompile(`^([a-z0-9_]([-a-z0-9_]{0,61}[a-z0-9])?\.)*[a-z0-9_]([-a-z0-9_]{0,61}[a-z0-9])?$`)
 
-// IsName tells whether s is a DNS name of 253 characters at most in lower case without the root's
-// dot. Such a name holds no quote, space, hash or line break, which Unbound's config would read as
-// syntax.
+// IsName reports whether s is a lower-case DNS name of at most 253 characters, without the root's
+// dot. Such a name has no quote, space, hash or line break, which would be syntax in Unbound's
+// config.
 func IsName(s string) bool {
 	return len(s) <= 253 && name.MatchString(s)
 }
 
-// IsRecordData tells whether v is valid Unbound local-data for a record of type t.
+// IsRecordData reports whether v is valid data for a record of type t in Unbound's local-data.
 func IsRecordData(t, v string) bool {
 	switch t {
 	case "A", "AAAA":

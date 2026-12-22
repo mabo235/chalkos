@@ -14,8 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
 )
 
-// registryLab writes Lab's cluster files of the nodes named, whose image test-metal is pushed
-// to a test registry that cluster.yaml allows plain HTTP to, and returns the path of their chalkos.yaml and the image's reference.
+// registryLab writes Lab's cluster files for the given nodes, with the image test-metal pushed to a
+// test registry. cluster.yaml allows plain HTTP to that registry. It returns the path of
+// chalkos.yaml and the image's reference.
 func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 	t.Helper()
 	path = delivertest.Lab(t, nodes...)
@@ -35,7 +36,7 @@ func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 	return path, ref
 }
 
-// useRegistry rewrites the cluster files at path to name the image test-metal by ref, in a test
+// useRegistry rewrites the cluster files at path so that the image test-metal is ref, in a test
 // registry the nodes reach over plain HTTP.
 func useRegistry(t *testing.T, path, ref string) {
 	t.Helper()
@@ -52,8 +53,8 @@ func useRegistry(t *testing.T, path, ref string) {
 	delivertest.WriteFile(t, shared, string(data)+"---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \""+host+"\", insecure: true}\n")
 }
 
-// TestFleetContractOfAContainerImage reads the contract of a container image in a registry: the
-// cluster files name its runnable image, and the contract is its referrer's.
+// TestFleetContractOfAContainerImage proves that the contract of a container image in a registry is
+// read from its referrer. The cluster files name the runnable image.
 func TestFleetContractOfAContainerImage(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	ct, err := ociimage.ReadContractDir(filepath.Join(filepath.Dir(path), "images", "test-metal"))
@@ -85,7 +86,7 @@ func TestFleetContractOfAContainerImage(t *testing.T) {
 	}
 }
 
-// openRegistryImage opens the image registryLab's cluster files give the node.
+// openRegistryImage opens the image that registryLab's cluster files give the node.
 func openRegistryImage(t *testing.T, cluster *deliver.Cluster, node string) *deliver.RegistryImage {
 	t.Helper()
 	nc, err := cluster.Config(node)
@@ -99,9 +100,9 @@ func openRegistryImage(t *testing.T, cluster *deliver.Cluster, node string) *del
 	return img
 }
 
-// TestRegistryImage reads a node's image in a registry: the node pulls it by its reference, and
-// its contract is its contract layer's, built for its header's platform. Its name and platform
-// make it an image a caller can give, as chalkctl upgrade --image gives a disk image.
+// TestRegistryImage reads a node's image in a registry. The node pulls it by its reference. Its
+// contract comes from the contract layer, with the platform of the header. Because it has a name
+// and a platform, a caller can also use it as a Given.
 func TestRegistryImage(t *testing.T) {
 	path, ref := registryLab(t, "n1")
 	fc := delivertest.Load(t, path)

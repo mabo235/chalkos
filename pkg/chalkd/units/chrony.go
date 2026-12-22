@@ -20,12 +20,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
-// ChronyDHCP writes the time servers DHCP announced, from networkd's state of each link below
-// linksDir, to chrony's sources file, one "server <host> iburst" line each, when the node's
-// TimeSync below runDir sets dhcp, and has chronyd read its sources again. Without a TimeSync, or
-// with one that does not set dhcp, the file is empty. A config it cannot read takes no servers
-// from DHCP either, and the error goes to stderr. A chronyd that does not take the reload, such as
-// one that does not run yet, reads the file when it starts, so the reload's failure fails nothing.
+// ChronyDHCP writes the time servers announced by DHCP to chrony's sources file and tells chronyd
+// to reload it. Each server is a line "server <host> iburst". The servers come from networkd's
+// state of each link in linksDir.
+//
+// They are only used if the node's TimeSync in runDir sets dhcp. Otherwise the file is empty. It is
+// also empty if the config cannot be read, and the error is written to stderr.
+//
+// A failed reload is ignored. For example, chronyd may not be running yet, and it reads the file
+// when it starts.
 func ChronyDHCP(ctx context.Context, r tool.Runner, runDir, linksDir, file string, stderr io.Writer) error {
 	dhcp, err := timeSyncDHCP(runDir)
 	if err != nil {
@@ -48,7 +51,8 @@ func ChronyDHCP(ctx context.Context, r tool.Runner, runDir, linksDir, file strin
 	return nil
 }
 
-// timeSyncDHCP tells whether the node's TimeSync below runDir sets dhcp; false without one.
+// timeSyncDHCP reports whether the node's TimeSync in runDir sets dhcp. It returns false if there
+// is no TimeSync.
 func timeSyncDHCP(runDir string) (bool, error) {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {
@@ -67,8 +71,8 @@ func timeSyncDHCP(runDir string) (bool, error) {
 	return spec.DHCP, nil
 }
 
-// dhcpServers returns the time servers of the NTP= lines of networkd's state files below
-// linksDir, sorted and each once; none when networkd wrote no state.
+// dhcpServers returns the time servers in the NTP= lines of networkd's state files in linksDir,
+// sorted and without duplicates. It returns none if networkd has written no state.
 func dhcpServers(linksDir string) ([]string, error) {
 	entries, err := os.ReadDir(linksDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -84,7 +88,7 @@ func dhcpServers(linksDir string) ([]string, error) {
 		}
 		data, err := os.ReadFile(filepath.Join(linksDir, e.Name()))
 		if errors.Is(err, fs.ErrNotExist) {
-			// networkd removed the link's state since the listing.
+			// networkd removed the link's state after the directory was read.
 			continue
 		}
 		if err != nil {
@@ -101,8 +105,8 @@ func dhcpServers(linksDir string) ([]string, error) {
 	return slices.Compact(servers), nil
 }
 
-// ReloadSources has chronyd read its sources again while it runs. chronyd reads them when it
-// starts, so one that does not run needs no reload.
+// ReloadSources tells chronyd to read its sources again. It does nothing if chronyd is not running,
+// because chronyd reads them when it starts.
 func ReloadSources(ctx context.Context, r tool.Runner) error {
 	if _, err := systemctl.IsActive(ctx, r, "chronyd.service"); err != nil {
 		return nil

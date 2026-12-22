@@ -1,5 +1,5 @@
-# The main cluster with a Greeting that shouts, which chalklab's schema and chalkctl validate
-# accept and the test image's validator greeting refuses.
+# The main cluster with a Greeting in capitals. chalklab's schema and chalkctl validate accept it,
+# and the test image's validator greeting refuses it.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

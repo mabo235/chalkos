@@ -1,5 +1,5 @@
-# Checks of what an image build produces, without booting it; hardening.nix holds those of the
-# images' hardening.
+# Checks of what an image build produces, without booting it. The checks of the hardening are in
+# hardening.nix.
 {
   pkgs,
   self,
@@ -21,16 +21,18 @@ let
   examples = fixtures.examples-metal.nixos.config;
 in
 {
-  # The test image's kernel module tree, and one with the gpu group: a module outside
-  # an image's groups is not in its tree, and neither a name the kernel does not know, a directory
-  # without modules, a module the image loads but its tree lacks, nor one whose dependency the tree
-  # lacks gets past the build. Out-of-tree modules bring the in-tree modules they depend on.
+  # Checks the kernel module trees of the test image and of one with the gpu group. A module outside
+  # an image's groups must not be in its tree. Out-of-tree modules must bring the in-tree modules
+  # they depend on.
+  #
+  # The build must fail for a module name the kernel does not know, a directory without modules, a
+  # module that the image loads but its tree lacks, and a module whose dependency the tree lacks.
   kernel-modules =
     let
       treeOf = nixos: nixos.config.system.build.chalkosKernelModules;
       tree = treeOf worker;
       gpu = treeOf (worker.extendModules { modules = [ { chalkos.kernel.moduleGroups = [ "gpu" ]; } ]; });
-      # v4l2loopback depends on videodev, which no base group holds.
+      # v4l2loopback depends on videodev, which is in no base group.
       v4l2loopback = worker.extendModules {
         modules = [
           (
@@ -46,7 +48,7 @@ in
       tool = lib.getExe pkgs.chalkos.kernel-modules;
       full = lib.getOutput "modules" worker.config.boot.kernelPackages.kernel;
       version = worker.config.boot.kernelPackages.kernel.modDirVersion;
-      # A package of one out-of-tree module whose modinfo names the dependencies given.
+      # A package with one out-of-tree module whose modinfo has the given dependencies.
       stub =
         name: modinfo:
         pkgs.runCommandCC "chalkos-${name}" { } ''
@@ -64,7 +66,7 @@ in
     pkgs.runCommand "chalkos-kernel-modules"
       {
         nativeBuildInputs = [ pkgs.kmod ];
-        # The image with v4l2loopback passes its own check.
+        # The image with v4l2loopback must pass its own check.
         checked = [ v4l2loopbackCheck ];
       }
       ''
@@ -77,7 +79,7 @@ in
         done
         if has ${tree} amdgpu; then fail "the worker's tree holds amdgpu"; fi
         has ${gpu} amdgpu || fail "the gpu group's tree lacks amdgpu"
-        # Every image carries the netfilter and queueing modules of the base.
+        # Every image has the base's netfilter and queueing modules.
         for module in nf_tables nft_nat sch_cake act_mirred ifb; do
           has ${tree} $module || fail "the worker's tree lacks $module"
         done
@@ -93,14 +95,14 @@ in
         refuses "the check of a module outside the tree" 'does not hold: amdgpu' ${tool} check ${tree} loaded
 
         has ${treeOf v4l2loopback} videodev || fail "the tree of an image with v4l2loopback lacks videodev"
-        # An image's tree holds its out-of-tree modules too, as its own files: containers that
-        # mount it read it without the store.
+        # The tree must contain the out-of-tree modules as real files, because containers that mount
+        # it cannot follow links into the store.
         has ${treeOf v4l2loopback} v4l2loopback || fail "the tree of an image with v4l2loopback lacks it"
         for t in ${treeOf v4l2loopback} ${tree}; do
           links=$(find "$t" -type l)
           [ -z "$links" ] || fail "the module tree $t holds links: $links"
         done
-        # . is every module of the kernel.
+        # . stands for every module of the kernel.
         echo . >directories
         : >names
         ${tool} filter ${full} "$PWD/everything" directories names
@@ -120,9 +122,9 @@ in
         touch $out
       '';
 
-  # The worker's UKI carries the module policy first: an uncompressed archive whose
-  # etc/chalkos/module-policy holds the policy with the store's root hash, padded with NULs to
-  # modulepolicy.SlotSize, unsigned until chalkbuild sign signs it.
+  # The first initrd in the test image's UKI is an uncompressed archive with the module policy. Its
+  # file etc/chalkos/module-policy has the policy with the store's root hash, padded with NULs to
+  # modulepolicy.SlotSize. It stays unsigned until chalkbuild sign signs it.
   module-policy =
     let
       c = worker.config;
@@ -152,11 +154,13 @@ in
         touch $out
       '';
 
-  # The test images on each platform and the installer within their ceilings
-  # (testing/image-sizes.nix), and without Python in their closures. An image over one fails the
-  # check with the largest paths of its system's closure, read from closureInfo, as the build has
-  # no Nix daemon to ask. The images' own fit check is tried on the test image too, and its measure
-  # of each image agrees with package verity, which an upgrade reads the sizes with.
+  # The test images on each platform and the installer stay within the size limits in
+  # testing/image-sizes.nix and have no Python in their closures. For an image over a limit, the
+  # check lists the largest paths of its system's closure. It reads them from closureInfo, because
+  # the build has no Nix daemon to ask.
+  #
+  # It also runs the images' own fit check on the test image, and compares the measured size of each
+  # image with that of package verity, which an upgrade uses.
   image-size =
     let
       inherit (pkgs.chalkos) veritysize;
@@ -195,8 +199,8 @@ in
         check() {
           local name=$1 raw=$2 partitions=$3 uki=$4 closure=$5 sizes verity data hash over=()
           local -A ceiling=([storeData]=$6 [hashTree]=$7 [uki]=$8)
-          # Python takes over 100 MiB; a package that names it brings it in:
-          # python3-3.x, python3-minimal and the like, or a package of Python's, python3.x-*.
+          # Python takes over 100 MiB. Any package that references it brings it in, as python3-3.x,
+          # python3-minimal and so on, or as a Python package, python3.x-*.
           if grep -E -- '-python3[.-]' "$closure/store-paths" >python; then
             echo "error: $name's closure holds Python: $(cat python)" >&2
             failed=1
@@ -210,7 +214,7 @@ in
           read -r data hash <<<"$sizes"
           local -A size=([storeData]=$data [hashTree]=$hash [uki]=$(stat -L -c %s "$uki"))
           for part in storeData hashTree uki; do
-            # A ceiling may be a fraction of a MiB, which Nix writes as 2.200000.
+            # A limit may be a fraction of a MiB, which Nix prints as 2.200000.
             echo "$name: $part $(mib "''${size[$part]}") of at most $(awk -v c="''${ceiling[$part]}" 'BEGIN { printf "%g", c }') MiB"
             if awk -v size="''${size[$part]}" -v ceiling="''${ceiling[$part]}" \
               'BEGIN { exit !(size > ceiling * 1048576) }'; then
@@ -219,8 +223,8 @@ in
           done
           if [[ ''${#over[@]} != 0 ]]; then
             echo "error: $name is over its ceiling in ''${over[*]} (nix/testing/image-sizes.nix); the largest paths of its closure:" >&2
-            # closureInfo's registration: a path, its hash, its size, its deriver, its number of
-            # references and the references.
+            # The format of closureInfo's registration: a path, its hash, its size, its deriver, the
+            # number of its references and the references.
             awk 'step == 0 { path = $0; step = 1; next }
               step == 1 { step = 2; next }
               step == 2 { size = $0; step = 3; next }
@@ -234,7 +238,7 @@ in
         ${lib.concatMapStrings (args: "check ${args}\n") images}
         check ${measure "installer" testing.installer.nixos.config ceilings.installer}
 
-        # An image over a ceiling fails the check and lists the largest paths of its closure.
+        # An image over a limit must fail the check and list the largest paths of its closure.
         if (
           failed=0
           check ${
@@ -254,8 +258,8 @@ in
           failed=1
         }
 
-        # The fit check every image build runs refuses a store, a hash tree or UKIs that leave no
-        # room.
+        # The fit check of every image build must refuse a store, a hash tree or UKIs that leave too
+        # little room.
         if chalkos-image-size fits test ${testImage} ${testPartitions} ${testUKI} 3 64M 64M 256M 2>errors; then
           echo "error: the fit check passed a store larger than its slot" >&2
           failed=1
@@ -277,8 +281,9 @@ in
         touch $out
       '';
 
-  # An image's bootspec, which nixos-init reads in the initrd to find /etc, names no initrd and, as
-  # its kernel, the UKI on the ESP: the store holds neither the kernel nor the initrd.
+  # nixos-init reads an image's bootspec in the initrd to find /etc. The bootspec must have no
+  # initrd, and the UKI on the ESP as its kernel, because the store has neither the kernel nor the
+  # initrd.
   bootspec =
     let
       bootJSON = "${worker.config.system.build.toplevel}/boot.json";
@@ -293,12 +298,13 @@ in
       touch $out
     '';
 
-  # An image builds only when its rules compile and read the facts it declares, and its effects
-  # act on units it defines. The test image's Greeting and the examples' Rack and Hardware bring
-  # extension kinds with their own rules, facts, effects and outputs; a rule that does not
-  # compile, one that reads a fact no module declares, an effect's rule that does not compile, an
-  # effect on a unit the image lacks and a diagnostic whose regex does not compile fail the check
-  # of their image. image-tests renders the images' outputs.
+  # An image only builds if its rules compile and read declared facts, and its effects act on units
+  # it defines. The test image's Greeting and the examples' Rack and Hardware cover extension kinds
+  # with their own rules, facts, effects and outputs.
+  #
+  # The check of an image must fail for a rule or an effect's rule that does not compile, a rule
+  # that reads an undeclared fact, an effect on a missing unit and a diagnostic whose regex does not
+  # compile. image-tests renders the images' outputs.
   rules =
     let
       build = modules: (testLib.worker modules).system.build;
@@ -334,7 +340,8 @@ in
           };
         }
       ];
-      # A diagnostic whose pattern Go's regexp does not compile, which no evaluation catches.
+      # A diagnostic with a pattern that Go's regexp cannot compile. The evaluation cannot detect
+      # this.
       brokenDiagnostic = build [
         (
           { pkgs, ... }:
@@ -372,15 +379,15 @@ in
       ''
         ${checkLib.prelude}
         chalkos-rules check ${examplesBuild.chalkosRulesImage} | grep -q rackSurvey
-        # refused <image> <message>: the check of the image's files fails, and says why.
+        # refused <image> <message>: the check of the image's files must fail with the message.
         refused() { refuses "chalkos-rules check $1" "$2" chalkos-rules check "$1"; }
         refused ${broken.chalkosRulesImage} 'Demo: rule "documents ==": ERROR: <input>:1:13: Syntax error'
         refused ${undeclared.chalkosRulesImage} 'Demo: rule "facts.missing == null" reads facts.missing, which the image does not declare'
         refused ${brokenEffect.chalkosRulesImage} 'effect bird: rule "config ==": ERROR: <input>:1:10: Syntax error'
         refused ${undefinedUnit.chalkosRulesImage} 'effect bird: the image defines no unit bird.service'
         refused ${brokenDiagnostic.chalkosRulesImage} 'diagnostic broken: parameter table: its regex: error parsing regexp: missing closing ]'
-        # The check of chrony's output passes the servers its template renders, and refuses a
-        # line chronyd does not parse or a sourcedir file does not take.
+        # The check of chrony's output must accept the servers its template renders. It must refuse
+        # a line that chronyd cannot parse and one that is not allowed in a sourcedir file.
         mapfile -t check < <(jq -r '.chrony.check[]' ${testing.test-metal.nixos.config.system.build.chalkosOutputs})
         mkdir chrony
         printf 'server a.example iburst nts\nserver 10.0.0.1 iburst port 12300\n' >chrony/servers.sources
@@ -392,13 +399,13 @@ in
         touch $out
       '';
 
-  # The tests of chalkos.tests of the test image and the image of the examples' extensions, as nix
-  # flake check runs an image's tests: the networkd, chrony and Greeting examples and those of
-  # the Hardware output render, pass the outputs' checks and the validators accept them.
+  # Runs the tests in chalkos.tests of the test image and of the image with the examples'
+  # extensions, like nix flake check does. The networkd, chrony, Greeting and Hardware examples must
+  # render and pass the outputs' checks and the validators.
   image-tests = pkgs.linkFarm "chalkos-image-tests" (
     lib.mapAttrs (_: c: c.system.build.chalkosTests) {
       test = testing.test-metal.nixos.config;
-      # The test image with a descriptor and an orchestration test of it.
+      # The test image with a descriptor and orchestration tests.
       orchestration =
         (testing.test-metal.nixos.extendModules {
           modules = [ ../../modules/testing/orchestration.nix ];
@@ -407,8 +414,8 @@ in
     }
   );
 
-  # An image directory describes itself and carries the schemas of its kinds. An image whose
-  # bootstrapCA is a leaf certificate fails to build, as chalkd would refuse it at every boot.
+  # An image directory describes itself and has the schemas of its kinds. An image whose bootstrapCA
+  # is a leaf certificate must fail to build, because chalkd would refuse it at every boot.
   image-contract =
     let
       leaf = pkgs.runCommand "leaf.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -448,9 +455,9 @@ in
           and (.rootHash | test("^[0-9a-f]{64}$"))
           and (has("kinds") | not)
         ' $dir/metadata.json
-        # The test image carries the fixture hook program as the chalktest flavor: its directory
-        # holds the checked hook table, and the descriptor of the flavor's commands, whose
-        # operation greet calls echo, and of its status hooks.
+        # The test image has the fixture hook program as the chalktest flavor. Its directory has the
+        # checked hook table and the descriptor, with the flavor's status hooks and the operation
+        # greet, which calls echo.
         jq -e '.flavor == "chalktest" and (.hooks | keys) == ["agent-dial", "agent-status", "check-delivery", "echo", "material-digest", "peek", "refuse", "settle", "status", "status-admin", "token"]
           and .hooks["status-admin"].role == "admin" and .hooks["material-digest"].materials == ["chalktestToken"]' \
           $dir/hooks.json >/dev/null || {
@@ -464,12 +471,12 @@ in
           echo "error: the test image's orchestration.json does not give the chalktest flavor's greet and status hooks" >&2
           exit 1
         }
-        # metadata.json names the Bootstrap CAs the image carries: the test cluster's CA and the
-        # test Bootstrap CA.
+        # metadata.json has the image's Bootstrap CAs: the test cluster's CA and the test Bootstrap
+        # CA.
         jq -e --rawfile cas ${chalkPkgs.test-secrets}/bootstrap-ca.pem \
           '.bootstrapCA == $cas' $dir/metadata.json
-        # Slot A's labels name its store by the root hash, in the raw image as in
-        # repart-output.json, and the image boots its UKI as the first generation.
+        # Slot A's labels contain the store's root hash, in the raw image and in repart-output.json.
+        # The image boots its UKI as generation 1.
         id=$(jq -r '.rootHash[0:16]' $dir/metadata.json)
         want='["store-verity_'$id'","store_'$id'"]'
         sfdisk --json $dir/chalkos.raw | jq -e --argjson want "$want" \
@@ -487,17 +494,19 @@ in
           exit 1
         }
         test -f $dir/schemas/networkd.chalkos.dev_v1alpha1_Network.json
-        # The directory carries the facts of the image's flavor, and the materials it declares:
+        # The directory has the facts of the image's flavor and the material it declares,
         # chalktest's token.
         jq -e '. == {"image": "test"}' $dir/flavor-facts.json
         jq -e '.apiVersion == "secrets.chalkos.dev/v1alpha1" and .flavor == "chalktest" and .materials == {"chalktestToken": {"type": "random", "bytes": 32}}' $dir/secrets.json
         touch $out
       '';
 
-  # The test image's OCI layout: one manifest of the chalkos artifact type, whose header names the
-  # image directory's root hash and platform, whose layers are the image's parts and contract in
-  # order, whose annotations are those metadata.json names, and whose contract holds the
-  # directory's metadata.json.
+  # The test image's OCI layout has one manifest of the chalkos artifact type.
+  #
+  # - Its header has the root hash and the platform of the image directory.
+  # - Its layers are the image's parts and the contract, in order.
+  # - Its annotations are those in metadata.json.
+  # - Its contract has the directory's metadata.json.
   image-oci = pkgs.runCommand "chalkos-image-oci" { nativeBuildInputs = [ pkgs.jq ]; } ''
     l=${chalkPkgs.test-image-oci}
     dir=${chalkPkgs.test-image}

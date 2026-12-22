@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/install"
 )
 
-// A fact a rule reads that cannot be loaded refuses the config, without a reason, as it may load
-// next time, and changes nothing.
+// If a fact that a rule reads cannot be loaded, the config is refused and nothing changes. The
+// error has no reason, because the fact may load next time.
 func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
 	s, r := configServer(t)
 	write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{")
@@ -33,7 +33,7 @@ func TestApplyConfigRefusesWhenAFactCannotBeLoaded(t *testing.T) {
 	}
 }
 
-// stdinRecorder answers every command fact with null and keeps what it read.
+// stdinRecorder answers every command fact with null and keeps the input it got.
 type stdinRecorder struct{ stdin []byte }
 
 func (r *stdinRecorder) Run(_ context.Context, _ facts.Command, stdin []byte, _ int, _ io.Writer) ([]byte, error) {
@@ -64,7 +64,7 @@ spec: {data: {token: plain-secret}}
 	}
 }
 
-// withBrokenRule is the schema raw with a kind's rule that does not compile.
+// withBrokenRule returns the schema raw with a rule that does not compile.
 func withBrokenRule(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var sch map[string]any
@@ -79,7 +79,8 @@ func withBrokenRule(t *testing.T, raw []byte) []byte {
 	return data
 }
 
-// Rules of the running image that do not compile are the node's failure, not the request's.
+// If the running image's rules do not compile, that is reported as the node's failure and not the
+// request's.
 func TestApplyConfigRunningRulesThatDoNotCompile(t *testing.T) {
 	s, _ := configServer(t)
 	name := filepath.Join(contract.SchemasDir, "storage.chalkos.dev_v1alpha1_SystemDisk.json")
@@ -94,8 +95,8 @@ func TestApplyConfigRunningRulesThatDoNotCompile(t *testing.T) {
 	}
 }
 
-// Rules of the image an installer's install writes that do not compile leave its checker unable
-// to check config, which refuses the install.
+// If the rules of the image being installed do not compile, its checker cannot check the config,
+// and the install is refused.
 func TestInstallRulesThatDoNotCompile(t *testing.T) {
 	s, _ := newTestServer(t, maintenance, vda)
 	s.Installer = true

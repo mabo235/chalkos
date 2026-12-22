@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/arch"
 )
 
-// Architecture is the architecture an EFI binary, a UKI or a boot loader, is built for, by its PE
-// machine type: x86-64 or arm64.
+// Architecture returns the architecture of an EFI binary, such as a UKI or a boot loader, from its
+// PE machine type. It is x86-64 or arm64.
 func Architecture(r io.ReaderAt) (string, error) {
 	f, err := pe.NewFile(r)
 	if err != nil {

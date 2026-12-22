@@ -1,4 +1,4 @@
-# The evaluation tests of test/nix: each check fails its build with the tests that failed.
+# The evaluation tests in test/nix. Each check fails its build and lists the tests that failed.
 {
   pkgs,
   self,

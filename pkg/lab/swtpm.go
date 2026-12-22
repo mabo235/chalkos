@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 )
 
-// swtpm is a software TPM 2.0 emulator whose state lives in a directory, so it survives restarts.
+// swtpm is a software TPM 2.0 emulator. Its state is in a directory, so it survives restarts.
 type swtpm struct {
 	*daemon
-	// socket is the control socket QEMU's tpm-emulator backend connects to.
+	// socket is the control socket to which QEMU's tpm-emulator backend connects.
 	socket string
 }
 
@@ -35,8 +35,8 @@ func startSWTPM(ctx context.Context, stateDir string) (*swtpm, error) {
 	return &swtpm{daemon: d, socket: sock}, nil
 }
 
-// stopSWTPMIn kills the swtpm whose state is in stateDir, as another process started it. The
-// state directory is kept.
+// stopSWTPMIn kills the swtpm with its state in stateDir that another process started. It keeps the
+// state directory.
 func stopSWTPMIn(stateDir string) {
 	stopDaemonIn(filepath.Join(stateDir, "swtpm.pid"), stateDir)
 }

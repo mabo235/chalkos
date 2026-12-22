@@ -1,14 +1,14 @@
-# The option types of kind fields that the schema converter and the get paths recognise by name,
+# The option types for kind fields that the schema converter and the get paths recognise by name,
 # and the pattern of a document's name.
 { lib }:
 rec {
-  # The name of the types ref returns, which the schema converter recognises.
+  # The name of the types that ref returns. The schema converter recognises them by it.
   refName = "chalkosRef";
 
-  # A reference to a document of another kind by its name: { kind; reserved ? [ ]; }, or the kind
-  # alone. The value is the name, as metadata.name writes it. The kinds module fills in the target
-  # kind's apiVersion, and refuses the reserved names, which stand for something that is no
-  # document, such as the VRF default, as names of documents of that kind.
+  # A reference to a document of another kind. The argument is { kind; reserved ? [ ]; } or just the
+  # kind. The value is the document's metadata.name. The kinds module fills in the target kind's
+  # apiVersion. Reserved names stand for something that is not a document, such as the VRF default,
+  # so documents of the target kind may not use them.
   ref =
     target:
     let
@@ -39,7 +39,7 @@ rec {
         };
       };
 
-  # A reference to a key of a Secret document. chalkd gives a granted unit the value it names as a
+  # A reference to a key of a Secret document. chalkd gives its value to a granted unit as a
   # credential.
   secretRef =
     lib.types.submodule {
@@ -59,13 +59,13 @@ rec {
       description = "reference to a key of a Secret";
     };
 
-  # A reference to an Endpoint document and, optionally, one of its ports by name. Kinds declare it
-  # as a field named endpointRef, so a document reads endpoint: {endpointRef: {name: api, port:
+  # A reference to an Endpoint document and, optionally, one of its ports by name. Kinds must call
+  # the field endpointRef, so that a document reads endpoint: {endpointRef: {name: api, port:
   # apiserver}}. The image's checker resolves it like a secretRef.
   endpointRef =
     let
-      # The module system substitutes the modules of a submodule declared inside another one,
-      # which would make it a plain submodule; the substitute keeps the name.
+      # The module system replaces a submodule declared inside another one, which would turn this
+      # type into a plain submodule. Keep the name in the replacement.
       named =
         t:
         t
@@ -91,19 +91,21 @@ rec {
       }
     );
 
-  # An object of its own apiVersion, kind and metadata embedded in a spec, such as a Kubernetes
-  # manifest, which a flavor's service applies as it is. It may be a Secret, so a kind whose spec
-  # embeds one must be withheld.
+  # An object with its own apiVersion, kind and metadata inside a spec, such as a Kubernetes
+  # manifest that a flavor's service applies unchanged. It may be a Secret, so a kind with such a
+  # field must be withheld.
   embeddedObject = lib.types.attrsOf lib.types.anything // {
     name = "chalkosEmbeddedObject";
     description = "embedded object with apiVersion, kind and metadata";
   };
 
-  # An IPv4 or IPv6 address, which the rules read with ip(), and an address range, which they read
-  # with cidr(). The schema converter gives them the formats ip and cidr, which chalkctl and chalkd
-  # check with the parsers of ip() and cidr() and refuse what they read but the outputs may not,
-  # such as an address's zone, so a value the schema accepts parses in every rule and output. The
-  # patterns check only what Nix itself checks, such as defaults and examples.
+  # An IPv4 or IPv6 address, which rules read with ip(), and an address range, which they read with
+  # cidr().
+  #
+  # The schema converter gives them the formats ip and cidr. chalkctl and chalkd check these with
+  # the parsers of ip() and cidr(), and also refuse what those accept but the outputs may not, such
+  # as an address's zone. A value that passes the schema therefore parses in every rule and output.
+  # The patterns here only apply to values that Nix checks, such as defaults and examples.
   address = lib.types.strMatching "[0-9A-Fa-f:.]+" // {
     name = "chalkosAddress";
     description = "IPv4 or IPv6 address";
@@ -114,10 +116,12 @@ rec {
   };
 
   # A container image reference with its registry and a tag, a digest or both, as
-  # repository:tag@sha256:<digest>; and one whose tag is a version v<major>.<minor>.<patch> with an
-  # optional suffix. The schema converter gives them the formats image-reference and
-  # versioned-image-reference, which chalkctl and chalkd check; the patterns check only what Nix
-  # itself checks, such as defaults and examples.
+  # repository:tag@sha256:<digest>. The second type requires a version tag, v<major>.<minor>.<patch>
+  # with an optional suffix.
+  #
+  # The schema converter gives them the formats image-reference and versioned-image-reference, which
+  # chalkctl and chalkd check. The patterns here only apply to values that Nix checks, such as
+  # defaults and examples.
   imageReference = lib.types.strMatching "[^ ]+[:@][^ ]+" // {
     name = "chalkosImageReference";
     description = "image reference";
@@ -127,9 +131,9 @@ rec {
     description = "image reference with a version tag";
   };
 
-  # A port from 1, or a range of ports written "<first>-<last>". The
-  # schema converter gives the range the format port-range, which chalkctl and chalkd check: both
-  # ports from 1 to 65535 and the first no higher than the last.
+  # A port, or a range of ports written "<first>-<last>". The schema converter gives the range the
+  # format port-range. chalkctl and chalkd check that both ports are from 1 to 65535 and that the
+  # first is not higher than the last.
   portRange =
     lib.types.either (lib.types.ints.between 1 65535) (
       lib.types.strMatching "[1-9][0-9]{0,4}-[1-9][0-9]{0,4}"
@@ -139,7 +143,7 @@ rec {
       description = "port or range of ports";
     };
 
-  # A BGP neighbour's AS: external or internal, as the session finds it, or an AS number.
+  # A BGP neighbour's AS: an AS number, or external or internal to take it from the session.
   peerAS =
     lib.types.either (lib.types.enum [
       "external"

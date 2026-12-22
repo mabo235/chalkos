@@ -1,5 +1,5 @@
-// Command bootmedia verifies a raw image through the same reader chalkctl uses at install.
-// It also verifies every data block against the hash tree, without mounting the disk.
+// Command bootmedia verifies a raw image with the reader that chalkctl uses for an install. It also
+// verifies every data block against the hash tree, without mounting the disk.
 package main
 
 import (

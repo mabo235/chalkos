@@ -10,14 +10,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
-// repartSeed is the seed an image's build runs systemd-repart with: the default of NixOS's
-// image.repart.seed, which chalkos keeps. repart derives the disk's GUID, the ESP's partition UUID
-// and its file system's volume ID from it, so every build has the same ones, and a pull gives a
-// raw disk image the same ones as its build.
+// repartSeed is the seed for systemd-repart in an image's build, the default of NixOS's
+// image.repart.seed. repart derives the disk's GUID, the ESP's partition UUID and the volume ID of
+// its file system from the seed. They are therefore the same in every build, and a pull gives its
+// raw disk image the same ones.
 const repartSeed = "0867da16-f251-457d-a9e8-c31f9a3c220b"
 
-// deriveUUID is a UUID derived from base and token as systemd-repart derives one: the first half
-// of the HMAC-SHA256 of token keyed by base's bytes, marked as a version 4 UUID.
+// deriveUUID derives a UUID from base and token like systemd-repart. It is the first half of the
+// HMAC-SHA256 of token with base's bytes as the key, marked as a version 4 UUID.
 func deriveUUID(base string, token []byte) string {
 	key, _ := hex.DecodeString(strings.ReplaceAll(base, "-", ""))
 	m := hmac.New(sha256.New, key)
@@ -28,18 +28,18 @@ func deriveUUID(base string, token []byte) string {
 	return gpt.FormatUUID(id)
 }
 
-// diskUUID is the disk GUID systemd-repart gives an image's raw disk image.
+// diskUUID returns the disk GUID that systemd-repart gives an image's raw disk image.
 func diskUUID() string { return deriveUUID(repartSeed, []byte("disk-uuid")) }
 
-// espUUID is the partition UUID systemd-repart gives the ESP, the first partition of its type: it
-// is keyed by the seed and derived from the type's bytes alone.
+// espUUID returns the partition UUID that systemd-repart gives the ESP. The key is the seed.
+// Because the ESP is the first partition of its type, the token is only the type's bytes.
 func espUUID() string {
 	typ, _ := hex.DecodeString(strings.ReplaceAll(gpt.TypeESP, "-", ""))
 	return deriveUUID(repartSeed, typ)
 }
 
-// espVolumeID is the volume ID systemd-repart has mkfs.fat give the ESP's file system: the first
-// 32 bits of the file system UUID it derives from the partition UUID.
+// espVolumeID returns the volume ID of the ESP's file system. systemd-repart passes it to mkfs.fat.
+// It is the first 32 bits of the file system UUID, which is derived from the partition UUID.
 func espVolumeID(partUUID string) uint32 {
 	fs, _ := hex.DecodeString(strings.ReplaceAll(deriveUUID(partUUID, []byte("file-system-uuid")), "-", ""))
 	return binary.BigEndian.Uint32(fs)

@@ -3,17 +3,19 @@ package fleet
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// imagesCluster is cluster files whose pools name each image: an image directory relative to
-// the Cluster's file, one above it, and one absolute.
+// imagesCluster is a set of cluster files whose pools use three images: one directory relative to
+// the Cluster's file, one above it, and one with an absolute path.
 const imagesCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: homelab}
@@ -39,8 +41,8 @@ metadata: {name: metal}
 spec: {clusterRef: {name: homelab}, imageName: node-metal, machines: {w3: {}}}
 `
 
-// TestImage gives a node its pool's image, with the directory its Cluster names for it: a relative
-// one against the Cluster's directory, an absolute one as written.
+// TestImage checks that a node gets its pool's image and its directory. A relative directory
+// resolves against the Cluster's file, an absolute one is kept as written.
 func TestImage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lab")
 	write(t, dir, "chalkos.yaml", imagesCluster)
@@ -58,8 +60,8 @@ func TestImage(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesImages refuses an image without a source, of two sources, of a reference that
-// names no registry or no tag, and of a name in caps.
+// TestLoadRefusesImages refuses images with no source, with two sources, with a reference that
+// lacks a registry or a tag, and with an upper-case name.
 func TestLoadRefusesImages(t *testing.T) {
 	for name, tc := range map[string]struct{ old, new, want string }{
 		"an image without a directory": {"node-metal: {source: {directory: images/node-metal}}", "node-metal: {source: {}}",
@@ -85,14 +87,14 @@ func TestLoadRefusesImages(t *testing.T) {
 	}
 }
 
-// insecureRegistry is a Registry document that lets a node reach host, a registry of ocitest, over
-// plain HTTP.
+// insecureRegistry returns a Registry document that lets a node reach host, an ocitest registry,
+// over plain HTTP.
 func insecureRegistry(host string) string {
 	return "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \"" + host + "\", insecure: true}\n"
 }
 
-// ociCluster is imagesCluster with the image node-metal at ref, on the nodes w3 and w4, whose
-// config holds the documents of registries.yaml, which it writes into dir.
+// ociCluster writes imagesCluster into dir with the image node-metal at ref. The nodes w3 and w4
+// run it, and their config includes the documents in registries, written to registries.yaml.
 func ociCluster(t *testing.T, dir, ref, registries string) {
 	t.Helper()
 	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
@@ -102,8 +104,8 @@ func ociCluster(t *testing.T, dir, ref, registries string) {
 	write(t, dir, "registries.yaml", registries)
 }
 
-// TestOCIImageReadOnce reads an image in a registry once for all the nodes that run it: the first
-// resolves its tag to its manifest's digest, and the others take what it read.
+// TestOCIImageReadOnce checks that an image in a registry is read once for all the nodes that run
+// it. The first node resolves the tag to the manifest's digest, and the others reuse the result.
 func TestOCIImageReadOnce(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref := host + "/lab/node-metal:v1"
@@ -136,8 +138,8 @@ func TestOCIImageReadOnce(t *testing.T) {
 	}
 }
 
-// TestOCIContainerImage resolves a container image in a registry: the reference names its
-// runnable image, and the read finds its contract as the runnable's referrer.
+// TestOCIContainerImage resolves a container image in a registry. The reference names the runnable
+// image, and the contract is found as its referrer.
 func TestOCIContainerImage(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/lab-container:v1"
@@ -159,8 +161,8 @@ func TestOCIContainerImage(t *testing.T) {
 	}
 }
 
-// TestOCIImageReadFromSources reads an image through the sources Options.Sources gives, in place
-// of the documents': the registry is reached over plain HTTP, which no Registry document allows.
+// TestOCIImageReadFromSources checks that Options.Sources replaces the documents' sources. The
+// registry is reached over plain HTTP, which no Registry document allows.
 func TestOCIImageReadFromSources(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/node-metal:v1"
@@ -198,8 +200,8 @@ func TestOCIImageReadFromSources(t *testing.T) {
 	}
 }
 
-// TestOCIImageReadFailsOnce reads a reference the registry does not have once for all the nodes
-// that run it, and gives each the error.
+// TestOCIImageReadFailsOnce checks that a reference missing from the registry is read once, and
+// that every node that runs it gets the error.
 func TestOCIImageReadFailsOnce(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref := host + "/lab/node-metal:v1"
@@ -220,8 +222,8 @@ func TestOCIImageReadFailsOnce(t *testing.T) {
 	}
 }
 
-// stalledRegistry accepts connections and never answers them, until the test ends, and returns
-// its host.
+// stalledRegistry starts a registry that accepts connections but does not answer until the test
+// ends. It returns the registry's host.
 func stalledRegistry(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -256,8 +258,8 @@ func stalledRegistry(t *testing.T) string {
 	return l.Addr().String()
 }
 
-// TestOCIImageReadEnds ends a read of a registry that never answers when the command's context
-// ends, and else after the read timeout.
+// TestOCIImageReadEnds checks that a read of a registry that never answers ends with the command's
+// context, or else after the read timeout.
 func TestOCIImageReadEnds(t *testing.T) {
 	for name, cancelled := range map[string]bool{"cancelled": true, "timed out": false} {
 		t.Run(name, func(t *testing.T) {
@@ -273,7 +275,7 @@ func TestOCIImageReadEnds(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.artifact(ref, nil)
+				_, err := s.artifact(artifactKey{ref: ref, architecture: arch.Default}, nil)
 				done <- err
 			}()
 			select {
@@ -288,5 +290,108 @@ func TestOCIImageReadEnds(t *testing.T) {
 				t.Fatal("Artifact still waits for a registry that never answers")
 			}
 		})
+	}
+}
+
+// TestImageOfTheNodesArchitecture gives the nodes of one pool the images of their architectures
+// from one index: the machine's own architecture, else its pool's, else x86-64.
+func TestImageOfTheNodesArchitecture(t *testing.T) {
+	host := ocitest.Registry(t)
+	ref := host + "/lab/node-metal:v1"
+	pinned := map[string]string{}
+	for a, root := range map[string]string{"x86-64": strings.Repeat("ab", 32), "arm64": strings.Repeat("cd", 32)} {
+		h, c := ocitest.Header(), ocitest.Contract()
+		h.Architecture, h.RootHash = a, root
+		c.Metadata = ocitest.Metadata("node-metal", h)
+		pinned[a] = ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+a)
+	}
+	index, err := ociimage.PushIndex(t.Context(), ref, []string{pinned["x86-64"], pinned["arm64"]}, ocitest.Source(t, ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ pool, w3, w4 string }{
+		"none":    {"", "x86-64", "arm64"},
+		"default": {"architecture: arm64, ", "arm64", "arm64"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			ociCluster(t, dir, ref, insecureRegistry(host))
+			file := filepath.Join(dir, "chalkos.yaml")
+			docs, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, "chalkos.yaml", strings.Replace(string(docs), "machines: {w3: {}, w4: {}}", tc.pool+"machines: {w3: {}, w4: {architecture: arm64}}", 1))
+			c := homelabCluster(t, dir)
+			for node, want := range map[string]string{"w3": tc.w3, "w4": tc.w4} {
+				nc, err := c.Node(node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a, err := nc.Artifact()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.Architecture(node) != want || a.Reference != pinned[want] || a.Index != index {
+					t.Errorf("%s of %s gets %s of %s, want %s of %s", node, c.Architecture(node), a.Reference, a.Index, pinned[want], index)
+				}
+			}
+			if got := c.ImageArchitecture(ref); got != tc.w3 {
+				t.Errorf("ImageArchitecture = %s, want that of w3, %s", got, tc.w3)
+			}
+		})
+	}
+}
+
+// TestUnknownArchitecture refuses a machine of an architecture chalkos builds no images for.
+func TestUnknownArchitecture(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "chalkos.yaml", strings.Replace(imagesCluster, "machines: {w3: {}}", "machines: {w3: {architecture: amd64}}", 1))
+	if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{}); err == nil || !strings.Contains(err.Error(), "architecture") {
+		t.Errorf("Load = %v, want an error about the architecture", err)
+	}
+}
+
+// TestTagMovedBetweenArchitectures moves the tag to a new release after the first architecture was
+// read. The other architecture must still come from the release read first.
+func TestTagMovedBetweenArchitectures(t *testing.T) {
+	host := ocitest.Registry(t)
+	ref := host + "/lab/node-metal:v1"
+	release := func(name string) map[string]string {
+		pinned := map[string]string{}
+		for _, a := range []string{"x86-64", "arm64"} {
+			h, c := ocitest.Header(), ocitest.Contract()
+			h.Architecture, h.Tag = a, name
+			c.Metadata = ocitest.Metadata("node-metal", h)
+			pinned[a] = ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+name+"-"+a)
+		}
+		if _, err := ociimage.PushIndex(t.Context(), ref, []string{pinned["x86-64"], pinned["arm64"]}, ocitest.Source(t, ref)); err != nil {
+			t.Fatal(err)
+		}
+		return pinned
+	}
+	first := release("first")
+	dir := t.TempDir()
+	ociCluster(t, dir, ref, insecureRegistry(host))
+	file := filepath.Join(dir, "chalkos.yaml")
+	docs, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "chalkos.yaml", strings.Replace(string(docs), "machines: {w3: {}, w4: {}}", "machines: {w3: {}, w4: {architecture: arm64}}", 1))
+	c := homelabCluster(t, dir)
+	for _, node := range []string{"w3", "w4"} {
+		nc, err := c.Node(node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := nc.Artifact()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := first[c.Architecture(node)]; a.Reference != want {
+			t.Errorf("%s gets %s, want %s of the first release", node, a.Reference, want)
+		}
+		release("second")
 	}
 }

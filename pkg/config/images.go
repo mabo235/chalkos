@@ -8,9 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// UnpinnedImages names each image reference in the documents that has a tag but no digest.
-// containerd pulls such an image by whatever the tag points to, so two nodes may run different
-// images under one reference. Each line names the document, the field below spec and the
+// UnpinnedImages lists each image reference in the documents that has a tag but no digest.
+// containerd pulls whatever the tag points to at that moment, so two nodes may run different images
+// under the same reference. Each line contains the document, the field below spec and the
 // reference.
 func (docs Documents) UnpinnedImages(schemas *schema.Schemas) []string {
 	var lines []string

@@ -1,7 +1,7 @@
 # chalkos's security practices in the OpenSSF Security Insights format, version 2.2.0
 # (https://github.com/ossf/security-insights-spec). The security-insights check validates the file
-# against the specification's schema. Update last-updated with each change, and last-reviewed
-# when the file has been checked against the repository.
+# against the specification's schema. Update last-updated with each change, and last-reviewed after
+# comparing the file with the repository.
 header:
   schema-version: 2.2.0
   last-updated: "2026-11-20"

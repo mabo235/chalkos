@@ -8,14 +8,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/bringup"
 )
 
-// endpointCheck is the check of one port at one address of an Endpoint, as status --endpoints
-// prints it and -o json lists it.
+// endpointCheck is the check of one port at one address of an Endpoint, as printed by status
+// --endpoints.
 type endpointCheck = bringup.EndpointCheck
 
-// statusEndpoints checks every port of every address of each Endpoint of the cluster: a TCP
-// connection, then a TLS handshake that verifies nothing, as a check of reachability. It dials
-// the addresses alone, never an Endpoint's host, so the check needs no DNS. It fails when any
-// check fails.
+// statusEndpoints checks every port of every address of the cluster's Endpoints. It makes a TCP
+// connection and then a TLS handshake without verification, because it only tests whether the port
+// is reachable. It dials the addresses and never an Endpoint's host, so it needs no DNS. It returns
+// an error if any check fails.
 func (a *app) statusEndpoints(ctx context.Context, f statusFlags) error {
 	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
 	if err != nil {

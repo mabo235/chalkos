@@ -1,14 +1,14 @@
-// Package cmd is chalksim, the simulator's CLI, built as a test binary: a simulation runs in a
-// synctest bubble, which needs a *testing.T. Its wrapper runs TestChalksim with the command's
-// arguments after --:
+// Package cmd contains chalksim, the simulator's CLI. It is built as a test binary, because a
+// simulation runs in a synctest bubble, which needs a *testing.T. A wrapper runs TestChalksim with
+// the command's arguments after --:
 //
 //	chalksim run [--bundle DIR] [--model FILE] [--goldens DIR] [--update] SCENARIO|DIR...
 //	chalksim explore [--bundle DIR] [--model FILE] [--seeds A-B] SCENARIO|DIR...
 //	chalksim check [--bundle DIR] [--model FILE] SCENARIO|DIR...
 //
-// run simulates each scenario and checks its expectations and golden; explore runs each
-// exploration over its seeds; check decodes and validates alone. A directory stands for every
-// scenario file under it; model files there are skipped.
+// run simulates each scenario and checks its expectations and golden file. explore runs each
+// exploration over its seeds. check only decodes and validates. A directory stands for all scenario
+// files below it, without the model files.
 package cmd
 
 import (
@@ -24,8 +24,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sim"
 )
 
-// TestChalksim runs the command its arguments after -- give. Without one, as under go test, it
-// passes: the go-unit check fails on a skipped test.
+// TestChalksim runs the command in the arguments after --. Without arguments, as under go test, it
+// passes. It must not skip, because the go-unit check fails on a skipped test.
 func TestChalksim(t *testing.T) {
 	args := flag.Args()
 	if len(args) == 0 {
@@ -82,8 +82,8 @@ func TestChalksim(t *testing.T) {
 	}
 }
 
-// scenarioFiles are the scenario files of the arguments: a file itself, a directory's YAML and
-// JSON files of kind Scenario.
+// scenarioFiles returns the scenario files for the arguments. A file stands for itself, and a
+// directory for its YAML and JSON files of kind Scenario.
 func scenarioFiles(args []string) ([]string, error) {
 	var files []string
 	for _, a := range args {
@@ -118,8 +118,8 @@ func scenarioFiles(args []string) ([]string, error) {
 	return files, nil
 }
 
-// load is the scenario of path, with the bundle and model the flags give, and its golden
-// relative to goldens when that is set.
+// load reads the scenario at path, with the bundle and model from the flags. If goldens is set, the
+// path of the golden file is relative to it.
 func load(path, bundle, model, goldens string) (sim.Scenario, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -27,12 +27,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
-// statusTimeout bounds each command a status runs, such as systemctl, so a node whose systemd does
-// not answer still answers with the other sections.
+// statusTimeout limits each command that Status runs, such as systemctl. If systemd does not
+// respond, the other sections are still returned.
 const statusTimeout = 5 * time.Second
 
-// Status reads the node's status section by section. A section that cannot be read is left empty
-// and named in the response's errors, with why; the others answer all the same.
+// Status returns the node's status, section by section. If a section cannot be read, it is left
+// empty and the reason is added to the response's errors. The other sections are still filled in.
 func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
 	resp := &nodev1.StatusResponse{Platform: readOSRelease(s.Paths.OSRelease)["CHALKOS_PLATFORM"]}
 	failed := func(section string, err error) bool {
@@ -70,7 +70,7 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	now := time.Now()
 	resp.Certificates = s.certificates(now)
 	resp.Trust = s.trust()
-	// An installer, which belongs to no cluster, reports no trust state.
+	// An installer belongs to no cluster, so it has no trust state to report.
 	if s.Certificate != nil {
 		resp.TrustState = s.Certificate.TrustState()
 	}
@@ -91,8 +91,8 @@ func (s *Server) Status(ctx context.Context, req *nodev1.StatusRequest) (*nodev1
 	return resp, nil
 }
 
-// diskStatus is the disks of the node's storage as the boot's storage setup recorded them in
-// storage-status.json; none without the file.
+// diskStatus returns the disks of the node's storage, as the storage setup at boot recorded them in
+// storage-status.json. It returns none if the file does not exist.
 func (s *Server) diskStatus() ([]*nodev1.DiskStatus, error) {
 	var status storage.Status
 	raw, err := os.ReadFile(s.Paths.StorageStatus)
@@ -113,10 +113,10 @@ func (s *Server) diskStatus() ([]*nodev1.DiskStatus, error) {
 	return disks, nil
 }
 
-// volumeStatus is the volumes STATE records, whether they are present and mounted, and the use of
-// those mounted.
+// volumeStatus returns the volumes recorded in STATE, whether each is present and mounted, and the
+// space used on the mounted ones.
 func (s *Server) volumeStatus() ([]*nodev1.VolumeStatus, error) {
-	// A container's volumes are its runtime's.
+	// A container's volumes belong to its runtime.
 	if s.Container {
 		return nil, nil
 	}
@@ -140,7 +140,8 @@ func (s *Server) volumeStatus() ([]*nodev1.VolumeStatus, error) {
 			Encryption: cmp.Or(v.Encryption, storage.EncryptionNone),
 		}
 		if vs.Mounted {
-			// A file system that cannot be read reports no use; the volume's state says the rest.
+			// If the file system cannot be read, its usage is left out. The volume's state is still
+			// reported.
 			if size, used, err := s.statfs(v.MountPoint); err == nil {
 				vs.SizeBytes, vs.UsedBytes = size, used
 			} else {
@@ -152,13 +153,14 @@ func (s *Server) volumeStatus() ([]*nodev1.VolumeStatus, error) {
 	return volumes, nil
 }
 
-// outputStatus is each output of the running image with the hash of the files the node serves
-// and why its last render or check failed, as the renders recorded them.
+// outputStatus returns the status of each output of the running image, as recorded by the renders.
+// It has the hash of the files the node serves and the error of the last render or check, if it
+// failed.
 func (s *Server) outputStatus() []*nodev1.OutputStatus {
 	defs := s.Loader.Contract.Outputs
 	recorded, err := outputs.ReadStatus(s.Loader.Render.Root)
 	if err != nil {
-		// The next render replaces it.
+		// The next render replaces the unreadable status.
 		log.Printf("the outputs' status: %v", err)
 	}
 	var list []*nodev1.OutputStatus
@@ -170,14 +172,14 @@ func (s *Server) outputStatus() []*nodev1.OutputStatus {
 
 // timeStatus reads chrony's tracking state.
 func (s *Server) timeStatus(ctx context.Context) *nodev1.TimeStatus {
-	// A container keeps its host's clock, which it does not set.
+	// A container uses its host's clock and does not set it.
 	if s.Container {
 		return &nodev1.TimeStatus{HostClock: true}
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	// chronyc fails on every request while chronyd is down: its error goes into the status, not
-	// once more into chalkd's log.
+	// chronyc fails on every request while chronyd is down. The error is reported in the status, so
+	// it is not logged as well.
 	out, err := s.Run.Exec(ctx, tool.Cmd{Name: "chronyc", Args: []string{"-n", "-c", "tracking"}, Quiet: true})
 	if err != nil {
 		return &nodev1.TimeStatus{Error: err.Error()}
@@ -189,9 +191,10 @@ func (s *Server) timeStatus(ctx context.Context) *nodev1.TimeStatus {
 	return st
 }
 
-// parseTracking reads chronyc's tracking report in its CSV form: reference ID, source, stratum,
-// reference time, the system clock's offset (positive when it is slow), ... and the leap status
-// as field 13. Later fields, which a newer chrony may add, are ignored.
+// parseTracking parses the CSV form of chronyc's tracking report. Its fields start with reference
+// ID, source, stratum, reference time and the system clock's offset, which is positive when the
+// clock is slow. Field 13 is the leap status. Later fields, which a newer chrony may add, are
+// ignored.
 func parseTracking(out []byte) (*nodev1.TimeStatus, error) {
 	records, err := csv.NewReader(strings.NewReader(string(out))).ReadAll()
 	if err != nil || len(records) != 1 || len(records[0]) < 14 {
@@ -216,10 +219,10 @@ func parseTracking(out []byte) (*nodev1.TimeStatus, error) {
 	return st, nil
 }
 
-// bootHealth is the health of the boot the node runs, as StatusHealthy finds it with the units
-// the image ignores, and whether the boot settled. A boot the loader counts is blessed once the boot's
-// health check finds the same; an uncounted boot, of an entry blessed before, is checked by
-// nothing else.
+// bootHealth returns the health of the current boot, as StatusHealthy reports it without the units
+// the image ignores, and whether the boot has settled. A boot with counted tries is also checked by
+// the boot's health check, which blesses it. For an entry that was blessed earlier, this is the
+// only check.
 func (s *Server) bootHealth(ctx context.Context) *nodev1.BootHealth {
 	h := &nodev1.BootHealth{Healthy: true, Settled: s.bootSettled(ctx)}
 	if s.StatusHealthy == nil {
@@ -231,11 +234,11 @@ func (s *Server) bootHealth(ctx context.Context) *nodev1.BootHealth {
 	return h
 }
 
-// bootSettled reports whether systemd finished starting the boot, the system running or degraded,
-// and the image's health timeout passed since: the flavor's services, such as Kubernetes's API
-// server, come up after the units that start them, within the time a counted boot has to become
-// healthy. A state that cannot be read counts as not settled, so a client keeps waiting until its
-// timeout.
+// bootSettled reports whether systemd has finished starting (running or degraded) and the image's
+// health timeout has passed since. Some of the flavor's services, such as the Kubernetes API
+// server, come up later than the units that start them. They get the same time as a counted boot
+// has to become healthy. If the state cannot be read, the boot counts as not settled, so a client
+// waits until its own timeout.
 func (s *Server) bootSettled(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()

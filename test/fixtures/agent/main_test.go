@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/test/fixtures/agent/sock"
 )
 
-// The status names the Manifests granted as credentials, the reloads and the facts output, and
-// a hook reads it through the socket.
+// A hook must read the status through the socket, with the Manifests granted as credentials, the
+// reloads and the facts output.
 func TestStatusThroughTheSocket(t *testing.T) {
 	dir := t.TempDir()
 	creds := filepath.Join(dir, "credentials")
@@ -52,7 +52,7 @@ func TestStatusThroughTheSocket(t *testing.T) {
 	}
 }
 
-// An unknown operation is an error the hook gets.
+// The hook must get an error for an unknown operation.
 func TestUnknownOperation(t *testing.T) {
 	a := &agent{}
 	if _, err := a.handle(sock.Request{Op: "nap"}); err == nil {
@@ -60,7 +60,7 @@ func TestUnknownOperation(t *testing.T) {
 	}
 }
 
-// The certificate is written once, and kept across restarts.
+// The certificate must only be written once and survive restarts.
 func TestSelfSignedKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "agent.crt")
 	if err := selfSigned(path); err != nil {

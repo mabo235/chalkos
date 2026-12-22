@@ -21,40 +21,42 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// imageStore is the store of an image that does not run, as an upgrade wrote it and
-// upgrade.Store reads it: by the image's own paths. Resolve is where the file at such a path is
-// on this node, its links followed within the image, and Dir where its /nix/store is.
+// imageStore is the store of an image that is not running, as upgrade.Store reads it, addressed by
+// the image's own paths. Resolve returns where the file at such a path is on this node, following
+// links within the image. Dir returns where the image's /nix/store is.
 type imageStore interface {
 	ReadFile(name string) ([]byte, error)
 	Resolve(name string) (string, error)
 	Dir() string
 }
 
-// imageCheck is config for an image that does not run, to check with that image's checker.
+// imageCheck is config to check with the checker of an image that is not running.
 type imageCheck struct {
-	// delivered is the config as delivered, whose Secret values the checker gets hashed; old is
-	// the running slot's as delivered, none at an install from the installer. Both come without
-	// defaults, so the checker compares them with the meaning its own defaults give them.
+	// delivered is the delivered config. The checker gets its Secret values as hashes. old is the
+	// running slot's config, or empty for an install from the installer. Neither has defaults
+	// filled in, so the checker compares them using its own defaults.
 	delivered, old []config.Document
-	// secret is the fallback secret, which only the facts that declare it get, run by chalkd.
+	// secret is the fallback secret. chalkd passes it only to facts that declare it.
 	secret string
-	// recorded, when set, stands for the storage STATE records, as a delivery to the running image
-	// leaves it before the slot is written.
+	// recorded, if set, replaces the storage recorded on STATE. It is the storage after a delivery
+	// to the running image, before its slot is written.
 	recorded *storage.Section
-	// image is the root hash of the image that checks, which its errors name; writing that of the
-	// image whose slot is written, which a refusal of a storage change leaves out of those it
-	// names.
+	// image is the root hash of the checking image, for its error messages. writing is the root
+	// hash of the image whose slot is being written. A refusal of a storage change does not list
+	// that image.
 	image, writing []byte
-	// install reads every fact as null, as at an install in place: what an attempt before it left
-	// on STATE is not the node's.
+	// install makes every fact null, as for an install in place. Data on STATE from an earlier
+	// attempt does not belong to the node.
 	install bool
 }
 
-// checkWithImage has the image in the store st, whose NixOS system is system, check c for the node
-// called name on platform with its own chalkd, and returns the config slot it keeps, with the
-// check's warnings. The running chalkd reads nothing of the image but its facts.json. The checker
-// never sees Secret values: chalkd puts the delivered values back in place of the hashes once it
-// made sure they match. The caller holds s.mu.
+// checkWithImage makes the image in the store st check c with its own chalkd. system is the image's
+// NixOS system, and the check is for the node called name on platform. It returns the config slot
+// for the image and the check's warnings. The caller holds s.mu.
+//
+// The running chalkd reads only facts.json of the image. The checker never sees Secret values, only
+// their hashes. chalkd verifies that the hashes in the result match and then puts the delivered
+// values back.
 func (s *Server) checkWithImage(ctx context.Context, st imageStore, system, platform, name string, c imageCheck) (slot.Stored, []string, error) {
 	res, err := s.runImageCheck(ctx, st, system, platform, name, c)
 	if err != nil {
@@ -78,8 +80,8 @@ func (s *Server) checkWithImage(ctx context.Context, st imageStore, system, plat
 	return slot.Stored{Delivered: c.delivered, Documents: docs, Version: version, Identity: []byte(res.GetIdentity())}, res.GetWarnings(), nil
 }
 
-// runImageCheck runs the checker of the image whose store is st on c and returns its result, a
-// refusal among them.
+// runImageCheck runs the checker of the image in the store st on c and returns its result, which
+// may be a refusal.
 func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platform, name string, c imageCheck) (*checkv1.Result, error) {
 	checker, err := st.Resolve(system + imagecheck.CheckerPath)
 	if err != nil {
@@ -104,18 +106,17 @@ func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platf
 	if err != nil {
 		return nil, fmt.Errorf("run the image's checker: %w", err)
 	}
-	// A checker that could not check, as when it cannot build its system, refused nothing: only a
-	// Refusal refuses the config.
+	// An Error means that the checker could not do its work, for example because it cannot build
+	// its system. Only a Refusal refuses the config.
 	if e := res.GetError(); e != "" {
 		return nil, fmt.Errorf("the image cannot check config: %s", e)
 	}
 	return res, nil
 }
 
-// imageRefusal is the error of a config the image refused, as a delivery to the running image
-// refuses one: the checker's *check.Refusal, as refusal gives it. A refusal by the rules names the
-// volumes of the identity the image gave that other images' slots name, as elsewhere does, on a
-// node: the installer has neither volumes nor slots.
+// imageRefusal returns the error for a config the image refused, in the same form as a refusal by
+// the running image. On a node, a refusal by the rules also lists the volumes of the identity that
+// other images' slots use, see elsewhere. The installer has neither volumes nor slots.
 func (s *Server) imageRefusal(r *checkv1.Refusal, identity string, writing []byte) error {
 	stage := check.Stage(r.GetStage())
 	err := refusal(&check.Refusal{Stage: stage, Message: r.GetMessage(), Reason: reason.Reason{Domain: r.GetDomain(), Name: r.GetReason()}})
@@ -128,9 +129,9 @@ func (s *Server) imageRefusal(r *checkv1.Refusal, identity string, writing []byt
 	return err
 }
 
-// stagedFacts are the facts the image whose store is st declares, which chalkd loads for its
-// checker: files of this node, and commands of the image's store, run in the facts sandbox with
-// that store as its /nix/store. A missing facts.json declares none.
+// stagedFacts returns the facts that the image in the store st declares. chalkd loads them for the
+// image's checker. They are files of this node, or commands from the image's store. The commands
+// run in the facts sandbox with that store as /nix/store. Without a facts.json there are none.
 func (s *Server) stagedFacts(ctx context.Context, st imageStore, system string, c imageCheck) (imagecheck.Facts, error) {
 	defs := map[string]facts.Definition{}
 	path := filepath.Join(system, contract.DefaultDir, contract.FactsFile)
@@ -158,8 +159,9 @@ func (s *Server) stagedFacts(ctx context.Context, st imageStore, system string, 
 	return sf, nil
 }
 
-// servedFacts loads the facts a checker asks for, each for the input it gives, with the overrides
-// in place of what the node holds. imagecheck asks it for one fact at a time, as the Loader needs.
+// servedFacts loads the facts a checker asks for, each with the input from the checker. The
+// overrides replace the node's own values. imagecheck asks for one fact at a time, which the Loader
+// requires.
 type servedFacts struct {
 	l         *facts.Loader
 	overrides map[string]any

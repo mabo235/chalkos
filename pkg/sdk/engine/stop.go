@@ -12,32 +12,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Stopper asks the runs whose context carries it to stop at their next safe point: between two
-// waves, once every node of the wave that runs reached its release or its trial's end.
+// Stopper asks the runs whose context has it to stop at their next safe point. This is between two
+// waves, once every node of the current wave was released or its trial has ended.
 type Stopper struct {
 	mu        sync.Mutex
 	stop      chan struct{}
 	listening int
 }
 
-// NewStopper is a Stopper nothing asked yet.
+// NewStopper returns a Stopper on which no stop was requested yet.
 func NewStopper() *Stopper { return &Stopper{stop: make(chan struct{})} }
 
 type stopperKey struct{}
 
-// WithStopper is ctx whose runs s asks to stop.
+// WithStopper returns ctx with s, so that s can stop the runs that use it.
 func WithStopper(ctx context.Context, s *Stopper) context.Context {
 	return context.WithValue(ctx, stopperKey{}, s)
 }
 
-// StopperOf is the Stopper of ctx; nil without one.
+// StopperOf returns the Stopper of ctx, or nil if it has none.
 func StopperOf(ctx context.Context) *Stopper {
 	s, _ := ctx.Value(stopperKey{}).(*Stopper)
 	return s
 }
 
-// Stop asks the runs to stop and reports whether a run listens, which stops at its next safe
-// point; false when none runs, so the caller ends what runs otherwise.
+// Stop asks the runs to stop. It reports whether a run is listening, which then stops at its next
+// safe point. If it returns false, no run is active, and the caller must end its work in another
+// way.
 func (s *Stopper) Stop() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -49,14 +50,14 @@ func (s *Stopper) Stop() bool {
 	return s.listening > 0
 }
 
-// Listen registers a listening run until t ends. It is for a front end's test of its signal
-// handling, in another package; a run listens through Engine.Run.
+// Listen registers a listening run until t ends. It lets a front end in another package test its
+// signal handling. A real run listens through Engine.Run.
 func (s *Stopper) Listen(t interface{ Cleanup(func()) }) {
 	_, done := s.listen()
 	t.Cleanup(done)
 }
 
-// listen registers a run that listens for the stop until done.
+// listen registers a run that listens for the stop until it calls done.
 func (s *Stopper) listen() (stopped <-chan struct{}, done func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,9 +69,9 @@ func (s *Stopper) listen() (stopped <-chan struct{}, done func()) {
 	}
 }
 
-// StoppedError is Run's error once a stop request stopped the run ID after the nodes of the wave
-// After names, as "w1 and w2", or, during a pause or a settle, at the safe point At, as "before
-// w2's hold".
+// StoppedError is the error of Run once a stop request has stopped the run ID. After is the wave
+// after which it stopped, for example "w1 and w2". During a pause or a settle, At is the safe point
+// instead, for example "before w2's hold".
 type StoppedError struct {
 	ID, After, At string
 }
@@ -82,23 +83,23 @@ func (e *StoppedError) Error() string {
 	return fmt.Sprintf("stopped %s after %s", e.ID, e.After)
 }
 
-// stopped is the error of a run a stop request stopped after wave.
+// stopped returns the error of a run that a stop request ended after wave.
 func (e *Engine) stopped(wave []string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return &StoppedError{ID: e.rec.ID, After: strs.And(wave)}
 }
 
-// Open says what a run that stopped at once or failed left open on its nodes, by node, as
-// "w2: cordoned, staged k8s-metal": the nodes their flavor holds, images staged that a reboot did
-// not boot yet, and trials left open.
+// Open lists, by node, what a run that failed or stopped at once left open, for example "w2:
+// cordoned, staged k8s-metal". This includes nodes that their flavor holds, staged images that were
+// not booted yet, and open trials.
 func (e *Engine) Open() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.open()
 }
 
-// open is Open with the record held.
+// open is Open for a caller that holds the record's lock.
 func (e *Engine) open() []string {
 	var open []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {

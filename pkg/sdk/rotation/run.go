@@ -21,36 +21,37 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
-// parallel is how many nodes Converge brings to a convergence at a time.
+// parallel is the number of nodes that Converge works on at the same time.
 const parallel = 8
 
-// Run is a Step as a flavor's rotation sees it: the secrets as the Step loaded them, the nodes that
-// take part, and calls to them with the secrets' credentials. Its methods may be called from
-// several goroutines, as Converge calls a Convergence's functions.
+// Run is a flavor's view of a Step: the secrets as the Step loaded them, the participating nodes,
+// and calls to these nodes with credentials from the secrets. Its methods are safe for concurrent
+// use, because Converge calls the functions of a Convergence from several goroutines.
 type Run struct {
 	d   *Driver
 	s   clustersecrets.Secrets
 	rot clustersecrets.Rotation
-	// cluster is the name of the cluster the nodes are of, the cluster of the secrets.
+	// cluster is the name of the cluster of the nodes and the secrets.
 	cluster string
-	// descriptor is the compiled descriptor of the request's bundle, whose roles cut the nodes'
-	// materials when no flavor of the Driver declares roles; nil without one.
+	// descriptor is the compiled descriptor of the request's bundle, or nil. Its roles decide which
+	// materials a node gets if no flavor of the Driver declares roles.
 	descriptor *orchestration.Compiled
-	// all are the nodes passed, nodes those that take part: all but the revoked ones.
+	// all are the nodes the caller passed. nodes are those that take part, without the revoked
+	// ones.
 	all, nodes []Node
-	// store and version are the Step's Store and the version its Load returned, which a batch of
-	// deliveries checks the Store still holds.
+	// store is the Step's Store and version the one its Load returned. A batch of deliveries checks
+	// that the Store still has this version.
 	store   Store
 	version string
 
-	// mu guards warnings, stale, the Driver's memo of deliveries, lines and what was done, and its
-	// Say.
+	// mu guards warnings, stale and lateSwitch. It also guards the Driver's memo and its Say.
 	mu       sync.Mutex
 	warnings []string
-	// stale is why the Run delivers nothing more: the Store moved on from version, or its Load
-	// failed.
+	// stale is the reason why the Run stopped delivering: the Store has another version, or could
+	// not be loaded.
 	stale error
-	// lateSwitch is set once a delivery that Switches was held back until the secrets record it.
+	// lateSwitch is set when a delivery with Switches was held back because the secrets do not
+	// record the late switch yet.
 	lateSwitch bool
 }
 
@@ -67,7 +68,7 @@ func (d *Driver) newRun(s clustersecrets.Secrets, cluster string, nodes []Node) 
 	return r
 }
 
-// progress is the Progress of the Step after it saved t.
+// progress returns the Progress of the Step after it saved t.
 func (r *Run) progress(s clustersecrets.Secrets, t Transition) Progress {
 	p := progressOf(s)
 	r.mu.Lock()
@@ -76,22 +77,22 @@ func (r *Run) progress(s clustersecrets.Secrets, t Transition) Progress {
 	return p
 }
 
-// Secrets are the secrets as the Step loaded them.
+// Secrets returns the secrets as the Step loaded them.
 func (r *Run) Secrets() clustersecrets.Secrets { return r.s }
 
-// Rotation is the rotation the Step runs: the zero Rotation of the target in its accept phase
-// before it begins.
+// Rotation returns the rotation that the Step runs. Before the rotation begins, it only has the
+// target, its materials and the accept phase.
 func (r *Run) Rotation() clustersecrets.Rotation { return r.rot }
 
-// Target is what the Step rotates.
+// Target returns what the Step rotates.
 func (r *Run) Target() clustersecrets.Target {
 	return clustersecrets.Target{Cluster: r.cluster, Name: r.rot.Target}
 }
 
-// Nodes are the nodes that take part, the revoked ones left out, in the order the caller passed.
+// Nodes returns the participating nodes in the order the caller passed, without the revoked ones.
 func (r *Run) Nodes() []Node { return r.nodes }
 
-// names are the names of the nodes that take part.
+// names returns the names of the participating nodes.
 func (r *Run) names() []string {
 	names := make([]string, len(r.nodes))
 	for i, n := range r.nodes {
@@ -100,23 +101,23 @@ func (r *Run) names() []string {
 	return names
 }
 
-// Timeout bounds each call to a node and each step a control plane runs.
+// Timeout is the limit for each call to a node, and for each step that a control plane runs.
 func (r *Run) Timeout() time.Duration { return r.d.timeout() }
 
-// LookTimeout bounds a look at a node, as its status, the Info of a dial or what a flavor asks a
-// node before it sends it anything: a node that does not answer one within client.CallTimeout is
-// not answering, however long Timeout allows a delivery.
+// LookTimeout is the limit for a read-only look at a node, such as its status, the Info call when
+// dialling, or what a flavor asks before a delivery. A node that takes longer than
+// client.CallTimeout for that counts as not answering, even if Timeout allows a longer delivery.
 func (r *Run) LookTimeout() time.Duration { return min(r.Timeout(), client.CallTimeout) }
 
-// Say says a line of the rotation's progress.
+// Say reports a line of the rotation's progress.
 func (r *Run) Say(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.d.say(format, args...)
 }
 
-// SayOnce says a line once in a phase not yet applied: not again on later Steps of the Driver,
-// nor at all once every node applied the phase.
+// SayOnce reports a line at most once per phase on this Driver. Once every node applied the phase,
+// it reports nothing.
 func (r *Run) SayOnce(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
 	r.mu.Lock()
@@ -128,8 +129,7 @@ func (r *Run) SayOnce(format string, args ...any) {
 	r.d.say("%s", line)
 }
 
-// Done records that what was done now in the rotation, for Last to say on later Steps of the
-// Driver.
+// Done records that what was done just now. Last returns this time on later Steps of the Driver.
 func (r *Run) Done(what string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -139,16 +139,16 @@ func (r *Run) Done(what string) {
 	r.d.m.done[what] = time.Now()
 }
 
-// Last is when Done last recorded what in the rotation; zero when it did not on this Driver, as
-// after the Driver was replaced. A flavor bounds how often it does something costly with it, as a
-// guard that does what it waits for again on every Step.
+// Last returns when Done last recorded what in this rotation. It is zero if this Driver never did,
+// for example because it replaced another one. Use it to limit how often a costly action runs, such
+// as a guard that triggers its own remedy on every Step.
 func (r *Run) Last(what string) time.Time {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.d.m.done[what]
 }
 
-// node is the node passed of the name.
+// node returns the node with this name among those the caller passed.
 func (r *Run) node(name string) (Node, error) {
 	for _, n := range r.all {
 		if n.Name == name {
@@ -158,8 +158,8 @@ func (r *Run) node(name string) (Node, error) {
 	return Node{}, fmt.Errorf("%s is not among the nodes of the rotation", name)
 }
 
-// Call runs fn on a connection to the installed node name, as Driver.Call does. Its error names
-// the node.
+// Call runs fn on a connection to the installed node name, through Driver.Call if that is set. Its
+// error includes the node's name.
 func (r *Run) Call(ctx context.Context, name string, fn func(conn *client.Conn) error) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -188,7 +188,7 @@ func (r *Run) Call(ctx context.Context, name string, fn func(conn *client.Conn) 
 	return flavor.Named(n.Name, fn(conn))
 }
 
-// Status reads a node's status, waiting for it no longer than LookTimeout.
+// Status reads a node's status within LookTimeout.
 func (r *Run) Status(ctx context.Context, name string) (*nodev1.StatusResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.LookTimeout())
 	defer cancel()
@@ -201,7 +201,7 @@ func (r *Run) Status(ctx context.Context, name string) (*nodev1.StatusResponse, 
 	return st, err
 }
 
-// Deliver sends a node what req carries; the node's warnings go to the Step's.
+// Deliver sends req to a node. The node's warnings are added to those of the Step.
 func (r *Run) Deliver(ctx context.Context, name string, req *nodev1.ApplyConfigRequest) error {
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout())
 	defer cancel()
@@ -219,8 +219,8 @@ func (r *Run) Deliver(ctx context.Context, name string, req *nodev1.ApplyConfigR
 	})
 }
 
-// DeliverMaterials sends a node its materials, cut from the secrets as they are now by the
-// declarations its Node carries; a node whose image declares none gets nothing.
+// DeliverMaterials sends a node its materials. They come from the current secrets and the
+// declarations of the node's image. A node whose image declares none gets nothing.
 func (r *Run) DeliverMaterials(ctx context.Context, name string) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -233,15 +233,16 @@ func (r *Run) DeliverMaterials(ctx context.Context, name string) error {
 	return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Materials: ms})
 }
 
-// ViaFirst calls fn on the first of the nodes named that answers: it moves on past those whose
-// error next accepts. It returns the node that answered; the error names the node that gave it.
+// ViaFirst calls fn on the first of the named nodes that answers. It tries the next node if next
+// returns true for the error. It returns the node that answered. Its error includes the name of the
+// node that failed.
 func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) bool, fn func(conn *client.Conn) error) (string, error) {
 	return flavor.ViaFirst(ctx, r.Call, names, next, fn)
 }
 
-// unitsGranted are the units of the node's image granted one of the materials names, or a leaf
-// issued from one, as UnitsRestarted takes them; nil when the node's Node carries no
-// declarations, so UnitsRestarted waits for every pending unit of the node.
+// unitsGranted returns the units of the node's image that are granted one of the materials in names
+// or a leaf issued from one. It returns nil if the node has no declarations. UnitsRestarted then
+// waits for every pending unit of the node.
 func (r *Run) unitsGranted(name string, names []string) ([]string, error) {
 	n, err := r.node(name)
 	if err != nil || n.Declarations == nil {
@@ -250,15 +251,16 @@ func (r *Run) unitsGranted(name string, names []string) ([]string, error) {
 	return append([]string{}, n.Declarations.UnitsGranted(names)...), nil
 }
 
-// cut is the node's materials, cut from the secrets as they are now by the declarations its Node
-// carries, for the role the flavors of its cluster give it, or else its image's descriptor.
+// cut returns the node's materials from the current secrets and the declarations of its image. The
+// flavors of the Driver decide the node's role, or else the descriptor of its image.
 func (r *Run) cut(n Node) (*nodev1.Materials, error) {
 	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
-// NodeIssuerHolders are the nodes that take part that hold the node issuer: those a flavor names as
-// holders in the flavors' order, then those whose image's declarations give them the node issuer,
-// as with a flavor out of tree, in the order the caller passed; each once.
+// NodeIssuerHolders returns the participating nodes that hold the node issuer, without duplicates.
+// The nodes that a flavor reports come first, in the flavors' order. Then come those that only get
+// it through their image's declarations, as with an out-of-tree flavor, in the order the caller
+// passed.
 func (r *Run) NodeIssuerHolders() []string {
 	var names []string
 	for _, f := range r.d.Flavors {
@@ -280,8 +282,9 @@ func (r *Run) NodeIssuerHolders() []string {
 	return names
 }
 
-// declaredHolder reports whether the node's materials, cut by the declarations its image carries,
-// hold the node issuer. A node whose cut fails holds none here; its delivery says why.
+// declaredHolder reports whether the declarations of the node's image give it the node issuer. If
+// its materials cannot be determined, the answer is false, and the node's delivery reports the
+// error.
 func (r *Run) declaredHolder(n Node) bool {
 	if n.Declarations == nil {
 		return false
@@ -290,9 +293,8 @@ func (r *Run) declaredHolder(n Node) bool {
 	return err == nil && slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeIssuer })
 }
 
-// checkHolders refuses a node issuer holder whose cut holds no node issuer: a rotation delivers it
-// the node issuer with its materials, cut as DeliverMaterials cuts them, so the rotation would wait
-// for it in vain.
+// checkHolders refuses a node issuer holder whose materials do not include the node issuer. A
+// rotation delivers the node issuer with the materials, so it would wait for this node forever.
 func (r *Run) checkHolders() error {
 	for _, name := range r.NodeIssuerHolders() {
 		n, err := r.node(name)
@@ -313,32 +315,33 @@ func (r *Run) checkHolders() error {
 	return nil
 }
 
-// Convergence is what Converge brings a node to.
+// Convergence describes a state that Converge brings a node to.
 type Convergence struct {
-	// What is what a NodeWait waits for after the node's name, such as "to trust the cluster CAs".
+	// What describes the state after the node's name in a NodeWait, such as "to trust the cluster
+	// CAs".
 	What string
-	// Done and Already are formats of the node's name said once a node confirms, Already in
-	// place of Done for a node that confirmed before the driver sent it anything; empty says
-	// nothing.
+	// Done and Already are formats for the line reported once a node confirms. They get the node's
+	// name. Already is for a node that confirmed before the driver sent it anything. If it is
+	// empty, Done is used. If Done is empty too, nothing is reported.
 	Done, Already string
-	// Deliver sends the node what it is to confirm. Converge calls Deliver and Check for up to
+	// Deliver sends the node what it has to confirm. Converge calls Deliver and Check for up to
 	// eight nodes at once, so both must be safe for concurrent use.
 	Deliver func(ctx context.Context, name string) error
-	// Check passes once the node's status confirms it; it may call the node, as for its flavor's
-	// state.
+	// Check returns nil once the node's status confirms the state. It may also call the node, for
+	// example to read its flavor's state.
 	Check func(ctx context.Context, name string, st *nodev1.StatusResponse) error
-	// Switches is set when the delivery is the switch, sent to a node that missed it, in the
-	// refresh: the Step that would send it first saves the secrets with the late switch marked
-	// (clustersecrets.Secrets.MarkLateSwitch) and sends it on the next one, and the refresh
-	// recorded applied after it moves the rotation's switch time to then, so it stays when every
-	// node last applied the switch.
+	// Switches marks a delivery in the refresh phase that sends the switch to a node that missed
+	// it. The Step first saves the secrets with the late switch marked
+	// (clustersecrets.Secrets.MarkLateSwitch), and only the next Step sends the delivery. When the
+	// refresh is then recorded as applied, the rotation's switch time moves to that moment. So the
+	// switch time is always when every node last applied the switch.
 	Switches bool
 }
 
-// Converge brings the nodes named to c side by side, a few at a time: each node that does not
-// confirm c is sent its delivery, unless the Driver sent it less than Timeout ago, and is looked
-// at once more. Every node is tried, also after a delivery to another failed. It returns the
-// nodes that have not confirmed c, in order.
+// Converge brings the named nodes to c, a few of them in parallel. A node that does not confirm c
+// is sent its delivery and checked once more. It is not sent again within Timeout of the last
+// delivery. A failed delivery does not stop the other nodes. Converge returns the nodes that have
+// not confirmed c, in order.
 func (r *Run) Converge(ctx context.Context, names []string, c Convergence) []NodeWait {
 	results, current := make([]*NodeWait, len(names)), r.fence(ctx)
 	var wg sync.WaitGroup
@@ -362,17 +365,20 @@ func (r *Run) Converge(ctx context.Context, names []string, c Convergence) []Nod
 	return waits
 }
 
-// ConvergeInTurn brings the nodes named to c one at a time, as control planes restart one at a
-// time so etcd keeps its quorum: it sends at most one node its delivery per Step, the first in
-// order that does not confirm c, and only once ready passes for every node before it and for it.
-// It relies on names coming in the same order on every Step, as Driver.Step asks of its nodes: a
-// node sent c on an earlier Step holds back only the nodes after it. While the phase is not
-// applied, ready also passes for each node that confirms c before the next one's turn, and for
-// the last one before the phase is; in an applied phase, so it does for a node the Driver sent c
-// since, as one added late, before it counts. It stops at the first node that fails either.
+// ConvergeInTurn brings the named nodes to c one at a time. Control planes need this, because
+// restarting them one at a time keeps etcd's quorum.
+//
+// Each Step sends at most one delivery, to the first node that does not confirm c. ready must pass
+// for this node and for every node before it. names must be in the same order on every Step, as
+// Driver.Step requires, because a node that is still applying c only holds back the nodes after it.
+//
+// While the phase is not applied, ready must also pass for each node that confirms c, before the
+// next node's turn and before the phase counts as applied. In an applied phase this is only needed
+// for a node that was sent c after the phase was applied, such as one added late. ConvergeInTurn
+// stops at the first node that does not confirm c or is not ready.
 func (r *Run) ConvergeInTurn(ctx context.Context, names []string, c Convergence, ready func(ctx context.Context, name string) *NodeWait) []NodeWait {
-	// confirmed are the nodes before the one converged, which, in an applied phase, ready is
-	// asked about only before a delivery.
+	// confirmed are the nodes that already confirmed c. In an applied phase, ready is only asked
+	// about them before a delivery.
 	var confirmed []string
 	current := r.fence(ctx)
 	before := func(ctx context.Context, name string) *NodeWait {
@@ -389,7 +395,7 @@ func (r *Run) ConvergeInTurn(ctx context.Context, names []string, c Convergence,
 		if w := r.converge(ctx, name, c, current, before); w != nil {
 			return []NodeWait{*w}
 		}
-		// In an applied phase, a node the Driver sent c since counts only once ready passes for it.
+		// In an applied phase, a node that was sent c late counts only once ready passes for it.
 		if !r.rot.Applied || r.sentLate(name, c) {
 			if w := ready(ctx, name); w != nil {
 				return []NodeWait{*w}
@@ -401,19 +407,19 @@ func (r *Run) ConvergeInTurn(ctx context.Context, names []string, c Convergence,
 	return nil
 }
 
-// sentLate reports whether the Driver sent the node c after the phase was applied.
+// sentLate reports whether the Driver sent c to the node after the phase was applied.
 func (r *Run) sentLate(name string, c Convergence) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.d.m.lateSent[deliveryKey(name, c)]
 }
 
-// deliveryKey is the key of a node's delivery of c in the Driver's memo.
+// deliveryKey is the key for a node's delivery of c in the Driver's memo.
 func deliveryKey(name string, c Convergence) string { return c.What + "\x00" + name }
 
-// converge brings one node to c: nil once it confirms c. It sends the delivery only once current
-// passes, and with ready only once ready passes too, and then looks at the node again only on a
-// later Step, as a node that applies it restarts what the next look needs.
+// converge brings one node to c, and returns nil once the node confirms it. It only sends the
+// delivery if current passes, and ready too if it is set. With ready, it leaves the next check to a
+// later Step, because applying the delivery restarts what that check needs.
 func (r *Run) converge(ctx context.Context, name string, c Convergence, current func() bool, ready func(ctx context.Context, name string) *NodeWait) *NodeWait {
 	wait := func(err error) *NodeWait { return &NodeWait{Node: name, What: name + " " + c.What, Err: err} }
 	err := r.check(ctx, name, c)
@@ -447,8 +453,8 @@ func (r *Run) converge(ctx context.Context, name string, c Convergence, current 
 		r.mu.Unlock()
 	}
 	if derr := c.Deliver(ctx, name); derr != nil {
-		// A delivery that ran out of time may still be applied on the node: it is sent again
-		// after Timeout, as one not confirmed.
+		// The node may still apply a delivery that timed out. Record it as sent, so that it is only
+		// repeated after Timeout.
 		if errors.Is(derr, context.DeadlineExceeded) || connect.CodeOf(derr) == connect.CodeDeadlineExceeded {
 			r.mu.Lock()
 			r.d.m.delivered[deliveryKey(name, c)] = time.Now()
@@ -470,11 +476,10 @@ func (r *Run) converge(ctx context.Context, name string, c Convergence, current 
 	return nil
 }
 
-// fence is the check of a batch of deliveries, a Converge or ConvergeInTurn, that the Store still
-// holds the version the Step loaded: it loads the Store before the batch's first delivery, once,
-// and passes while the version is the same. Once it fails, the Run delivers nothing more and the
-// Step fails with staleErr, so a Step whose secrets another writer superseded never hands a
-// node what they issued.
+// fence returns the check that a batch of deliveries runs before it sends anything. The check
+// passes while the Store still has the version that the Step loaded. It loads the Store only once
+// per batch. After a failure, the Run delivers nothing more and the Step fails with staleErr. A
+// node thus never receives something issued from secrets that another writer has replaced.
 func (r *Run) fence(ctx context.Context) func() bool {
 	return sync.OnceValue(func() bool {
 		if r.staleErr() != nil {
@@ -493,16 +498,16 @@ func (r *Run) fence(ctx context.Context) func() bool {
 	})
 }
 
-// staleErr is why the Run delivers nothing more: an error that wraps ErrConflict once the Store
-// moved on from the version the Step loaded, or the error of the Load that looked; nil while it
-// delivers.
+// staleErr returns why the Run stopped delivering, or nil if it did not. The error wraps
+// ErrConflict if the Store has another version than the Step loaded. Otherwise it is the error of
+// loading the Store.
 func (r *Run) staleErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stale
 }
 
-// check looks at whether the node confirms c.
+// check reads the node's status and checks whether it confirms c.
 func (r *Run) check(ctx context.Context, name string, c Convergence) error {
 	st, err := r.Status(ctx, name)
 	if err != nil {
@@ -511,8 +516,8 @@ func (r *Run) check(ctx context.Context, name string, c Convergence) error {
 	return c.Check(ctx, name, st)
 }
 
-// confirmed says once that the node confirmed c: Already, when set, for a node the Driver sent
-// nothing of c in this phase, else Done.
+// confirmed reports once that the node confirmed c. It uses Already, if set, for a node that the
+// Driver sent nothing in this phase, and Done otherwise.
 func (r *Run) confirmed(name string, c Convergence) {
 	r.mu.Lock()
 	_, sent := r.d.m.delivered[deliveryKey(name, c)]
@@ -526,7 +531,7 @@ func (r *Run) confirmed(name string, c Convergence) {
 	}
 }
 
-// wantsLateSwitch reports whether a delivery that Switches was held back until the secrets record
+// wantsLateSwitch reports whether a delivery with Switches was held back until the secrets record
 // the late switch.
 func (r *Run) wantsLateSwitch() bool {
 	r.mu.Lock()
@@ -534,8 +539,8 @@ func (r *Run) wantsLateSwitch() bool {
 	return r.lateSwitch
 }
 
-// hold leaves the nodes the waits name out of the Run's nodes, as those whose certificates were
-// not checked against their cutoffs yet.
+// hold removes the nodes in waits from the Run's nodes. Their certificates could not be checked
+// against their cutoffs yet.
 func (r *Run) hold(waits []NodeWait) {
 	r.nodes = slices.DeleteFunc(r.nodes, func(n Node) bool {
 		return slices.ContainsFunc(waits, func(w NodeWait) bool { return w.Node == n.Name })

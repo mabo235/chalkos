@@ -14,21 +14,25 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// bootstrapClientUsage is the usage of --bootstrap-client.
+// bootstrapClientUsage is the help text of --bootstrap-client.
 const bootstrapClientUsage = "PEM file of a bootstrap client, a client certificate of a Bootstrap CA and its key as chalkbuild bootstrap-ca client writes it, to present to a node in maintenance mode whose image carries that CA, besides those of the Cluster's spec.bootstrapClients; may be repeated"
 
-// maintenanceClients are the client certificates chalkctl offers a node in maintenance mode, in
-// order, with how messages name each: the bootstrap clients of the Cluster's
-// spec.bootstrapClients, those of --bootstrap-client, and last the certificate of chalkctl's
-// credentials. A node whose image carries a Bootstrap CA gets the first that CA issued, any other
-// node the last.
+// maintenanceClients are the client certificates chalkctl offers to a node in maintenance mode, and
+// their names for messages. The order is:
+//
+//  1. the bootstrap clients in the Cluster's spec.bootstrapClients
+//  2. those of --bootstrap-client
+//  3. the certificate of chalkctl's credentials
+//
+// A node whose image has a Bootstrap CA gets the first certificate issued by that CA. Any other
+// node gets the last one.
 type maintenanceClients struct {
 	certs []tls.Certificate
 	names []string
 }
 
-// maintenanceClients reads the bootstrap clients of the Cluster c, nil without cluster files, and
-// of the files of --bootstrap-client, and adds the certificate of creds, when it has one.
+// maintenanceClients reads the bootstrap clients of the Cluster c and of the --bootstrap-client
+// files, and adds the certificate of creds. c is nil without cluster files, and creds may be nil.
 func (a *app) maintenanceClients(c *fleet.Cluster, docs *fleet.Documents, files []string, creds *credentials) (maintenanceClients, error) {
 	var m maintenanceClients
 	if c != nil {
@@ -54,10 +58,10 @@ func (a *app) maintenanceClients(c *fleet.Cluster, docs *fleet.Documents, files 
 	return m, nil
 }
 
-// addressClients are the clients chalkctl offers a node that the command reaches by its address
-// alone: the bootstrap clients of the Cluster that --cluster names, or of the cluster files' only
-// Cluster, and of p, then the certificate of the secrets file or client file n names, when
-// it names one.
+// addressClients returns the clients to offer to a node that is known only by its address. These
+// are the bootstrap clients of the Cluster of --cluster, or of the only Cluster in the cluster
+// files, and those of p. The certificate of the secrets file or client file in n follows, if one is
+// given.
 func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags) (maintenanceClients, error) {
 	var creds *credentials
 	if n.Secrets.Path != "" || n.Client != "" {
@@ -72,8 +76,8 @@ func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags
 	}
 	var c *fleet.Cluster
 	if docs != nil {
-		// Documents of several Clusters give none without a cluster named: the machine is of none
-		// yet.
+		// With several Clusters and no --cluster, use none of their clients, because the machine
+		// does not belong to a cluster yet.
 		if c, err = chooseCluster(docs, n.ClusterFlags, nil); err != nil && n.Cluster != "" {
 			return maintenanceClients{}, err
 		}
@@ -81,8 +85,8 @@ func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags
 	return a.maintenanceClients(c, docs, p.bootstrapClients, creds)
 }
 
-// addBootstrapClient adds the bootstrap client of the file at path, which messages name display.
-// It warns of one that expired: a node of its Bootstrap CA refuses it then.
+// addBootstrapClient adds the bootstrap client in the file at path. Messages call the file display.
+// An expired client only gives a warning here; a node with its Bootstrap CA refuses it.
 func (a *app) addBootstrapClient(m *maintenanceClients, path, display string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -105,9 +109,9 @@ func (a *app) addBootstrapClient(m *maintenanceClients, path, display string) er
 	return nil
 }
 
-// trust is t offering the clients. When a node names the CAs it accepts, as one in maintenance
-// mode on an image with a Bootstrap CA does, chalkctl says once on standard error which client it
-// presented to node, the name or address messages give it.
+// trust returns t with the clients added. A node in maintenance mode whose image has a Bootstrap CA
+// says which CAs it accepts. chalkctl then prints once, on standard error, which client it
+// presented. node is the node's name or address for that message.
 func (a *app) trust(t sdk.Trust, m maintenanceClients, node string) sdk.Trust {
 	if len(m.certs) == 0 {
 		return t
@@ -126,7 +130,7 @@ func (a *app) trust(t sdk.Trust, m maintenanceClients, node string) sdk.Trust {
 	return t
 }
 
-// leafOf is the certificate of cert, parsed.
+// leafOf returns the parsed certificate of cert.
 func leafOf(cert tls.Certificate) (*x509.Certificate, error) {
 	if cert.Leaf != nil {
 		return cert.Leaf, nil
@@ -134,6 +138,6 @@ func leafOf(cert tls.Certificate) (*x509.Certificate, error) {
 	return x509.ParseCertificate(cert.Certificate[0])
 }
 
-// bootstrapRemedy says where a bootstrap client goes, after an error that the node accepts
-// installers of another Bootstrap CA.
+// bootstrapRemedy is added to the error that a node accepts only installers of another Bootstrap
+// CA. It says where to put a bootstrap client.
 const bootstrapRemedy = "; add a client of the node's Bootstrap CA to the Cluster's spec.bootstrapClients, or pass it with --bootstrap-client"

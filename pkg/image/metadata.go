@@ -11,11 +11,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Provenance is the revision and tag the metadata.json in dir names, when the image directory
-// describes the image of the root hash. A raw image may lie next to the metadata of another, such
-// as one copied into an older build's directory, so metadata of another root hash, or metadata
-// that cannot be read, names none, and the error says why. An image without metadata, as one
-// built by hand, names none without an error.
+// Provenance returns the revision and tag from the metadata.json in dir, if that describes the
+// image with the root hash. A raw image may be next to the metadata of another image, for example
+// if it was copied into the directory of an older build. If the metadata has another root hash or
+// cannot be read, Provenance returns empty values and an error that says why. For an image without
+// metadata, such as one built by hand, it returns empty values and no error.
 func Provenance(dir string, rootHash []byte) (revision, tag string, err error) {
 	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
 	if errors.Is(err, os.ErrNotExist) {

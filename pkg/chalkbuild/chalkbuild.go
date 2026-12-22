@@ -1,7 +1,7 @@
-// Package chalkbuild is the chalkbuild command, which prepares the images Nix builds for a
-// chalkos cluster's nodes: it writes them as OCI image layouts, signs copies of them for Secure
-// Boot, pushes layouts to registries, and creates the Bootstrap CA images carry with its installers'
-// client certificates. NewCommand returns its command tree.
+// Package chalkbuild is the chalkbuild command, which prepares images built by Nix for the nodes of
+// a chalkos cluster. It writes them as OCI image layouts, signs copies of them for Secure Boot and
+// pushes layouts to registries. It also creates Bootstrap CAs, which images carry, and the client
+// certificates of their installers.
 package chalkbuild
 
 import (
@@ -24,20 +24,21 @@ func NewCommand() *cobra.Command {
 		Short:   "Prepare the images Nix builds for a chalkos cluster's nodes",
 		Long:    rootLong,
 		Example: rootExample,
-		// A flag before a subcommand's name is parsed as the root's, which has none: a usage error.
+		// A flag before a subcommand's name is parsed as a flag of the root command. The root has
+		// none, so this is a usage error.
 		TraverseChildren: true,
 	})
-	root.AddCommand(compareCommand(), ociCommand(), inspectCommand(), pushCommand(), pullCommand(), copyCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
+	root.AddCommand(compareCommand(), ociCommand(), inspectCommand(), pushCommand(), indexCommand(), pullCommand(), copyCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
 	return root
 }
 
-// Execute runs chalkbuild's command tree with ctx, prints its error and returns the exit status:
-// 2 and the command's usage after a usage error, 1 after another error.
+// Execute runs chalkbuild's command tree with ctx, prints its error and returns the exit status. A
+// usage error also prints the command's usage and returns 2. Any other error returns 1.
 func Execute(ctx context.Context, root *cobra.Command) int {
 	return cli.Execute(ctx, root, cli.Options{Hint: hint})
 }
 
-// hint is what an image author can do about err, which chalkbuild prints after it.
+// hint returns advice for an image author about err, which chalkbuild prints after the error.
 func hint(err error) string {
 	var missing *ociimage.MissingInputError
 	var read *readError

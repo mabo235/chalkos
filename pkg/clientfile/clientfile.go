@@ -1,5 +1,6 @@
-// Package clientfile reads and writes client files: a user's certificate of a cluster CA, with
-// the cluster CAs that verify the cluster's nodes, as chalkctl client new writes them.
+// Package clientfile reads and writes client files, which chalkctl client new creates. A client
+// file has a user's certificate from a cluster CA and the cluster CAs that verify the cluster's
+// nodes.
 package clientfile
 
 import (
@@ -15,30 +16,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Version is the version of the client file this package reads and writes.
+// Version is the only version of the client file that this package reads and writes.
 const Version = 4
 
-// Config is a client file: a user's certificate from a cluster's CA, with what is needed to verify
-// the cluster's nodes, for operating the cluster without the secrets file.
+// Config is a client file: a user's certificate from a cluster CA, and what is needed to verify the
+// cluster's nodes. With it a user can operate the cluster without the secrets file.
 type Config struct {
 	Version int `json:"version"`
-	// Name is the user's name, the certificate's Common Name, and Role the role its Organization
-	// grants.
+	// Name is the user's name, the certificate's Common Name. Role is the role granted by the
+	// certificate's Organization.
 	Name string   `json:"name"`
 	Role pki.Role `json:"role"`
 	// Certificate and Key are PEM.
 	Certificate string `json:"certificate"`
 	Key         string `json:"key"`
-	// Cluster is the cluster the file is of, which its cluster CAs name.
+	// Cluster is the file's cluster. The cluster CAs contain the same name.
 	Cluster string `json:"cluster"`
-	// ClusterCA holds the PEM certificates of the cluster CAs nodes' certificates chain to: the
-	// one that issued the certificate, and while it rotates the other one.
+	// ClusterCA has the cluster CAs, in PEM, that the nodes' certificates chain to. This is the CA
+	// that issued the certificate, plus the other one during a rotation.
 	ClusterCA string `json:"clusterCA"`
 }
 
-// New issues the user name a client certificate of the role from the cluster CA clusterCA
-// for a new key, valid for validity and never beyond the cluster CA, for the cluster whose nodes
-// chain to the cluster CAs trusted.
+// New creates a client file for the user name in cluster. It has a new key and a certificate with
+// the role, issued by clusterCA. The certificate is valid for validity, but never longer than
+// clusterCA. trusted has the cluster CAs that the nodes chain to.
 func New(name string, role pki.Role, clusterCA pki.CertKey, trusted, cluster string, validity time.Duration, now time.Time) (Config, error) {
 	ck, err := pki.IssueClient(clusterCA, name, role, validity, now)
 	if err != nil {
@@ -54,8 +55,8 @@ func New(name string, role pki.Role, clusterCA pki.CertKey, trusted, cluster str
 	return c, nil
 }
 
-// Read reads and checks a client file. Its dates are not checked: the caller says when
-// the certificate expires.
+// Read reads and checks a client file. It does not check whether the certificate has expired; the
+// caller must report that.
 func Read(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -83,14 +84,15 @@ func Read(path string) (Config, error) {
 	return c, nil
 }
 
-// versionError says that a client file of another version is not read, and what replaces it.
+// versionError returns the error for a client file of another version, with the command that
+// replaces it.
 func versionError(v int) error {
 	return fmt.Errorf("client file version %d is not supported (want %d); issue a new one with chalkctl client new --cluster <cluster>", v, Version)
 }
 
-// Validate checks the version, that every cluster CA of the file names its cluster, that the
-// certificate belongs to the key, that a cluster CA of the file issued it itself for clients, and
-// that it grants the role and names the user the file says.
+// Validate checks the version and that the parts of the file fit together. Every cluster CA must
+// name the file's cluster. The certificate must belong to the key, be a client certificate issued
+// directly by one of the file's cluster CAs, and have the file's role and user name.
 func (c Config) Validate() error {
 	if c.Version != Version {
 		return versionError(c.Version)
@@ -136,7 +138,7 @@ func (c Config) Leaf() (*x509.Certificate, error) {
 	return pki.ParseCertificate([]byte(c.Certificate))
 }
 
-// TLSCertificate returns the certificate with its key, as a client presents it.
+// TLSCertificate returns the certificate with its key, for use in a TLS client.
 func (c Config) TLSCertificate() (*tls.Certificate, error) {
 	cert, err := tls.X509KeyPair([]byte(c.Certificate), []byte(c.Key))
 	if err != nil {
@@ -154,7 +156,7 @@ func (c Config) Encode() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// String names the user and never prints the key.
+// String returns the user's name and never the key.
 func (c Config) String() string {
 	return fmt.Sprintf("client.Config{name: %s, role: %s, key: redacted}", c.Name, c.Role)
 }

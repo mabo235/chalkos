@@ -14,9 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// normalisers turn a string into the form it compares in, and refuse a string they cannot read,
-// one for each of schema.Normalisers. ip and cidr compare as the rules' ip() and cidr() do, and
-// host as RegistriesOf compares registry hosts.
+// normalisers has a function for each of schema.Normalisers. It converts a string into the form
+// used for comparison, and returns false for a string it cannot read. ip and cidr compare like ip()
+// and cidr() in rules, and host like RegistriesOf compares registry hosts.
 var normalisers = map[string]func(string) (string, bool){
 	"ip": func(s string) (string, bool) {
 		a, err := netip.ParseAddr(s)
@@ -33,9 +33,9 @@ var normalisers = map[string]func(string) (string, bool){
 	"lower": func(s string) (string, bool) { return strings.ToLower(s), true },
 }
 
-// keyOf is the form v compares in, tagged so no two kinds of value share an encoding. Strings are
-// normalised with as and numbers compare as exact rationals, so 100 equals 1e2. ok is false for a
-// value the normaliser cannot read.
+// keyOf returns the form of v used for comparison, tagged so that values of different types never
+// have the same encoding. Strings are normalised with as. Numbers are compared as exact rationals,
+// so 100 equals 1e2. ok is false if the normaliser cannot read the value.
 func keyOf(v any, as string) (key [2]any, ok bool) {
 	if v == nil {
 		return [2]any{"value", nil}, true
@@ -56,15 +56,15 @@ func keyOf(v any, as string) (key [2]any, ok bool) {
 	return [2]any{"value", v}, true
 }
 
-// occurrence is a key where a document holds it: the paths of its members and their values as
-// the document writes them.
+// occurrence is one place where a document contains a key: the paths of the key's members and their
+// values as written in the document.
 type occurrence struct {
 	doc    ID
 	paths  []string
 	values []any
 }
 
-// label is the occurrence's path, or the tuple of its members' paths.
+// label returns the occurrence's path, or a tuple of its members' paths.
 func (o occurrence) label() string {
 	if len(o.paths) == 1 {
 		return o.paths[0]
@@ -72,8 +72,8 @@ func (o occurrence) label() string {
 	return "(" + strings.Join(o.paths, ", ") + ")"
 }
 
-// shown is the occurrence's value, or the tuple of its members' values, as a message prints it:
-// a string quoted, anything else as JSON.
+// shown returns the occurrence's value for a message, or a tuple of its members' values. Strings
+// are quoted and anything else is JSON.
 func (o occurrence) shown() string {
 	var vs []string
 	for _, v := range o.values {
@@ -93,9 +93,9 @@ func (o occurrence) shown() string {
 	return "(" + strings.Join(vs, ", ") + ")"
 }
 
-// occurrences are the keys n holds under decl, one for its value or for each list item. A key
-// whose members are all null or unreadable takes no part, as the field's type or a rule refuses an
-// unreadable one; null members of a tuple compare equal.
+// occurrences returns the keys in n that decl covers: one for its value, or one per list item. A
+// key is skipped if all its members are null, or if any of them is unreadable; the field's type or
+// a rule refuses unreadable values. In a tuple, null members compare as equal.
 func occurrences(doc ID, n schema.Node, decl schema.Unique) (keys []string, occs []occurrence) {
 	type at struct {
 		v    any
@@ -130,7 +130,7 @@ func occurrences(doc ID, n schema.Node, decl schema.Unique) (keys []string, occs
 		if !usable || !given {
 			continue
 		}
-		// The values are as Parse and FromJSON decode them, which JSON always encodes.
+		// This cannot fail: the values were decoded by Parse or FromJSON.
 		data, err := json.Marshal(key)
 		if err != nil {
 			panic(fmt.Sprintf("%s: %s: encoding a unique key: %v", doc, x.path, err))
@@ -140,16 +140,17 @@ func occurrences(doc ID, n schema.Node, decl schema.Unique) (keys []string, occs
 	return keys, occs
 }
 
-// checkUnique refuses docs when a value a uniqueness declaration of their schemas covers repeats,
-// within one list or among all documents of the kind. It reports every repeat at once, sorted.
+// checkUnique refuses docs if a value covered by a uniqueness declaration in their schemas occurs
+// more than once, either within one list or in all documents of the kind. It reports all repeats
+// together, sorted.
 func checkUnique(docs Documents, s *schema.Schemas) error {
 	type group struct {
 		decl schema.Unique
 		occs []occurrence
 	}
-	// A group is a key among the values the i-th declaration of a schema node compares: the node's
-	// values in every document of the kind, or across "list" those of one list alone, which name
-	// and path pick out.
+	// A group collects the occurrences of one key under the i-th declaration of a schema node. The
+	// declaration covers every document of the kind. With "list", it only covers a single list,
+	// which name and path identify.
 	type groupID struct {
 		apiVersion, kind, field string
 		i                       int
@@ -191,9 +192,9 @@ func checkUnique(docs Documents, s *schema.Schemas) error {
 	return errors.New(strings.Join(lines, "\n"))
 }
 
-// uniqueLine is the refusal of a repeated key. Where every occurrence has one path, each in a
-// document of its own, it names the documents and then the path; otherwise each document,
-// followed by its paths, and a colon before the value.
+// uniqueLine returns the refusal for a repeated key. If all occurrences have the same path, each in
+// its own document, it lists the documents and then the path. Otherwise it lists each document with
+// its paths. The value follows after a colon.
 func uniqueLine(occs []occurrence, hint string) string {
 	sameLabel := true
 	for _, o := range occs[1:] {

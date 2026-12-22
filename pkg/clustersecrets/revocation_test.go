@@ -39,8 +39,8 @@ func TestRevokeWritesACutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The cutoff is the second after the revoke's, so a certificate issued within that second is
-	// refused too.
+	// The cutoff is one second after the time of the revocation, so a certificate issued within
+	// that second is refused too.
 	want := Revocation{Name: "cp2", IssuedBefore: now.Add(2 * time.Second), Reason: "disk replaced; reinstalling"}
 	if e != want {
 		t.Errorf("Revoke = %+v, want %+v", e, want)
@@ -71,8 +71,9 @@ func TestRevokeWritesACutoff(t *testing.T) {
 	}
 }
 
-// TestRevokeKeepsALaterCutoff never moves a cutoff back: one moved past a certificate handed to
-// the revoked node stays, so revoking again within that second still refuses the certificate.
+// TestRevokeKeepsALaterCutoff checks that a cutoff never moves back. If it was moved past a
+// certificate handed to the revoked node, revoking again within that second must still refuse the
+// certificate.
 func TestRevokeKeepsALaterCutoff(t *testing.T) {
 	s := generate(t)
 	if _, err := s.Revoke("cp2", "", now); err != nil {
@@ -174,8 +175,9 @@ func TestPruneRevocations(t *testing.T) {
 	}
 }
 
-// TestPruneWaitsForTheLongestClientLifetime keeps a cutoff until the longest client certificate
-// issued could have expired: a client issued for two years outlives a node certificate's year.
+// TestPruneWaitsForTheLongestClientLifetime checks that a cutoff is kept until the longest-lived
+// client certificate has expired. Here a client is issued for two years, longer than a node
+// certificate's year.
 func TestPruneWaitsForTheLongestClientLifetime(t *testing.T) {
 	s := generate(t)
 	const month = 30 * 24 * time.Hour
@@ -214,8 +216,8 @@ func TestRaiseClientLifetimeNeverLowersIt(t *testing.T) {
 	}
 }
 
-// rotateThrough runs a rotation of the target through every phase, recording each applied, and
-// calls after with each step's index once it ran.
+// rotateThrough runs a rotation of the target through every phase and records each as applied. It
+// calls after with the index of each step that ran.
 func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i int)) {
 	t.Helper()
 	applied := func() error { return s.RecordApplied(now) }
@@ -268,8 +270,8 @@ func TestCASwitchSignsTheListsAnew(t *testing.T) {
 	if _, err := s.Revoke("cp2", "", now); err != nil {
 		t.Fatal(err)
 	}
-	// Once the rotation ends, the file trusts the new cluster CA alone, and each step's Validate
-	// verified the lists under the cluster CAs it trusted then.
+	// After the rotation, the file trusts only the new cluster CA. In each step, Validate verified
+	// the lists with the cluster CAs trusted at that point.
 	rotateThrough(t, &s, TargetCA, "lab", func(int) {})
 	if _, ok := s.CutoffOf("cp2"); !ok {
 		t.Error("the switch lost the revocation")
@@ -299,8 +301,7 @@ func TestValidateRefusesABadSignature(t *testing.T) {
 	}
 }
 
-// The lists are signed by the cluster CA of their file, and another cluster's CA does not verify
-// them.
+// The lists are signed by their own cluster CA, so another cluster's CA does not verify them.
 func TestListsAreSignedByTheClusterCA(t *testing.T) {
 	s, _ := Generate("prod", "", now)
 	if _, err := s.Revoke("w7", "disk", now); err != nil {

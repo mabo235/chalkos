@@ -1,5 +1,5 @@
-# The model of acmedb, the fixture flavor: voters, one leader, a quorum gate, a leader transfer,
-# drain and uncordon, and a health hook. A rebooted voter needs 20s to catch up.
+# The model of acmedb, the fixture flavor. It has voters, one leader, a quorum gate, a leader
+# transfer, drain and uncordon, and a health hook. A voter needs 20s to catch up after a reboot.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Model
 flavor: acmedb

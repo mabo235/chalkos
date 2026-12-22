@@ -29,15 +29,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// ContainerFormat stores a container image, which Docker runs: a runnable image manifest
-// annotated with the format, container, the digest of the image's contract layer, and the image's
-// name and root hash; and its contract as an OCI referrer of the artifact type
-// application/vnd.chalkos.image.contract.v1 whose subject is the runnable manifest. It stores the
-// container platform.
+// ContainerFormat stores a container image, which Docker runs, for the container platform. It
+// consists of two manifests:
+//
+//   - A runnable image manifest. Its annotations are the format, container, the digest of the
+//     image's contract layer, and the image's name and root hash.
+//   - The contract, as an OCI referrer with the artifact type
+//     application/vnd.chalkos.image.contract.v1 and the runnable manifest as its subject.
 var ContainerFormat Format = containerFormat{}
 
-// ErrNoReferrer is the error of a runnable image without the contract referrer its manifest
-// pins. Read passes over a mirror without the referrer for the next source.
+// ErrNoReferrer means that a runnable image lacks the contract referrer its manifest pins. Read
+// skips a mirror without the referrer and tries the next source.
 var ErrNoReferrer = errors.New("no chalkos referrer")
 
 type containerFormat struct{}
@@ -48,19 +50,21 @@ func (f containerFormat) Describe() string {
 	return "a runnable image manifest annotated " + FormatAnnotation + "=" + f.Name() + ", whose contract is an OCI referrer of the artifact type " + ContractArtifactType + " that the manifest pins by its " + ContractAnnotation + " annotation"
 }
 
-// Platforms names the container platform.
+// Platforms returns only the container platform.
 func (containerFormat) Platforms() []string { return []string{constants.ContainerPlatform} }
 
 func (f containerFormat) Owns(m *v1.Manifest) bool {
 	return m.ArtifactType == "" && m.Config.MediaType.IsConfig() && m.Annotations[FormatAnnotation] == f.Name()
 }
 
-// Resolve finds the contract referrer root pins: the first referrer of root whose one contract
-// layer has the digest of root's contract annotation and that describes the image root's
-// annotations name, its root hash and its name. It ignores every other referrer, so whoever can
-// push to the repository, or serves it as a mirror, can add referrers but cannot change the
-// contract a reader accepts for the runnable manifest's digest. A referrer that holds the pinned
-// layer but describes another image fails the read only when no other one describes the image.
+// Resolve finds the contract referrer that root pins. This is the first referrer whose only
+// contract layer has the digest in root's contract annotation, and that describes the image with
+// the root hash and name in root's annotations.
+//
+// Every other referrer is ignored. Someone who can push to the repository, or who serves it as a
+// mirror, can therefore add referrers, but cannot change which contract a reader accepts for the
+// runnable manifest's digest. A referrer with the pinned layer that describes another image only
+// fails the read if no other referrer describes the right one.
 func (containerFormat) Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error) {
 	m, err := root.Manifest()
 	if err != nil {
@@ -105,8 +109,8 @@ func (containerFormat) Resolve(ctx context.Context, s Store, root v1.Image) (*Ma
 		}
 		return ms, nil
 	}
-	// A referrer that holds the pinned layer but does not describe the image fails the read when
-	// no other one does: the contract is there, and something is wrong with it.
+	// A referrer has the pinned layer but does not describe the image, and no other one does
+	// either. Report what is wrong with it, because the contract does exist.
 	if len(invalid) > 0 {
 		return nil, errors.Join(invalid...)
 	}
@@ -128,9 +132,9 @@ func pins(img v1.Image, subject, pinned v1.Hash) bool {
 	return err == nil && d.Digest == pinned
 }
 
-// containerManifests is the container image of root and its contract artifact img, whose
-// contract layer is pinned. The contract must describe the image of the root hash and the name
-// root's annotations give.
+// containerManifests combines root and its contract artifact img, which has the contract layer
+// pinned, into a container image. The contract must describe the image with the root hash and name
+// in root's annotations.
 func containerManifests(root, img v1.Image, pinned v1.Hash, rootHash, name string) (*Manifests, error) {
 	h, err := ReadContractHeader(img)
 	if err != nil {
@@ -149,20 +153,23 @@ func containerManifests(root, img v1.Image, pinned v1.Hash, rootHash, name strin
 	return &Manifests{Format: ContainerFormat, Root: root, Referrers: []v1.Image{img}, Header: h, Contract: c, Metadata: md, ContractManifest: img, ContractDigest: pinned}, nil
 }
 
-// SecureBoot is false: a container runs on its host's kernel and boots nothing.
+// SecureBoot returns false. A container runs on its host's kernel and does not boot.
 func (containerFormat) SecureBoot() bool { return false }
 
-// BuildInputs is the stream, the program that writes the runnable image.
+// BuildInputs returns the stream, which is the program that writes the runnable image.
 func (containerFormat) BuildInputs() []BuildInput { return []BuildInput{StreamInput} }
 
-// maxStreamJSON bounds the config and manifest.json a stream may write; real ones are a few KiB.
+// maxStreamJSON limits the size of the config and manifest.json from a stream. Real ones are a few
+// KiB.
 const maxStreamJSON = 1 << 20
 
-// WriteBuild writes the layout of a container build: the contract of b.Dir, whose digest the
-// runnable manifest pins; the runnable image the program b.Stream writes as a docker archive,
-// with its layers gzipped and its config labelled with the image's name and root hash; and the
-// contract artifact, which refers to the runnable manifest. The
-// same build and the same chalkbuild always write the same layout.
+// WriteBuild writes the layout of a container build. The same build and the same chalkbuild always
+// write the same layout. It has three parts:
+//
+//   - the contract from b.Dir, whose digest the runnable manifest pins;
+//   - the runnable image, which the program b.Stream writes as a docker archive. Its layers are
+//     gzipped, and its config is labelled with the image's name and root hash.
+//   - the contract artifact, which refers to the runnable manifest.
 func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) error {
 	c, err := ReadContractDir(b.Dir)
 	if err != nil {
@@ -172,8 +179,8 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 	if err != nil {
 		return err
 	}
-	// The contract layer does not depend on the runnable image, so its digest is known before
-	// the runnable manifest, which pins it, is written.
+	// The runnable manifest pins the digest of the contract layer. The layer does not depend on the
+	// runnable image, so its digest can be computed first.
 	data, err := c.Tar()
 	if err != nil {
 		return err
@@ -187,8 +194,8 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 	if err != nil {
 		return err
 	}
-	// The stream is the image of the directory: its config labels it with metadata.json's name and
-	// root hash, as the platform's build writes them.
+	// Check that the stream is the image in the directory. The platform's build labels its config
+	// with the name and root hash from metadata.json.
 	for _, l := range []struct{ key, want string }{{NameAnnotation, md.Name}, {RootHashAnnotation, md.RootHash}} {
 		if got := cf.Config.Labels[l.key]; got != l.want {
 			return fmt.Errorf("the runnable image's config labels it %s %q, but metadata.json names %q", l.key, got, l.want)
@@ -199,8 +206,8 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 		annotations = map[string]string{}
 	}
 	annotations[NameAnnotation], annotations[RootHashAnnotation] = md.Name, md.RootHash
-	// The contract artifact keeps the image's annotations, its name and root hash, which the
-	// fallback index shows; the format and contract annotations are the runnable manifest's.
+	// The contract artifact keeps the image's name and root hash annotations, which the fallback
+	// index shows. The format and contract annotations belong only to the runnable manifest.
 	contractAnnotations := maps.Clone(annotations)
 	annotations[FormatAnnotation] = f.Name()
 	annotations[ContractAnnotation] = contract.Digest.String()
@@ -229,7 +236,7 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 	if err != nil {
 		return err
 	}
-	// The contract layer is the one layer the contract artifact adds to the layout.
+	// The contract layer is the only layer that the contract artifact adds to the layout.
 	if err := WriteImage(ctx, tmp, img); err != nil {
 		return err
 	}
@@ -239,15 +246,15 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 	return finishLayout(tmp)
 }
 
-// writeRunnable runs the program stream, which writes a docker archive as streamLayeredImage
-// does, and writes the archive's image into the layout p at tmp: each layer gzipped as it is
-// read, and the config as the archive holds it once its diff IDs are checked against the layers.
+// writeRunnable runs the program stream, which writes a docker archive like streamLayeredImage
+// does, and writes the archive's image into the layout p at tmp. It gzips each layer as it reads
+// it. It keeps the config as it is in the archive, after checking its diff IDs against the layers.
 // It returns the image's manifest, without annotations and not yet written, and its config.
 func writeRunnable(ctx context.Context, p layout.Path, tmp, stream string) (v1.Manifest, *v1.ConfigFile, error) {
 	cmd := exec.CommandContext(ctx, stream)
-	// The stream runs in a process group of its own, which ending ctx or a broken archive kills
-	// whole: a descendant that holds its stdout or stderr open would otherwise keep the reads and
-	// Wait blocked. WaitDelay bounds how long Wait waits for the pipes after that.
+	// Run the stream in its own process group, so that all of it can be killed when ctx ends or the
+	// archive is broken. Otherwise a descendant that holds its stdout or stderr open would block
+	// the reads and Wait. WaitDelay limits how long Wait then waits for the pipes.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	killGroup := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Cancel = killGroup
@@ -263,14 +270,14 @@ func writeRunnable(ctx context.Context, p layout.Path, tmp, stream string) (v1.M
 	}
 	layers, diffIDs, files, err := readArchive(stdout, filepath.Join(tmp, "blobs", "sha256"))
 	if err != nil {
-		// The archive is broken, so what the program still writes is of no use.
+		// The archive is broken, so the rest of the program's output is useless.
 		_ = killGroup()
 		_ = cmd.Wait()
 		return v1.Manifest{}, nil, err
 	}
-	// The archive ends before the stream does: a tar writer pads its end, and the program may
-	// write more. Read it to its end, so that it does not block on a full pipe; Wait would not
-	// return before it exits.
+	// The archive ends before the stream does: a tar writer adds padding, and the program may write
+	// more. Read all of it, because the program would otherwise block on a full pipe and Wait would
+	// not return.
 	if _, err := io.Copy(io.Discard, stdout); err != nil {
 		_ = killGroup()
 		_ = cmd.Wait()
@@ -320,9 +327,9 @@ func writeRunnable(ctx context.Context, p layout.Path, tmp, stream string) (v1.M
 	return m, cf, nil
 }
 
-// readArchive reads a docker archive from r: each */layer.tar gzipped into a blob of the
-// directory blobs as it is read, by its name, with the digest of the tar, its diff ID; and the
-// archive's JSON files by name.
+// readArchive reads a docker archive from r. It gzips each */layer.tar into a blob in the directory
+// blobs as it reads it. It returns, by name, the blobs' descriptors, their diff IDs (the digests of
+// the uncompressed tars) and the archive's JSON files.
 func readArchive(r io.Reader, blobs string) (map[string]v1.Descriptor, map[string]v1.Hash, map[string][]byte, error) {
 	if err := os.MkdirAll(blobs, 0o755); err != nil {
 		return nil, nil, nil, err
@@ -356,9 +363,9 @@ func readArchive(r io.Reader, blobs string) (map[string]v1.Descriptor, map[strin
 	}
 }
 
-// gzipBlob gzips the layer tar r reads into a blob of the directory blobs, and returns its
-// descriptor and the digest of the tar, its diff ID. Go's gzip writes no name and no time, so the
-// same tar and the same Go always make the same blob.
+// gzipBlob gzips the layer tar from r into a blob in the directory blobs. It returns the blob's
+// descriptor and its diff ID, the digest of the tar. Go's gzip writes no name and no time, so the
+// same tar and the same Go version always give the same blob.
 func gzipBlob(blobs string, r io.Reader) (v1.Descriptor, v1.Hash, error) {
 	f, err := os.CreateTemp(blobs, ".layer-")
 	if err != nil {
@@ -389,11 +396,12 @@ func gzipBlob(blobs string, r io.Reader) (v1.Descriptor, v1.Hash, error) {
 		v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(diff.Sum(nil))}, nil
 }
 
-// streamWaitDelay is how long Wait waits for a stream's pipes to close once the stream exited or
+// streamWaitDelay is how long Wait waits for a stream's pipes to close after the stream exited or
 // was killed.
 const streamWaitDelay = 10 * time.Second
 
-// maxStreamStderr is how much of the end of a stream's standard error its error keeps.
+// maxStreamStderr is how many bytes from the end of a stream's standard error are kept for its
+// error.
 const maxStreamStderr = 4 << 10
 
 // tail keeps the last max bytes written to it.
@@ -422,7 +430,7 @@ func (c *counter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// writeLayoutBlob writes data as a blob of the layout p and returns its descriptor.
+// writeLayoutBlob writes data as a blob in the layout p and returns its descriptor.
 func writeLayoutBlob(p layout.Path, mediaType types.MediaType, data []byte) (v1.Descriptor, error) {
 	d, size, err := v1.SHA256(bytes.NewReader(data))
 	if err != nil {

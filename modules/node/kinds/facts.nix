@@ -1,5 +1,5 @@
-# Facts: node state that change rules read as facts.<name>, each from a file or a command. The
-# image lists them in /etc/chalkos/facts.json, from which chalkd loads them.
+# Facts: node state that change rules read as facts.<name>. Each comes from a file or a command. The
+# image lists them in /etc/chalkos/facts.json, which chalkd loads.
 {
   chalkosLib,
   config,
@@ -48,11 +48,11 @@ let
     };
   };
   factsCfg = config.chalkos.facts;
-  # A fact's name is read as facts.<name> in CEL, so it is an identifier.
+  # Rules read a fact as facts.<name> in CEL, so its name must be an identifier.
   badFacts = lib.filter (name: builtins.match "[a-z][A-Za-z0-9]*" name == null) (
     lib.attrNames factsCfg
   );
-  # A fact is a file or a command; only a command takes inputs, and only a file keeps fields.
+  # A fact is either a file or a command. Only a command has inputs, and only a file has fields.
   unsourcedFacts = lib.filter (
     name: (factsCfg.${name}.file == null) == (factsCfg.${name}.command == null)
   ) (lib.attrNames factsCfg);

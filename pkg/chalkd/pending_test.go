@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// sendPending sends text with staged to s, which has no image staged, and returns the pending
-// config the node answers with.
+// sendPending sends text as staged config to s, which has no staged image. It returns the pending
+// config from the response.
 func sendPending(t *testing.T, s *Server, text string) *nodev1.PendingConfig {
 	t.Helper()
 	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: text, Staged: true})
@@ -35,7 +35,7 @@ func sendPending(t *testing.T, s *Server, text string) *nodev1.PendingConfig {
 	return resp.Pending
 }
 
-// parseConfig is the documents of text.
+// parseConfig returns the documents in text.
 func parseConfig(t *testing.T, text string) []config.Document {
 	t.Helper()
 	docs, err := config.Parse(strings.NewReader(text))
@@ -45,7 +45,7 @@ func parseConfig(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// pendingVersion is the version of the pending config s holds; empty without one.
+// pendingVersion returns the version of s's pending config, or "" if there is none.
 func pendingVersion(t *testing.T, s *Server) string {
 	t.Helper()
 	v, err := slot.Version(slot.Pending(s.Loader.Slots))
@@ -55,9 +55,9 @@ func pendingVersion(t *testing.T, s *Server) string {
 	return v
 }
 
-// TestApplyConfigStagedHoldsPending keeps config for the staged image on a node without one as its
-// pending config, unchecked, and changes nothing else: the running slot stays, nothing runs. Status
-// and GetConfig with staged name it, and another delivery replaces it.
+// TestApplyConfigStagedHoldsPending delivers staged config to a node without a staged image. The
+// node stores it unchecked as its pending config, and changes and runs nothing else. Status and
+// GetConfig with staged return it, and another delivery replaces it.
 func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	s, r := configServer(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -82,15 +82,15 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	if err != nil || resp.Version != p.Version || !strings.Contains(resp.Documents, `"name":"second"`) || strings.Contains(resp.Documents, "s3cret") {
 		t.Errorf("staged config = %+v, %v; want the pending config, its Secret hashed", resp, err)
 	}
-	// Config no image accepts is held all the same: nothing checks it before an upgrade.
+	// Config that no image accepts is stored too, because only an upgrade checks it.
 	unknown := baseConfig + "---\napiVersion: nope.example.org/v1\nkind: Nope\nmetadata: {name: x}\n"
 	if p := sendPending(t, s, unknown); p.Version != hashOf(t, unknown) || pendingVersion(t, s) != p.Version {
 		t.Errorf("replaced pending = %v, held %q", p, pendingVersion(t, s))
 	}
 }
 
-// TestApplyConfigStagedPendingRefuses refuses a fallback secret and config that does not parse,
-// and keeps nothing; a dry run answers with the config it would hold and keeps it not.
+// TestApplyConfigStagedPendingRefuses checks that a fallback secret and config that does not parse
+// are refused and not stored. A dry run returns the config it would store, but does not store it.
 func TestApplyConfigStagedPendingRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		req  *nodev1.ApplyConfigRequest
@@ -121,8 +121,9 @@ func TestApplyConfigStagedPendingRefuses(t *testing.T) {
 	}
 }
 
-// TestApplyConfigDiscardsPending drops the pending config and names it; without one it names none.
-// The request takes staged alone.
+// TestApplyConfigDiscardsPending checks that a discard removes the pending config and returns it,
+// or returns nothing if there is none. The request may have only staged set besides
+// discard_pending.
 func TestApplyConfigDiscardsPending(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, baseConfig)
@@ -150,8 +151,8 @@ func TestApplyConfigDiscardsPending(t *testing.T) {
 	}
 }
 
-// TestPendingWaitsForAnUpgrade refuses to hold or drop pending config while an upgrade runs, which
-// reads and removes it, and keeps the pending config the node holds.
+// TestPendingWaitsForAnUpgrade checks that pending config can be neither stored nor removed during
+// an upgrade, because the upgrade reads and removes it. The existing pending config stays.
 func TestPendingWaitsForAnUpgrade(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, baseConfig)
@@ -167,10 +168,10 @@ func TestPendingWaitsForAnUpgrade(t *testing.T) {
 	}
 }
 
-// TestApplyConfigReplacesPending has config delivered to the running image replace the pending
-// config, once the running image applied it, so the next upgrade boots the config delivered last:
-// a dry run names the pending config it would replace and keeps it, and a node without a pending
-// config holds none after a delivery. The fallback secret is not stored with it.
+// TestApplyConfigReplacesPending checks that config applied to the running image also replaces the
+// pending config, so the next upgrade boots the latest config. A dry run shows which pending config
+// would be replaced, but keeps it. A node without a pending config has none afterwards either. The
+// fallback secret is not stored with it.
 func TestApplyConfigReplacesPending(t *testing.T) {
 	s, _ := configServer(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -202,8 +203,8 @@ func TestApplyConfigReplacesPending(t *testing.T) {
 	}
 }
 
-// TestTrialReplacesPendingOnceConfirmed replaces the pending config with config on trial only once
-// the trial is confirmed: a trial rolled back leaves the pending config as it was.
+// TestTrialReplacesPendingOnceConfirmed checks that config on trial replaces the pending config
+// only when the trial is confirmed. A trial that is rolled back does not change it.
 func TestTrialReplacesPendingOnceConfirmed(t *testing.T) {
 	for _, confirm := range []bool{true, false} {
 		t.Run(fmt.Sprintf("confirmed %v", confirm), func(t *testing.T) {
@@ -232,8 +233,8 @@ func TestTrialReplacesPendingOnceConfirmed(t *testing.T) {
 	}
 }
 
-// TestApplyConfigStagedKeepsPendingForAStagedImage delivers config to an image staged after the
-// pending config was held, as a rollback stages one, and keeps the pending config.
+// TestApplyConfigStagedKeepsPendingForAStagedImage delivers config to an image that was staged
+// after the pending config was stored, as a rollback does. The pending config stays.
 func TestApplyConfigStagedKeepsPendingForAStagedImage(t *testing.T) {
 	s, _ := stagedServer(t, fixtureSchemas(t))
 	if err := slot.Write(slot.Pending(s.Loader.Slots), slot.Stored{Delivered: parseConfig(t, baseConfig), Version: "p1"}); err != nil {
@@ -251,9 +252,9 @@ func TestApplyConfigStagedKeepsPendingForAStagedImage(t *testing.T) {
 	}
 }
 
-// TestStageConfigTakesThePendingConfig writes the pending config to the new image's slot when the
-// upgrade carries none, in place of the running config, and keeps it until the upgrade staged the
-// image, noting that the image took it.
+// TestStageConfigTakesThePendingConfig checks an upgrade that sends no config. The new image's slot
+// gets the pending config, not the running one. The pending config is kept until the image is
+// staged, and the result says that the image took it.
 func TestStageConfigTakesThePendingConfig(t *testing.T) {
 	s, _ := configServer(t)
 	next := strings.Replace(baseConfig, "name: first", "name: second", 1)
@@ -273,8 +274,9 @@ func TestStageConfigTakesThePendingConfig(t *testing.T) {
 	}
 }
 
-// TestStageConfigOverridesThePendingConfig writes the config the upgrade carries, keeps the pending
-// config until the upgrade staged the image, and notes that the upgrade replaced it.
+// TestStageConfigOverridesThePendingConfig checks an upgrade that sends its own config, which goes
+// to the new image's slot. The pending config is kept until the image is staged, and the result
+// says that the upgrade replaced it.
 func TestStageConfigOverridesThePendingConfig(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, strings.Replace(baseConfig, "name: first", "name: second", 1))
@@ -294,9 +296,10 @@ func TestStageConfigOverridesThePendingConfig(t *testing.T) {
 	}
 }
 
-// TestStageConfigKeepsARefusedPendingConfig refuses the upgrade whose image refuses the pending
-// config, naming it and the commands that replace or drop it, and keeps it. One that adds an
-// encrypted volume names the upgrade that carries the fallback secret.
+// TestStageConfigKeepsARefusedPendingConfig checks that the upgrade fails if its image refuses the
+// pending config. The config is kept, and the error has its version and the commands to replace or
+// drop it. If the config adds an encrypted volume, the error says that an upgrade with config must
+// carry the fallback secret.
 func TestStageConfigKeepsARefusedPendingConfig(t *testing.T) {
 	withoutDemo := fixtureSchemas(t)
 	delete(withoutDemo, "demo.example.org_v1alpha1_Demo.json")
@@ -334,15 +337,15 @@ func TestStageConfigKeepsARefusedPendingConfig(t *testing.T) {
 	}
 }
 
-// upgradePending runs an upgrade of newImage by role, carrying cfg, on s, whose installation
-// writes the image's slot and then returns fail; afterwards it runs after, which may change
-// what the node holds. It returns the version the image's slot was written with, what the
-// upgrade's answer says became of the pending config, and the upgrade's error.
+// upgradePending runs an upgrade of s to newImage as role, with the config cfg. The installation
+// writes the image's slot and then returns fail. Afterwards it calls after, which may change what
+// the node has. It returns the version written to the image's slot, the response's outcome for the
+// pending config, and the upgrade's error.
 func upgradePending(t *testing.T, s *Server, role pki.Role, cfg string, fail error, after func()) (string, *nodev1.PendingOutcome, error) {
 	t.Helper()
 	c := newCreds(t)
-	// The upgrade retires the slots of images the ESP does not boot, newImage's among them, so
-	// the installation reads the slot it wrote.
+	// The upgrade removes the slots of images the ESP does not boot, including newImage's. The
+	// version must therefore be read during the installation.
 	var version string
 	fakeImageSlots(t, s).install = func(ctx context.Context, _ upgrade.Header, config, secret string, _ bool, r io.Reader) (upgrade.Result, imageConfig, error) {
 		io.Copy(io.Discard, r)
@@ -367,9 +370,9 @@ func upgradePending(t *testing.T, s *Server, role pki.Role, cfg string, fail err
 	return version, res.Pending, nil
 }
 
-// TestUpgradeDropsThePendingConfig has an upgrade without config, as an operator's, boot the image
-// with the pending config an admin held, and an admin's upgrade with config replace it; either
-// drops the pending config once the image is staged, and its answer says which.
+// TestUpgradeDropsThePendingConfig checks two upgrades. An operator's, without config, boots the
+// image with the pending config an admin stored. An admin's, with config, replaces the pending
+// config. Both remove it once the image is staged, and the response says which case it was.
 func TestUpgradeDropsThePendingConfig(t *testing.T) {
 	pending := strings.Replace(baseConfig, "name: first", "name: second", 1)
 	carried := strings.Replace(baseConfig, "name: first", "name: third", 1)
@@ -403,8 +406,8 @@ func TestUpgradeDropsThePendingConfig(t *testing.T) {
 	}
 }
 
-// TestUpgradeKeepsThePendingConfigWhenStagingFails keeps the pending config the image's slot took
-// when the image is not staged after all, as when writing its UKI fails.
+// TestUpgradeKeepsThePendingConfigWhenStagingFails checks that the pending config is kept if the
+// image took it but was not staged, for example because writing its UKI failed.
 func TestUpgradeKeepsThePendingConfigWhenStagingFails(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, strings.Replace(baseConfig, "name: first", "name: second", 1))
@@ -419,9 +422,9 @@ func TestUpgradeKeepsThePendingConfigWhenStagingFails(t *testing.T) {
 	}
 }
 
-// TestUpgradeSettlesThePendingConfigWhenActivationFails drops the pending config the image's slot
-// took once the image is staged, also when its activation fails after: the image stays staged
-// with that config, and an upgrade after must not give it to another image.
+// TestUpgradeSettlesThePendingConfigWhenActivationFails checks that the pending config is removed
+// once the image is staged, even if the activation then fails. The image stays staged with that
+// config, and a later upgrade must not give it to another image.
 func TestUpgradeSettlesThePendingConfigWhenActivationFails(t *testing.T) {
 	s, _ := configServer(t)
 	sendPending(t, s, strings.Replace(baseConfig, "name: first", "name: second", 1))
@@ -438,12 +441,12 @@ func TestUpgradeSettlesThePendingConfigWhenActivationFails(t *testing.T) {
 	}
 }
 
-// TestUpgradeSucceedsWhenThePendingConfigStays answers the upgrade whose image is staged although
-// the pending config could not be removed; status keeps naming it.
+// TestUpgradeSucceedsWhenThePendingConfigStays checks that an upgrade succeeds if its image is
+// staged but the pending config cannot be removed. Status still shows the pending config.
 func TestUpgradeSucceedsWhenThePendingConfigStays(t *testing.T) {
 	s, _ := configServer(t)
 	sendPending(t, s, strings.Replace(baseConfig, "name: first", "name: second", 1))
-	// A directory where the pending config's link would be is refused by its removal.
+	// A directory in place of the pending config's link makes the removal fail.
 	dir := slot.Pending(s.Loader.Slots)
 	block := func() {
 		if err := os.Remove(dir); err != nil {
@@ -468,8 +471,8 @@ func TestUpgradeSucceedsWhenThePendingConfigStays(t *testing.T) {
 	}
 }
 
-// TestApplyConfigDiscardPendingTakesStagedAlone refuses discard_pending with any other field of a
-// delivery, and keeps the pending config.
+// TestApplyConfigDiscardPendingTakesStagedAlone checks that discard_pending is refused together
+// with any delivery field other than staged, and that the pending config is then kept.
 func TestApplyConfigDiscardPendingTakesStagedAlone(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, baseConfig)
@@ -498,8 +501,8 @@ func TestApplyConfigDiscardPendingTakesStagedAlone(t *testing.T) {
 	}
 }
 
-// TestUpgradeAnswersAPendingConfigKept answers an upgrade that wrote no config slot, as one to the
-// image the node runs already, with the pending config kept.
+// TestUpgradeAnswersAPendingConfigKept checks an upgrade that writes no config slot, because the
+// node already runs the image. The response says that the pending config was kept.
 func TestUpgradeAnswersAPendingConfigKept(t *testing.T) {
 	s, _ := configServer(t)
 	p := sendPending(t, s, baseConfig)

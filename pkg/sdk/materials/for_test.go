@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// Without a flavor that declares roles, For cuts by the roles of the image's descriptor: a node it
-// makes a coordinator gets the coordinators' share, the others the rest.
+// Without a flavor that declares roles, For uses the roles of the image's descriptor. A coordinator
+// gets the coordinators' share, and the other nodes get the rest.
 func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 	table := simnode.Table(t, secretstest.Flavor)
 	b, err := orchestration.Load([]byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
@@ -48,8 +48,9 @@ func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 	}
 }
 
-// A node that holds no materials holds a cut that gives it none, as a node installed with an image
-// that declares no materials does; it lacks a cut that gives it some.
+// A node without materials is current for a cut that gives it none, for example after an
+// installation with an image that declares no materials. It is not current for a cut that gives it
+// some.
 func TestCurrentWithoutMaterials(t *testing.T) {
 	empty := &nodev1.Materials{Cluster: "lab"}
 	if !sdkmaterials.Current(nil, empty, nil, time.Now()) {
@@ -63,10 +64,9 @@ func TestCurrentWithoutMaterials(t *testing.T) {
 	}
 }
 
-// A node holds its leaf until it is due: renewBefore before it expires, or, without renewBefore,
-// once two thirds of its lifetime passed. An expired leaf is due too. A leaf whose CA caps its
-// expiry is not due while a leaf issued now would expire no later. Held counts a leaf by its
-// presence alone.
+// A leaf is due at renewBefore before its expiry or, without renewBefore, after two thirds of its
+// lifetime. An expired leaf is due too. A leaf whose CA caps its expiry is not due while a new leaf
+// would expire no later. Held only checks that the leaf is present.
 func TestCurrentRenewsDueLeaves(t *testing.T) {
 	const day = 24 * time.Hour
 	issued := time.Now()

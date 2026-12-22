@@ -22,7 +22,7 @@ func TestUntilPasses(t *testing.T) {
 	}
 }
 
-// Once the time is up the error is the last check's, naming what was waited for.
+// After the timeout, the error is that of the last check and says what was waited for.
 func TestUntilTimesOut(t *testing.T) {
 	n := 0
 	err := Until(context.Background(), "the disk", 30*time.Millisecond, 10*time.Millisecond, func(context.Context) error {
@@ -34,7 +34,7 @@ func TestUntilTimesOut(t *testing.T) {
 	}
 }
 
-// A timeout of 0 or less, a time already past, checks once; without what the error is the check's.
+// A timeout of 0 or less checks once. If what is empty, the error is exactly the check's.
 func TestUntilPastChecksOnce(t *testing.T) {
 	for _, timeout := range []time.Duration{0, -time.Second} {
 		n := 0
@@ -49,8 +49,7 @@ func TestUntilPastChecksOnce(t *testing.T) {
 	}
 }
 
-// A context that ends before the timeout ends the wait, keeping the last check's error and the
-// cause.
+// If the context ends before the timeout, the error has both the last check's error and the cause.
 func TestUntilContextEndsFirst(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -60,8 +59,7 @@ func TestUntilContextEndsFirst(t *testing.T) {
 	}
 }
 
-// A check that blocks in a call gets a context that ends at the timeout, so the wait does not
-// overrun it.
+// A check that blocks gets a context that ends at the timeout, so the wait does not take longer.
 func TestUntilBoundsABlockedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		start := time.Now()
@@ -75,7 +73,7 @@ func TestUntilBoundsABlockedCheck(t *testing.T) {
 	})
 }
 
-// A check the timeout cut short leaves the error of the check before it.
+// If the timeout interrupts a check, the error of the check before it is returned.
 func TestUntilKeepsTheErrorBeforeACutCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		n := 0
@@ -92,7 +90,7 @@ func TestUntilKeepsTheErrorBeforeACutCheck(t *testing.T) {
 	})
 }
 
-// A permanent error ends the wait at once with the error it wraps.
+// A Permanent error ends the wait at once, and the error it wraps is returned.
 func TestUntilPermanent(t *testing.T) {
 	n := 0
 	refused := errors.New("refused")
@@ -118,7 +116,7 @@ func TestUntilDonePasses(t *testing.T) {
 	}
 }
 
-// UntilDone checks until ctx ends, keeping the last check's error and the cause.
+// UntilDone checks until ctx ends. The error has both the last check's error and the cause.
 func TestUntilDoneContextEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -132,7 +130,7 @@ func TestUntilDoneContextEnds(t *testing.T) {
 	}
 }
 
-// A check whose error carries the context's end already is not followed by it again.
+// If the check's error already contains the cause, it is not added a second time.
 func TestUntilDoneContextEndsInTheCheck(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -142,7 +140,7 @@ func TestUntilDoneContextEndsInTheCheck(t *testing.T) {
 	}
 }
 
-// A permanent error ends UntilDone at once with the error it wraps.
+// A Permanent error ends UntilDone at once, and the error it wraps is returned.
 func TestUntilDonePermanent(t *testing.T) {
 	refused := errors.New("refused")
 	err := UntilDone(context.Background(), "it", time.Hour, func(context.Context) error { return Permanent{Err: refused} })
@@ -151,7 +149,7 @@ func TestUntilDonePermanent(t *testing.T) {
 	}
 }
 
-// A sustained condition counts once it held for the window, and a reset starts the window again.
+// A sustained condition counts once it has held for the window. A reset starts the window again.
 func TestSustained(t *testing.T) {
 	if s := (&Sustained{}); !s.Holds() {
 		t.Error("a condition without a window does not count at once")
@@ -170,8 +168,8 @@ func TestSustained(t *testing.T) {
 	}
 }
 
-// A check that asks for its next look later is looked at again after its delay, not the interval;
-// a delay past the deadline ends the wait there with the check's error.
+// A check that asks for a later retry runs again after its delay, not after the interval. If the
+// delay goes past the deadline, the wait ends at the deadline with the check's error.
 func TestLater(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		start := time.Now()

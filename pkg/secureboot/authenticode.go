@@ -16,13 +16,17 @@ import (
 	"strings"
 )
 
-// VerifySignature checks the Secure Boot signature of the PE image as firmware would: one of
-// its signatures must come from a certificate in db, or one that a certificate in db signed, with
-// RSA keys alone and no certificate of that chain signed with SHA-1 or MD5, while dbx must list
-// neither the image's digest, nor a certificate of the chain or any other the signature carries,
-// nor one that issued any of them. A dbx with entries that cannot be read refuses every image, as
-// firmware might revoke it by them. Times are not checked, as firmware does not check them. The
-// signature must cover the section table, and the certificate table must end the image.
+// VerifySignature checks the Secure Boot signature of the PE image as firmware would.
+//
+//   - One of its signatures must come from a certificate that is in db, or that a certificate in
+//     db signed.
+//   - That chain must have only RSA keys, and no certificate signed with SHA-1 or MD5.
+//   - dbx must not list the image's digest. It must also not list a certificate of the chain, any
+//     other certificate in the signature, or an issuer of one of these.
+//   - A dbx with entries that cannot be read refuses every image, because firmware might revoke
+//     the image by them.
+//   - Times are not checked, because firmware does not check them.
+//   - The signature must cover the section table, and the certificate table must end the image.
 func VerifySignature(r io.ReaderAt, size int64, db, dbx Database) error {
 	if len(dbx.Unreadable) > 0 {
 		return fmt.Errorf("dbx holds entries of the types %s, which this check cannot read; firmware might revoke the image by them", strings.Join(dbx.Unreadable, ", "))
@@ -74,7 +78,8 @@ func VerifySignature(r io.ReaderAt, size int64, db, dbx Database) error {
 		// WIN_CERT_REVISION_2_0 and WIN_CERT_TYPE_PKCS_SIGNED_DATA: an Authenticode signature.
 		if revision == 0x0200 && typ == 0x0002 {
 			signers, carried, err := verifyPKCS7(table[8:length], digest)
-			// dbx revokes a signature by any certificate it carries, whether it verifies or not.
+			// dbx revokes a signature by any certificate in it, even if the signature does not
+			// verify.
 			for _, c := range carried {
 				if name, ok := revoked(dbx, c); ok {
 					return fmt.Errorf("dbx revokes the certificate %q, which the image's signature carries", name)
@@ -85,8 +90,8 @@ func VerifySignature(r io.ReaderAt, size int64, db, dbx Database) error {
 				problems = append(problems, err)
 			default:
 				for _, signer := range signers {
-					// The chain is the signer and the db certificates it is or that signed it; dbx
-					// revokes any certificate in it, and any that issued one.
+					// The chain is the signer and the db certificates that are the signer or signed
+					// it. dbx revokes any certificate in the chain and any issuer of one.
 					chain := append([]*x509.Certificate{signer}, issuers(signer, db.Certificates)...)
 					for _, c := range chain {
 						if name, ok := revoked(dbx, c); ok {
@@ -122,14 +127,15 @@ func VerifySignature(r io.ReaderAt, size int64, db, dbx Database) error {
 	return errors.Join(problems...)
 }
 
-// VerifyAgainst checks the Secure Boot signature of the PE image as VerifySignature does, against
-// a db of the certificates and an empty dbx: as firmware with them enrolled would.
+// VerifyAgainst checks the Secure Boot signature of the PE image as VerifySignature does, with
+// certs as db and an empty dbx.
 func VerifyAgainst(r io.ReaderAt, size int64, certs []*x509.Certificate) error {
 	return VerifySignature(r, size, Database{Certificates: certs}, Database{})
 }
 
-// revoked returns the certificate by which dbx revokes cert: cert itself, listed or by a digest
-// of its TBSCertificate, or a listed certificate that issued it.
+// revoked reports whether dbx revokes cert, and returns the subject of the certificate that causes
+// it. This is cert itself if dbx has it or a digest of its TBSCertificate. Otherwise it is a
+// certificate in dbx that issued cert.
 func revoked(dbx Database, cert *x509.Certificate) (pkix.Name, bool) {
 	for _, d := range []struct {
 		revoked [][]byte
@@ -160,19 +166,19 @@ func issued(issuer, cert *x509.Certificate) bool {
 	return issuer.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) == nil
 }
 
-// listed reports whether revoked holds the digest sum.
+// listed reports whether revoked contains the digest sum.
 func listed(revoked [][]byte, sum []byte) bool {
 	return slices.ContainsFunc(revoked, func(r []byte) bool { return bytes.Equal(r, sum) })
 }
 
-// insecure are the signature algorithms a chain must not use. x509.Certificate.CheckSignature
-// accepts SHA-1.
+// insecure has the signature algorithms that a chain must not use. It is needed because
+// x509.Certificate.CheckSignature accepts SHA-1.
 var insecure = map[x509.SignatureAlgorithm]bool{
 	x509.MD2WithRSA: true, x509.MD5WithRSA: true, x509.SHA1WithRSA: true, x509.DSAWithSHA1: true, x509.ECDSAWithSHA1: true,
 }
 
-// issuers returns the roots that cert is or that signed it. Constraints on the signing
-// certificate are not checked, as firmware does not check them.
+// issuers returns the roots that are cert itself or that signed it. It does not check constraints
+// on the signing certificate, because firmware does not check them.
 func issuers(cert *x509.Certificate, roots []*x509.Certificate) []*x509.Certificate {
 	var found []*x509.Certificate
 	for _, root := range roots {
@@ -185,31 +191,32 @@ func issuers(cert *x509.Certificate, roots []*x509.Certificate) []*x509.Certific
 
 // Offsets and sizes of the PE format that Authenticode depends on.
 const (
-	// peOffsetField holds the offset of the PE signature in the MZ header (e_lfanew).
+	// peOffsetField is where the MZ header has the offset of the PE signature (e_lfanew).
 	peOffsetField = 0x3c
 	// coffHeaderSize is the size of the PE signature and the COFF file header after it.
 	coffHeaderSize = 24
 	// pe32Magic and pe32PlusMagic start the optional header of a PE32 and a PE32+ image.
 	pe32Magic     = 0x10b
 	pe32PlusMagic = 0x20b
-	// sizeOfHeadersOffset and checksumOffset are offsets in the optional header, the same in
-	// PE32 and PE32+. Authenticode skips the checksum.
+	// sizeOfHeadersOffset and checksumOffset are offsets in the optional header. They are the same
+	// in PE32 and PE32+. Authenticode skips the checksum.
 	sizeOfHeadersOffset = 60
 	checksumOffset      = 64
 	checksumSize        = 4
-	// pe32DataDirs and pe32PlusDataDirs are where the data directories start in the optional
-	// header; their count is the four bytes before them.
+	// pe32DataDirs and pe32PlusDataDirs are the offsets of the data directories in the optional
+	// header. The four bytes before them are their count.
 	pe32DataDirs     = 96
 	pe32PlusDataDirs = 112
 	// dataDirSize is the size of a data directory: an address and a size.
 	dataDirSize = 8
-	// certTableIndex is the certificate table's data directory, which Authenticode skips.
+	// certTableIndex is the index of the certificate table's data directory, which Authenticode
+	// skips.
 	certTableIndex = 4
 	// sectionHeaderSize is the size of an entry of the section table.
 	sectionHeaderSize = 40
 )
 
-// layout is where a PE image keeps what Authenticode hashes and skips.
+// layout has the offsets and sizes in a PE image that Authenticode hashes or skips.
 type layout struct {
 	size                  int64
 	checksum, securityDir int64
@@ -218,9 +225,10 @@ type layout struct {
 	certOffset, certSize  int64
 }
 
-// readLayout finds the image's checksum, its certificate table entry, its headers and sections
-// and its certificate table. It parses the headers itself because debug/pe exposes neither
-// e_lfanew nor the offsets Authenticode skips, and a second parser could read an image otherwise.
+// readLayout finds the image's checksum, headers, sections and certificate table, and the table's
+// entry in the data directories. It parses the headers itself, because debug/pe exposes neither
+// e_lfanew nor the offsets that Authenticode skips. Using debug/pe for the rest would add a second
+// parser, which might read an image differently.
 func readLayout(r io.ReaderAt, size int64) (layout, error) {
 	head := make([]byte, 64)
 	if _, err := r.ReadAt(head, 0); err != nil || head[0] != 'M' || head[1] != 'Z' {
@@ -265,8 +273,8 @@ func readLayout(r io.ReaderAt, size int64) (layout, error) {
 	if l.headers < l.securityDir+dataDirSize || l.headers > size {
 		return layout{}, errors.New("the image's headers are inconsistent")
 	}
-	// The signature covers the headers up to SizeOfHeaders: section headers beyond it could be
-	// changed without breaking it.
+	// The signature covers only the headers up to SizeOfHeaders. Section headers beyond that could
+	// be changed without breaking it.
 	if opt+optSize+sectionHeaderSize*int64(sections) > l.headers {
 		return layout{}, errors.New("the image's section table lies beyond its headers, which its signature covers")
 	}
@@ -289,16 +297,18 @@ func readLayout(r io.ReaderAt, size int64) (layout, error) {
 		hashed += rawSize
 	}
 	slices.SortStableFunc(l.sections, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
-	// The certificate table, which the signature leaves out, must be the image's end and lie past
-	// all it covers: anything after it would not be covered.
+	// The signature does not cover the certificate table. The table must therefore come after
+	// everything the signature covers and end the image, because data after it would not be
+	// covered.
 	if l.certSize > 0 && (l.certOffset < hashed || l.certOffset+l.certSize != size) {
 		return layout{}, errors.New("the image's certificate table does not follow its headers and sections at its end")
 	}
 	return l, nil
 }
 
-// digest computes the Authenticode digest: the headers without the checksum and the certificate
-// table entry, the sections in file order, then what follows them up to the certificate table.
+// digest computes the Authenticode digest. It covers the headers without the checksum and the
+// certificate table entry, the sections in file order, and the data after them up to the
+// certificate table.
 func (l layout) digest(r io.ReaderAt, h hash.Hash) ([]byte, error) {
 	add := func(from, to int64) error {
 		if to <= from {

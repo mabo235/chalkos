@@ -1,6 +1,6 @@
 // Package containerinit is chalkd container-init, PID 1 of a container of the container platform.
-// It does what nixos-init does in a node's initrd and the container runtime leaves undone, then
-// runs the image's systemd in its place. It runs no shell.
+// It does the part of nixos-init's work in a node's initrd that the container runtime does not do.
+// Then it replaces itself with the image's systemd. It never runs a shell.
 package containerinit
 
 import (
@@ -22,14 +22,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// systemLink links the NixOS system of the image, which the image's build writes.
+// systemLink is the link to the image's NixOS system. The image's build creates it.
 const systemLink = "/etc/chalkos/system"
 
-// machineIDFile holds the node's machine ID on STATE, which container-init binds onto
+// machineIDFile is the file on STATE with the node's machine ID. container-init binds it onto
 // /etc/machine-id.
 const machineIDFile = storage.StateDir + "/machine-id"
 
-// Run is chalkd container-init, which must run as the container's PID 1.
+// Run runs chalkd container-init. It must be PID 1 of the container.
 func Run() error {
 	if pid := os.Getpid(); pid != 1 {
 		return fmt.Errorf("container-init runs as the container's PID 1, not as PID %d", pid)
@@ -42,8 +42,9 @@ func Run() error {
 	}.run()
 }
 
-// initer is container-init with what it changes as fields, so tests run it as an unprivileged
-// process: the files it reads and writes are below root; mounts name the container's own paths.
+// initer has everything that container-init changes as fields, so that tests can run it as an
+// unprivileged process. The files it reads and writes are below root. mounts has the container's
+// own paths, without root.
 type initer struct {
 	root  string
 	mount func(source, target string, flags uintptr) error
@@ -92,8 +93,8 @@ func (i initer) run() error {
 			return fmt.Errorf("mount %s: %w", m.target, err)
 		}
 	}
-	// A privileged container sees the host's terminals and hardware watchdogs: a getty would run
-	// on the host's tty1, and systemd's shutdown would arm the host's watchdog.
+	// A privileged container sees the host's terminals and hardware watchdogs. A getty would run on
+	// the host's tty1, and systemd's shutdown would arm the host's watchdog.
 	for _, pattern := range []string{"/dev/tty[0-9]*", "/dev/watchdog*"} {
 		devices, _ := filepath.Glob(i.at(pattern))
 		for _, d := range devices {
@@ -106,8 +107,8 @@ func (i initer) run() error {
 	return i.exec(filepath.Join(system, systemd), []string{filepath.Join("/run/current-system", systemd)}, os.Environ())
 }
 
-// ownCgroup refuses a container without a cgroup namespace of its own on cgroup v2, whose
-// /proc/self/cgroup reads 0::/: systemd would manage the host's cgroup tree.
+// ownCgroup returns an error if the container has no cgroup namespace of its own on cgroup v2,
+// where /proc/self/cgroup reads 0::/. Without one, systemd would manage the host's cgroup tree.
 func (i initer) ownCgroup() error {
 	data, err := os.ReadFile(i.at("/proc/self/cgroup"))
 	if err != nil {
@@ -119,9 +120,9 @@ func (i initer) ownCgroup() error {
 	return nil
 }
 
-// machineID writes the node's machine ID to STATE once, so it outlives the container's starts:
-// with the image's empty /etc/machine-id, systemd would make up another at each start, and
-// journald would keep each start's journal in another directory of /var/log/journal.
+// machineID writes the node's machine ID to STATE once, so that it stays the same across starts.
+// The image's /etc/machine-id is empty. systemd would therefore create a new ID at each start, and
+// journald would use a new directory in /var/log/journal each time.
 func (i initer) machineID() error {
 	if _, err := os.Stat(i.at(machineIDFile)); !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -133,7 +134,7 @@ func (i initer) machineID() error {
 	return atomicfile.WriteFile(i.at(machineIDFile), []byte(hex.EncodeToString(b[:])+"\n"), 0o444)
 }
 
-// newBootID is a random UUID of version 4, as the kernel's boot_id is.
+// newBootID returns a random version 4 UUID, like the kernel's boot_id.
 func newBootID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

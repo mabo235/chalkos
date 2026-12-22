@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
-// unsignedLayout writes the layout of a test image directory into dir/unsigned and returns its
-// path and its manifest's digest.
+// unsignedLayout writes the layout of a test image to dir/unsigned. It returns its path and the
+// digest of its manifest.
 func unsignedLayout(t *testing.T, dir string) (string, string) {
 	t.Helper()
 	in := filepath.Join(dir, "in")
@@ -29,8 +29,8 @@ func unsignedLayout(t *testing.T, dir string) (string, string) {
 	return out, ocitest.Layout(t, in, out).String()
 }
 
-// TestSignLayout signs the UKI and the boot loader of a layout's image into a new layout whose
-// header, store, hash tree and contract stay as they are, and leaves the input as it is.
+// TestSignLayout checks that the UKI and the boot loader are signed in a new layout. The header,
+// store, hash tree and contract stay the same, and the input does not change.
 func TestSignLayout(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -83,8 +83,8 @@ func TestSignLayout(t *testing.T) {
 	}
 }
 
-// TestSignLayoutRefusesACorruptUKI fails, and leaves out unwritten, when the UKI blob of the
-// layout it signs does not hash to the digest its manifest names.
+// TestSignLayoutRefusesACorruptUKI checks that signing fails and writes no output if the UKI in the
+// layout does not match the digest in the manifest.
 func TestSignLayoutRefusesACorruptUKI(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -116,7 +116,8 @@ func TestSignLayoutRefusesACorruptUKI(t *testing.T) {
 	}
 }
 
-// TestSignLayoutNeedsANewDirectory refuses an output that exists before it signs anything.
+// TestSignLayoutNeedsANewDirectory checks that an existing output is refused before anything is
+// signed.
 func TestSignLayoutNeedsANewDirectory(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -130,7 +131,7 @@ func TestSignLayoutNeedsANewDirectory(t *testing.T) {
 	}
 }
 
-// SignLayout refuses an image of the container format, naming it.
+// SignLayout refuses an image of the container format, and the error names the format.
 func TestSignLayoutRefusesAContainerImage(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -144,7 +145,7 @@ func TestSignLayoutRefusesAContainerImage(t *testing.T) {
 	}
 }
 
-// A signed UKI alone cannot establish that the layout's boot files verify.
+// A layout with a signed UKI but an unsigned boot loader does not pass verification.
 func TestVerifyLayoutRequiresSignedBootLoader(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")

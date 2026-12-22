@@ -189,8 +189,9 @@ func TestCutNeedsTheMaterials(t *testing.T) {
 	}
 }
 
-// TestCutDuringARotation cuts a holder's CA during a rotation of its group: the next certificate
-// is accepted in the accept phase, the old one after the switch, none after the finish.
+// TestCutDuringARotation cuts the CA for a node that holds its key, during a rotation of its group.
+// The next certificate is accepted in the accept phase, the old one after the switch, and neither
+// after the finish.
 func TestCutDuringARotation(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
@@ -242,9 +243,9 @@ func TestCutDuringARotation(t *testing.T) {
 	}
 }
 
-// A holder of a CA that asks to be cross-signed, with its key or as trust, gets its cross
-// certificate from the begin of a rotation to its finish; another CA has none, and none has one
-// after the finish.
+// A CA with crossSign set is delivered with its cross certificate from the begin of a rotation to
+// its finish, both to nodes with its key and to nodes that only trust it. Other CAs never have a
+// cross certificate.
 func TestCutGivesTheCrossCertificate(t *testing.T) {
 	now := time.Now()
 	d := secretstest.Declarations()

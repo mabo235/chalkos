@@ -9,8 +9,8 @@ let
   inherit (pkgs) lib;
   testEnv = import ../testing/env.nix { inherit pkgs self; };
 
-  # The vendorHash of the Go programs, set again after a change of go.mod or go.sum; see
-  # update-vendor-hash.sh. It runs nix of the caller's PATH.
+  # Sets the vendorHash of the Go programs after a change of go.mod or go.sum; see
+  # update-vendor-hash.sh. It uses the nix on the caller's PATH.
   updateVendorHash = pkgs.writeShellApplication {
     name = "update-vendor-hash";
     runtimeInputs = [
@@ -21,10 +21,10 @@ let
     text = builtins.readFile ./update-vendor-hash.sh;
   };
 
-  # govulncheck of the Go code, built with the Go release go.mod names, which also types the
-  # standard library it checks. It reads the Go vulnerability database at vuln.go.dev and the
-  # modules from the module proxy, so it runs on the host rather than as a check, and fails only
-  # on a vulnerability that chalkos's code calls. Arguments replace ./..., the packages it checks.
+  # Runs govulncheck on the Go code. It is built with the Go release in go.mod, whose standard
+  # library it also checks. It only fails on a vulnerability that chalkos's code calls. It needs
+  # vuln.go.dev and the module proxy, so it runs on the host and is not a check. Arguments replace
+  # the default packages ./....
   govulncheck = pkgs.writeShellApplication {
     name = "chalkos-govulncheck";
     runtimeInputs = [
@@ -43,9 +43,9 @@ let
     '';
   };
 
-  # The container test, which runs the container platform's test image in Docker, out of the Nix
-  # sandbox's reach. --privileged runs it privileged and compares the host's core pattern and
-  # watchdogs before and after; further arguments go to the test program.
+  # Runs the test image of the container platform in Docker, which the Nix sandbox cannot do.
+  # --privileged runs it privileged, and compares the host's core pattern and watchdogs before and
+  # after. Further arguments go to the test program.
   containerTest = pkgs.writeShellApplication {
     name = "chalkos-container-test";
     text = ''

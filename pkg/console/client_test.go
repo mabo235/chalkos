@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 )
 
-// stub serves the diagnostics and the journal that TestNodeClient reads.
+// stub serves the diagnostics and the journal for TestNodeClient.
 type stub struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 }
@@ -52,7 +52,7 @@ func (stub) Logs(_ context.Context, _ *nodev1.LogsRequest, stream nodev1connect.
 	return nil
 }
 
-// mux serves h's node API.
+// mux returns a server for h's node API.
 func mux(h nodev1connect.NodeServiceHandler) *http.ServeMux {
 	m := http.NewServeMux()
 	server := connect.NewServer()
@@ -61,8 +61,8 @@ func mux(h nodev1connect.NodeServiceHandler) *http.ServeMux {
 	return m
 }
 
-// The node client collects a diagnostic's standard output, fails one that exits non-zero with its
-// standard error, and passes the journal's lines on.
+// The node client returns a diagnostic's standard output, or an error with its standard error if it
+// exits non-zero. It passes on the journal's lines.
 func TestNodeClient(t *testing.T) {
 	srv := httptest.NewServer(mux(stub{}))
 	defer srv.Close()

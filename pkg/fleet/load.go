@@ -29,7 +29,7 @@ import (
 //go:embed schemas/*.json
 var schemaFiles embed.FS
 
-// schemas compiles schemaFiles once.
+// schemas compiles schemaFiles on first use.
 var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 	entries, err := schemaFiles.ReadDir("schemas")
 	if err != nil {
@@ -46,11 +46,11 @@ var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 	return schema.LoadFiles(files)
 })
 
-// Load reads cluster files: the file at path, whose documents are separated by ---, or the
-// *.yaml and *.yml files of the folder at path, not recursively. A file may start with the guard.
-// It checks them as Read does, with paths and globs relative to the file that names them, and
-// reads the config files that files names from the file system. Each node's documents pass
-// through opts.Filters in order.
+// Load reads cluster files from path. It is either one file with documents separated by ---, or a
+// folder whose *.yaml and *.yml files are read, without its subfolders. A file may start with the
+// guard. Load makes the same checks as Read. Paths and globs are relative to the file that contains
+// them, and the config files listed in files are read from the file system. Each node's documents
+// pass through opts.Filters in order.
 func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -88,37 +88,41 @@ func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
 	return s, nil
 }
 
-// Located is a cluster document and the name of what holds it: a file's path for chalkctl, an
-// object such as "MachinePool/prod-workers" for the controller.
+// Located is a cluster document and its origin: a file's path in chalkctl, or an object such as
+// "MachinePool/prod-workers" in the controller.
 type Located struct {
 	From string
 	Doc  config.Document
 }
 
-// Options are how Load and Read read what the documents name.
+// Options control how Load and Read read what the documents name.
 type Options struct {
-	// Filters take each node's documents, in order.
+	// Filters are applied to each node's documents, in order.
 	Filters []Filter
-	// Endpoints are documents every node of every cluster gets first, such as those of the
+	// Endpoints are documents that every node of every cluster gets first, such as those from the
 	// chalkos controller's Endpoint objects.
 	Endpoints []config.Document
-	// Registry is who reads images in registries. It is called once, at the first read, so a
-	// caller may load its credentials then. nil reads with the default keychain, the system's
-	// roots and no client certificate.
+	// Registry returns the reader for images in registries. It is called once, at the first read,
+	// so a caller can load its credentials then. If nil, the default keychain and the system's
+	// roots are used, without a client certificate.
 	Registry func() (ociimage.Reader, error)
-	// Sources, when set, gives the sources of each image read in a registry, in place of the
-	// Mirror and Registry documents and Registry: for a tool on the operator's machine, such as
-	// chalklab, that reads images as its own flags say rather than as the cluster's nodes pull them.
+	// Sources, when set, returns the sources of each image read from a registry. It replaces
+	// Registry and the Mirror and Registry documents. It is for tools on the operator's machine,
+	// such as chalklab, that read images according to their own flags instead of the way the
+	// cluster's nodes pull them.
 	Sources func(ref string) ([]ociimage.Source, error)
 }
 
-// Read checks cluster documents together, as Load does for files: unique names, references that
-// exist, images each pool's Cluster defines, and no document that only the chalkos controller
-// reads or that belongs in a node's config. It reads the documents as chalkctl does, so it refuses
-// the fields only the controller reads: the controller strips them before it calls Read. It also
-// refuses what only the file system holds: config files, an image of a directory and a secrets
-// file. MachineConfigs come among the documents. Messages name each document by what holds it.
-// Reads of images in registries run under ctx.
+// Read checks cluster documents together, as Load does for files. Names must be unique, references
+// must exist, and each pool's Cluster must define its image. Documents that only the chalkos
+// controller reads, and documents that belong in a node's config, are refused.
+//
+// Read accepts what chalkctl reads. It therefore refuses the fields that only the controller reads,
+// and the controller strips them first. It also refuses what only exists on a file system: config
+// files, an image directory and a secrets file.
+//
+// MachineConfigs are passed among docs. Messages name each document by its origin. Images in
+// registries are read under ctx.
 func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error) {
 	for _, l := range docs {
 		if err := filesOnly(l.Doc); err != nil {
@@ -132,8 +136,8 @@ func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error)
 	return s, nil
 }
 
-// filesOnly refuses what a document can name only on the file system: config files, an image of
-// a directory and a secrets file.
+// filesOnly refuses what a document can only name on a file system: config files, an image
+// directory and a secrets file.
 func filesOnly(d config.Document) error {
 	spec, _ := d.Object["spec"].(map[string]any)
 	if _, ok := spec["files"]; ok {
@@ -163,7 +167,7 @@ func filesOnly(d config.Document) error {
 	return nil
 }
 
-// newDocuments are empty documents that read as opts say.
+// newDocuments returns empty documents configured by opts.
 func newDocuments(ctx context.Context, opts Options) *Documents {
 	registry := opts.Registry
 	if registry == nil {
@@ -175,9 +179,9 @@ func newDocuments(ctx context.Context, opts Options) *Documents {
 	}
 }
 
-// documentFiles are the files of path: the file itself, or the *.yaml and *.yml files of a folder
-// in name order, not those of its subfolders, which hold the config files Clusters name. The
-// folder is what paths in messages are relative to.
+// documentFiles returns the files at path: the file itself, or a folder's *.yaml and *.yml files in
+// name order. Subfolders are skipped because they hold the config files that Clusters name. dir is
+// the folder that paths in messages are relative to.
 func documentFiles(path string) (files []string, dir string, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -195,8 +199,8 @@ func documentFiles(path string) (files []string, dir string, err error) {
 			continue
 		}
 		f := filepath.Join(path, e.Name())
-		// A file that cannot be inspected, such as a link whose target is gone, stays for the read
-		// to report.
+		// Keep a file that cannot be inspected, such as a dangling link, so that reading it reports
+		// the error.
 		if info, err := os.Stat(f); err == nil && info.IsDir() {
 			continue
 		}
@@ -208,7 +212,8 @@ func documentFiles(path string) (files []string, dir string, err error) {
 	return files, path, nil
 }
 
-// displayPath names a file of the documents in messages: as given, joined to the directory given.
+// displayPath returns a file's name for messages: the path as given, or the file joined to the
+// directory as given.
 func displayPath(given, abs, file string) string {
 	if file == abs {
 		return given
@@ -216,7 +221,7 @@ func displayPath(given, abs, file string) string {
 	return filepath.Join(given, filepath.Base(file))
 }
 
-// build checks the documents and fills them.
+// build checks docs and fills s from them.
 func (s *Documents) build(docs []Located) error {
 	sch, err := schemas()
 	if err != nil {
@@ -226,9 +231,10 @@ func (s *Documents) build(docs []Located) error {
 		clusters = map[string]*Cluster{}
 		pools    = map[string]*Pool{}
 		order    []*Pool
-		// listed is the pool of each machine.
+		// listed maps each machine to its pool.
 		listed = map[string]*Pool{}
-		// standalone are the Machine documents, merged into their pools once every pool is read.
+		// standalone holds the Machine documents. They are merged into their pools once every pool
+		// is read.
 		standalone []Located
 	)
 	for _, l := range docs {
@@ -271,8 +277,7 @@ func (s *Documents) build(docs []Located) error {
 				return in(fmt.Errorf("MachinePool %s: %w", name, err))
 			}
 			d.Spec.Files = s.resolve(l.From, d.Spec.Files)
-			// The template and the facts are read from the document as parsed, whose numbers are
-			// exact.
+			// Read the template and the facts from the parsed document, where numbers are exact.
 			spec, _ := l.Doc.Object["spec"].(map[string]any)
 			listedRaw, _ := spec["machines"].(map[string]any)
 			machines := map[string]Machine{}
@@ -362,7 +367,8 @@ func (s *Documents) build(docs []Located) error {
 	return nil
 }
 
-// machineConfig reads a MachineConfig document: its documents, none of them a cluster document.
+// machineConfig reads a MachineConfig document. None of the documents in it may be a cluster
+// document.
 func (s *Documents) machineConfig(l Located) (*MachineConfig, error) {
 	var d Document[MachineConfigSpec]
 	if err := decode(l.Doc, &d); err != nil {
@@ -372,7 +378,7 @@ func (s *Documents) machineConfig(l Located) (*MachineConfig, error) {
 	if s.Path != "" {
 		mc.label = fmt.Sprintf("%s %s (%s)", KindMachineConfig, mc.Name, s.Display(l.From))
 	}
-	// The documents are read from the document as parsed, whose numbers are exact.
+	// Read the documents from the parsed document, where numbers are exact.
 	spec, _ := l.Doc.Object["spec"].(map[string]any)
 	items, _ := spec["documents"].([]any)
 	for i, item := range items {
@@ -386,8 +392,8 @@ func (s *Documents) machineConfig(l Located) (*MachineConfig, error) {
 	return mc, nil
 }
 
-// checkConfigs checks that the configs of every Cluster, pool and machine name MachineConfigs of
-// the documents.
+// checkConfigs checks that every MachineConfig named in the configs of a Cluster, pool or machine
+// exists.
 func (s *Documents) checkConfigs(clusters map[string]*Cluster) error {
 	missing := "which the cluster files do not declare"
 	if s.Path == "" {
@@ -424,13 +430,13 @@ func (s *Documents) checkConfigs(clusters map[string]*Cluster) error {
 	return nil
 }
 
-// cluster checks a Cluster's images and makes its paths absolute: its files as the file system
-// resolves them, its images' directories, its secrets file and its bootstrap clients' files against
-// the directory of from.
+// cluster checks a Cluster's images and makes its paths absolute. The file system resolves its
+// files. The image directories, the secrets file and the bootstrap clients' files are resolved
+// against the directory of from.
 func (s *Documents) cluster(from string, spec *ClusterSpec) error {
 	dir := filepath.Dir(from)
 	images := map[string]Image{}
-	// Sorted, so that of several bad references the first error is always the same.
+	// Sorted, so that several bad references always give the same first error.
 	for _, name := range slices.Sorted(maps.Keys(spec.Images)) {
 		src := spec.Images[name].Source
 		if src.OCI != "" {
@@ -453,8 +459,8 @@ func (s *Documents) cluster(from string, spec *ClusterSpec) error {
 	return nil
 }
 
-// facts are a machine's facts as parsed, for its pool's nodeTemplate: each integer an int64 and
-// each other number a float64, so that CEL reads 2 as an integer; nil without facts.
+// facts returns a machine's facts as parsed, for its pool's nodeTemplate; nil without facts.
+// Integers become int64 and other numbers float64, so that CEL sees 2 as an integer.
 func facts(raw any) map[string]any {
 	m, ok := raw.(map[string]any)
 	if !ok {
@@ -482,7 +488,8 @@ func decode(doc config.Document, d any) error {
 	return json.Unmarshal(raw, d)
 }
 
-// checkRollout refuses a trial that is no duration and a run that would go on after a failure.
+// checkRollout refuses a trial that is not a duration, and a rollout that would continue after a
+// failure.
 func checkRollout(r *Rollout) error {
 	if r == nil {
 		return nil
@@ -498,8 +505,8 @@ func checkRollout(r *Rollout) error {
 	return nil
 }
 
-// refuse refuses a document chalkctl does not read: one of another API, which is no cluster
-// document, or a kind or a field that only the chalkos controller reads.
+// refuse refuses a document chalkctl does not read. It may belong to another API and so not be a
+// cluster document, or its kind or one of its fields is only for the chalkos controller.
 func refuse(d config.Document) error {
 	const read = "chalkctl reads Cluster, MachinePool, Machine and MachineConfig documents"
 	switch {
@@ -530,8 +537,8 @@ func refuse(d config.Document) error {
 	return nil
 }
 
-// machineConfigRefs refuses a files entry of m that names a MachineConfig, as the chalkos
-// controller's objects did before configs.
+// machineConfigRefs refuses a files entry of m that names a MachineConfig. The chalkos controller's
+// objects did that before configs existed.
 func machineConfigRefs(d config.Document, prefix string, m map[string]any) error {
 	files, _ := m["files"].([]any)
 	for i, f := range files {
@@ -545,8 +552,8 @@ func machineConfigRefs(d config.Document, prefix string, m map[string]any) error
 	return nil
 }
 
-// oneSource refuses an image of a Cluster that names both a directory and an OCI reference as its
-// source. The schema's oneOf would refuse it too, but in its own words.
+// oneSource refuses an image of a Cluster that has both a directory and an OCI reference as its
+// source. The schema's oneOf would refuse it too, but with a less clear message.
 func oneSource(d config.Document) error {
 	if d.Kind != KindCluster {
 		return nil
@@ -565,8 +572,8 @@ func oneSource(d config.Document) error {
 	return nil
 }
 
-// absolute resolves a path of the cluster files against the directory of the file that names
-// it; empty stays empty.
+// absolute resolves a path in the cluster files against the directory of the file that contains it.
+// An empty path stays empty.
 func absolute(dir, p string) string {
 	switch {
 	case p == "":
@@ -577,8 +584,7 @@ func absolute(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// resolve gives paths and globs as the file system resolves them from the document that holds
-// them.
+// resolve resolves the paths and globs in the document from with the file system.
 func (s *Documents) resolve(from string, patterns []string) []string {
 	var out []string
 	for _, p := range patterns {
@@ -587,7 +593,7 @@ func (s *Documents) resolve(from string, patterns []string) []string {
 	return out
 }
 
-// escapeGlob escapes the characters filepath.Match reads as a pattern's.
+// escapeGlob escapes the characters that have a special meaning for filepath.Match.
 func escapeGlob(s string) string {
 	var b strings.Builder
 	for _, r := range s {

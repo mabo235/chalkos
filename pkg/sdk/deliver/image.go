@@ -14,9 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// Image is an image an upgrade sends a node: what the engine sends, the contract the fleet
-// documents' config is checked against, and how the materials preflight names it. Close releases
-// what reading it opened.
+// Image is an image that an upgrade sends to a node. It adds to the engine's image the contract
+// used to check the config, and the label used in the materials preflight. Close releases what
+// reading the image opened.
 type Image interface {
 	engine.Image
 	Contract() sdk.Contract
@@ -24,19 +24,17 @@ type Image interface {
 	Close() error
 }
 
-// Given is an image a caller names for nodes in place of their pool's, as chalkctl upgrade's
-// --image and --pool name one. ImageName and Platform are the name and the platform it was built
-// for, as its UKI names them.
+// Given is an image that a caller chooses for nodes in place of their pool's, as with --image and
+// --pool of chalkctl upgrade. ImageName and Platform are the name and platform in its UKI.
 type Given interface {
 	Image
 	ImageName() string
 	Platform() string
 }
 
-// RegistryImage is an image of the cluster files in a registry, which the node pulls: its
-// header comes from its artifact's config and layers, its contract from its contract layer. It is
-// a Given too, so a caller such as a controller can give an image in a registry for nodes in
-// place of their pool's.
+// RegistryImage is an image of the cluster files in a registry, which the node pulls. Its header
+// comes from the artifact's config and layers, and its contract from the contract layer. It is also
+// a Given, so a caller such as a controller can use a registry image in place of a pool's.
 type RegistryImage struct {
 	header         *nodev1.ImageHeader
 	contract       sdk.Contract
@@ -47,8 +45,8 @@ type RegistryImage struct {
 
 var _ Given = (*RegistryImage)(nil)
 
-// OpenRegistryImage reads the node's image in a registry, as nc names it, for an upgrade, or with
-// bootLoader for an install, which sends the boot loader too.
+// OpenRegistryImage reads the node's image, named by nc, from its registry. Set bootLoader for an
+// install, which also sends the boot loader. An upgrade does not.
 func OpenRegistryImage(flavors flavor.Set, nc *fleet.NodeConfig, bootLoader bool) (*RegistryImage, error) {
 	a, err := nc.Artifact()
 	if err != nil {
@@ -78,40 +76,41 @@ func (img *RegistryImage) Size() uint64 {
 	return h.Store.GetSize() + h.HashTree.GetSize() + h.Uki.GetSize() + h.BootLoader.GetSize()
 }
 
-// Stream fails: the node pulls an image in a registry itself, and the engine streams none.
+// Stream always fails, because the node pulls a registry image itself.
 func (*RegistryImage) Stream() (io.Reader, func(), error) {
 	return nil, nil, errors.New("the node pulls an image in a registry itself")
 }
 
-// Facts are the image's flavor facts, from its contract; nil without.
+// Facts returns the flavor facts in the image's contract, or nil if it has none.
 func (img *RegistryImage) Facts() []byte { return img.contract.Facts }
 
-// Bundle is the image's orchestration descriptor and hook table, from its contract.
+// Bundle returns the orchestration descriptor and hook table in the image's contract.
 func (img *RegistryImage) Bundle() (*orchestration.Bundle, error) {
 	return orchestration.Load(img.contract.Orchestration, img.contract.Hooks)
 }
 
-// Origin is the image's reference.
+// Origin returns the image's reference.
 func (img *RegistryImage) Origin() string { return img.reference }
 
-// Name names the image the node gets.
+// Name returns the display name of the image, from its root hash, revision and tag.
 func (img *RegistryImage) Name() string {
 	return statusview.ImageName(img.header.GetRootHash(), img.header.GetRevision(), img.header.GetTag())
 }
 
-// ImageName is the image's name, as its metadata names it.
+// ImageName returns the image's name from its metadata.
 func (img *RegistryImage) ImageName() string { return img.name }
 
-// Platform is the platform the image was built for, as its header names it.
+// Platform returns the platform in the image's header.
 func (img *RegistryImage) Platform() string { return img.platform }
 
-// Contract is what the image accepts as config.
+// Contract returns what the image accepts as config.
 func (img *RegistryImage) Contract() sdk.Contract { return img.contract }
 
-// Label names the image in the materials preflight's messages, by its reference.
+// Label returns the image's name in the messages of the materials preflight, based on its
+// reference.
 func (img *RegistryImage) Label() string {
 	return ImageLabel(cmp.Or(img.reference, "the image"), img.header.GetRootHash())
 }
 
-// Close releases nothing: reading the image opened nothing.
+// Close does nothing, because reading the image left nothing open.
 func (*RegistryImage) Close() error { return nil }

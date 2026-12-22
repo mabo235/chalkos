@@ -19,8 +19,8 @@ func writeTestFile(t *testing.T, root, path, data string) {
 	}
 }
 
-// A Go directory of cmd/ or pkg/ needs a row of its own; directories without Go code, with tests
-// alone or below testdata need none, and a row naming one is stale.
+// A Go directory of cmd/ or pkg/ needs its own row. Directories without Go code, with only tests or
+// below testdata need none, and a row that names one is stale.
 func TestCheckPackages(t *testing.T) {
 	root := t.TempDir()
 	for _, file := range []string{

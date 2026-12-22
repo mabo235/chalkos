@@ -20,14 +20,18 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
-// descriptorRotations runs the rotation of a material or group that its flavor's descriptor
-// declares (orchestration.Rotation). In every phase the nodes its each selects take the phase one
-// at a time: before must pass on a node before its turn, the node gets its materials, the hooks
-// run on it, each asked again after a RETRY until it answers otherwise, and the node counts once
-// it holds its materials and gate passes on it. The other holders get their
-// materials side by side after them, as in the generic rotation. Once every node applied the
-// refresh, refresh runs. The finish waits for finishAfter after the switch and for each of
-// finishGuards.
+// descriptorRotations runs the rotation of a material or group as the flavor's descriptor declares
+// it (orchestration.Rotation).
+//
+// In every phase, the nodes selected by each take their turn one at a time:
+//  1. before must pass on the node.
+//  2. The node gets its materials.
+//  3. The hooks run on it. A hook that answers RETRY is asked again.
+//  4. The node is done once it holds its materials and gate passes on it.
+//
+// The other holders then get their materials side by side. Once every node applied the refresh
+// phase, the refresh hook runs. The finish waits until finishAfter has passed since the switch, and
+// for each of finishGuards.
 type descriptorRotations struct {
 	c   *orchestration.Compiled
 	rot orchestration.Rotation
@@ -35,8 +39,8 @@ type descriptorRotations struct {
 
 var _ rotations = descriptorRotations{}
 
-// descriptorRotationOf is what the bundle's descriptor declares of the rotation of t; false
-// without an entry.
+// descriptorRotationOf returns the rotation of t that the bundle's descriptor declares, and false
+// if it declares none.
 func descriptorRotationOf(b *orchestration.Bundle, t clustersecrets.Target) (descriptorRotations, bool, error) {
 	if b == nil || b.Descriptor == nil {
 		return descriptorRotations{}, false, nil
@@ -52,8 +56,8 @@ func descriptorRotationOf(b *orchestration.Bundle, t clustersecrets.Target) (des
 	return descriptorRotations{c: c, rot: rot}, true, nil
 }
 
-// runVars are what a rotation's expressions read: each node passed that takes part, with its
-// roles, by name, and the cluster and the rotation.
+// runVars are the variables for a rotation's expressions: the cluster, the rotation, and the nodes
+// that take part, by name, with their roles.
 type runVars struct {
 	nodes    map[string]map[string]any
 	cluster  map[string]any
@@ -81,8 +85,8 @@ func (x descriptorRotations) varsOf(r *Run) runVars {
 	return v
 }
 
-// of are the variables of an expression about the node on, as node, and target, empty for a step
-// of no target.
+// of returns the variables for an expression about the node on. target is empty for a step without
+// a target.
 func (v runVars) of(on, target string) map[string]any {
 	vars := map[string]any{"node": v.nodes[on], "role": v.nodes[on]["role"], "cluster": v.cluster, "rotation": v.rotation}
 	if target != "" {
@@ -91,7 +95,7 @@ func (v runVars) of(on, target string) map[string]any {
 	return vars
 }
 
-// inTurn are the nodes that take part that each selects, in the order passed.
+// inTurn returns the participating nodes that each selects, in the order the caller passed.
 func (x descriptorRotations) inTurn(r *Run, v runVars) ([]string, error) {
 	var names []string
 	for _, n := range r.Nodes() {
@@ -109,7 +113,7 @@ func (x descriptorRotations) inTurn(r *Run, v runVars) ([]string, error) {
 	return names, nil
 }
 
-// CheckStart refuses a rotation whose each selects none of the nodes that take part.
+// CheckStart refuses a rotation if each selects none of the participating nodes.
 func (x descriptorRotations) CheckStart(_ context.Context, r *Run) error {
 	names, err := x.inTurn(r, x.varsOf(r))
 	if err != nil {
@@ -121,8 +125,9 @@ func (x descriptorRotations) CheckStart(_ context.Context, r *Run) error {
 	return nil
 }
 
-// Converge takes the nodes each selects through the phase in turn, then delivers the other
-// holders their materials side by side, and runs refresh once every node applied the refresh.
+// Converge takes the nodes selected by each through the phase one at a time. It then delivers the
+// materials of the other holders side by side. In the refresh phase it finally runs the refresh
+// hook.
 func (x descriptorRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 	rot := r.Rotation()
 	v := x.varsOf(r)
@@ -183,8 +188,8 @@ func (x descriptorRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, 
 	return x.runRefresh(ctx, r, v, "refresh")
 }
 
-// untilAnswered calls a hook of hooks on the node in its turn, again after each RETRY's delay,
-// until it answers otherwise or ctx ends: hooks run as part of the node's delivery.
+// untilAnswered calls a step of hooks on the node during its turn. After a RETRY it waits for the
+// delay and calls again, until ctx ends, because these hooks are part of the node's delivery.
 func (x descriptorRotations) untilAnswered(ctx context.Context, r *Run, v runVars, s orchestration.Step, path, name string) error {
 	for {
 		_, err := x.call(ctx, r, v, s, path, name, name)
@@ -200,8 +205,8 @@ func (x descriptorRotations) untilAnswered(ctx context.Context, r *Run, v runVar
 	}
 }
 
-// runRefresh runs refresh under the step name: a RETRY waits for it, DENIED or a failed hook stops
-// the phase.
+// runRefresh runs the refresh hook under the step name. A RETRY is returned as a wait. A DENIED or
+// a failed hook is an error and stops the phase.
 func (x descriptorRotations) runRefresh(ctx context.Context, r *Run, v runVars, step string) ([]NodeWait, error) {
 	on, err := x.onAll(ctx, r, v, *x.rot.Refresh, step)
 	if retry, ok := errors.AsType[*hookcall.Retry](err); ok {
@@ -210,9 +215,9 @@ func (x descriptorRotations) runRefresh(ctx context.Context, r *Run, v runVars, 
 	return nil, err
 }
 
-// holds checks that the node holds its materials as the secrets give it now and that the units
-// granted the rotation's materials run with them. A leaf counts by its presence: a due leaf is the
-// deliveries' to renew, not the rotation's.
+// holds checks that the node holds its materials as the secrets have them now, and that the units
+// granted the rotation's materials have restarted with them. For a leaf only its presence counts,
+// because deliveries renew leaves that are due and rotations do not.
 func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -234,9 +239,10 @@ func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 
 func (descriptorRotations) Complete(context.Context, *Run) error { return nil }
 
-// FinishGuards are the guards of the finish that hold: finishAfter until it passed since the
-// switch, and each of finishGuards, in key order, until its hook answers OK. With finishNow an
-// overridable hook guard is not asked; it is returned unasked, for the driver to pass.
+// FinishGuards returns the guards that still hold the finish. finishAfter holds until that time has
+// passed since the switch. Each of finishGuards holds until its hook answers OK. They are sorted by
+// key. With finishNow, an overridable hook guard is returned without calling its hook, and the
+// driver passes it.
 func (x descriptorRotations) FinishGuards(ctx context.Context, r *Run, finishNow bool) ([]Guard, error) {
 	v := x.varsOf(r)
 	rot := r.Rotation()
@@ -269,10 +275,12 @@ func (x descriptorRotations) FinishGuards(ctx context.Context, r *Run, finishNow
 	return guards, nil
 }
 
-// askGuard calls the guard's hook within its timeout and returns its answer; nil once it answered
-// OK everywhere. A RETRY runs refresh again with refreshOnRetry, at most once per Timeout. A hook
-// that fails, runs out of time or reaches no node answers UNANSWERED: a guard holds, it never
-// fails the rotation.
+// askGuard calls the guard's hook within its timeout and returns its answer, or nil once it
+// answered OK on all its nodes. With refreshOnRetry, a RETRY also runs the refresh hook again, at
+// most once per Timeout.
+//
+// A hook that fails, runs out of time or reaches no node counts as UNANSWERED. The guard then keeps
+// holding, but never fails the rotation.
 func (x descriptorRotations) askGuard(ctx context.Context, r *Run, v runVars, name string, fg orchestration.FinishGuard) *HookAnswer {
 	timeout := cmp.Or(time.Duration(fg.Timeout), orchestration.DefaultGuardTimeout)
 	callCtx, cancel := context.WithTimeout(ctx, min(timeout, r.Timeout()))
@@ -295,7 +303,8 @@ func (x descriptorRotations) askGuard(ctx context.Context, r *Run, v runVars, na
 			}
 		}
 	case isDenied:
-		// The reason's domain is the flavor's, whose hook the guard names.
+		// Drop the domain of the reason. It is the flavor's own, and the guard already identifies
+		// the hook.
 		reason := denied.Reason
 		if _, name, ok := strings.Cut(reason, "/"); ok {
 			reason = name
@@ -311,15 +320,16 @@ func (descriptorRotations) Finished(clustersecrets.Target) (string, string) {
 	return "every holder has the new value only", ""
 }
 
-// onAll runs the step on.anyOf or on.each and passes once it answers OK everywhere; it returns the
-// node of the last call.
+// onAll runs a step with on.anyOf or on.each and passes once it answered OK on all its nodes. It
+// returns the node of the last call.
 func (x descriptorRotations) onAll(ctx context.Context, r *Run, v runVars, s orchestration.Step, path string) (string, error) {
 	return x.on(ctx, r, v, s, path, func(*hookcall.Answer) {})
 }
 
-// on runs a step of no target: on the first node of its on.anyOf that answers, or on every node
-// of its on.each, in the order passed, until one does not answer OK. Each OK answer goes to ok.
-// It returns the node of the last call.
+// on runs a step without a target. With on.anyOf it runs on the first selected node that answers.
+// With on.each it runs on every selected node, in the order the caller passed, and stops at the
+// first answer that is not OK. on passes each OK answer to ok and returns the node of the last
+// call.
 func (x descriptorRotations) on(ctx context.Context, r *Run, v runVars, s orchestration.Step, path string, ok func(*hookcall.Answer)) (string, error) {
 	expr := s.On.AnyOf
 	if expr == "" {
@@ -356,8 +366,9 @@ func (x descriptorRotations) on(ctx context.Context, r *Run, v runVars, s orches
 			ok(a)
 			return name, nil
 		}
-		// A node that answered is the step's node. A read passes over a node it did not reach, a
-		// write only over one its call never left for, since the node may have run it.
+		// Any answer from a node ends the step, even a refusal. An unreachable node may be skipped
+		// for a read. For a write it may be skipped only if the call was never sent, since the node
+		// may otherwise have run the hook.
 		if answered(err) || write && !client.NotSent(err) || !write && client.FromNode(err) || ctx.Err() != nil {
 			return name, err
 		}
@@ -366,8 +377,8 @@ func (x descriptorRotations) on(ctx context.Context, r *Run, v runVars, s orches
 	return names[len(names)-1], last
 }
 
-// answered reports whether err is a hook's answer or its failure, rather than a call that did not
-// reach its node.
+// answered reports whether err is the hook's own answer or failure. Other errors mean that the call
+// did not get an answer from the hook.
 func answered(err error) bool {
 	_, denied := errors.AsType[*hookcall.Denied](err)
 	_, retry := errors.AsType[*hookcall.Retry](err)
@@ -375,10 +386,13 @@ func answered(err error) bool {
 	return denied || retry || failed
 }
 
-// call calls the step's hook once on the node on, about target, empty for a step of no target,
-// with its arguments evaluated for them, under the rotation's run and the step's path in the
-// phase, and says its answer once. DENIED with a reason of the step's done counts as OK; RETRY,
-// DENIED and a failed hook are hookcall's errors.
+// call calls the step's hook once on the node on, about target, and reports a line about the answer
+// once. target is empty for a step without a target. The arguments are evaluated for these nodes.
+// The call carries the rotation's run ID, and path identifies the step within the phase.
+//
+// A step whose when is false counts as OK without a call. A DENIED counts as OK if its reason is in
+// the step's done list. RETRY, any other DENIED and a failed hook are returned as the errors of
+// hookcall.
 func (x descriptorRotations) call(ctx context.Context, r *Run, v runVars, s orchestration.Step, path, on, target string) (*hookcall.Answer, error) {
 	rot := r.Rotation()
 	vars := v.of(on, target)
@@ -433,8 +447,8 @@ func (x descriptorRotations) call(ctx context.Context, r *Run, v runVars, s orch
 	return a, err
 }
 
-// runID is the run a rotation's hook calls name, under which chalkd keeps a write hook's result:
-// one per rotation, told apart by when it began.
+// runID returns the run ID for a rotation's hook calls. chalkd keeps the result of a write hook
+// under it. The begin time makes it unique per rotation.
 func runID(cluster string, rot clustersecrets.Rotation) string {
 	return fmt.Sprintf("rotate-%s-%s-%d", cluster, rot.Target, rot.Begun.UnixNano())
 }

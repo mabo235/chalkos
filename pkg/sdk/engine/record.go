@@ -1,8 +1,12 @@
-// Package engine runs rollouts: it plans a change of images or config over a cluster's nodes and
-// takes each node through observed, recorded and fenced steps. chalkctl runs it to completion. It
-// names no flavor: a flavor's Policy decides its nodes' gates, actions and constraints, and its
-// flavor.Roles their roles. Every command that changes nodes takes a fencing token through Take,
-// which saves it in a Store's record; chalkctl's FileStore holds the cluster's run lock meanwhile.
+// Package engine runs rollouts. It plans a change of images or config for a cluster's nodes and
+// takes each node through steps that are observed, recorded and fenced. chalkctl runs a rollout to
+// completion.
+//
+// The engine does not depend on any particular flavor. A flavor's Policy decides its nodes' gates,
+// actions and constraints, and its flavor.Roles decides their roles.
+//
+// Every command that changes nodes takes a fencing token with Take, which saves it in a Store's
+// record. chalkctl's FileStore holds the cluster's run lock during this time.
 package engine
 
 import (
@@ -14,8 +18,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// APIVersion is the run record's schema; it changes freely until chalkos is public.
+// APIVersion is the version of the run record's schema. The schema may change freely until chalkos
+// is public.
 const APIVersion = "engine.chalkos.dev/v1alpha2"
+
+// mixedAPIVersion is the version of the record of a run over several architectures. Its resume needs
+// what the run recorded per architecture. Releases that would drop those fields refuse the version.
+const mixedAPIVersion = "engine.chalkos.dev/v1alpha3"
 
 // Kind is what a run does.
 type Kind string
@@ -25,38 +34,40 @@ const (
 	KindRollback Kind = "rollback"
 	KindReboot   Kind = "reboot"
 	KindDeliver  Kind = "deliver"
-	// KindDisrupt holds one node, hands it to whoever interrupts it in place, and releases it once
-	// it is back: a reboot whose Reboot is someone else's.
+	// KindDisrupt holds one node, hands it over to whoever interrupts it in place, and releases it
+	// once it is back. It is like a reboot that someone else carries out.
 	KindDisrupt Kind = "disrupt"
 )
 
-// RunState is where a run stands.
+// RunState is the state of a run.
 type RunState string
 
 const (
-	// Running is a run under way, or one whose executor stopped without recording why.
+	// Running means that the run is in progress, or that its executor stopped without recording
+	// why.
 	Running RunState = "Running"
-	// Stopped is a run that reached its Until or was asked to stop.
+	// Stopped means that the run reached its Until or was asked to stop.
 	Stopped RunState = "Stopped"
-	// Failed is a run a node's error ended.
+	// Failed means that a node's error ended the run.
 	Failed RunState = "Failed"
-	// FencedOut is a run a newer executor's fence ended.
+	// FencedOut means that a newer executor's fence ended the run.
 	FencedOut RunState = "Fenced"
-	// Succeeded is a run that took every node where it was asked to.
+	// Succeeded means that the run took every node as far as requested.
 	Succeeded RunState = "Succeeded"
-	// Paused is a run that waits for its cluster's health at a safe point, or that stopped there
-	// after its --max-pause; --resume continues it.
+	// Paused means that the run waits for its cluster's health at a safe point, or that it stopped
+	// there after its --max-pause. --resume continues it.
 	Paused RunState = "Paused"
-	// RolledBack is a delivery that ended with a trial nothing confirmed, which the node or the
-	// run rolled back: its nodes run the config from before, and nothing is left to resume.
+	// RolledBack means that a delivery ended with a trial that was not confirmed and that the node
+	// or the run rolled back. Its nodes run their previous config, and there is nothing to resume.
 	RolledBack RunState = "RolledBack"
 )
 
-// Record is a cluster's run record: the last run of the cluster, or, without one, only the fence
-// the last command took.
+// Record is a cluster's run record. It describes the cluster's last run. If there was none, it has
+// only the fence that the last command took.
 type Record struct {
 	APIVersion string `json:"apiVersion"`
-	// ID names the run, as "lab-20261202-43"; empty for a record of a command's fence alone.
+	// ID identifies the run, for example "lab-20261202-43". It is empty if the record has only a
+	// command's fence.
 	ID       string      `json:"id,omitempty"`
 	Cluster  string      `json:"cluster"`
 	Kind     Kind        `json:"kind,omitempty"`
@@ -66,62 +77,82 @@ type Record struct {
 	Started  time.Time   `json:"started,omitzero"`
 	Updated  time.Time   `json:"updated,omitzero"`
 	Inputs   Inputs      `json:"inputs,omitzero"`
-	// Policies records the governing orchestration selection per flavor. The empty
-	// key denotes an unflavored image. Resume requires evidence for the recorded plan.
+	// Policies records, for each flavor, which orchestration policy the run follows. The empty key
+	// stands for an image without a flavor. A resume needs this to check that the policy has not
+	// changed.
 	Policies map[string]PolicySelection `json:"policies,omitzero"`
 	Plan     []Stage                    `json:"plan,omitempty"`
-	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and
-	// resume of a run whose flavor plans its stages.
+	// Plans counts the calls of the plan hooks of the run's descriptors. If a flavor plans the
+	// run's stages, each start and each resume adds one.
 	Plans   int      `json:"plans,omitempty"`
 	Current []string `json:"current,omitempty"`
-	// Settling is the wave the run settles after, from the first step that changes one of its
-	// nodes until the settle ended; a resume of a run stopped in that settle, once the wave's
-	// nodes were done, settles first.
+	// Settling is the wave after which the run settles. It is set from the first step that changes
+	// one of the wave's nodes until the settle has ended. If a run stopped in that settle with the
+	// wave's nodes done, a resume settles first.
 	Settling []string     `json:"settling,omitempty"`
 	Choices  []Choice     `json:"choices,omitempty"`
 	Trail    TrailSummary `json:"trail,omitzero"`
 	Resumes  []Resumed    `json:"resumes,omitempty"`
-	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
-	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
-	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout". A disruption whose
-	// HandOver handed the node to nobody records ReasonNotHandedOver from then on, which it ends
-	// with when it succeeds.
+	// Reason says why the run is in its state:
+	//
+	//   - Stopped: "until" if it reached its Until, or "requested" if a stop was requested, for
+	//     example with Ctrl-C.
+	//   - Fenced: the newer token that a node accepted, for example "lab/44".
+	//   - Paused: "ClusterDegraded" or "GateTimeout".
+	//   - A disruption whose HandOver handed the node to nobody has ReasonNotHandedOver from then
+	//     on, also once it has succeeded.
 	Reason string `json:"reason,omitempty"`
-	// Open says what a stopped or failed run left open on its nodes, such as "w2: cordoned".
+	// Open lists what a stopped or failed run left open on its nodes, for example "w2: cordoned".
 	Open []string `json:"open,omitempty"`
-	// Health is what paused the run: its cluster's last unhealthy look, or the last answer of a
-	// gate whose timeout pauses.
+	// Health is what paused the run. This is the last unhealthy look at its cluster, or the last
+	// answer of a gate that pauses on a timeout.
 	Health *HealthObservation `json:"health,omitempty"`
-	// Degraded is the reason --allow-degraded gave to start the run on a cluster whose health was
-	// not OK.
+	// Degraded is the reason given with --allow-degraded for starting the run on a cluster whose
+	// health was not OK.
 	Degraded string `json:"degraded,omitempty"`
-	// Handover records that the cluster's runs moved to or from the chalkos controller. chalkctl
-	// refuses to run a cluster whose handover names a controller it moved to.
+	// Handover records that control of the cluster's runs moved to or from the chalkos controller.
+	// chalkctl refuses to run a cluster that was handed over to a controller.
 	Handover *Handover `json:"handover,omitempty"`
 }
 
-// MarshalJSON stamps a newly constructed record with the current version.
-// Never write a record that this engine cannot read back.
+// mixed reports whether the record has fields per architecture that a resume needs.
+func (r *Record) mixed() bool {
+	if len(r.Inputs.RollbackImages) > 0 {
+		return true
+	}
+	for _, p := range r.Policies {
+		if p.mixed() {
+			return true
+		}
+	}
+	return false
+}
+
+// MarshalJSON sets the version that the record's fields need. It refuses to write a record that this
+// engine could not read back.
 func (r Record) MarshalJSON() ([]byte, error) {
 	type plain Record
-	if r.APIVersion == "" {
-		r.APIVersion = APIVersion
-	}
-	if r.APIVersion != APIVersion {
+	switch r.APIVersion {
+	case "", APIVersion, mixedAPIVersion:
+	default:
 		return nil, fmt.Errorf("unsupported run record version %q, expected %s", r.APIVersion, APIVersion)
+	}
+	r.APIVersion = APIVersion
+	if r.mixed() {
+		r.APIVersion = mixedAPIVersion
 	}
 	return json.Marshal(plain(r))
 }
 
-// UnmarshalJSON rejects other record versions before a writer can drop
-// unknown fields while advancing the fence.
+// UnmarshalJSON refuses records of another version. A writer would otherwise drop their unknown
+// fields when it saves a new fence.
 func (r *Record) UnmarshalJSON(data []byte) error {
 	type plain Record
 	var next plain
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
-	if next.APIVersion != APIVersion {
+	if next.APIVersion != APIVersion && next.APIVersion != mixedAPIVersion {
 		return fmt.Errorf("unsupported run record version %q, expected %s", next.APIVersion, APIVersion)
 	}
 	*r = Record(next)
@@ -131,8 +162,8 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 // ReasonNotHandedOver is the Reason of a disruption whose HandOver handed the node to nobody.
 const ReasonNotHandedOver = "not handed over"
 
-// HealthObservation is an unhealthy look at a cluster's health: the answer's result and reason,
-// its message, and since when health has been so.
+// HealthObservation is an unhealthy look at a cluster's health. It has the answer's result, reason
+// and message, and the time since when health has been like this.
 type HealthObservation struct {
 	Result  string    `json:"result"`
 	Reason  string    `json:"reason,omitempty"`
@@ -140,31 +171,33 @@ type HealthObservation struct {
 	Since   time.Time `json:"since"`
 }
 
-// RecordFence is the token the last command of the cluster took, and the executor that took it.
+// RecordFence is the token that the cluster's last command took, with the executor that took it.
 type RecordFence struct {
 	Cluster string `json:"cluster"`
-	// Decimal text preserves all 64 bits and prevents pre-policy writers
-	// (which require a JSON number) from rewriting a newer record.
+	// Generation is written as decimal text, which keeps all 64 bits. It also stops older writers,
+	// which expect a JSON number, from overwriting a newer record.
 	Generation uint64 `json:"generation,string"`
 	Executor   string `json:"executor,omitempty"`
 }
 
-// Handover says that a cluster's runs moved between chalkctl and the chalkos controller.
+// Handover records that control of a cluster's runs moved between chalkctl and the chalkos
+// controller.
 type Handover struct {
-	// To is the location of the controller that runs the cluster now, as
-	// kubernetes://admin@lab/chalkos; empty once the cluster came back.
+	// To is the location of the controller that now runs the cluster, for example
+	// kubernetes://admin@lab/chalkos. It is empty once the cluster has come back.
 	To string `json:"to,omitempty"`
-	// From is the location the cluster came back from, which chalkctl cluster export writes.
+	// From is the location that the cluster came back from. chalkctl cluster export writes it.
 	From string    `json:"from,omitempty"`
 	At   time.Time `json:"at"`
 }
 
-// String is the token, cluster/generation.
+// String returns the token as cluster/generation.
 func (f RecordFence) String() string {
 	return client.Fence{Cluster: f.Cluster, Generation: f.Generation}.String()
 }
 
-// Unfinished reports whether r is a run that did not succeed: running, stopped, failed or fenced.
+// Unfinished reports whether r is a run that did not succeed: running, paused, stopped, failed or
+// fenced.
 // A delivery whose trial was rolled back is finished: resuming it would only try the config again.
 func (r *Record) Unfinished() bool {
 	return r != nil && r.ID != "" && r.State != Succeeded && r.State != RolledBack
@@ -205,21 +238,23 @@ type Until string
 const (
 	// UntilStage stops once a node's image is staged.
 	UntilStage Until = "stage"
-	// UntilActivate stops once it boots next.
+	// UntilActivate stops once the image boots next.
 	UntilActivate Until = "activate"
-	// UntilReboot reboots the node into it, held by its policy, and waits until it is healthy.
+	// UntilReboot reboots the node into the image, held by its policy, and waits until it is
+	// healthy.
 	UntilReboot Until = "reboot"
-	// UntilDeliver delivers config to the first node that does not run it, on trial, and leaves
+	// UntilDeliver delivers the config on trial to the first node that does not run it, and leaves
 	// the trial open.
 	UntilDeliver Until = "deliver"
 	// UntilConfirm delivers to every node and confirms each trial.
 	UntilConfirm Until = "confirm"
 )
 
-// Inputs are what a run was asked to do, which --resume runs again unchanged.
+// Inputs are what a run was asked to do. --resume continues with the same inputs.
 type Inputs struct {
 	Command string `json:"command,omitempty"`
-	// Nodes are the nodes the command named, none for every node; Image the image it named.
+	// Nodes are the nodes given to the command, or empty for every node. Image is the image given
+	// to it.
 	Nodes          []string `json:"nodes,omitempty"`
 	Image          string   `json:"image,omitempty"`
 	Until          Until    `json:"until,omitempty"`
@@ -231,39 +266,47 @@ type Inputs struct {
 	NoHold         bool     `json:"noHold,omitempty"`
 	NoConfirm      bool     `json:"noConfirm,omitempty"`
 	Options        Options  `json:"options,omitempty"`
-	// Set are the values of descriptor flags the run was given, by flavor.
+	// Set are the values given for descriptor flags, by flavor.
 	Set Options `json:"set,omitempty"`
-	// AllowDisruption lets gates pass that say the cluster loses availability.
+	// AllowDisruption lets gates pass even if they find that the cluster would lose availability.
 	AllowDisruption bool `json:"allowDisruption,omitempty"`
-	// AllowDegraded is the reason the run may start on a cluster whose health is not OK; MaxPause
-	// how long a pause may last before the run stops.
+	// AllowDegraded is the reason why the run may start on a cluster whose health is not OK.
+	// MaxPause is how long a pause may last before the run stops.
 	AllowDegraded string `json:"allowDegraded,omitempty"`
 	MaxPause      string `json:"maxPause,omitempty"`
-	// Images are the images an upgrade stages, by name.
+	// Images are the images that an upgrade stages, by name. If a name stands for images of several
+	// architectures, the keys are such as "node-metal (arm64)".
 	Images map[string]ImageInput `json:"images,omitempty"`
-	// Documents are the versions of the config each node gets, by node.
+	// Documents are the versions of the config that each node gets, by node.
 	Documents      map[string]string `json:"documents,omitempty"`
 	ConfigWithheld bool              `json:"configWithheld,omitempty"`
-	// RollbackTo is the root hash, in hex, of the image a rollback boots.
+	// RollbackTo is the root hash, in hex, of the image that a rollback boots.
 	RollbackTo string `json:"rollbackTo,omitempty"`
-	// Flags are the front end's flags the run was given whose values it does not keep, as
-	// "--ignore-unit", which a resume cannot give again.
+	// RollbackImages are the root hashes by architecture, in place of RollbackTo, if the nodes have
+	// several architectures.
+	RollbackImages map[string]string `json:"rollbackImages,omitempty"`
+	// Flags are the front end's flags, such as "--ignore-unit", that were given to the run but
+	// whose values are not kept. A resume cannot repeat them.
 	Flags []string `json:"flags,omitempty"`
 }
 
-// ImageInput is an image an upgrade stages.
+// ImageInput is an image that an upgrade stages.
 type ImageInput struct {
 	Nodes []string `json:"nodes"`
-	// To is its store's root hash, in hex; Source where the front end read it, as an image
-	// directory or a registry reference.
+	// To is the root hash of the image's store, in hex. Source is where the front end read the
+	// image, such as an image directory or a registry reference.
 	To     string `json:"to"`
 	Source string `json:"source,omitempty"`
+	// Architecture is the architecture the image is built for.
+	Architecture string `json:"architecture,omitempty"`
 }
 
-// Stage is a stage of a run's plan: its waves of nodes and where each node stands. A run has one
-// stage named after its kind, or the stages a flavor's plan hook answered, and then the rest
-// stage for the nodes they did not take. A stage of a plan keeps what the hook answered of it;
-// one that has not started has no state, and one skipped because its done held says "done".
+// Stage is a stage of a run's plan, with its waves of nodes and the state of each node. A run
+// normally has one stage, named after its kind. If a flavor's plan hook returned stages, the run
+// has those, followed by the rest stage for the remaining nodes.
+//
+// A stage from a plan keeps what the hook returned for it. A stage that has not started has no
+// state. A stage that was skipped because its done condition held says "done".
 type Stage struct {
 	Stage    string                 `json:"stage"`
 	Delivery string                 `json:"delivery"`
@@ -275,23 +318,24 @@ type Stage struct {
 	Requires string                 `json:"requires,omitempty"`
 	Done     string                 `json:"done,omitempty"`
 	Versions map[string]any         `json:"versions,omitempty"`
-	// Config and Image are what the stage gives its nodes: Image is "running" or "desired".
+	// Config and Image are what the stage gives its nodes. Image is "running" or "desired".
 	Config *orchestration.StageConfig `json:"config,omitempty"`
 	Image  string                     `json:"image,omitempty"`
-	// Order is the stage's own order, which made its waves; the descriptor's when empty.
+	// Order is the stage's own order, from which its waves were made. If empty, the descriptor's
+	// order was used.
 	Order []orchestration.Wave `json:"order,omitempty"`
-	// first are the nodes the stage's order takes one at a time, which a delivery holds and puts
-	// on trial; nil for a stage not of a plan.
+	// first are the nodes that the stage's order takes one at a time. A delivery holds them and
+	// puts their config on trial. It is nil for a stage that is not from a plan.
 	first map[string]bool
 }
 
-// The deliveries of a stage.
+// These are the values of NodeRecord.Delivery.
 const (
 	DeliveryReboot = "reboot"
 	DeliveryLive   = "live"
 )
 
-// NodeState is where a node of a run stands.
+// NodeState is the state of a node in a run.
 type NodeState string
 
 const (
@@ -301,7 +345,7 @@ const (
 	Holding    NodeState = "Holding"
 	Activating NodeState = "Activating"
 	Rebooting  NodeState = "Rebooting"
-	// HandedOver is a disruption's node that the run held and handed over: the infrastructure may
+	// HandedOver means that a disruption held the node and handed it over. The infrastructure may
 	// interrupt it, and the run waits for it to come back.
 	HandedOver NodeState = "HandedOver"
 	NodeReady  NodeState = "Ready"
@@ -314,20 +358,22 @@ const (
 	NodeFailed NodeState = "Failed"
 )
 
-// NodeRecord is where a node of a run stands, and what the run dispatched to it last.
+// NodeRecord is the state of a node in a run and what the run last sent to it.
 type NodeRecord struct {
 	// Role is "coordinator", "member" or empty.
 	Role string `json:"role,omitempty"`
-	// Delivery is how the node's stage of a plan changes it, once the stage started: "reboot" into
-	// another image, or "live" for config alone.
+	// Architecture is what the node reported when the run was planned, or empty if it did not.
+	Architecture string `json:"architecture,omitempty"`
+	// Delivery is how the node's stage of a plan changes it, set once the stage has started. It is
+	// "reboot" for another image, or "live" for config only.
 	Delivery string    `json:"delivery,omitempty"`
 	State    NodeState `json:"state"`
-	// Step is the ensure step the node is in, as "ensure-booted".
+	// Step is the node's current ensure step, for example "ensure-booted".
 	Step string `json:"step,omitempty"`
-	// Held is set while the node's policy holds it: once its hold's actions passed, until its
-	// release.
+	// Held is set while the node's policy holds it, from the hold until the release.
 	Held bool `json:"held,omitempty"`
-	// Holds counts the holds the run started of the node, which name the current hold's steps.
+	// Holds counts the holds of the node that the run started. The current hold's steps have the
+	// count in their names.
 	Holds      int          `json:"holds,omitempty"`
 	Dispatched time.Time    `json:"dispatched,omitzero"`
 	Expect     *Expect      `json:"expect,omitempty"`
@@ -335,41 +381,41 @@ type NodeRecord struct {
 	Error      string       `json:"error,omitempty"`
 }
 
-// Expect is what the side effect dispatched last makes the node report once it took effect.
+// Expect is what the node reports once the side effect that was sent last has taken effect.
 type Expect struct {
 	RootHash  string `json:"rootHash,omitempty"`
 	NotBootID string `json:"notBootId,omitempty"`
 	Version   string `json:"version,omitempty"`
-	// Certificate is the fingerprint of the node certificate the run delivered.
+	// Certificate is the fingerprint of the node certificate that the run delivered.
 	Certificate string `json:"certificate,omitempty"`
 }
 
-// TrialRecord is a config the run delivered on trial.
+// TrialRecord is a config that the run delivered on trial.
 type TrialRecord struct {
 	Version  string    `json:"version"`
 	Previous string    `json:"previous"`
 	Deadline time.Time `json:"deadline"`
 }
 
-// Choice is a node a hook picked through Exec.Via, pinned for the run and its resumes. Sent is set
-// for a write from before its call until the call is known never to have left: a write the node
-// may have run is asked of no other node.
+// Choice is a node that a hook chose with Exec.Via. It is pinned for the run and its resumes. For a
+// write, Sent is set before the call and cleared only if the call is known never to have left.
+// While it is set, the node may have run the write, so no other node is asked.
 type Choice struct {
 	Step string `json:"step"`
 	Node string `json:"node"`
 	Sent bool   `json:"sent,omitempty"`
 }
 
-// TrailSummary is the last line of a run's trail and how many it has.
+// TrailSummary is the last line of a run's trail and the number of its lines.
 type TrailSummary struct {
 	Last    string `json:"last,omitempty"`
 	Entries int    `json:"entries,omitempty"`
 }
 
-// Resumed is a resume of a run, under a new fence.
+// Resumed records a resume of a run under a new fence.
 type Resumed struct {
-	// PreviousPolicies is present when a rollback found the same policy in a
-	// newly available target contract after following the running fallback.
+	// PreviousPolicies is set if a rollback first followed the running image's policy, and the
+	// resume then found the same policy in the target's contract, which had become available.
 	PreviousPolicies map[string]PolicySelection `json:"previousPolicies,omitempty"`
 	At               time.Time                  `json:"at"`
 	Fence            RecordFence                `json:"fence"`

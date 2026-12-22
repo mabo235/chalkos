@@ -17,70 +17,73 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Format is one way of storing a chalkos image as OCI manifests: which manifest a reference
-// names, which manifests refer to it, how they bind, and which platforms' images it stores.
-// The functions of this package that read and write images reach the image's format through
-// FormatOf, FormatOfPlatform, Resolve and NewManifests. Formats lists the supported ones. Adding
-// one means implementing Format, adding it to Formats, and adding its rows to
-// ocitest.FormatImages and imagepull's formats, whose tests fail until they are there.
+// Format is a way of storing a chalkos image as OCI manifests. It defines which manifest a
+// reference points to, which manifests refer to that one, how they are bound together, and for
+// which platforms it is used.
+//
+// The functions of this package that read and write images find the format through FormatOf,
+// FormatOfPlatform, Resolve and NewManifests. Formats lists the supported ones. To add a format,
+// implement Format, add it to Formats, and add its rows to ocitest.FormatImages and imagepull's
+// formats. Their tests fail until the rows exist.
 type Format interface {
-	// Name names the format in messages: disk or container.
+	// Name returns the format's name for messages: disk or container.
 	Name() string
-	// Describe says what an image of the format is, for the errors that list the formats.
+	// Describe says what an image in this format is, for errors that list the formats.
 	Describe() string
-	// Platforms are the platforms whose images the format stores, which no other format may
-	// name. The default format, which stores every platform no format names, names none; see
-	// FormatOfPlatform.
+	// Platforms returns the platforms whose images use this format. No two formats may return the
+	// same platform. The default format returns none, because it is used for every platform that no
+	// format names; see FormatOfPlatform.
 	Platforms() []string
-	// Owns reports whether m is the root manifest of an image of the format: the manifest a
-	// reference and a tag name. No two formats own one manifest.
+	// Owns reports whether m is the root manifest of an image in this format. The root manifest is
+	// the one that references and tags point to. Only one format may own a manifest.
 	Owns(m *v1.Manifest) bool
-	// Resolve reads the image whose root manifest is root from s: the manifests that refer to
-	// root, checked for how they bind to it, and the image's header and contract. Resolve, the
-	// function, calls it and checks the header's platform against the format.
+	// Resolve reads the image with the root manifest root from s. It returns the manifests that
+	// refer to root, after checking how they are bound to it, and the image's header and contract.
+	// The package function Resolve calls it and checks the header's platform against the format.
 	Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error)
-	// SecureBoot reports whether the format's images boot a UKI and a boot loader that Secure
-	// Boot checks, which chalkbuild sign signs.
+	// SecureBoot reports whether images in this format boot a UKI and a boot loader that Secure
+	// Boot checks. chalkbuild sign signs these.
 	SecureBoot() bool
-	// BuildInputs are the inputs of a build besides its image directory that the format takes,
-	// each required; WriteBuildLayout refuses a build without one of them or with another.
+	// BuildInputs returns the inputs a build needs besides its image directory. WriteBuildLayout
+	// refuses a build if one of them is missing or if it has any other input.
 	BuildInputs() []BuildInput
 	// WriteBuild writes the OCI layout of an image's build into the empty directory tmp, as an
-	// image's oci attribute does. WriteBuildLayout, the function, checks the build's inputs,
-	// calls it and reads the layout back.
+	// image's oci attribute does. The function WriteBuildLayout checks the build's inputs, calls
+	// WriteBuild and reads the layout back.
 	WriteBuild(ctx context.Context, b Build, tmp string) error
 }
 
-// Formats are the supported formats, in the order errors list them.
+// Formats lists the supported formats in the order used in errors.
 var Formats = []Format{DiskFormat, ContainerFormat}
 
-// Manifests is a chalkos image as its format stores it: the root manifest, which references and
-// tags name, and the manifests that refer to it, with the image's header and contract.
+// Manifests is a chalkos image as stored by its format. It has the root manifest, the manifests
+// that refer to it, and the image's header and contract. References and tags point to the root
+// manifest.
 type Manifests struct {
 	Format Format
-	// Root is the manifest a reference names.
+	// Root is the manifest that a reference points to.
 	Root v1.Image
-	// Referrers refer to Root through their subject, in the order they are written after it;
-	// none in the disk format.
+	// Referrers have Root as their subject, in the order they are written after it. The disk format
+	// has none.
 	Referrers []v1.Image
 	Header    Header
 	Contract  Contract
 	Metadata  schema.Metadata
-	// ContractManifest is the manifest whose layer holds the contract: Root in the disk format,
-	// the contract referrer in the container format.
+	// ContractManifest is the manifest with the contract layer: Root in the disk format, the
+	// contract referrer in the container format.
 	ContractManifest v1.Image
-	// ContractDigest is the digest of the contract layer, which the container format's root
-	// manifest pins.
+	// ContractDigest is the digest of the contract layer. In the container format the root manifest
+	// pins it.
 	ContractDigest v1.Hash
 }
 
-// All are the image's manifests in the order they are written: Root, then the referrers.
+// All returns the image's manifests in the order they are written: Root, then the referrers.
 func (ms *Manifests) All() []v1.Image {
 	return append([]v1.Image{ms.Root}, ms.Referrers...)
 }
 
-// Descriptors are the descriptors of All, as an OCI layout's index.json names them: each with its
-// manifest's media type, digest, size and artifact type.
+// Descriptors returns the descriptors of All as they appear in an OCI layout's index.json, with
+// each manifest's media type, digest, size and artifact type.
 func (ms *Manifests) Descriptors() ([]v1.Descriptor, error) {
 	var out []v1.Descriptor
 	for _, img := range ms.All() {
@@ -93,9 +96,9 @@ func (ms *Manifests) Descriptors() ([]v1.Descriptor, error) {
 	return out, nil
 }
 
-// Referred reports whether s holds each referrer of the image as a reader that resolves the root
-// there finds it: listed among the referrers of the root, and served by its digest with its
-// config and layers. It is true for an image without referrers.
+// Referred reports whether a reader that resolves the root in s will find all referrers of the
+// image. Each must be listed among the root's referrers and served by its digest, with its config
+// and layers. It returns true for an image without referrers.
 func (ms *Manifests) Referred(ctx context.Context, s Store) (bool, error) {
 	descs, err := ms.Descriptors()
 	if err != nil {
@@ -109,9 +112,10 @@ func (ms *Manifests) Referred(ctx context.Context, s Store) (bool, error) {
 	return true, nil
 }
 
-// referred reports whether s lists the manifest d among the referrers of subject and serves it,
-// with its config and layers where s is a blobStore. A listed manifest that s fails to serve, such
-// as one deleted after its listing, counts as missing; a write that follows meets any other cause.
+// referred reports whether s lists the manifest d among the referrers of subject and serves it. If
+// s is a blobStore, it must also have the config and layers. A listed manifest that s fails to
+// serve, such as one deleted since, counts as missing. If there is another cause, the write that
+// follows will run into it.
 func referred(ctx context.Context, s Store, subject v1.Hash, d v1.Descriptor) (bool, error) {
 	listed, err := s.Referrers(ctx, subject, d.ArtifactType)
 	if err != nil {
@@ -130,13 +134,13 @@ func referred(ctx context.Context, s Store, subject v1.Hash, d v1.Descriptor) (b
 	return true, nil
 }
 
-// blobStore is a Store that tells whether it holds an image's config and layers, which Image
-// serves without them: a registry's.
+// blobStore is a Store that can tell whether it has an image's config and layers. A registry's
+// Image succeeds even without them.
 type blobStore interface {
 	hasBlobs(ctx context.Context, img v1.Image) (bool, error)
 }
 
-// descriptorOf is the descriptor of img's manifest, with its artifact type.
+// descriptorOf returns the descriptor of img's manifest, including its artifact type.
 func descriptorOf(img v1.Image) (v1.Descriptor, error) {
 	raw, err := img.RawManifest()
 	if err != nil {
@@ -157,29 +161,31 @@ func descriptorOf(img v1.Image) (v1.Descriptor, error) {
 	return v1.Descriptor{MediaType: mt, Size: size, Digest: d, ArtifactType: m.ArtifactType}, nil
 }
 
-// Store is where Resolve finds an image's manifests: a registry as a source serves it, an OCI
-// image layout, or the images NewManifests is given.
+// Store is where Resolve finds an image's manifests: a registry as served by a source, an OCI image
+// layout, or the images passed to NewManifests.
 type Store interface {
-	// Image is the manifest of the digest, checked against it.
+	// Image returns the manifest with the given digest, after checking it against the digest.
 	Image(ctx context.Context, digest v1.Hash) (v1.Image, error)
-	// Referrers are the descriptors of the manifests of the artifact type whose subject is the
-	// manifest of the digest.
+	// Referrers returns the descriptors of the manifests with the given artifact type whose subject
+	// is the manifest with the given digest.
 	Referrers(ctx context.Context, digest v1.Hash, artifactType string) ([]v1.Descriptor, error)
 }
 
-// ErrNotChalkos is the error of a manifest that names no chalkos image format: no chalkos artifact
-// type or config media type, and no format annotation. A KubeVirt containerDisk, whose annotations
-// name the image its disk holds, is one. A caller that handles other images too, such as a copy of
-// a cluster's images, may take such a manifest for a plain image.
+// ErrNotChalkos means that a manifest belongs to no chalkos image format: it has no chalkos
+// artifact type or config media type, and no format annotation. One example is a KubeVirt
+// containerDisk, whose annotations only name the image on its disk. A caller that also handles
+// other images, such as a copy of a cluster's images, may treat such a manifest as a plain image.
 var ErrNotChalkos = errors.New("it is no chalkos image")
 
-// chalkosMediaTypePrefix is the prefix of a chalkos manifest's artifact type or config media type.
+// chalkosMediaTypePrefix is the prefix of the artifact type or config media type of a chalkos
+// manifest.
 const chalkosMediaTypePrefix = "application/vnd.chalkos."
 
-// FormatOf is the format whose root manifest m is. A manifest that names nothing of chalkos
-// fails with ErrNotChalkos. One that does but is no supported format's root manifest, such as a
-// container image's contract named by its own digest or a newer format, fails naming its
-// artifact type. Both errors name the supported formats.
+// FormatOf returns the format whose root manifest m is. It returns ErrNotChalkos for a manifest
+// that has nothing to do with chalkos. For a chalkos manifest that is not the root manifest of a
+// supported format, it returns an error that names its artifact type. Examples are a container
+// image's contract referenced by its own digest, or a newer format. Both errors list the supported
+// formats.
 func FormatOf(m *v1.Manifest) (Format, error) {
 	var owners []Format
 	for _, f := range Formats {
@@ -199,14 +205,14 @@ func FormatOf(m *v1.Manifest) (Format, error) {
 	}
 }
 
-// namesChalkos reports whether m names a chalkos image format: a chalkos artifact type or config
-// media type, or a format annotation.
+// namesChalkos reports whether m has a chalkos artifact type, a chalkos config media type or a
+// format annotation.
 func namesChalkos(m *v1.Manifest) bool {
 	_, format := m.Annotations[FormatAnnotation]
 	return format || strings.HasPrefix(m.ArtifactType, chalkosMediaTypePrefix) || strings.HasPrefix(string(m.Config.MediaType), chalkosMediaTypePrefix)
 }
 
-// supported names the supported formats, for an error.
+// supported lists the supported formats for an error.
 func supported() string {
 	var names []string
 	for _, f := range Formats {
@@ -215,12 +221,12 @@ func supported() string {
 	return "the supported formats are " + strings.Join(names, "; ")
 }
 
-// defaultFormat stores the images of every platform no format of Formats names: metal, kvm and a
-// flavor's own platforms. A new format names its platforms and leaves this alone.
+// defaultFormat is used for every platform that no format in Formats names: metal, kvm and a
+// flavor's own platforms. A new format lists its own platforms and does not change this.
 var defaultFormat = DiskFormat
 
-// FormatOfPlatform is the format that stores the images of the platform: the one format of
-// Formats that names it, or else the default format, the disk format.
+// FormatOfPlatform returns the format for the platform's images: the only one in Formats that names
+// the platform, or else the default format, the disk format.
 func FormatOfPlatform(platform string) (Format, error) {
 	if platform == "" {
 		return nil, errors.New("the image names no platform")
@@ -241,8 +247,8 @@ func FormatOfPlatform(platform string) (Format, error) {
 	}
 }
 
-// Resolve reads the chalkos image whose root manifest is root from s, through the format FormatOf
-// finds, and refuses a header that names a platform whose images another format stores.
+// Resolve reads the chalkos image with the root manifest root from s, using the format from
+// FormatOf. It refuses a header whose platform belongs to another format.
 func Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error) {
 	m, err := root.Manifest()
 	if err != nil {
@@ -266,9 +272,10 @@ func Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error) {
 	return ms, nil
 }
 
-// NewManifests is the chalkos image of root and its referrers, resolved through root's format as
-// Resolve resolves an image a registry serves: chalkbuild oci and sign, and tests, check images
-// they build with it. It refuses a referrer the format does not bind to root.
+// NewManifests returns the chalkos image made of root and its referrers. It resolves them through
+// root's format, as Resolve does for an image from a registry, and refuses a referrer that the
+// format does not bind to root. chalkbuild oci and sign, and tests, use it to check the images they
+// build.
 func NewManifests(ctx context.Context, root v1.Image, referrers ...v1.Image) (*Manifests, error) {
 	s := memoryStore{}
 	for _, img := range append([]v1.Image{root}, referrers...) {
@@ -288,31 +295,30 @@ func NewManifests(ctx context.Context, root v1.Image, referrers ...v1.Image) (*M
 	return ms, nil
 }
 
-// Build is what an image's build made, as chalkbuild oci names it: its image directory, and the
-// inputs its format takes besides, by name.
+// Build is the output of an image's build, as passed to chalkbuild oci: the image directory, and by
+// name the other inputs that its format needs.
 type Build struct {
-	// Dir is the image directory: metadata.json, schemas/ and the contract files; for the disk
-	// format also the raw disk and repart-output.json.
+	// Dir is the image directory: metadata.json, schemas/ and the contract files. For the disk
+	// format it also contains the raw disk and repart-output.json.
 	Dir    string
 	Inputs map[BuildInput]string
-	// ContractFiles maps declared contract names to their original source paths.
-	// WriteBuildLayout checks them against the decoded layer before publication.
+	// ContractFiles maps declared contract names to their original source paths. WriteBuildLayout
+	// checks them against the decoded layer before publication.
 	ContractFiles map[string]string
 }
 
-// BuildInput names an input of a build besides its image directory, which chalkbuild oci takes
+// BuildInput is the name of a build input other than the image directory. chalkbuild oci takes it
 // as the flag --<name>.
 type BuildInput string
 
-// StreamInput is the program that writes the runnable image as a docker archive, which the
-// container format takes.
+// StreamInput is the program that writes the runnable image as a docker archive. The container
+// format needs it.
 const StreamInput BuildInput = "stream"
 
-// BuildInputs are the inputs a build may have besides its image directory, each taken by some
-// format of Formats.
+// BuildInputs lists all inputs besides the image directory that any of the Formats takes.
 var BuildInputs = []BuildInput{StreamInput}
 
-// MissingInputError is the error of a build without an input its format takes.
+// MissingInputError means that a build lacks an input its format needs.
 type MissingInputError struct {
 	Format Format
 	Input  BuildInput
@@ -322,7 +328,8 @@ func (e *MissingInputError) Error() string {
 	return fmt.Sprintf("the %s format's build needs its %s", e.Format.Name(), e.Input)
 }
 
-// checkInputs refuses a build of the format f without an input f takes or with one it does not.
+// checkInputs refuses a build for format f if an input that f needs is missing, or if it has one
+// that f does not take.
 func checkInputs(f Format, b Build) error {
 	for _, in := range BuildInputs {
 		takes, given := slices.Contains(f.BuildInputs(), in), b.Inputs[in] != ""
@@ -336,8 +343,8 @@ func checkInputs(f Format, b Build) error {
 	return nil
 }
 
-// DirectoryFormat is the format of the image directory dir: the one that stores the platform its
-// metadata.json names.
+// DirectoryFormat returns the format of the image directory dir, based on the platform in its
+// metadata.json.
 func DirectoryFormat(dir string) (Format, schema.Metadata, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -357,10 +364,10 @@ func DirectoryFormat(dir string) (Format, schema.Metadata, error) {
 	return f, md, nil
 }
 
-// WriteBuildLayout writes the OCI layout of b into the new directory out through the format that
-// stores the platform b's metadata.json names, reads it back through ReadLayout before it renames
-// it into place, and returns its manifests' descriptors, root first. It writes out as
-// atomicfile.NewDir does.
+// WriteBuildLayout writes the OCI layout of b into the new directory out, using the format for the
+// platform in b's metadata.json. It reads the layout back with ReadLayout before renaming it into
+// place. It returns the descriptors of its manifests, root first. out is written as in
+// atomicfile.NewDir.
 func WriteBuildLayout(ctx context.Context, b Build, out string) ([]v1.Descriptor, error) {
 	f, md, err := DirectoryFormat(b.Dir)
 	if err != nil {
@@ -393,7 +400,7 @@ func WriteBuildLayout(ctx context.Context, b Build, out string) ([]v1.Descriptor
 	return descs, err
 }
 
-// memoryStore is the Store of images held in memory, by digest.
+// memoryStore is a Store of images in memory, by digest.
 type memoryStore map[v1.Hash]v1.Image
 
 func (s memoryStore) Image(_ context.Context, d v1.Hash) (v1.Image, error) {
@@ -424,7 +431,7 @@ func (s memoryStore) Referrers(_ context.Context, d v1.Hash, artifactType string
 	return out, nil
 }
 
-// formatName is f's name, or none for no format.
+// formatName returns f's name, or none if f is nil.
 func formatName(f Format) string {
 	if f == nil {
 		return "no"

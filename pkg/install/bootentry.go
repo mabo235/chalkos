@@ -22,18 +22,18 @@ var (
 	gptPartRE   = regexp.MustCompile(`HD\([0-9a-fA-Fx]+,GPT,([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})`)
 )
 
-// bootLabel is the label of the UEFI boot entries the installer adds.
+// bootLabel is the label of the UEFI boot entries that the installer adds.
 const bootLabel = "chalkos"
 
 type bootEntry struct {
 	num, label string
-	// partUUID is the GPT partition UUID the entry boots from, lower case; empty when the entry
-	// does not name one.
+	// partUUID is the GPT partition UUID from which the entry boots, in lower case. It is empty if
+	// the entry has none.
 	partUUID string
 }
 
-// parseBootEntries reads the entries of efibootmgr --verbose. A label is known only when a tab
-// ends it.
+// parseBootEntries parses the entries in the output of efibootmgr --verbose. An entry only has a
+// label if a tab follows it.
 func parseBootEntries(out string) []bootEntry {
 	var entries []bootEntry
 	for _, line := range strings.Split(out, "\n") {
@@ -54,14 +54,14 @@ func parseBootEntries(out string) []bootEntry {
 }
 
 // addBootEntry adds a UEFI boot entry for the target's boot loader, unless an earlier attempt
-// added it, and makes it the next boot. efibootmgr puts it first in the boot order too, so the
-// target keeps booting afterwards.
+// already did, and makes it the next boot. efibootmgr also puts a new entry first in the boot
+// order, so later boots use the target too.
 func (i *Installer) addBootEntry(ctx context.Context, disk storage.BlockDisk) error {
 	espPart, err := i.findESP(ctx, disk)
 	if err != nil {
 		return err
 	}
-	// The ESP's partition UUID is random, so it names the target's entries alone.
+	// The ESP's partition UUID is random, so it only matches entries of this target.
 	find := func() (*bootEntry, []bootEntry, error) {
 		out, err := tool.Run(ctx, i.Run, "efibootmgr", "--verbose")
 		if err != nil {
@@ -103,9 +103,9 @@ func (i *Installer) addBootEntry(ctx context.Context, disk storage.BlockDisk) er
 	return nil
 }
 
-// deleteStaleBootEntries deletes the entries earlier installs added whose ESP is on no disk any
-// more, such as one whose image was written again. An entry whose ESP is present, or that
-// cannot be told to be absent, stays. The node is installed already, so failures are logged.
+// deleteStaleBootEntries deletes entries of earlier installs whose ESP no longer exists on any
+// disk, for example because the image was written again. An entry stays if its ESP exists or if
+// that cannot be determined. Failures are only logged, because the node is already installed.
 func (i *Installer) deleteStaleBootEntries(ctx context.Context, entries []bootEntry, keep string) {
 	for _, e := range entries {
 		if e.num == keep || e.label != bootLabel || e.partUUID == "" {
@@ -121,9 +121,9 @@ func (i *Installer) deleteStaleBootEntries(ctx context.Context, entries []bootEn
 	}
 }
 
-// unboot is the first change to a target an earlier attempt left: it removes the boot loader
-// that attempt may have written and stops firmware from booting the target next, so a run that
-// is refused later never leaves a target that boots a node not installed.
+// unboot is the first change to a target from an earlier attempt. It removes the boot loader, if
+// there is one, and stops the firmware from booting the target next. If the run is refused later,
+// the target cannot boot a node that is not fully installed.
 func (i *Installer) unboot(ctx context.Context, target storage.BlockDisk) error {
 	espPart, err := i.findESP(ctx, target)
 	if err != nil {

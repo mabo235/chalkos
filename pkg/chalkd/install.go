@@ -33,31 +33,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// Install installs the node, in place or, from the installer, onto a disk with the image that
-// follows the header in chunks. An image the header names in a registry is pulled by the digest it
-// names, with the credentials of the delivered config's Registry of its host, and checked against
-// the header as a streamed one; its contract layer gives the repart definitions, schemas and
-// flavor facts. In place, the node installs the image it runs or one it pulls, which goes into
-// the inactive slot as an upgrade's does and boots once the node is installed; the pulled image's
-// own checker checks the config.
+// Install installs the node, either in place or from the installer onto a disk. The installer's
+// image follows the header in chunks, or is pulled from a registry.
+//
+// A pulled image is identified by the digest in the header. The pull uses the credentials of the
+// delivered config's Registry for that host, and the image is checked against the header like a
+// streamed one. Its contract layer has the repart definitions, schemas and flavor facts.
+//
+// In place, the node installs the image it runs or one it pulls. A pulled image goes into the
+// inactive slot, as in an upgrade, and boots after the node is installed. Its own checker checks
+// the config.
 func (s *Server) Install(ctx context.Context, stream nodev1connect.NodeServiceInstallServerStream) (*nodev1.InstallResponse, error) {
 	return s.install(ctx, boundIdle(ctx, stream, s.idleBound()))
 }
 
-// install is Install of the requests of stream. It reads and checks the header before it takes
-// s.mu, so a client that sends nothing holds no lock.
+// install implements Install for the requests of stream. It reads and checks the header before it
+// takes s.mu, so a client that sends nothing holds no lock.
 func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallRequest]) (*nodev1.InstallResponse, error) {
 	h, err := readHeader(stream, (*nodev1.InstallRequest).GetHeader, "install")
 	if err != nil {
 		return nil, err
 	}
-	// The target must fit the mode before the config is translated for the image it names.
+	// Check that the target fits the mode before translating the config for its image.
 	switch h.Target.(type) {
 	case *nodev1.InstallHeader_InPlace:
 		if s.Installer {
 			return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the installer installs nodes onto a disk; name the target disk")
 		}
-		// The node installs in place the image it runs, or one it pulls from a registry.
+		// In place, the node installs the image it runs or one it pulls from a registry.
 		if h.Image != nil && h.GetSource() == nil {
 			return nil, rpc.Errorf(connect.CodeInvalidArgument, "an install in place takes no streamed image: name the image in a registry, which the node pulls")
 		}
@@ -89,7 +92,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	if s.installed {
 		return nil, rpc.Reasonf(connect.CodeFailedPrecondition, reason.InstalledAndReboots, "the node is installed and reboots")
 	}
-	// An image the node pulls brings the contract the config is translated with.
+	// A pulled image comes with the contract that the config is translated with.
 	contract := h.GetContract()
 	var pull *ociimage.Pull
 	if h.GetSource() != nil {
@@ -100,8 +103,9 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		}
 		defer pull.Close()
 	}
-	// An image pulled to install in place goes into the inactive slot and checks the config there,
-	// unless the node runs it already; then the running image checks the config as without one.
+	// An image pulled for an install in place goes into the inactive slot and checks the config
+	// there. If the node already runs that image, the running image checks the config, as without a
+	// pull.
 	var running []byte
 	placing := false
 	if _, ok := h.Target.(*nodev1.InstallHeader_InPlace); ok {
@@ -110,8 +114,8 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 		}
 		placing = pull != nil && !bytes.Equal(h.Image.GetRootHash(), running)
 		if pull != nil && !placing {
-			// The running image checks the config against its own contract; the header carries
-			// none, as its origin is the source.
+			// The running image checks the config against its own contract. The header has none,
+			// because its origin is the source.
 			contract = nil
 		}
 	}
@@ -168,7 +172,7 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 			parts, from = pull, ", pulled from "+h.GetSource().GetOci().GetReference()
 		}
 		log.Printf("installing %q with the root hash %x onto %s%s", img.ImageID, img.RootHash, ref, from)
-		// The node starts its record of installed images with this one.
+		// This image is the first entry in the node's record of installed images.
 		if req.Images, err = (upgrade.Images{}).Record(img.RootHash, img.Provenance, nil).Encode(); err != nil {
 			return nil, fmt.Errorf("the record of the image's provenance: %w", err)
 		}
@@ -194,13 +198,15 @@ func (s *Server) install(ctx context.Context, stream requests[*nodev1.InstallReq
 	return &nodev1.InstallResponse{}, nil
 }
 
-// installCheck has the image an install writes, in the store st with the NixOS system system,
-// check docs for the node name with its own checker, against no running config: the image the
-// installer writes in the target's slot A, or the image an install in place pulled into the
-// inactive slot. The installer's machine has no STATE or volumes, so facts of what the node holds
-// read null; its hardware is the node's. In place every fact reads null, as the running image
-// reads them there. The image's delivery check, run from st, then sees the config and the header's
-// trust. It returns the image's config slot, Secret values restored. Install holds s.mu.
+// installCheck makes the image that an install writes check docs with its own checker, for the node
+// name and without a running config. st is the image's store and system its NixOS system. The image
+// is in the target's slot A for the installer, and in the inactive slot for an install in place.
+//
+// The installer's machine has no STATE or volumes, so facts about those are null, but its hardware
+// is the node's. In place, every fact is null, as when the running image checks.
+//
+// The image's delivery check then runs from st and gets the config and the header's trust.
+// installCheck returns the image's config slot with the Secret values restored. Install holds s.mu.
 func (s *Server) installCheck(ctx context.Context, st imageStore, system string, h *nodev1.InstallHeader, declared []byte, name string, docs []config.Document) (install.Checked, error) {
 	root := h.GetImage().GetRootHash()
 	next, warnings, err := s.checkWithImage(ctx, st, system, h.GetImage().GetPlatform(), name, imageCheck{delivered: docs, secret: h.FallbackSecret, image: root, writing: root, install: !s.Installer})
@@ -218,15 +224,20 @@ func (s *Server) installCheck(ctx context.Context, st imageStore, system string,
 	return install.Checked{Config: next}, nil
 }
 
-// placeInPlace installs the node in place with the image pull, which the node does not run, with
-// req, which holds the header's credentials. stored is chalkd's own translation of the config, of
-// the pulled image's schemas, which InPlace checks the request with before anything changes; the
-// pulled image's checker decides. Once those checks passed, the image goes into the inactive slot
-// through the slot writer of an upgrade and is staged there once installCheck passed the config
-// as delivered on its store. STATE then gets the storage, the config slot and the materials that
-// check gave, and a provenance record of the image, and the image is activated before the node
-// is marked installed. An install that failed runs again: the slot writer passes over what it
-// wrote, and an image it staged is checked again. Install holds s.mu.
+// placeInPlace installs the node in place with a pulled image that it does not run yet. req has the
+// header's credentials. stored is chalkd's own translation of the config with the pulled image's
+// schemas. InPlace uses it to check the request before anything changes, but the pulled image's
+// checker decides.
+//
+// The steps are:
+//  1. The slot writer of an upgrade writes the image into the inactive slot.
+//  2. installCheck checks the delivered config with the image's store, and the image is staged.
+//  3. STATE gets the storage and config slot from that check, and the image's
+//     provenance.
+//  4. The image is activated, and then the node is marked installed.
+//
+// A failed install can be repeated. The slot writer skips what it already wrote, and an image that
+// is already staged is checked again. Install holds s.mu.
 func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, declared []byte, name string, stored slot.Stored, req install.Request, pull *ociimage.Pull) error {
 	img := imageHeader(h.Image)
 	slots := s.imageSlots()
@@ -245,8 +256,8 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, decl
 		if err != nil {
 			return install.Checked{}, err
 		}
-		// Only the node's known-good image is staged without a check, which an install in place
-		// never stages.
+		// Only the node's known-good image can be staged without a check, and an install in place
+		// never stages that.
 		if len(checked.Config.Identity) == 0 {
 			return install.Checked{}, fmt.Errorf("the image %x staged as %s did not check the config, so the install cannot go on: an upgrade or a rollback must replace the image in the inactive slot first", img.RootHash, res.Entry)
 		}
@@ -264,8 +275,9 @@ func (s *Server) placeInPlace(ctx context.Context, h *nodev1.InstallHeader, decl
 	return s.InPlace(ctx, req, img.RootHash)
 }
 
-// installDeclarations are the declarations of materials of the image an install writes, whose
-// contract is c: the running image's, in place without an image of its own, when c is nil.
+// installDeclarations returns the material declarations of the image an install writes. c is that
+// image's contract. It is nil for an install in place without a separate image, which uses the
+// running image's.
 func (s *Server) installDeclarations(c *nodev1.ImageContract) []byte {
 	if c != nil {
 		return c.GetSecrets()
@@ -276,9 +288,9 @@ func (s *Server) installDeclarations(c *nodev1.ImageContract) []byte {
 	return nil
 }
 
-// checkInstall runs the delivery check of the image an install writes, whose hooks src holds, on
-// the config stored and the header's trust, for the node called name: an install delivers no
-// materials, which the node gets with its first config apply.
+// checkInstall runs the delivery check of the image an install writes. src has the image's hooks.
+// The check gets the config in stored and the header's trust, for the node called name. An install
+// delivers no materials; the node gets them with its first config apply.
 func (s *Server) checkInstall(ctx context.Context, src hookSource, h *nodev1.InstallHeader, name string, stored slot.Stored) error {
 	warnings, err := s.checkDelivery(ctx, src, name, hook.Delivery{
 		Phase:           hook.PhaseInstall,
@@ -290,13 +302,15 @@ func (s *Server) checkInstall(ctx context.Context, src hookSource, h *nodev1.Ins
 	return err
 }
 
-// pullInstall prepares the pull of the image an install names in a registry, whose chunks the
-// client does not send. It authenticates with the Registry of the reference's host in the
-// header's config, the only config a node in maintenance mode has, and with the header's cluster
-// CAs and node certificate where a Registry asks for them (installReader). Before anything changes it
-// fetches the manifest, header and contract layer, and returns the contract, which the manifest's
-// digest pins. The installer writes the image's boot loader to the target's ESP; an install in
-// place keeps the node's, so its header names none. Install logs each refusal it returns.
+// pullInstall prepares the pull of an image from a registry, so the client sends no chunks. For
+// credentials it uses the Registry of the image's host in the header's config, because a node in
+// maintenance mode has no other config. If that Registry asks for them, it also uses the header's
+// cluster CAs and node certificate (see installReader).
+//
+// Before anything changes, it fetches the manifest, header and contract layer. It returns the
+// contract, which is pinned by the manifest's digest. The installer writes the image's boot loader
+// to the target's ESP. An install in place keeps the node's boot loader, so its header has none.
+// Install logs each refusal returned here.
 func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.InstallRequest], h *nodev1.InstallHeader) (*ociimage.Pull, *nodev1.ImageContract, error) {
 	ref := h.GetSource().GetOci().GetReference()
 	img := imageHeader(h.Image)
@@ -335,14 +349,14 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 	return pull, contract, nil
 }
 
-// chunkMessage is a request that carries a chunk of an image after the header of its stream.
+// chunkMessage is a request that can carry a chunk of an image after the stream's header.
 type chunkMessage interface {
 	GetChunk() *nodev1.ImageChunk
 }
 
-// requests are the requests of an install's or an upgrade's stream.
+// requests is the request stream of an install or an upgrade.
 type requests[M any] interface {
-	// Receive returns the next request, or an error matching io.EOF once the client closed its
+	// Receive returns the next request, or an error matching io.EOF after the client closed its
 	// side.
 	Receive() (M, error)
 }
@@ -351,13 +365,13 @@ type requests[M any] interface {
 // ends the call. ReadHeaderTimeout and IdleTimeout do not bound an open HTTP/2 stream.
 const idleStream = 2 * time.Minute
 
-// idleBound is s's bound on how long the client of an install or an upgrade may send nothing.
+// idleBound returns how long the client of an install or an upgrade may send nothing.
 func (s *Server) idleBound() time.Duration { return cmp.Or(s.streamIdle, idleStream) }
 
-// boundIdle ends the reads of stream, the requests of the call of ctx, once its client sent
-// nothing for idle. Each Receive sets the request's read deadline that far ahead, which ends a
-// read of an HTTP/2 stream as of an HTTP/1 connection, and clears it once it returned: a deadline
-// that passes between reads ends an HTTP/2 stream's next read too.
+// boundIdle limits how long each read of stream waits for the client to idle. ctx is the call's
+// context. Each Receive sets the request's read deadline, which works for HTTP/2 streams as well as
+// HTTP/1 connections. It clears the deadline when it returns, because one that passes between reads
+// would also end an HTTP/2 stream's next read.
 func boundIdle[M any](ctx context.Context, stream requests[M], idle time.Duration) requests[M] {
 	rc, ok := ctx.Value(responseKey{}).(*http.ResponseController)
 	if !ok {
@@ -366,7 +380,7 @@ func boundIdle[M any](ctx context.Context, stream requests[M], idle time.Duratio
 	return idleRequests[M]{stream: stream, rc: rc, idle: idle}
 }
 
-// idleRequests are requests whose reads boundIdle bounds.
+// idleRequests is a request stream with the idle limit of boundIdle.
 type idleRequests[M any] struct {
 	stream requests[M]
 	rc     *http.ResponseController
@@ -374,10 +388,10 @@ type idleRequests[M any] struct {
 }
 
 func (r idleRequests[M]) Receive() (M, error) {
-	// A connection that cannot take deadlines leaves the read unbounded.
+	// If the connection does not support deadlines, the read has no limit.
 	_ = r.rc.SetReadDeadline(time.Now().Add(r.idle))
 	msg, err := r.stream.Receive()
-	// The call may run on for long before it reads again, or without reading at all.
+	// A long time may pass before the call reads again, if it reads at all.
 	_ = r.rc.SetReadDeadline(time.Time{})
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return msg, rpc.Errorf(connect.CodeDeadlineExceeded, "the client sent nothing for %v", r.idle)
@@ -385,8 +399,8 @@ func (r idleRequests[M]) Receive() (M, error) {
 	return msg, err
 }
 
-// refused is the error of an install (what) that failed with err: FAILED_PRECONDITION, unless the
-// client's idle bound ended it, which keeps DEADLINE_EXCEEDED.
+// refused returns the error for an install (what) that failed with err. The code is
+// FAILED_PRECONDITION, except that an exceeded idle limit keeps DEADLINE_EXCEEDED.
 func refused(what string, err error) error {
 	if rpc.CodeOf(err) == connect.CodeDeadlineExceeded {
 		return fmt.Errorf("%s: %w", what, err)
@@ -394,7 +408,7 @@ func refused(what string, err error) error {
 	return rpc.Errorf(connect.CodeFailedPrecondition, "%s: %w", what, err)
 }
 
-// chunks reads the image the requests after the header of stream carry.
+// chunks returns a reader of the image in the requests that follow the stream's header.
 func chunks[M chunkMessage](stream requests[M]) io.Reader {
 	return &chunkReader{next: func() (*nodev1.ImageChunk, error) {
 		msg, err := stream.Receive()
@@ -405,7 +419,7 @@ func chunks[M chunkMessage](stream requests[M]) io.Reader {
 	}}
 }
 
-// readHeader reads the first message of an install or upgrade (what), which must carry its header.
+// readHeader reads the first message of an install or upgrade (what), which must have its header.
 func readHeader[M any, H comparable](stream requests[M], get func(M) H, what string) (H, error) {
 	var none H
 	msg, err := stream.Receive()
@@ -422,17 +436,16 @@ func readHeader[M any, H comparable](stream requests[M], get func(M) H, what str
 	return h, nil
 }
 
-// logWarnings logs the warnings of the check of the config of the image with the root hash: the
-// answers of an install and an upgrade have none, and the journal keeps them.
+// logWarnings logs the warnings from checking config with the image of this root hash. The
+// responses of an install and an upgrade have no field for warnings.
 func logWarnings(rootHash []byte, warnings []string) {
 	for _, w := range warnings {
 		log.Printf("the config of %x: %s", rootHash, w)
 	}
 }
 
-// noChunks refuses any request after the header: an install or upgrade (what) that pulls its
-// image from a registry gets no chunks from the client. Receive returns once the client closed its
-// side.
+// noChunks refuses any request after the header, for an install or upgrade (what) that pulls its
+// image from a registry. It returns after the client closed its side.
 func noChunks[M any](stream requests[M], what string) error {
 	_, err := stream.Receive()
 	switch {
@@ -444,8 +457,8 @@ func noChunks[M any](stream requests[M], what string) error {
 	return err
 }
 
-// chunkReader reads an image from the chunks that follow a header: next returns the next message's
-// chunk, nil when the message is no chunk, and an error matching io.EOF at the stream's end.
+// chunkReader reads an image from the chunks that follow a header. next returns the next message's
+// chunk, or nil if the message has none. At the stream's end it returns an error matching io.EOF.
 type chunkReader struct {
 	next func() (*nodev1.ImageChunk, error)
 	buf  []byte
@@ -470,9 +483,8 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// headerTrust checks the header's trust bundle: cluster CAs, a cluster, node issuers of it one of
-// which follows the node certificate in its chain, and materials of that cluster whose node issuer
-// is one of them. It returns the trust and trust.json's content.
+// headerTrust checks the header's trust bundle. One of its node issuers must be the certificate that
+// follows the node certificate in its chain. It returns the trust and trust.json's content.
 func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	if h.GetTrust() == nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header delivers no trust bundle")
@@ -481,7 +493,7 @@ func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header's trust bundle: %w", err)
 	}
-	// The install checks the chain against the cluster CAs, and the key, before it changes
+	// The install checks the key, and the chain against the cluster CAs, before it changes
 	// anything.
 	chain, err := pki.ParseBundle(string(h.NodeCertificate))
 	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {

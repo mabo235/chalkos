@@ -48,17 +48,17 @@ func TestWriteBuiltins(t *testing.T) {
 		last = i
 	}
 	for _, want := range []string{
-		// A kind rule comes first, then the field rules by path, also those of a $ref, each with
-		// what it guards, or — without a description. A long expression follows the table; a pipe
-		// outside a code span is escaped, a span with a pipe is a code element, and a placeholder
-		// is escaped.
+		// The kind's own rule comes first, then the field rules by path, including those of a $ref.
+		// A rule without a description shows —. A long expression follows the table. Pipes and
+		// placeholders outside a code span are escaped, and a code span with a pipe becomes a code
+		// element.
 		"| Rule | Field | Guards | Takes | Expression | Message |\n| --- | --- | --- | --- | --- | --- |\n" +
 			"| 1 | — | A volume keeps its recorded size, and its disk is plugged in. | `reset` | after the table | after the table |\n" +
 			"| 2 | `spec.size` | A volume keeps its size, &lt;size>. | `refuse` | <code>self &#61;&#61; oldSelf &#124;&#124; facts&#46;recorded &#61;&#61; null</code> | the size \\| stays |\n" +
 			"| 3 | `spec.taint.key` | — | `refuse` | `self != ''` | a key |\n",
 		"\nExpression of rule 1:\n\n```text\nfacts.recorded == null || documents.all(n, documents[n].spec.size == facts.recorded.volumes[n].size && facts.disks[n].present)\n```\n",
 		"\nMessage of rule 1:\n\n```text\ndocuments.filter(n, true)\n  .join(\"; \")\n```\n",
-		// Store paths show as the names of their programs and files.
+		// Store paths are shown as the names of their programs and files.
 		"| Fact | Reads | Read by |\n| --- | --- | --- |\n" +
 			"| `disks`{ #fact-disks } | What `chalkos-storage-facts disks` prints. | The rules of `Volume`. |\n" +
 			"| `fallback`{ #fact-fallback } | What `chalkos-storage-facts fallback` prints, given the fallback secret. | — |\n" +
@@ -77,16 +77,17 @@ func TestWriteBuiltins(t *testing.T) {
 			"| `demo`{ #effect-demo } | The documents of `Host`, or a value of a Secret they reference, changed, or the `when` after the table holds, which reads the documents of `Volume` and the facts `peer` and `share`. | Restarts `demo.service` and `demo-agent.service`, and starts them when they are stopped. |\n" +
 			"| `networkd`{ #effect-networkd } | The output `networkd` changed. | Reloads `systemd-networkd.service`. |\n",
 		"\n`when` of `demo`:\n\n```text\ncel.bind(d, config[\"storage.chalkos.dev/v1alpha1\"].Volume, d)",
-		// A diagnostic's command shows without store paths, and a script of several lines follows
-		// the table; its parameters list the required ones first, each with its range, values or
-		// pattern and its default.
+		// A diagnostic's command has no store paths, and a script with several lines follows the
+		// table. Required parameters come first, each with its range, values or pattern and its
+		// default.
 		"| Diagnostic | Does | Parameters | Role | Capabilities |\n| --- | --- | --- | --- | --- |\n" +
 			"| `ping`{ #diagnostic-ping } | Sends ICMP echo requests to an address. Runs `ping -n -w 10 -c {count} {address}`. | `address`, address; `count`, int from 1 to 10, default `4` | operator | `CAP_NET_RAW` |\n" +
 			"| `route-get`{ #diagnostic-route-get } | The route the kernel takes to an address. Runs `ip -json route get {address}`. | `address`, address | reader | — |\n" +
 			"| `routes`{ #diagnostic-routes } | The routes of one family in one table. Runs `ip -json -family {family} route show table {table}`. | `family`, enum of `inet` or `inet6`, default `inet`; `table`, pattern <code>&#94;&#40;main&#124;local&#124;default&#124;all&#124;&#91;0&#45;9&#93;&#43;&#41;&#36;</code>, default `main` | reader | — |\n" +
 			"| `tcp-connect`{ #diagnostic-tcp-connect } | Opens a TCP connection to an address and port. Runs `bash -c <script> tcp-connect {address} {port}`, with the script after the table. | `address`, address; `port`, int from 1 to 65535 | operator | — |\n" +
 			"\nScript of `tcp-connect`:\n\n```text\nif : <>\"/dev/tcp/$1/$2\"; then\n  echo \"connected to $1 port $2\"\nfi\n```\n",
-		// A validator's command is its program, without its store path, with validate and its name.
+		// A validator's command is its program without the store path, followed by validate and its
+		// name.
 		"| Validator | Inputs | Command |\n| --- | --- | --- |\n" +
 			"| `demo`{ #validator-demo } | `Host`, `Volume` | `chalkos-render validate demo` |\n",
 	} {
@@ -102,7 +103,7 @@ func TestWriteBuiltins(t *testing.T) {
 	}
 }
 
-// A sort of built-in the image declares none of reads None.
+// A section without built-ins says None.
 func TestWritePartWithoutBuiltins(t *testing.T) {
 	var b strings.Builder
 	writePart(&b, "validator", "Validators", "intro\n", builtinImage{}, writeValidators, map[string]outputs.Validator{})
@@ -111,7 +112,7 @@ func TestWritePartWithoutBuiltins(t *testing.T) {
 	}
 }
 
-// A kind whose name two groups share takes its group in the anchor of its rules.
+// If two groups share a kind name, the anchor of the kind's rules includes the group.
 func TestWriteRulesAnchorsASharedName(t *testing.T) {
 	var b strings.Builder
 	kind := schema.Kind{APIVersion: "demo.example.org/v1alpha1", Kind: "Volume"}

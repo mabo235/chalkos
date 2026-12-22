@@ -1,6 +1,6 @@
-# chalkd, the node agent. It takes only the packages it imports, so other Go changes do not
-# rebuild the images. withTests keeps the tests in its source, for the image-checker check, which
-# builds those of pkg/imagecheck.
+# chalkd, the node agent. The source only has the packages it imports, so that other Go changes do
+# not rebuild the images. withTests keeps the tests in the source, for the image-checker check,
+# which builds those of pkg/imagecheck.
 {
   buildGoProgram,
   withTests ? false,
@@ -56,7 +56,7 @@ buildGoProgram {
     ../../pkg/rules
     ../../pkg/networkdschema
     ../../pkg/schema
-    # The flavor contract chalkd's plugins return.
+    # The flavor contract that chalkd's plugins return.
     ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage

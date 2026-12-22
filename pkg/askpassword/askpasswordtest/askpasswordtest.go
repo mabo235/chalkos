@@ -1,5 +1,5 @@
-// Package askpasswordtest makes password requests as systemd does, for tests of the agents that
-// answer them: an ask.* file in a directory and the datagram socket it names, which records the
+// Package askpasswordtest makes password requests like systemd's, for tests of the agents that
+// answer them. A request is an ask.* file in a directory and a datagram socket, which records the
 // answers.
 package askpasswordtest
 
@@ -13,22 +13,23 @@ import (
 	"time"
 )
 
-// Request is a request a test makes. Name names its files, ask.<Name> and sck.<Name>.
+// Request is a request made by a test. Its files are ask.<Name> and sck.<Name>.
 type Request struct {
 	Name    string
 	Message string
 	ID      string
 	Echo    bool
 	Silent  bool
-	// NotAfter is the CLOCK_MONOTONIC time in microseconds the request ends at; zero for none.
+	// NotAfter is when the request ends, as a CLOCK_MONOTONIC time in microseconds. Zero means
+	// never.
 	NotAfter uint64
-	// PID is the asking process; the test's own when zero.
+	// PID is the asking process. Zero means the test's own.
 	PID int
-	// Since is the file's time; now when zero.
+	// Since is the file's modification time. Zero means now.
 	Since time.Time
 }
 
-// Ask writes req into dir and returns the answers its socket receives, each datagram as sent.
+// Ask writes req into dir and returns a channel with the datagrams that its socket receives.
 func Ask(t *testing.T, dir string, req Request) <-chan string {
 	t.Helper()
 	socket := filepath.Join(dir, "sck."+req.Name)
@@ -74,7 +75,7 @@ func Ask(t *testing.T, dir string, req Request) <-chan string {
 	return answers
 }
 
-// Remove removes the request's file, as systemd does once it is answered or has ended.
+// Remove removes the request's file, as systemd does once the request was answered or has ended.
 func Remove(t *testing.T, dir, name string) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(dir, "ask."+name)); err != nil {
@@ -82,7 +83,7 @@ func Remove(t *testing.T, dir, name string) {
 	}
 }
 
-// Next is the next answer, or fails the test after 20 seconds.
+// Next returns the next answer. It fails the test after 20 seconds without one.
 func Next(t *testing.T, answers <-chan string) string {
 	t.Helper()
 	select {

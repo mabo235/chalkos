@@ -1,18 +1,19 @@
-# How chalkos's modules refuse what they are given: each check makes a list of problems, every one
-# a message that names the option, and refuse throws them all at once, so one evaluation reports
-# every problem. The phrases the messages share are here too.
+# Error reporting of chalkos's modules. Each check returns a list of problems, as messages that name
+# the option. refuse throws all of them at once, so that one evaluation reports every problem. The
+# phrases that messages share are here too.
 { lib }:
 {
-  # value, or a throw of every problem, one a line.
+  # Returns value, or throws all problems, one per line.
   refuse =
     problems: value: if problems == [ ] then value else throw (lib.concatStringsSep "\n" problems);
 
-  # The form of a name that names files and directories on the node and appears in commands, such
-  # as an output's or a validator's: lower-case letters, digits and dashes, starting and ending with
-  # a letter or digit.
+  # The pattern of names that are used for files and directories on the node and in commands, such
+  # as those of outputs and validators: lower-case letters, digits and dashes, with a letter or
+  # digit at the start and end.
   inherit (import ./kinds/api.nix) plainName;
 
-  # An attribute set given where another value was expected, by its attributes' names.
+  # Describes an attribute set, given where another value was expected, by the names of its
+  # attributes.
   attrsetText =
     set:
     if set == { } then
@@ -20,6 +21,6 @@
     else
       "an attribute set of ${lib.concatStringsSep ", " (lib.attrNames set)}";
 
-  # The image a message is about: the image by its name, or "the image" when it has none.
+  # How a message refers to an image: by its name, or as "the image" if it has none.
   imageText = name: if name == null then "the image" else "the image ${name}";
 }

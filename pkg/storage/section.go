@@ -1,5 +1,6 @@
-// Package storage reads a node's storage section and applies it on the node: it resolves and
-// pins disks, writes repart definitions, and lists what a section adds to a recorded one.
+// Package storage reads a node's storage section. It finds and pins disks, writes repart
+// definitions, and lists the changes from a recorded section to a delivered one. Package node
+// applies the section on the node.
 package storage
 
 import (
@@ -17,50 +18,53 @@ import (
 )
 
 const (
-	// SystemDisk names the disk holding the system region and VAR: the disk the node booted from.
+	// SystemDisk is the name of the disk that the node booted from. It has the system region and
+	// VAR.
 	SystemDisk = "system"
-	// VarVolume names the volume mounted at /var.
+	// VarVolume is the name of the volume mounted at /var.
 	VarVolume = "var"
 	// StateDir is where a node mounts STATE.
 	StateDir = "/state"
-	// EncryptionTPM2 seals the volume's LUKS2 key to the TPM; EncryptionNone leaves it unencrypted.
+	// EncryptionTPM2 seals the volume's LUKS2 key to the TPM. EncryptionNone leaves the volume
+	// unencrypted.
 	EncryptionTPM2 = "tpm2"
 	EncryptionNone = "none"
-	// FallbackRecoveryKey unlocks a volume whose TPM2 unsealing fails with the node's recovery
-	// key, FallbackPassword with the operator's password. FallbackNone means such a volume can
-	// only be reset.
+	// The fallback unlocks a volume if the TPM does not unseal it. FallbackRecoveryKey uses the
+	// node's recovery key, and FallbackPassword the operator's password. With FallbackNone such a
+	// volume can only be reset.
 	FallbackRecoveryKey = "recovery-key"
 	FallbackPassword    = "password"
 	FallbackNone        = "none"
 )
 
-// NoFallbackSecret ends the refusal of a new TPM2-encrypted volume sent without the fallback
-// secret, on a node with a fallback: the built-in Volume rule's, which
-// modules/node/kinds/builtin/storage.nix words alike, and chalkd's checkFallback's. Both carry the
-// reason NO_FALLBACK_SECRET, which chalkd matches; nothing matches the text.
+// NoFallbackSecret is the end of the refusal of a new TPM2-encrypted volume if the node has a
+// fallback but the request has no fallback secret. checkFallback in chalkd uses it. The built-in
+// Volume rule in modules/node/kinds/builtin/storage.nix has the same text. Both refusals have the
+// reason NO_FALLBACK_SECRET, which chalkd matches. No code matches the text.
 const NoFallbackSecret = "no fallback secret was sent"
 
-// Section is the storage section of a node identity, as the node's config gives it and
-// /state/storage/storage.json records it on the node.
+// Section is the storage section of a node identity. It comes from the node's config and is
+// recorded on the node in /state/storage/storage.json.
 type Section struct {
 	Disks   map[string]Disk   `json:"disks"`
 	Volumes map[string]Volume `json:"volumes"`
-	// Fallback is the keyslot asked for when TPM2 unsealing fails: recovery-key, password or none.
+	// Fallback is what unlocks a volume if the TPM does not unseal it: recovery-key, password or
+	// none.
 	Fallback string `json:"fallback"`
-	// Encryption is the node's encryption policy, which STATE follows: tpm2 or none.
+	// Encryption is the node's encryption policy, tpm2 or none. It applies to STATE.
 	Encryption string `json:"encryption"`
 }
 
-// Disk is a disk the node's volumes live on, with the repart definitions to apply to it.
+// Disk is a disk with volumes of the node, and the repart definitions for it.
 type Disk struct {
 	Ref Ref `json:"ref"`
-	// Seed is the UUID repart derives partition UUIDs from.
+	// Seed is the UUID from which repart derives partition UUIDs.
 	Seed string `json:"seed"`
 	// Repart maps definition file names to repart.d contents.
 	Repart map[string]string `json:"repart"`
 }
 
-// Volume is one partition and how the node uses it. Empty strings stand for JSON null.
+// Volume is a partition and how the node uses it. An empty string is null in JSON.
 type Volume struct {
 	Disk       string `json:"disk"`
 	Label      string `json:"label"`
@@ -68,18 +72,17 @@ type Volume struct {
 	MountPoint string `json:"mountPoint"`
 	Encryption string `json:"encryption"`
 	Size       string `json:"size"`
-	// Exec mounts the volume with exec, so programs on it run. Volumes are mounted noexec
-	// otherwise.
+	// Exec mounts the volume with exec, so that programs on it can run. The default is noexec.
 	Exec bool `json:"exec"`
 }
 
-// Ref references a disk by a /dev path or by a selector.
+// Ref is a reference to a disk, by a /dev path or by a selector.
 type Ref struct {
 	Path     string
 	Selector Selector
 }
 
-// Selector matches disks by their properties; empty fields match any disk.
+// Selector matches disks by their properties. Empty fields match any disk.
 type Selector struct {
 	// Model is a glob such as "Samsung SSD 990*".
 	Model  string `json:"model,omitempty"`
@@ -91,7 +94,7 @@ type Selector struct {
 	Type string `json:"type,omitempty"`
 }
 
-// UnmarshalJSON reads a reference written as a /dev path string or as a selector object.
+// UnmarshalJSON reads a reference that is either a string with a /dev path or a selector object.
 func (r *Ref) UnmarshalJSON(data []byte) error {
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte(`"`)) {
 		return json.Unmarshal(data, &r.Path)
@@ -101,8 +104,8 @@ func (r *Ref) UnmarshalJSON(data []byte) error {
 	return dec.Decode(&r.Selector)
 }
 
-// MarshalJSON writes the reference as UnmarshalJSON reads it: the path as a string, or else the
-// selector as an object.
+// MarshalJSON writes the reference in the form that UnmarshalJSON reads: the path as a string, or
+// the selector as an object if there is no path.
 func (r Ref) MarshalJSON() ([]byte, error) {
 	if r.Path != "" {
 		return json.Marshal(r.Path)
@@ -126,9 +129,9 @@ func (r Ref) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// ReadSection reads a recorded storage section. A missing file is returned as an error that
-// matches fs.ErrNotExist. Unknown fields are ignored: after a rollback, an older image boots
-// with the section a newer one recorded.
+// ReadSection reads a recorded storage section. If the file is missing, the error matches
+// fs.ErrNotExist. Unknown fields are ignored, because after a rollback an older image boots with a
+// section that a newer one recorded.
 func ReadSection(path string) (Section, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -141,10 +144,11 @@ func ReadSection(path string) (Section, error) {
 	return s, nil
 }
 
-// SectionFile is where STATE, mounted at stateDir, records the storage section as applied.
+// SectionFile returns the path of the storage section as applied, on a STATE mounted at stateDir.
 func SectionFile(stateDir string) string { return filepath.Join(stateDir, "storage", "storage.json") }
 
-// WriteSection records the section at path, readable by root alone, as ReadSection reads it.
+// WriteSection writes the section to path in the form that ReadSection reads. Only root can read
+// the file.
 func WriteSection(path string, s Section) error {
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -154,8 +158,8 @@ func WriteSection(path string, s Section) error {
 }
 
 // WriteDefinitions writes each disk's repart definitions to dir/<disk>/ and removes definition
-// files the section no longer contains. It refuses an invalid section, whose names could lead
-// outside dir.
+// files that are no longer in the section. It refuses an invalid section, because its names could
+// lead outside dir.
 func WriteDefinitions(dir string, s Section) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -185,12 +189,13 @@ func WriteDefinitions(dir string, s Section) error {
 	return nil
 }
 
-// Equal tells whether the disks have the same reference, seed and repart definitions.
+// Equal reports whether the disks have the same reference, seed and repart definitions.
 func (d Disk) Equal(other Disk) bool {
 	return d.Ref == other.Ref && d.Seed == other.Seed && maps.Equal(d.Repart, other.Repart)
 }
 
-// PartitionTypes returns the lower-case GPT type UUIDs the disk's definitions set with Type=.
+// PartitionTypes returns the GPT type UUIDs that the disk's definitions set with Type=, in lower
+// case.
 func (d Disk) PartitionTypes() map[string]bool {
 	types := map[string]bool{}
 	for _, text := range d.Repart {
@@ -204,7 +209,7 @@ func (d Disk) PartitionTypes() map[string]bool {
 	return types
 }
 
-// volumeOfDefinition returns the volume a definition file belongs to: "60-data.conf" is "data".
+// volumeOfDefinition returns the volume of a definition file. For "60-data.conf" it is "data".
 func volumeOfDefinition(file string) string {
 	_, name, _ := strings.Cut(strings.TrimSuffix(file, ".conf"), "-")
 	return name
@@ -226,36 +231,40 @@ func (s Section) DiskNames() []string {
 }
 
 var (
-	// validName is the rule for volume names, which also name disks and
-	// label partitions: at most 32 characters, starting and ending with a letter or digit.
+	// validName matches volume names, which are also disk names and partition labels. They have at
+	// most 32 characters and start and end with a letter or digit.
 	validName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
-	// validDefinitionFile is a repart.d file name: no path, no hidden file.
+	// validDefinitionFile matches the name of a repart.d file. It allows no path and no hidden
+	// file.
 	validDefinitionFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.conf$`)
-	// mountPointPattern keeps mount points free of characters that change a unit file's meaning.
+	// mountPointPattern excludes characters from mount points that would change the meaning of a
+	// unit file.
 	mountPointPattern = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
 )
 
-// reservedNames are the labels of the system region and VAR, and the system disk's name. A
-// volume with one of the labels would share its link below /dev/disk/chalk-boot with a
-// partition of the image; a volume named like the system disk would replace its entry when the
-// section is rendered.
+// reservedNames are the labels of the system region and VAR, and the name of the system disk. A
+// volume with one of the labels would have the same link below /dev/disk/chalk-boot as a partition
+// of the image. A volume with the name of the system disk would replace the disk's entry in the
+// rendered section.
 var reservedNames = []string{"esp", "store", "store-verity", "state", VarVolume, SystemDisk}
 
-// forbiddenMountPoints hold the root, the store, STATE and VAR; nothing else is mounted on them
-// or below /nix and /state.
+// forbiddenMountPoints are the mount points of the root, the store, STATE and VAR. No volume may be
+// mounted on them, or below /nix and /state.
 var forbiddenMountPoints = []string{"/", "/nix", StateDir, "/var"}
 
-// ValidName tells whether name may name a volume, its partition's label and its own disk: at most
-// 32 lower-case letters, digits and dashes, starting and ending with a letter or digit.
+// ValidName reports whether name is a valid volume name. The name is also the label of the
+// partition and the name of the volume's own disk. It has at most 32 lower-case letters, digits and
+// dashes, and starts and ends with a letter or digit.
 func ValidName(name string) bool { return validName.MatchString(name) }
 
-// Reserved tells whether name is taken by the image: a label of the system region, VAR's, or the
-// system disk's name. Every section holds VAR, but no Volume document may be called var.
+// Reserved reports whether the image uses name itself, as a label of the system region, as VAR's
+// label or as the name of the system disk. Every section has the volume var, but no Volume document
+// may have that name.
 func Reserved(name string) bool { return slices.Contains(reservedNames, name) }
 
-// SafeMountPoint tells whether a volume other than VAR may be mounted at p: an absolute path of
-// A-Z, a-z, 0-9, ., _ and -, without . or .. as a component, other than /, /nix, /state and /var,
-// and not below /nix or /state. The path goes verbatim into the volume's mount unit.
+// SafeMountPoint reports whether a volume other than VAR may be mounted at p. p must be an absolute
+// path of A-Z, a-z, 0-9, ., _ and -, without . or .. as a component. It must not be /, /nix, /state
+// or /var, or be below /nix or /state. The path is written unchanged into the volume's mount unit.
 func SafeMountPoint(p string) bool {
 	if !mountPointPattern.MatchString(p) || slices.Contains(forbiddenMountPoints, p) ||
 		strings.HasPrefix(p, "/nix/") || strings.HasPrefix(p, StateDir+"/") {
@@ -269,10 +278,10 @@ func SafeMountPoint(p string) bool {
 	return true
 }
 
-// Validate applies the Volume documents' rules (ValidName, Reserved, SafeMountPoint) to a section
-// the node did not render itself, as chalkd receives one or another slot recorded it: safe names
-// and labels, no reserved labels, definition files inside their directory, and unique, safe mount
-// points.
+// Validate checks a section that the node did not render itself, such as one that chalkd receives
+// or that another slot recorded. It applies the rules for Volume documents (ValidName, Reserved,
+// SafeMountPoint). Names, labels and mount points must be safe, mount points must be unique, and
+// definition files must stay inside their directory.
 func (s Section) Validate() error {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }

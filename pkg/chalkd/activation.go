@@ -21,8 +21,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
-// activationRecord records live delivery, independently of which config the slot stores.
-// It contains versions, step names and a plan hash. No documents or tool output go on STATE.
+// activationRecord records the progress of a delivery, separately from the config the slot stores.
+// It contains versions, step names and a plan hash. Documents and tool output must not be written
+// to STATE.
 type activationRecord struct {
 	Slot             string `json:"slot"`
 	Boot             string `json:"boot,omitempty"`
@@ -63,26 +64,26 @@ func (s *Server) readActivation() (r activationRecord, err error) {
 	return r, err
 }
 
-// liveActivation is the delivery under way, which Status reads without s.mu.
+// liveActivation is the delivery in progress. Status reads it without s.mu.
 type liveActivation struct {
-	// attempt is the live delivery's attempt, zero without one.
+	// attempt identifies the live delivery. It is zero when there is none.
 	attempt atomic.Int64
-	// generation counts the changes of attempt. It only grows, so a read between two that see the
-	// same generation saw no delivery start or finish, even one that set attempt back as it was.
+	// generation counts the changes of attempt and only grows. If it is the same before and after a
+	// read, no delivery started or finished in between, even if attempt has its old value again.
 	generation atomic.Uint64
-	// unwritten is set while the last write of the record failed.
+	// unwritten is set when the last write of the record failed.
 	unwritten atomic.Bool
 }
 
-// set makes attempt the live one. The record of a delivery that finishes is written first, so a
-// read that sees the new generation sees that record too.
+// set makes attempt the live one. A finishing delivery writes its record before it calls set, so a
+// read that sees the new generation also sees that record.
 func (l *liveActivation) set(attempt int64) {
 	l.generation.Add(1)
 	l.attempt.Store(attempt)
 }
 
-// snapshot reads the record with read and the live attempt, again while a delivery started or
-// finished during the read, so a finished delivery is not taken for an interrupted one.
+// snapshot returns the record and the live attempt. It reads again if a delivery started or
+// finished during the read. Otherwise a finished delivery could look like an interrupted one.
 func (l *liveActivation) snapshot(read func() (activationRecord, error)) (r activationRecord, live int64, err error) {
 	for range 3 {
 		before := l.generation.Load()
@@ -104,7 +105,7 @@ func (s *Server) activationStatus(dir, stored, boot string) *nodev1.ConfigActiva
 		log.Printf("read the config activation record: %v", err)
 		return &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_UNKNOWN, Unwritten: unwritten}
 	case live != 0 && r.Attempt != live:
-		// The record is an earlier delivery's, which the live one could not replace.
+		// The record belongs to an earlier delivery, because the live one could not replace it.
 		return &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_IN_PROGRESS, Unwritten: unwritten}
 	case r.Slot != filepath.Base(dir) || r.Target == "":
 		if stored == "" && !unwritten {
@@ -136,8 +137,8 @@ func (s *Server) activationStatus(dir, stored, boot string) *nodev1.ConfigActiva
 	}
 }
 
-// activation tracks one commit while the node's delivery lock is held. The durable snapshot lets
-// Status answer independently of that lock and lets a restarted chalkd recognise completed work.
+// activation tracks one commit while the node's delivery lock is held. Status reads the stored
+// record without that lock, and a restarted chalkd uses it to recognise completed work.
 type activation struct {
 	node       *Server
 	record     activationRecord
@@ -192,9 +193,9 @@ func (s *Server) writeActivation(r activationRecord) error {
 	return nil
 }
 
-// saveActivation writes r for Status and a later retry. A delivery goes on without it: the
-// failure goes to the journal, and the record it would replace is removed, so no later delivery
-// resumes from checkpoints that no longer hold.
+// saveActivation writes r for Status and for a later retry. A failed write is logged and does not
+// stop the delivery. The old record is then removed, so no later delivery resumes from outdated
+// checkpoints.
 func (s *Server) saveActivation(r activationRecord) {
 	err := s.writeActivation(r)
 	s.activating.unwritten.Store(err != nil)
@@ -257,8 +258,9 @@ func (a *activation) plan(due []string, states map[string]outputs.State, ignoreR
 	}
 }
 
-// hooks resume only a contiguous prefix of batches that did declarative unit work. A probe,
-// rule or command can depend on live state and must run again.
+// hooks skips the completed batches of an earlier attempt, up to the first one that must run again.
+// Only batches of declarative unit work can be skipped. A probe, rule or command can depend on live
+// state and must run again.
 func (a *activation) hooks(ctx context.Context, defs map[string]effects.Definition) *effects.BatchProgress {
 	if a == nil {
 		return nil

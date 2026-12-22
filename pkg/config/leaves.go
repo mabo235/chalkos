@@ -9,15 +9,15 @@ import (
 	"strings"
 )
 
-// Leaf is a value of a document that holds no other: a scalar, or an empty object or list, as
-// JSON without HTML escaping, at its path. A list's elements have their index as their path
-// element.
+// Leaf is a value of a document that contains no other values: a scalar, or an empty object or
+// list. The value is JSON without HTML escaping. In its path, list elements are represented by
+// their index.
 type Leaf struct {
 	Path  []string
 	Value string
 }
 
-// Leaves returns the leaves of v keyed by their path, its elements joined by NUL.
+// Leaves returns the leaves of v, keyed by their path with the elements joined by NUL.
 func Leaves(v any) map[string]Leaf {
 	out := map[string]Leaf{}
 	addLeaves(nil, v, out)
@@ -51,7 +51,7 @@ func addLeaves(path []string, v any, out map[string]Leaf) {
 	out[strings.Join(path, "\x00")] = Leaf{Path: path, Value: strings.TrimSuffix(b.String(), "\n")}
 }
 
-// ComparePaths orders paths element by element, list indexes by their number, a path before the
+// ComparePaths orders paths element by element and list indexes by number. A path comes before the
 // paths below it.
 func ComparePaths(a, b []string) int {
 	for i := range min(len(a), len(b)) {
@@ -69,7 +69,7 @@ func ComparePaths(a, b []string) int {
 	return cmp.Compare(len(a), len(b))
 }
 
-// ShowPath writes a path below v as the field it names: keys joined by dots, list indexes in
+// ShowPath formats a path below v as a field name, with keys joined by dots and list indexes in
 // brackets.
 func ShowPath(v any, path []string) string {
 	var b strings.Builder

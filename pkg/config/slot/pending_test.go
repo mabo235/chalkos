@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// TestPending keeps the pending config as a slot beside the images' slots, Secrets readable by
-// root alone, with the time it was written. List and Retire pass it by, and Remove removes it
-// with the directories of interrupted writes; removed twice, it is gone already.
+// TestPending checks that the pending config is stored as a slot beside the images' slots, with the
+// time it was written and with Secrets that only root can read. List and Retire ignore it. Remove
+// deletes it together with the directories of interrupted writes, and removing it twice is not an
+// error.
 func TestPending(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "config")
 	a := bytes.Repeat([]byte{0xaa}, 32)

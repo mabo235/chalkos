@@ -1,5 +1,5 @@
-// Package imagesign signs the boot loader and UKIs of chalkos disk images for Secure Boot, in
-// place or in a signed copy of an image directory, and with each UKI the module policy it carries.
+// Package imagesign signs the boot loader and UKIs of chalkos disk images for Secure Boot, in place
+// or in a copy of an image directory. In each UKI it also signs the module policy.
 package imagesign
 
 import (
@@ -18,9 +18,10 @@ import (
 )
 
 // SignImage signs the boot loader (/EFI/BOOT/BOOT*.EFI) and the UKIs (/EFI/Linux/*.efi) on the
-// image's ESP in place with the db key in the PEM file key and its certificate in cert. Other EFI
-// binaries stay unsigned, so whatever else lands on the ESP does not gain the db signature. The
-// UKI's signature covers the store through the verity root hash on its command line.
+// image's ESP in place. key is the PEM file with the db key and cert the one with its certificate.
+// Other EFI binaries are not signed, so that nothing else on the ESP gets a db signature by
+// accident. The UKI's signature also covers the store, because its command line has the verity root
+// hash.
 func SignImage(raw string, espOffset int64, key, cert string) error {
 	signer, err := secureboot.LoadSigner(key, cert)
 	if err != nil {
@@ -29,14 +30,14 @@ func SignImage(raw string, espOffset int64, key, cert string) error {
 	return signImage(raw, espOffset, signer)
 }
 
-// signImage is SignImage with the signer read.
+// signImage is like SignImage but takes the loaded signer.
 func signImage(raw string, espOffset int64, signer secureboot.KeyPair) (err error) {
 	esp, err := fatfs.Open(raw, espOffset, true)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, esp.Close()) }()
-	// Only direct children match.
+	// The patterns only match direct children.
 	files, err := image.ListESP(esp, "/EFI/BOOT/BOOT*.EFI", "/EFI/LINUX/*.EFI")
 	if err != nil {
 		return err
@@ -63,7 +64,7 @@ func signImage(raw string, espOffset int64, signer secureboot.KeyPair) (err erro
 	return nil
 }
 
-// signFile signs an EFI binary in place with sign, secureboot.Sign or signUKI.
+// signFile signs an EFI binary in place with sign, which is secureboot.Sign or signUKI.
 func signFile(file string, signer secureboot.KeyPair, sign func([]byte, secureboot.KeyPair) ([]byte, error)) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -75,10 +76,10 @@ func signFile(file string, signer secureboot.KeyPair, sign func([]byte, securebo
 	return atomicfile.Replace(file, data, 0o644)
 }
 
-// signUKI signs a UKI for Secure Boot: first the module policy its first initrd carries, in
-// place, with the db key as PKCS #7, as the kernel loads it from the platform keyring; then the
-// UKI itself. A UKI without a policy, of an image built without one, is signed as it is. The
-// policy must allow the store the UKI boots and no other.
+// signUKI signs a UKI for Secure Boot. It first signs the module policy in the UKI's first initrd,
+// in place, with the db key as PKCS #7. The kernel verifies that signature with the platform
+// keyring. Then it signs the UKI itself. A UKI from an image built without a policy is only signed
+// itself. The policy must allow exactly the store that the UKI boots.
 func signUKI(data []byte, signer secureboot.KeyPair) ([]byte, error) {
 	off, size, ok, err := uki.PolicySlot(bytes.NewReader(data))
 	if err != nil {
@@ -92,8 +93,8 @@ func signUKI(data []byte, signer secureboot.KeyPair) ([]byte, error) {
 	return secureboot.Sign(data, signer)
 }
 
-// signPolicy replaces the module policy at off in a copy of the UKI with its signature. A policy
-// signed before is signed again from the text its signature carries.
+// signPolicy returns a copy of the UKI in which the module policy at off is replaced by its
+// signature. A policy that is already signed is signed again from the text in its signature.
 func signPolicy(data []byte, off, size int64, signer secureboot.KeyPair) ([]byte, error) {
 	signed, text, err := modulepolicy.Trim(data[off : off+size])
 	if err != nil {

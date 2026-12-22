@@ -13,15 +13,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Effects are an image's effects, by name, and the rules of those that have one, compiled.
+// Effects are an image's effects by name, and the compiled rules of those that have one.
 type Effects struct {
 	Defs  map[string]effects.Definition
 	Rules []*rules.EffectRule
 }
 
-// Delivery is what a delivery gives the node, as the effects compare it: the config it runs once
-// the delivery is applied, with its defaults, the schemas that tell its secretRef fields, and the
-// states of the outputs rendered from it, by name.
+// Delivery is the new state of a node, which the effects compare with older ones: its documents
+// with their defaults, the schemas that say which fields are secretRefs, and the states of the
+// rendered outputs by name.
 type Delivery struct {
 	Node      string
 	Documents config.Redacted
@@ -29,9 +29,9 @@ type Delivery struct {
 	Outputs   map[string]outputs.State
 }
 
-// Comparison is a state the effects compare a delivery with: the documents the node ran, the facts
-// as they are once the delivery is applied and as they were, the states of the outputs and the
-// hashes of the kinds.
+// Comparison is an older state that the effects compare a delivery with. It has the documents that
+// the node ran, the states of the outputs and the hashes of the kinds. Facts are the facts once the
+// delivery is applied, OldFacts those before.
 type Comparison struct {
 	Documents       config.Redacted
 	Facts, OldFacts rules.Facts
@@ -39,24 +39,30 @@ type Comparison struct {
 	Kinds           map[string]string
 }
 
-// Outcome is what a delivery changes, as the effects compare it: the outputs whose state differs
-// from that of a comparison, sorted, and the effects it takes, sorted by name.
+// Outcome is what a delivery changes: the outputs whose state differs from that in a comparison,
+// and the effects that are due. Both are sorted by name.
 type Outcome struct {
 	Outputs []string
 	Effects []Fired
 }
 
-// Fired is an effect a delivery takes, and what fired it, each as "output <name>", "kind <name>"
-// or "rule": its outputs in the order the effect names them, then its kinds, then its rule.
+// Fired is an effect that a delivery triggers. By lists the causes as "output <name>", "kind
+// <name>" or "rule": first outputs and then kinds, each in the order of the effect's definition,
+// then the rule.
 type Fired struct {
 	Name string
 	By   []string
 }
 
-// Due compares d with each of olds and returns the outputs and effects it changes. An effect is
-// due when, compared with one of olds, one of its outputs' states differs, the documents of one of
-// its kinds or a Secret they reference differ, or its rule holds. A rule that cannot be evaluated
-// counts as true, so its effect runs; a warning says why, without the values it read.
+// Due compares d with each of olds and returns the outputs that change and the effects that are
+// due. An effect is due if one of these is true for at least one of olds:
+//
+//   - the state of one of its outputs differs;
+//   - the documents of one of its kinds, or a Secret they reference, differ;
+//   - its rule is true.
+//
+// If a rule cannot be evaluated, it counts as true. A warning then says why, without the values it
+// read.
 func Due(fx Effects, d Delivery, olds []Comparison) (o Outcome, warnings []string, err error) {
 	kinds, err := config.KindHashes(d.Documents, d.Schemas)
 	if err != nil {
@@ -108,8 +114,8 @@ func Due(fx Effects, d Delivery, olds []Comparison) (o Outcome, warnings []strin
 	return o, warnings, nil
 }
 
-// Plan is what a delivery does once it is applied: the outputs it changes and the effects it
-// takes.
+// Plan says what a delivery will do when it is applied: the outputs it changes and the effects it
+// runs.
 type Plan struct {
 	Outputs []string
 	Effects []PlannedEffect
@@ -123,7 +129,7 @@ type PlannedUnit struct {
 	Effects            []string
 }
 
-// PlannedEffect describes one effect. Actions retains the text for older clients.
+// PlannedEffect describes one effect. Actions is the same as text, for older clients.
 type PlannedEffect struct {
 	Name                  string
 	FiredBy               []string
@@ -134,7 +140,7 @@ type PlannedEffect struct {
 	TimeoutSeconds        int
 }
 
-// PlanOf is the plan of a delivery that changes o, with the effects of fx.
+// PlanOf returns the plan for the outcome o with the effects of fx.
 func PlanOf(fx Effects, o Outcome) (Plan, error) {
 	p := Plan{Outputs: o.Outputs}
 	var names []string
@@ -174,8 +180,8 @@ func PlanOf(fx Effects, o Outcome) (Plan, error) {
 		step.Actions = append(steps, actions(d)...)
 		p.Effects = append(p.Effects, step)
 	}
-	// PlanSchedule groups every request for the same unit into one batch.
-	// Use execution's merged start flags, including when a restart supersedes a reload.
+	// PlanSchedule puts all requests for the same unit into one batch. Use the merged start flags
+	// that the execution uses, also when a restart replaces a reload.
 	a := effects.ActionsOf(fx.Defs, names)
 	for _, unit := range slices.Sorted(maps.Keys(owners)) {
 		action := "reload"
@@ -187,7 +193,7 @@ func PlanOf(fx Effects, o Outcome) (Plan, error) {
 	return p, nil
 }
 
-// actions describes a single effect to older clients, omitting command arguments.
+// actions describes a single effect for older clients, without the arguments of its command.
 func actions(d effects.Definition) []string {
 	var out []string
 	if len(d.Reload) > 0 {

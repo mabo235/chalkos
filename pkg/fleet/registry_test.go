@@ -14,8 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// mirrored pushes a small chalkos image to a registry of ocitest below registry.invalid, as a
-// mirror holds it, and returns the registry's host and the image's canonical reference by tag and by digest.
+// mirrored pushes a small chalkos image to an ocitest registry, under the path a mirror of
+// registry.invalid would use. It returns the registry's host and the image's canonical reference,
+// by tag and by digest.
 func mirrored(t *testing.T) (host, ref, pinned string) {
 	t.Helper()
 	host = ocitest.Registry(t)
@@ -27,13 +28,13 @@ func mirrored(t *testing.T) (host, ref, pinned string) {
 	return host, "registry.invalid/lab/node-metal:v1", "registry.invalid/lab/node-metal@" + digest
 }
 
-// mirrorOf is a Mirror of registry.invalid at host's API root for it, and the Registry that lets a node
-// reach host over plain HTTP.
+// mirrorOf returns a Mirror for registry.invalid at host's API root for it, and the Registry that
+// lets a node reach host over plain HTTP.
 func mirrorOf(host string) string {
 	return "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: origin}\nspec: {registry: registry.invalid, endpoints: [\"http://" + host + "/v2/registry.invalid\"]}\n---\n" + insecureRegistry(host)
 }
 
-// countingReader is a Registry reader that counts its calls and reads with the keychain alone.
+// countingReader returns a Registry reader that counts its calls and reads with only the keychain.
 func countingReader(calls *atomic.Int64, err error) func() (ociimage.Reader, error) {
 	return func() (ociimage.Reader, error) {
 		calls.Add(1)
@@ -41,9 +42,9 @@ func countingReader(calls *atomic.Int64, err error) func() (ociimage.Reader, err
 	}
 }
 
-// TestNodeArtifactReadsThroughTheNodesMirror reads the image of a node whose config holds a Mirror
-// of the image's registry from the mirror, reports it under its own registry, and calls the
-// Registry reader once for two nodes.
+// TestNodeArtifactReadsThroughTheNodesMirror checks that a node whose config has a Mirror of the
+// image's registry reads the image from the mirror. The image is still reported under its own
+// registry. The Registry reader is called once for two nodes.
 func TestNodeArtifactReadsThroughTheNodesMirror(t *testing.T) {
 	host, ref, pinned := mirrored(t)
 	dir := t.TempDir()
@@ -75,13 +76,14 @@ func TestNodeArtifactReadsThroughTheNodesMirror(t *testing.T) {
 	}
 }
 
-// TestClusterArtifactUsesTheFirstNodeOfTheImage reads a cluster-level image through the Mirror of
-// the first node, by name, that runs it, and through the registry alone when no node runs it.
+// TestClusterArtifactUsesTheFirstNodeOfTheImage checks that a cluster-level image is read through
+// the Mirror of the first node, by name, that runs it. If no node runs it, it is read directly from
+// the registry.
 func TestClusterArtifactUsesTheFirstNodeOfTheImage(t *testing.T) {
 	host, ref, pinned := mirrored(t)
 	dir := t.TempDir()
 	ociCluster(t, dir, ref, "")
-	// Only w3 gets the mirror; w4, last by name, reaches registry.invalid alone.
+	// Only w3 gets the mirror. w4, last by name, can only try registry.invalid.
 	cluster, err := os.ReadFile(filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -105,8 +107,8 @@ func TestClusterArtifactUsesTheFirstNodeOfTheImage(t *testing.T) {
 	}
 }
 
-// TestRegistryReaderErrorFallsBack reads an image when the Registry reader fails to load, with the
-// default keychain, and names the reader's error when a read fails too.
+// TestRegistryReaderErrorFallsBack checks that images are read with the default keychain when the
+// Registry reader fails to load. If the read fails too, the error includes the reader's.
 func TestRegistryReaderErrorFallsBack(t *testing.T) {
 	host, ref, pinned := mirrored(t)
 	dir := t.TempDir()

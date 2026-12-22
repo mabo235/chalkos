@@ -8,8 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// The flavor's tab shows the blocks of its status hooks, status.admin's too, as chalkctl status
-// prints them.
+// The flavor's tab shows the same blocks as chalkctl status, including those of status.admin.
 func TestFlavor(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Flavored(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "5 chalktest")
@@ -18,7 +17,7 @@ func TestFlavor(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// A status hook that fails shows why, and an image without a status hook says so.
+// A failing status hook shows its error. An image without a status hook shows a message.
 func TestFlavorProblems(t *testing.T) {
 	c := consoletest.Flavored()
 	c.HookErrs = map[string]error{"status-admin": errors.New("the hook failed")}

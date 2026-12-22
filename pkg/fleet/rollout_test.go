@@ -38,8 +38,8 @@ spec:
     w1: {address: 10.0.0.2}
 `
 
-// RolloutOf narrows the rollouts of the nodes: the smallest maxUnavailable, the shortest trial
-// when every node has one, disruption only where every node allows it.
+// RolloutOf narrows the nodes' rollouts. It takes the smallest maxUnavailable, takes the shortest
+// trial if every node has one, and allows disruption only if every node does.
 func TestRolloutOf(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "chalkos.yaml"), []byte(rolloutCluster), 0o600); err != nil {
@@ -57,14 +57,15 @@ func TestRolloutOf(t *testing.T) {
 		nodes []string
 		want  fleet.NodesRollout
 	}{
-		// cp's pool narrows the cluster to 1 and 5m and allows no disruption.
+		// cp's pool narrows the cluster's rollout to 1 and 5m, and does not allow disruption.
 		{[]string{"cp1"}, fleet.NodesRollout{MaxUnavailable: 1, Trial: 5 * time.Minute}},
-		// w's pool sets no trial, so it has the cluster's.
+		// w's pool sets no trial, so it uses the cluster's.
 		{[]string{"w1"}, fleet.NodesRollout{MaxUnavailable: 2, Trial: 10 * time.Minute, AllowDisruption: true}},
 		{[]string{"cp1", "w1"}, fleet.NodesRollout{MaxUnavailable: 1, Trial: 5 * time.Minute}},
-		// A node of no pool sets no maxUnavailable but takes the trial and disruption away.
+		// A node without a pool does not limit maxUnavailable, but rules out a trial and
+		// disruption.
 		{[]string{"w1", "gone"}, fleet.NodesRollout{MaxUnavailable: 2}},
-		// No node: one at a time, no trial, no disruption.
+		// Without nodes: one at a time, no trial, no disruption.
 		{nil, fleet.NodesRollout{MaxUnavailable: 1}},
 	} {
 		if got := c.RolloutOf(tc.nodes); got != tc.want {

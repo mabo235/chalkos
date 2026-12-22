@@ -23,7 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// testLab writes the state of a lab of two nodes to a new state directory.
+// testLab writes the state of a lab with two nodes to a new state directory.
 func testLab(t *testing.T) (string, *Lab) {
 	t.Helper()
 	fakeTools(t)
@@ -49,10 +49,10 @@ func testLab(t *testing.T) (string, *Lab) {
 	if err := l.CheckSockets(); err != nil {
 		t.Fatal(err)
 	}
-	// Whatever of the lab a test leaves running, as when it fails halfway, stops once the
-	// supervisors the test runs did.
+	// After the test's supervisors have stopped, stop anything of the lab that is still running,
+	// for example because the test failed halfway.
 	t.Cleanup(func() {
-		// StopLab would send this process the SIGTERM a supervisor stops on.
+		// StopLab would send SIGTERM to this process, because the supervisor runs in it.
 		if pid, running, _ := Supervisor(dir); running && pid == os.Getpid() {
 			t.Error("the test's supervisor runs on")
 			return
@@ -66,7 +66,7 @@ func testLab(t *testing.T) (string, *Lab) {
 	return dir, l
 }
 
-// syncBuffer is a buffer the supervisor logs to while the test reads it.
+// syncBuffer is a buffer to which the supervisor can log while the test reads it.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -84,19 +84,20 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// supervise runs the lab's supervisor, logging to log, until the test ends or the returned stop
-// is called, and waits until it marked the lab ready.
+// supervise runs the lab's supervisor until the test ends or the returned stop is called. The
+// supervisor logs to log. supervise returns once the lab is marked as ready.
 func supervise(t *testing.T, dir string, log io.Writer) (stop func() error) {
 	t.Helper()
 	return runUntilReady(t, func(ctx context.Context) error { return Supervise(ctx, dir, log) }, func() bool { return Ready(dir) })
 }
 
-// runUntilReady runs run until the test ends or the returned stop is called, and waits until
-// ready holds. It fails the test with run's error when run ends first.
+// runUntilReady runs run until the test ends or the returned stop is called. It returns once ready
+// returns true. If run ends before that, the test fails with run's error.
 func runUntilReady(t testing.TB, run func(context.Context) error, ready func() bool) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	// run's result is stored once and done closed, so the ready check and stop both see it.
+	// The result of run is stored once before done is closed, so both the ready check and stop can
+	// read it.
 	var result error
 	done := make(chan struct{})
 	go func() {
@@ -136,8 +137,9 @@ func (f *fatalTB) Fatalf(format string, args ...any) {
 	runtime.Goexit()
 }
 
-// TestRunUntilReadyReportsAStartupFailure fails with the supervisor's own error when it ends
-// before the lab is ready, and its cleanup returns instead of waiting for a second result.
+// TestRunUntilReadyReportsAStartupFailure checks that the test fails with the supervisor's own
+// error if the supervisor ends before the lab is ready. The cleanup must then return and not wait
+// for a second result.
 func TestRunUntilReadyReportsAStartupFailure(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		tb := &fatalTB{TB: t}
@@ -150,16 +152,19 @@ func TestRunUntilReadyReportsAStartupFailure(t *testing.T) {
 		if !strings.Contains(tb.fatal, "no switch") {
 			t.Errorf("the failure = %q; want the supervisor's error", tb.fatal)
 		}
-		// A cleanup that waits forever leaves the bubble deadlocked, which fails the test.
+		// If a cleanup waits forever, the bubble deadlocks and the test fails.
 		for _, fn := range slices.Backward(tb.cleanups) {
 			fn()
 		}
 	})
 }
 
-// TestSupervisorRunsTheLab starts the lab's VMs with their TPMs and the switch, records its PID,
-// refuses a second supervisor, lets others attach to the VMs, detach and attach again, and stops
-// everything when it ends.
+// TestSupervisorRunsTheLab checks that the supervisor:
+//
+//   - starts the switch and the lab's VMs with their TPMs, and records its PID;
+//   - refuses a second supervisor;
+//   - lets others attach to the VMs, detach and attach again;
+//   - stops everything when it ends.
 func TestSupervisorRunsTheLab(t *testing.T) {
 	dir, l := testLab(t)
 	stop := supervise(t, dir, io.Discard)
@@ -234,8 +239,8 @@ func TestSupervisorRunsTheLab(t *testing.T) {
 	}
 }
 
-// TestStopLabWithoutSupervisor stops VMs, TPMs and a switch that run on without the supervisor
-// that started them, as after it was killed.
+// TestStopLabWithoutSupervisor checks that VMs, TPMs and a switch are stopped if they are still
+// running without the supervisor that started them, for example after it was killed.
 func TestStopLabWithoutSupervisor(t *testing.T) {
 	dir, l := testLab(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -269,11 +274,11 @@ func TestStopLabWithoutSupervisor(t *testing.T) {
 	}
 }
 
-// TestStopLabStopsTheSupervisor asks a running supervisor to stop the lab.
+// TestStopLabStopsTheSupervisor checks that StopLab makes a running supervisor stop the lab.
 func TestStopLabStopsTheSupervisor(t *testing.T) {
 	dir, l := testLab(t)
 	stop := supervise(t, dir, io.Discard)
-	// The supervisor is this process, which takes the SIGTERM StopLab sends as chalklab does.
+	// The supervisor runs in this process, which handles the SIGTERM from StopLab like chalklab.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM)
 	defer signal.Stop(sig)
@@ -294,7 +299,7 @@ func TestStopLabStopsTheSupervisor(t *testing.T) {
 	}
 }
 
-// TestStateDir keeps labs in $XDG_STATE_HOME/chalklab, or ~/.local/state/chalklab.
+// TestStateDir checks that labs are in $XDG_STATE_HOME/chalklab, or in ~/.local/state/chalklab.
 func TestStateDir(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "/state")
 	if dir, err := StateDir("lab"); err != nil || dir != "/state/chalklab/lab" {
@@ -332,7 +337,7 @@ func TestStateDir(t *testing.T) {
 	}
 }
 
-// TestLabVMConfig forwards chalkd and attaches the lab's disk,
+// TestLabVMConfig checks that a VM's configuration forwards chalkd's port and has the lab's disk,
 // switch, TPM and guest agent.
 func TestLabVMConfig(t *testing.T) {
 	l := &Lab{Dir: "/lab", FirmwareCode: "/fw/CODE.fd", FirmwareVars: "/lab/OVMF_VARS.fd", GuestForwards: []GuestForward{{Guest: "10.0.2.100:5000", Host: "127.0.0.1:5000"}}}
@@ -348,7 +353,8 @@ func TestLabVMConfig(t *testing.T) {
 	}
 }
 
-// TestPingGuestAgent passes over answers to earlier requests until guest-sync's own, then pings.
+// TestPingGuestAgent checks that answers to earlier requests are skipped until the answer to
+// guest-sync arrives, and that the ping is sent after that.
 func TestPingGuestAgent(t *testing.T) {
 	dir, err := os.MkdirTemp("", "qga")
 	if err != nil {
@@ -401,8 +407,8 @@ func TestPingGuestAgent(t *testing.T) {
 	}
 }
 
-// TestVMExitKeepsTheLab keeps the lab's other VMs running when one exits, as when its guest
-// powers off, and starts it again when asked, with its ports.
+// TestVMExitKeepsTheLab checks that the lab's other VMs keep running when one exits, for example
+// because its guest powered off. When asked, the supervisor starts the VM again with its ports.
 func TestVMExitKeepsTheLab(t *testing.T) {
 	dir, l := testLab(t)
 	var log syncBuffer
@@ -448,23 +454,24 @@ func TestVMExitKeepsTheLab(t *testing.T) {
 	if pid, ok := runningPID(cp1.pidPath(), cp1.Dir); !ok || pid != cp1PID {
 		t.Error("the start restarted cp1, which ran")
 	}
-	// A lab whose VMs all run has nothing to start.
+	// If all VMs of the lab are running, there is nothing to start.
 	if err := StartStopped(ctx, dir); err != nil {
 		t.Errorf("StartStopped of a running lab = %v", err)
 	}
 }
 
-// TestStartWhileAVMExits starts a VM whose QEMU removed its PID file but has not exited yet,
-// which the supervisor still runs when it hears the first start.
+// TestStartWhileAVMExits checks that a VM is started if its QEMU has removed its PID file but not
+// exited yet. The supervisor still counts this VM as running when it gets the first start request.
 func TestStartWhileAVMExits(t *testing.T) {
 	dir, l := testLab(t)
 	t.Setenv(fakeQEMULinger, "w1")
 	supervise(t, dir, io.Discard)
-	// w1 started again exits on SIGTERM.
+	// After it is started again, w1 exits on SIGTERM.
 	os.Unsetenv(fakeQEMULinger)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	// The supervisor runs in this process, which hears each start StartStopped asks for too.
+	// The supervisor runs in this process, so the test also gets each start signal from
+	// StartStopped.
 	asked := make(chan os.Signal, 10)
 	signal.Notify(asked, startSignal)
 	defer signal.Stop(asked)
@@ -478,7 +485,8 @@ func TestStartWhileAVMExits(t *testing.T) {
 	testwait.Eventually(t, "w1's QEMU to remove its PID file", func() bool { return !Running(w1) })
 	started := make(chan error, 1)
 	go func() { started <- StartStopped(ctx, dir) }()
-	// StartStopped asks again while w1 does not run, as the supervisor skips w1 while its QEMU runs.
+	// The supervisor skips w1 while its QEMU is running, so StartStopped asks again until w1 is
+	// started.
 	for range 2 {
 		select {
 		case <-asked:
@@ -495,8 +503,8 @@ func TestStartWhileAVMExits(t *testing.T) {
 	}
 }
 
-// TestStartAgain refuses to start a lab a supervisor runs, and starts a lab no supervisor runs
-// again from its state, over the stale sockets a host's reboot leaves.
+// TestStartAgain checks that a lab with a supervisor is not started again. A lab without one is
+// started again from its state, even if a reboot of the host left stale sockets.
 func TestStartAgain(t *testing.T) {
 	dir, l := testLab(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -512,7 +520,7 @@ func TestStartAgain(t *testing.T) {
 		t.Errorf("StartStopped without a supervisor = %v", err)
 	}
 
-	// A host's reboot leaves the switch's socket behind.
+	// A reboot of the host leaves the switch's socket behind.
 	os.Remove(filepath.Join(dir, "switch", "ctl"))
 	if err := os.MkdirAll(filepath.Join(dir, "switch"), 0o700); err != nil {
 		t.Fatal(err)
@@ -537,8 +545,8 @@ func TestStartAgain(t *testing.T) {
 	}
 }
 
-// TestStartSwitchOverAStaleSocket waits for the new switch, not the socket a switch that is gone
-// left behind.
+// TestStartSwitchOverAStaleSocket checks that StartSwitch waits for the new switch and is not
+// misled by a socket that an earlier switch left behind.
 func TestStartSwitchOverAStaleSocket(t *testing.T) {
 	fakeTools(t)
 	dir := filepath.Join(t.TempDir(), "switch")
@@ -562,8 +570,8 @@ func TestStartSwitchOverAStaleSocket(t *testing.T) {
 	conn.Close()
 }
 
-// TestSupervisorPIDNotYetWritten waits for the PID of a supervisor that holds the lock but has
-// not written its PID yet, and gives up on one that does not write it.
+// TestSupervisorPIDNotYetWritten checks that Supervisor waits for the PID if a supervisor has the
+// lock but has not written its PID yet, and gives up if the PID is never written.
 func TestSupervisorPIDNotYetWritten(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -588,8 +596,8 @@ func TestSupervisorPIDNotYetWritten(t *testing.T) {
 	})
 }
 
-// TestRunningPIDMatchesTheDirectory takes a process for one of the lab's only when its command
-// line names the lab's directory, not another whose name begins the same.
+// TestRunningPIDMatchesTheDirectory checks that a process only counts as one of the lab's if its
+// command line has the lab's directory. A directory whose name only starts the same does not count.
 func TestRunningPIDMatchesTheDirectory(t *testing.T) {
 	fakeTools(t)
 	base := t.TempDir()
@@ -612,8 +620,9 @@ func TestRunningPIDMatchesTheDirectory(t *testing.T) {
 	}
 }
 
-// fakeGuestAgent answers guest-sync as the agent does and reports guest-shutdown with the answer
-// given, closing the connection without one, as the agent's guest goes away.
+// fakeGuestAgent answers guest-sync like the real agent and sends each command it gets to the
+// returned channel. It answers guest-shutdown with the error shutdownError. If that is empty, it
+// closes the connection without an answer, as when the guest shuts down.
 func fakeGuestAgent(t *testing.T, vm *VM, shutdownError string) <-chan string {
 	t.Helper()
 	l, err := net.Listen("unix", vm.Config.GuestAgentSocket())
@@ -651,7 +660,7 @@ func fakeGuestAgent(t *testing.T, vm *VM, shutdownError string) <-chan string {
 	return commands
 }
 
-// TestShutdownGuest asks the guest agent to shut the guest down, which answers only when it
+// TestShutdownGuest asks the guest agent to shut the guest down. The agent only answers if it
 // cannot.
 func TestShutdownGuest(t *testing.T) {
 	for _, failure := range []string{"", "Failed to execute child process “/sbin/poweroff”"} {
@@ -674,8 +683,9 @@ func TestShutdownGuest(t *testing.T) {
 	}
 }
 
-// TestStartErrorLoggedOnce logs a VM's start that keeps failing alike once, however often it is
-// asked to start, and again once it failed after a start that worked.
+// TestStartErrorLoggedOnce checks that a VM's start that keeps failing with the same error is only
+// logged once, however often it is requested. After a successful start, the next failure is logged
+// again.
 func TestStartErrorLoggedOnce(t *testing.T) {
 	dir, l := testLab(t)
 	t.Setenv(fakeQEMUFail, "")
@@ -691,11 +701,12 @@ func TestStartErrorLoggedOnce(t *testing.T) {
 		syscall.Kill(pid, syscall.SIGTERM)
 		testwait.Eventually(t, "w1 to stop", func() bool { return !Ready(dir) && !Running(w1) })
 	}
-	// StartStopped asks every second while w1, whose QEMU fails, fails to start: failingStarts lets
-	// it ask three times and waits until the supervisor has logged logs failed starts in all.
+	// failingStarts makes the QEMU of w1 fail, lets StartStopped ask for three starts, and waits
+	// until the supervisor has logged a total of logs failed starts.
 	failingStarts := func(logs int) {
 		t.Helper()
-		// The supervisor runs in this process, which hears each start StartStopped asks for too.
+		// The supervisor runs in this process, so the test also gets each start signal from
+		// StartStopped.
 		asked := make(chan os.Signal, 10)
 		signal.Notify(asked, startSignal)
 		defer signal.Stop(asked)

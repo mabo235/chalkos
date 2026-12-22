@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 )
 
-// config apply --dry-run prints the diff and the node's plan of the delivery, and the node
-// changes nothing: it restarts no unit and keeps its config.
+// config apply --dry-run prints the diff and the node's plan for the delivery. The node restarts no
+// unit and keeps its config.
 func TestApplyConfigDryRun(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -46,8 +46,8 @@ func TestApplyConfigDryRun(t *testing.T) {
 	}
 }
 
-// --dry-run checks the nodes named one after the other: a node it cannot check does not stop the
-// others, and the command fails naming it apart from the nodes whose config is refused.
+// --dry-run checks the named nodes one after the other. A node it cannot check does not stop the
+// others. The final error lists such nodes separately from those whose config is refused.
 func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -62,8 +62,8 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	}
 }
 
-// --dry-run without a node checks every node a delivery without one takes: each unlocked node of
-// the cluster, one after the other.
+// --dry-run without a node checks every unlocked node of the cluster, one after the other, just as
+// a delivery would.
 func TestApplyConfigDryRunOfEveryNode(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -84,15 +84,15 @@ func TestApplyConfigDryRunOfEveryNode(t *testing.T) {
 	}
 }
 
-// A config the node refuses on a dry run is refused, and a dry run of it named alone exits with the
-// node's refusal; one of several nodes, or of a dry run without a node, is counted apart from a
-// node the dry run failed on. A
-// config chalkctl refuses itself, against the image's schemas, is counted as refused too.
+// If one named node refuses the config, the dry run returns the node's refusal. With several nodes,
+// or none named, refused nodes are counted separately from nodes on which the dry run failed. A
+// config that chalkctl itself refuses, because it does not match the image's schemas, also counts
+// as refused.
 func TestApplyConfigDryRunRefused(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
-	// The node recorded VAR as xfs, so the cluster files' ext4 takes a reinstall, which the node
-	// refuses.
+	// The node recorded VAR as xfs. The cluster files' ext4 would need a reinstall, so the node
+	// refuses it.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
@@ -101,7 +101,7 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {
 		t.Errorf("err = %v, want the node's refusal", err)
 	}
-	// Without a node, the dry run counts the nodes it checked, though n1 is the only one.
+	// Without a named node, the error gives counts even though n1 is the only node.
 	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1" {
 		t.Errorf("err = %v, want the count", err)
@@ -131,8 +131,8 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	}
 }
 
-// A dry run refuses a node whose certificate its cutoff revokes as a delivery does, before the
-// node gets the config: named alone it fails with the refusal, without a node it counts it.
+// A dry run refuses a revoked node before the node gets the config, just as a delivery does. If the
+// node is named, the error is the refusal. Without a named node, the error counts it.
 func TestApplyConfigDryRunRevoked(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -150,14 +150,15 @@ func TestApplyConfigDryRunRevoked(t *testing.T) {
 	if err == nil || err.Error() != "the dry run failed on 1 node: n1" || !strings.Contains(ta.stderr.String(), "n1 is revoked: ") {
 		t.Errorf("err = %v, stderr = %q", err, ta.stderr)
 	}
-	// The config's diff is said before the request goes out: no diff, no request.
+	// chalkctl prints the diff before it sends the request, so empty output shows that nothing was
+	// sent.
 	if ta.stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want nothing", ta.stdout)
 	}
 }
 
-// Several nodes take a delivery and a dry run alone, each with its address as NODE=ADDR, and
-// --dry-run goes without what applies or tries config.
+// Only a delivery and a dry run accept several nodes, and each address must then be NODE=ADDR.
+// --dry-run is refused together with flags that apply config or put it on trial.
 func TestApplyConfigDryRunUsage(t *testing.T) {
 	ta := newTestApp(t)
 	for _, tc := range []struct {
@@ -180,8 +181,8 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 	}
 }
 
-// --no-confirm without a node is refused when the run selects several nodes of the cluster,
-// before its run opens; of documents of two clusters, without --cluster, the command is refused.
+// --no-confirm without a node is refused before a run opens when the cluster has several nodes.
+// With documents of two clusters and no --cluster, the command is refused too.
 func TestApplyConfigNoConfirmOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
 	docs := testFleetYAML + otherCluster(t, testFleetYAML, "edge", "") +
@@ -203,15 +204,15 @@ func TestApplyConfigNoConfirmOfSeveralNodes(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ta.dir, "runs")); err == nil {
 		t.Error("a run opened before the refusal")
 	}
-	// The cluster of one node leaves one trial open.
+	// The cluster lab has one node, so only one trial stays open.
 	err := ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--file", ta.fleetFile, "--cluster", "lab"})
 	if err != nil && strings.Contains(err.Error(), "--no-confirm") {
 		t.Errorf("config apply --cluster lab: %v", err)
 	}
 }
 
-// A refusal of a node's config is one, also wrapped further or within another error about the
-// node, and no other error about the node is.
+// refusesConfig recognises a refusal of a node's config even when it is wrapped or inside another
+// error about the node. It does not match other errors.
 func TestRefusesConfig(t *testing.T) {
 	refusal := &flavor.NodeError{Node: "r1", Err: errors.New("the config of r1: x"), Named: true, Refused: true}
 	for _, tc := range []struct {

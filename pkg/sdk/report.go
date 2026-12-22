@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// CheckReport describes offline validation only. It never certifies node readiness.
-// SchemaDigest identifies the schema files (including change rules), not the full image.
+// CheckReport describes offline validation only. It never certifies node readiness. SchemaDigest
+// identifies the schema files, including change rules, and not the full image.
 type CheckReport struct {
 	Image        string        `json:"image,omitempty"`
 	Platform     string        `json:"platform,omitempty"`
@@ -23,8 +23,8 @@ type CheckReport struct {
 	StagedBoot   []string      `json:"stagedBoot"`
 }
 
-// CheckResult names a stage or a rule requiring live inputs. It excludes
-// document values, expressions and diagnostic messages.
+// CheckResult is the result of one stage, or a rule that needs live inputs. It never contains
+// document values, expressions or diagnostic messages.
 type CheckResult struct {
 	Check  string `json:"check"`
 	Status string `json:"status"`
@@ -33,12 +33,13 @@ type CheckResult struct {
 	Path   string `json:"path,omitempty"`
 }
 
-// CheckWithReport performs Check once and returns the scope reached even on failure.
-// A stage absent from the report was never reached.
+// CheckWithReport runs Check once and also reports the stages it reached, even on failure. A stage
+// that is missing from the report was never reached.
 func CheckWithReport(ctx context.Context, c Contract, node string, docs []config.Document) (Delivery, CheckReport, error) {
 	r := CheckReport{Image: c.Name, Platform: c.Platform, StagedBoot: []string{"outputs", "effects", "readiness"}}
 	if c.Image.Schemas != nil {
-		// encoding/json orders string keys and encodes file bytes losslessly.
+		// JSON output is deterministic here: encoding/json sorts string keys and encodes file bytes
+		// losslessly.
 		b, _ := json.Marshal(c.Image.Schemas.Files())
 		r.SchemaDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(b))
 	}

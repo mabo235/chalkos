@@ -13,9 +13,9 @@ import (
 	"strings"
 )
 
-// The checks of outputs: programs that read the files a renderer wrote into $OUT and fail to
-// refuse them. chalkd runs a check without a shell, so these run a service's own check of its
-// config with the paths of the files in its arguments, or check what the service's check passes
+// Checks of outputs. A check is a program that reads the files a renderer wrote into $OUT and fails
+// to refuse them. chalkd runs checks without a shell, so these commands put the files' paths into
+// the arguments of a service's own config check. They also check what the service's check accepts
 // but the renderer never writes.
 
 // check runs the check command line args on the files in out.
@@ -34,7 +34,7 @@ func check(args []string, out string) error {
 	return errUsage
 }
 
-// expand is args with $OUT replaced by out and, for a file, $FILE by file.
+// expand returns args with $OUT replaced by out and, if file is not empty, $FILE by file.
 func expand(args []string, out, file string) []string {
 	pairs := []string{"$OUT", out}
 	if file != "" {
@@ -48,12 +48,12 @@ func expand(args []string, out, file string) []string {
 	return expanded
 }
 
-// maxCheckOutput is how much of what a failed command printed its error keeps.
+// maxCheckOutput limits how many bytes of a failed command's output its error includes.
 const maxCheckOutput = 8 << 10
 
-// runCheck runs the command argv without input and fails when it fails, with the start of what it
-// printed on standard output and standard error, which goes to the journal alone. A service's
-// check prints its errors on either.
+// runCheck runs the command argv without input. If it fails, the error includes the start of its
+// standard output and standard error, since a service's check may print to either. The error only
+// goes to the journal.
 func runCheck(argv []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	var printed bytes.Buffer
@@ -69,8 +69,8 @@ func runCheck(argv []string) error {
 	return fmt.Errorf("%s refused the files (%w): %s", filepath.Base(argv[0]), err, bytes.TrimSpace(text))
 }
 
-// checkEach runs argv once for every file of out that glob matches, in the order of their names,
-// with $FILE replaced by the file's path; no file matching passes.
+// checkEach runs argv once for every file in out that matches glob, in the order of their names,
+// with $FILE replaced by the file's path. It passes if no file matches.
 func checkEach(glob string, argv []string, out string) error {
 	if !filepath.IsLocal(glob) {
 		return fmt.Errorf("%q matches no files below $OUT", glob)
@@ -87,8 +87,8 @@ func checkEach(glob string, argv []string, out string) error {
 	return nil
 }
 
-// checkLines refuses the file out/name when one of its lines does not match line; a missing file
-// passes. what is what a matching line is, for the error.
+// checkLines refuses the file out/name if one of its lines does not match line. A missing file
+// passes. The error uses what to describe a matching line.
 func checkLines(out, name string, line *regexp.Regexp, what string) error {
 	f, err := os.Open(filepath.Join(out, name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -107,8 +107,8 @@ func checkLines(out, name string, line *regexp.Regexp, what string) error {
 	return s.Err()
 }
 
-// chronyParse runs chronyd -p, which parses the config without running chrony, on a config of
-// the directive alone.
+// chronyParse checks a config that contains only directive with chronyd -p, which parses it without
+// starting chrony.
 func chronyParse(chronyd, directive string) error {
 	f, err := os.CreateTemp("", "chalkos-check-chrony-*.conf")
 	if err != nil {
@@ -126,13 +126,13 @@ func chronyParse(chronyd, directive string) error {
 	return runCheck([]string{chronyd, "-p", "-f", conf})
 }
 
-// chronySource is a line of servers.sources, the time sources of the common output chrony, as
-// its template writes it: chronyd -p takes other directives in a sourcedir file, which chrony
-// then ignores.
+// chronySource matches a line of servers.sources, as the template of the common output chrony
+// writes it. The check is needed because chronyd -p accepts other directives in a sourcedir file,
+// which chrony then ignores.
 var chronySource = regexp.MustCompile(`^server [A-Za-z0-9][A-Za-z0-9.:-]* iburst( nts)?( port [0-9]+)?$`)
 
-// checkChrony checks the output chrony: chronyd parses servers.sources, and each of its lines is
-// a server of a host.
+// checkChrony checks the output chrony: chronyd must parse servers.sources, and each line must be a
+// server.
 func checkChrony(chronyd, out string) error {
 	if err := chronyParse(chronyd, "include "+filepath.Join(out, "servers.sources")); err != nil {
 		return err

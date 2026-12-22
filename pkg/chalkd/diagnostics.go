@@ -28,7 +28,7 @@ func (s *Server) Diagnostics(ctx context.Context, _ *nodev1.DiagnosticsRequest) 
 	return resp, nil
 }
 
-// diagnosticOf is a diagnostic as Diagnostics lists it.
+// diagnosticOf returns a diagnostic in the form Diagnostics lists it.
 func diagnosticOf(name string, d diagnostics.Definition) *nodev1.Diagnostic {
 	pb := &nodev1.Diagnostic{Name: name, Description: d.Description, Role: d.Role, Timeout: d.Timeout}
 	for _, n := range d.ParameterNames() {
@@ -57,7 +57,7 @@ type diagnosticStream interface {
 	Send(*nodev1.RunDiagnosticResponse) error
 }
 
-// runDiagnostic is RunDiagnostic with its responses sent to stream.
+// runDiagnostic implements RunDiagnostic and sends its responses to stream.
 func (s *Server) runDiagnostic(ctx context.Context, req *nodev1.RunDiagnosticRequest, stream diagnosticStream) error {
 	name := req.Name
 	d, ok := s.Loader.Contract.Diagnostics[name]
@@ -71,8 +71,8 @@ func (s *Server) runDiagnostic(ctx context.Context, req *nodev1.RunDiagnosticReq
 	if err != nil {
 		return rpc.Errorf(connect.CodeInvalidArgument, "diagnostic %s: %w", name, err)
 	}
-	// The run's slot is free once its unit ended: a client that stops reading blocks the stream's
-	// last sends, but holds no slot.
+	// The slot is released when the diagnostic's unit ends. A client that stops reading can block
+	// the last sends of the stream, but does not keep the slot.
 	release, err := s.diagnosticRuns.take(ctx, diagnosticLimits)
 	if err != nil {
 		return err
@@ -89,8 +89,8 @@ func (s *Server) runDiagnostic(ctx context.Context, req *nodev1.RunDiagnosticReq
 }
 
 // diagnosticAllowed reports whether the caller may run a diagnostic that needs the role need. The
-// console runs those of readers, and those of operators only with ConsoleActions, which lets it
-// reboot the node too.
+// console may run those of readers. It may run those of operators only with ConsoleActions, which
+// also lets it reboot the node.
 func (s *Server) diagnosticAllowed(ctx context.Context, need pki.Role) bool {
 	if onConsole(ctx) {
 		console := pki.RoleReader
@@ -111,14 +111,15 @@ func (s *Server) diagnose() diagnostics.Runner {
 }
 
 // diagnosticOutput sends what a run prints as messages of the stream, up to diagnostics.MaxOutput
-// bytes together. The goroutines that read the run's standard output and error queue it, and send
-// sends the queue, so a client that stops reading blocks neither the run's end nor its pipes. Once
-// the output passes the limit, or a send fails, it stops the run and discards what the run prints
-// until it ends. What is written once the run returned is discarded.
+// bytes in total. The goroutines that read the run's stdout and stderr fill a queue, and send
+// empties it. A client that stops reading therefore blocks neither the run's end nor its pipes.
+//
+// If the output passes the limit or a send fails, the run is stopped and the rest of its output is
+// discarded. Output written after the run returned is discarded too.
 type diagnosticOutput struct {
 	stream diagnosticStream
 	stop   context.CancelFunc
-	// sent is closed once send returned, having sent the queue or failed.
+	// sent is closed when send returns, after it sent the queue or failed.
 	sent chan struct{}
 
 	mu      sync.Mutex
@@ -163,7 +164,8 @@ func (o *diagnosticOutput) writer(stderr bool) io.Writer {
 	})
 }
 
-// send sends the queued output until the run returned and the queue is empty, or a send failed.
+// send sends the queued output. It returns when the run has ended and the queue is empty, or when a
+// send failed.
 func (o *diagnosticOutput) send() {
 	defer close(o.sent)
 	o.mu.Lock()
@@ -189,9 +191,9 @@ func (o *diagnosticOutput) send() {
 	}
 }
 
-// finish ends the output once the run of the diagnostic name in the network namespace ns
-// returned, with how the run ended: the stream's last message, sent after the queued output, or
-// the error the call fails with.
+// finish ends the output after the run of the diagnostic name in the network namespace ns returned.
+// It sends the remaining output and then a last message that says how the run ended. If the run
+// failed, it returns the error for the call.
 func (o *diagnosticOutput) finish(ctx context.Context, name, ns string, exit diagnostics.Exit, err error) error {
 	o.mu.Lock()
 	o.done = true
@@ -204,7 +206,8 @@ func (o *diagnosticOutput) finish(ctx context.Context, name, ns string, exit dia
 	case o.err != nil:
 		return o.err
 	case o.limited:
-		// The run returns its context's error once stopped, or how it ended if it ended first.
+		// A stopped run returns its context's error, or its normal result if it ended before the
+		// stop.
 		exit = diagnostics.Exit{Stopped: diagnostics.StoppedOutputLimit}
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -218,7 +221,7 @@ func (o *diagnosticOutput) finish(ctx context.Context, name, ns string, exit dia
 	}})
 }
 
-// writerFunc is a function as an io.Writer.
+// writerFunc makes a function an io.Writer.
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

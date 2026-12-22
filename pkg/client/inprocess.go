@@ -11,23 +11,23 @@ import (
 	"connectrpc.com/connect/v2"
 )
 
-// InProcess is a client of the node API, and of every service h serves, that calls h in this
-// process: requests and responses pass through pipes, so a test in a synctest bubble waits on no
-// socket. It carries fences, and bounds unary calls by CallTimeout, as a network client does.
+// InProcess returns a client that calls h in this process, for the node API and any other service
+// of h. Requests and responses go through pipes, so a test in a synctest bubble does not wait for a
+// socket. Like a network client, it sends fences and limits unary calls to CallTimeout.
 func InProcess(h http.Handler) *Conn { return InProcessReaching(h, nil) }
 
-// InProcessReaching is InProcess whose every request first asks reach whether the node can be
-// reached, as a network client dials it: an error of reach fails the request unsent, as a refused
-// connection does, and the next request asks again. A nil reach always reaches the node.
+// InProcessReaching is like InProcess, but calls reach before every request to decide whether the
+// node can be reached. If reach returns an error, the request fails unsent, like a refused
+// connection. If reach is nil, the node can always be reached.
 func InProcessReaching(h http.Handler, reach func() error) *Conn {
 	c := &Conn{callTimeout: CallTimeout}
 	c.connect(&http.Client{Transport: handlerTransport{h, reach}}, "http://chalkd")
 	return c
 }
 
-// handlerTransport serves each request with its handler in a goroutine, the request's body
-// streaming in and the response's out through a pipe, so client and server streams work. reach,
-// when set, is asked before each request.
+// handlerTransport runs the handler for each request in a goroutine. The bodies of the request and
+// the response are streamed, so client and server streams work. reach, when set, is called before
+// each request.
 type handlerTransport struct {
 	h     http.Handler
 	reach func() error
@@ -37,23 +37,24 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.reach != nil {
 		if err := t.reach(); err != nil {
 			if ce, ok := errors.AsType[*connect.Error](err); ok {
-				// connect returns the coded error it finds in err without what wraps it.
+				// If err contains a coded error, connect returns only that and drops what wraps it.
+				// Put Unsent inside.
 				return nil, connect.NewError(ce.Code(), ce.Message()).WithCause(Unsent(err))
 			}
 			return nil, Unsent(err)
 		}
 	}
-	// The handler's request ends with the client's, or once the client closed the response's
-	// body, as a server's does when its client goes away.
+	// As in a real server, the handler's request ends when the client's request ends or when the
+	// client closes the response body.
 	hctx, hcancel := context.WithCancel(req.Context())
 	orig := req
 	req = req.WithContext(hctx)
 	pr, pw := io.Pipe()
 	w := &pipeWriter{header: http.Header{}, body: pw, ready: make(chan struct{})}
 	go func() {
-		// A handler that writes nothing answers 200 with an empty body, as net/http's server does.
-		// The trailers are complete before the client reads the body's end, which is the request's
-		// end when that came first: a handler that returns for it ends the body as its stop does.
+		// As in net/http's server, a handler that writes nothing answers 200 with an empty body.
+		// The trailers must be complete before the client reads the end of the body. If the request
+		// has ended, the body ends with its error, even when the handler returned because of it.
 		defer func() {
 			w.writeHeader(http.StatusOK)
 			w.finish()
@@ -68,8 +69,8 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		pr.CloseWithError(orig.Context().Err())
 		return nil, orig.Context().Err()
 	}
-	// The request's end ends a read of the body that waits on the handler, until the body is
-	// closed.
+	// When the request ends, end a read of the body that is waiting for the handler. Closing the
+	// body turns this off.
 	stop := context.AfterFunc(req.Context(), func() { pw.CloseWithError(req.Context().Err()) })
 	resp := &http.Response{
 		Status: http.StatusText(w.status), StatusCode: w.status, Header: w.sent, Body: pipeBody{pr, stop, hcancel}, Request: orig,
@@ -78,8 +79,8 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// pipeBody is a response's body, which stops closing the pipe at the request's end once closed,
-// and ends the handler's request.
+// pipeBody is a response body. Close ends the handler's request, and the pipe is no longer closed
+// when the client's request ends.
 type pipeBody struct {
 	*io.PipeReader
 	stop   func() bool
@@ -92,16 +93,17 @@ func (b pipeBody) Close() error {
 	return b.PipeReader.Close()
 }
 
-// pipeWriter is the handler's http.ResponseWriter: the header is copied once written, as a
-// server sends it, and the body goes into the pipe.
+// pipeWriter is the handler's http.ResponseWriter. The header is copied when it is written, like a
+// server sends it. The body goes into the pipe.
 type pipeWriter struct {
 	header http.Header
 	body   *io.PipeWriter
 	once   sync.Once
 	ready  chan struct{}
 	status int
-	// sent is the header as written; trailer the response's trailers, which the handler sets in
-	// header under http.TrailerPrefix or names in a Trailer header, filled at its end.
+	// sent is the header as written. trailer has the response's trailers and is filled when the
+	// handler ends. The handler sets them in header, either with http.TrailerPrefix or under names
+	// listed in a Trailer header.
 	sent, trailer http.Header
 }
 
@@ -128,11 +130,11 @@ func (w *pipeWriter) Write(p []byte) (int, error) {
 	return w.body.Write(p)
 }
 
-// Flush sends the header, as net/http's server does: every write reaches the reader through the
-// pipe at once.
+// Flush sends the header, like net/http's server. Written data needs no flush, because the pipe
+// passes it on at once.
 func (w *pipeWriter) Flush() { w.writeHeader(http.StatusOK) }
 
-// finish copies the trailers the handler set into the response's, before the body ends.
+// finish copies the handler's trailers into the response before the body ends.
 func (w *pipeWriter) finish() {
 	for key, values := range w.header {
 		switch {

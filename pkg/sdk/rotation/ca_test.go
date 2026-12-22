@@ -15,9 +15,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// The node issuer's rotation runs in one go: every node trusts the new node issuer besides the old
-// one at its accept, serves a certificate of it after the refresh, and trusts it alone after the
-// finish; the cluster CAs stay.
+// The node issuer's rotation runs without a pause. After the accept phase every node trusts the new
+// and the old node issuer. After the refresh it serves a certificate of the new one, and after the
+// finish it only trusts the new one. The cluster CAs do not change.
 func TestNodeIssuerRotationRunsInOneGo(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	before := store.Secrets()
@@ -55,8 +55,9 @@ func TestNodeIssuerRotationRunsInOneGo(t *testing.T) {
 	}
 }
 
-// A node that serves a certificate of the new node issuer before the Driver sends it one, as after
-// a restart, is left alone and said to serve one already.
+// A node may already serve a certificate of the new node issuer before the Driver sends it one, for
+// example after a restart of the Driver. It is sent nothing, and the Driver says that it already
+// serves one.
 func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
@@ -66,7 +67,7 @@ func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && !p.Rotation.Applied
 	})
-	// a takes its certificate while b is down; the Driver then restarts.
+	// a gets its certificate while b is down. Then the Driver restarts.
 	setDown(c.Nodes["b"], true)
 	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 }
 
 // A node added during the node issuer's finish still gets a certificate of the new node issuer
-// before the rotation ends; the nodes that serve one already are sent nothing.
+// before the rotation ends. The nodes that already serve one are sent nothing.
 func TestNodeIssuerFinishRefreshesANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	var said []string
@@ -99,7 +100,7 @@ func TestNodeIssuerFinishRefreshesANodeAddedThen(t *testing.T) {
 	})
 	c.TakeEvents()
 	stepUntil(t, d, store, c.RotationNodes("a", "b", "c"), req, func(p rotation.Progress) bool { return p.Finished != nil })
-	// c gets its certificate before the finish has every node trust the new node issuer alone.
+	// c must get its certificate before the finish makes every node drop the old node issuer.
 	if events := c.TakeEvents(); len(events) == 0 || events[0] != "c node certificate" || slices.Contains(events[1:], "a node certificate") || slices.Contains(events[1:], "b node certificate") {
 		t.Errorf("events %v, want c's certificate first and no other", events)
 	}
@@ -111,9 +112,9 @@ func TestNodeIssuerFinishRefreshesANodeAddedThen(t *testing.T) {
 	}
 }
 
-// A node first passed at the cluster CA's finish that still serves a certificate of the old node
-// issuer trusts the old cluster CA alone, which the secrets no longer accept: the driver cannot
-// reach it, so it keeps the finish from being applied rather than the rotation ending without it.
+// A node joins during the cluster CA's finish. It still serves a certificate of the old node issuer
+// and only trusts the old cluster CA, which the secrets no longer accept, so the driver cannot
+// reach it. The finish must wait for this node, and the rotation must not end without it.
 func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	req := beginCA
@@ -132,9 +133,9 @@ func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	}
 }
 
-// A node whose image's declarations give it the node issuer holds it without a flavor that names
-// it, as with a flavor out of tree: the switch delivers it the new node issuer, so it holds that
-// alone once the rotation finished.
+// A node holds the node issuer because its image's declarations say so, even if no flavor lists it,
+// as with an out-of-tree flavor. The switch delivers the new node issuer to it, and after the
+// rotation it holds only that one.
 func TestNodeIssuerHolderByDeclarations(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
@@ -157,8 +158,8 @@ func TestNodeIssuerHolderByDeclarations(t *testing.T) {
 	}
 }
 
-// A unit granted node presents a certificate of the node issuer: the node issuer's rotation waits
-// while it does not start again on a node that holds the node issuer, and finishes once it does.
+// A unit granted the material node presents a certificate of the node issuer. The node issuer's
+// rotation waits until such a unit has restarted on a node that holds the node issuer.
 func TestNodeIssuerRotationWaitsForUnitsGrantedNode(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	declared := &materials.Declarations{
@@ -193,7 +194,8 @@ func TestNodeIssuerRotationWaitsForUnitsGrantedNode(t *testing.T) {
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 }
 
-// heldNodeIssuer is the fingerprint of the node issuer in the node's materials, empty without one.
+// heldNodeIssuer returns the fingerprint of the node issuer in the node's materials, or "" without
+// one.
 func heldNodeIssuer(t *testing.T, n *rotationtest.Node) string {
 	t.Helper()
 	n.Mu.Lock()
@@ -209,7 +211,7 @@ func heldNodeIssuer(t *testing.T, n *rotationtest.Node) string {
 	return ""
 }
 
-// servedChain is the chain the node serves, its certificate first.
+// servedChain returns the certificate chain the node serves, its own certificate first.
 func servedChain(t *testing.T, n *rotationtest.Node) []*x509.Certificate {
 	t.Helper()
 	cert, err := n.Cert.GetCertificate(nil)
@@ -227,7 +229,8 @@ func servedChain(t *testing.T, n *rotationtest.Node) []*x509.Certificate {
 	return chain
 }
 
-// verifiesWith reports whether a client that trusts the cluster CA ca alone verifies the chain.
+// verifiesWith returns an error if a client that only trusts the cluster CA ca cannot verify the
+// chain.
 func verifiesWith(chain []*x509.Certificate, ca string) error {
 	roots, err := pki.BundlePool(ca)
 	if err != nil {
@@ -241,11 +244,11 @@ func verifiesWith(chain []*x509.Certificate, ca string) error {
 	return err
 }
 
-// The cluster CA's rotation runs to its finish, which waits at one Time guard until every client
-// certificate of the old cluster CA has expired: the longest certificate lifetime after the
-// switch. Meanwhile each node serves the new CA's cross certificate, so a client that trusts the
-// old CA alone still verifies it. FinishNow finishes at once, after which the nodes trust the new
-// CA alone and serve no cross certificate.
+// The finish of the cluster CA's rotation waits at a single Time guard until every client
+// certificate of the old CA has expired. That is the longest certificate lifetime after the switch,
+// plus the clock skew. Meanwhile each node serves the new CA's cross certificate, so a client that
+// only trusts the old CA can still verify it. FinishNow finishes straight away. After that the
+// nodes only trust the new CA and serve no cross certificate.
 func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	oldCA, oldCAKey := store.Secrets().CA.Current.Certificate, store.Secrets().CA.Current.CertKey()
@@ -262,9 +265,9 @@ func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 		!g.Until.Equal(until) || !strings.Contains(g.Reason, "the finish waits until") {
 		t.Fatalf("guard %+v; want clientCertificates until %s", g, until)
 	}
-	// A client of the old cluster CA issued at the switch, as the driver's clock tells it, by a
-	// host whose clock runs as far ahead as chalkos tolerates, for the longest lifetime the
-	// secrets record, expires before the finish.
+	// This is the client certificate that expires last: issued by the old CA at the switch, for the
+	// longest lifetime in the secrets, by a host whose clock is ahead by the full tolerated skew.
+	// It must still expire before the finish.
 	ck, err := pki.IssueClient(oldCAKey, "ahead", pki.RoleReader, s.CutoffLifetime(), s.Rotation.Switched.Add(pki.ClockSkew))
 	if err != nil {
 		t.Fatal(err)

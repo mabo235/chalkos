@@ -19,12 +19,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// checkYAML validates the config documents of the docs' YAML blocks against the schemas in
-// schemasDir, as chalkctl parses and validates a node's files. Only chalkos groups (chalkos.dev and
-// its subdomains) and groups the schemas declare are checked, so an undeclared chalkos kind fails.
-// Section includes are expanded first, as the site renders them; a block of whole-file includes
-// reads as a string and passes. A block that is not YAML fails. Problems name the page line of the
-// document or the syntax error; a section's lines are at their include line.
+// checkYAML validates the config documents in the YAML blocks of the docs against the schemas in
+// schemasDir, with the parser chalkctl uses for a node's files. It fails for a block that is not
+// YAML.
+//
+// It only checks chalkos groups (chalkos.dev and its subdomains) and groups the schemas declare. An
+// undeclared chalkos kind therefore fails.
+//
+// Section includes are expanded first, as on the site. A block of whole-file includes parses as a
+// string and passes. Problems have the page's line of the document or the syntax error; for an
+// included section that is the line of the include.
 func checkYAML(dir, schemasDir string) error {
 	schemas, err := schema.LoadSchemas(schemasDir)
 	if err != nil {
@@ -41,7 +45,7 @@ func checkYAML(dir, schemasDir string) error {
 			problems = append(problems, problem(path, b.first, err))
 			return nil
 		}
-		// A cluster file's guard is no YAML the parser reads; chalkctl blanks it too.
+		// The guard of a cluster file is not valid YAML, so blank it as chalkctl does.
 		if text, guarded, err := fleet.StripGuard([]byte(strings.Join(lines, "\n"))); err == nil && guarded {
 			lines = strings.Split(string(text), "\n")
 		}
@@ -52,7 +56,8 @@ func checkYAML(dir, schemasDir string) error {
 		}
 		for _, d := range docs {
 			group, _, _ := strings.Cut(d.doc.APIVersion, "/")
-			// The simulator's scenarios and models are files of chalksim, not a node's config.
+			// The simulator's scenarios and models are files for chalksim and not part of a node's
+			// config.
 			if group == "sim.chalkos.dev" || !constants.CoreGroup(group) && !groups[group] {
 				continue
 			}
@@ -77,9 +82,9 @@ type blockDocument struct {
 	doc  config.Document
 }
 
-// blockDocuments reads the documents of a YAML block with config.Parse, each with the line of the
-// block it starts on. A document that is not an object, such as a fragment of a list, is left out.
-// On an error, it returns the line of the block the error is at.
+// blockDocuments parses the documents of a YAML block with config.Parse. It leaves out documents
+// that are not objects, such as a fragment of a list. On an error, it returns the line of the block
+// with the error.
 func blockDocuments(lines []string) ([]blockDocument, int, error) {
 	loader, err := yaml.NewLoader(strings.NewReader(strings.Join(lines, "\n")))
 	if err != nil {
@@ -95,8 +100,8 @@ func blockDocuments(lines []string) ([]blockDocument, int, error) {
 		if err != nil {
 			line := 1
 			if loadErr, ok := errors.AsType[*yaml.LoadError](err); ok {
-				// The start of the construct the error is in, such as a flow sequence's [, or
-				// else the error's own position, which at the end of the block is a line past it.
+				// Prefer the start of the construct with the error, such as the [ of a flow
+				// sequence. The error's own position can be one line past the end of the block.
 				line = max(1, min(cmp.Or(loadErr.ContextMark.Line, loadErr.Mark.Line), len(lines)))
 			}
 			return nil, line, fmt.Errorf("document %d: %w", i, err)
@@ -108,7 +113,7 @@ func blockDocuments(lines []string) ([]blockDocument, int, error) {
 		if root.Kind != yaml.MappingNode {
 			continue
 		}
-		// config.Parse reads the document as chalkctl does, from its own text.
+		// Give config.Parse each document as its own text, so that it reads it as chalkctl does.
 		data, err := yaml.Dump(root)
 		if err == nil {
 			var parsed []config.Document
@@ -123,10 +128,11 @@ func blockDocuments(lines []string) ([]blockDocument, int, error) {
 	}
 }
 
-// writeNix writes each Nix block of the docs under dir to outDir, named by the page's path with /
-// as _ and the block's first line: <page>_<line>.nix when its title names a .nix file, else
-// <page>_<line>.fragment.nix, an expression or a module's attributes. A block of snippet includes
-// alone is skipped: the image build it belongs to evaluates it.
+// writeNix writes each Nix block of the docs under dir to outDir. A block whose title is a .nix
+// file name is a whole file and becomes <page>_<line>.nix. Any other block is an expression or a
+// module's attributes and becomes <page>_<line>.fragment.nix. <page> is the page's path with /
+// replaced by _, and <line> the block's first line. A block with only snippet includes is skipped,
+// because an image build already evaluates the included files.
 func writeNix(dir, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
@@ -147,10 +153,10 @@ func writeNix(dir, outDir string) error {
 	})
 }
 
-// snippetInclude matches a line of pymdownx.snippets that includes a file or a section of one.
+// snippetInclude matches a line that includes a file or a section of one with pymdownx.snippets.
 var snippetInclude = regexp.MustCompile(`^\s*--8<--\s`)
 
-// snippetsOnly tells whether a block's lines, but for blank ones, are all snippet includes.
+// snippetsOnly reports whether all lines of a block are snippet includes or blank.
 func snippetsOnly(lines []string) bool {
 	found := false
 	for _, l := range lines {
@@ -165,20 +171,20 @@ func snippetsOnly(lines []string) bool {
 	return found
 }
 
-// problem reports err at a block's first line; the lines of an error that lists several causes
-// are indented under it.
+// problem formats err with the page and line. If the error has several lines, one per cause, they
+// are indented under the first.
 func problem(path string, line int, err error) string {
 	return fmt.Sprintf("%s:%d: %s", path, line, strings.ReplaceAll(err.Error(), "\n", "\n    "))
 }
 
-// snippetSection matches a line that includes a section of a file, as pymdownx.snippets reads it:
-// its indentation, the file, relative to the site's root, and the section's name.
+// snippetSection matches a line that includes a section of a file, as pymdownx.snippets reads it.
+// The groups are the indentation, the file relative to the site's root, and the section's name.
 var snippetSection = regexp.MustCompile(`^([ \t]*)--8<--\s+"([^":]+):([A-Za-z0-9_-]+)"\s*$`)
 
 // expandSections replaces each section include with the section's lines, dedented and then indented
-// as the include, as zensical.toml renders them; paths are relative to the site's root, docgen's
-// working directory. It returns each line's source line in lines, from 1; a section's lines come
-// from their include line.
+// like the include, as zensical.toml configures it. Paths are relative to docgen's working
+// directory, the site's root. source has the line in lines that each output line comes from,
+// counted from 1. A section's lines come from their include line.
 func expandSections(lines []string) (out []string, source []int, err error) {
 	for i, l := range lines {
 		m := snippetSection.FindStringSubmatch(l)
@@ -200,9 +206,9 @@ func expandSections(lines []string) (out []string, source []int, err error) {
 	return out, source, nil
 }
 
-// sourceLine is the line of a block that line n of its expanded lines comes from, by the source
-// lines expandSections returns. A line past the end, as an error at the end of the text names,
-// counts on from the block's last line.
+// sourceLine returns the line of a block that line n of its expanded lines comes from. source is
+// the result of expandSections. For a line past the end, such as that of an error at the end of the
+// text, it counts on from the block's last line.
 func sourceLine(source []int, n int) int {
 	if n < 1 {
 		return 1
@@ -218,7 +224,7 @@ func sourceLine(source []int, n int) int {
 }
 
 // fileSection reads the lines between the markers "--8<-- [start:<name>]" and "--8<-- [end:<name>]"
-// of the file, without their common indentation.
+// of a file and removes their common indentation.
 func fileSection(path, name string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

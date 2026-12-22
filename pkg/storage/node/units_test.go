@@ -52,15 +52,15 @@ func TestUnitsOf(t *testing.T) {
 			t.Errorf("units of %s = %v, want %v", volume, got, want)
 		}
 	}
-	// A system-disk volume names the boot disk's link to its partition, not its PARTUUID, which
-	// a copy of the system disk shares.
+	// A volume on the system disk uses the boot disk's link to its partition. A copy of the system
+	// disk has the same PARTUUID.
 	if mount := units.files["srv-plain.mount"]; !strings.Contains(mount, "\nWhat=/dev/disk/chalk-boot/plain\n") {
 		t.Errorf("srv-plain.mount does not mount /dev/disk/chalk-boot/plain:\n%s", mount)
 	}
 }
 
-// Volumes are mounted noexec unless they ask for exec. A volume mounted at an exec path takes the
-// exec path's options, and the exec path gets no bind mount of its own.
+// Volumes are mounted noexec unless they ask for exec. A volume mounted at an exec path gets the
+// options of that path, and the path gets no bind mount.
 func TestMountOptions(t *testing.T) {
 	st := &Storage{BootPartitions: "/dev/disk/chalk-boot", ExecPaths: map[string]string{"/var/lib/kubelet": "exec,nosuid,dev"}}
 	for _, c := range []struct {

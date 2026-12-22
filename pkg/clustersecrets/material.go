@@ -20,25 +20,26 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// MaterialType is a material's type in the secrets file, as an image declares it.
+// MaterialType is a material's type, with the same values as in an image's declarations.
 type MaterialType = materials.Type
 
-// Material is a managed material of a cluster: its type, its current value, its next value and
-// the values still accepted besides the current one while it rotates, the digest of the declaration it was generated from, and
-// whether no image of the cluster declares it any more. A material written without its
-// declaration's digest, as a hand-made file's, is never reported for changed generation
-// parameters.
+// Material is a managed material of a cluster. During a rotation it can have a next value, and
+// Accepted has old values that are still accepted besides the current one.
+//
+// Declaration is the digest of the declaration it was generated from. Without it, as in a file
+// written by hand, changed generation parameters are never reported. Orphaned means that no image
+// of the cluster declares the material any more.
 type Material struct {
 	Type    MaterialType `json:"type"`
 	Current Value        `json:"current"`
-	// Next is the value a rotation in its accept phase replaces Current with at its switch.
+	// Next is set in the accept phase of a rotation and becomes Current at the switch.
 	Next        *Value  `json:"next,omitempty"`
 	Accepted    []Value `json:"accepted,omitempty"`
 	Declaration string  `json:"declaration,omitempty"`
 	Orphaned    bool    `json:"orphaned,omitempty"`
 }
 
-// clone is a copy of the material that shares no value with it.
+// clone returns a copy of the material that shares no value with it.
 func (m Material) clone() Material {
 	m.Current = m.Current.clone()
 	if m.Next != nil {
@@ -55,13 +56,13 @@ func (m Material) clone() Material {
 	return m
 }
 
-// clone is a copy of the value that shares no bytes with it.
+// clone returns a copy of the value that shares no bytes with it.
 func (v Value) clone() Value {
 	v.Value = slices.Clone(v.Value)
 	return v
 }
 
-// String names the material's type and what it holds and never prints a key or a value.
+// String describes the material's type and contents and never prints a key or a value.
 func (m Material) String() string {
 	orphaned := ""
 	if m.Next != nil {
@@ -76,9 +77,12 @@ func (m Material) String() string {
 // GoString redacts like String.
 func (m Material) GoString() string { return m.String() }
 
-// Value is one value of a material. An x509-ca holds Certificate and Key (PEM); a signing-key Key
-// (PEM PKCS#8) and, among the accepted values, PublicKey (PEM); a named-symmetric-key Name and Key
-// (the key's bytes in standard base64); a random value Value.
+// Value is one value of a material. The type decides which fields are set:
+//
+//   - x509-ca: Certificate and Key, both PEM;
+//   - signing-key: Key (PEM PKCS#8), or only PublicKey (PEM) in an accepted value;
+//   - named-symmetric-key: Name and Key, the key's bytes in standard base64;
+//   - random: Value.
 type Value struct {
 	Certificate string `json:"certificate,omitempty"`
 	Key         string `json:"key,omitempty"`
@@ -87,7 +91,7 @@ type Value struct {
 	Value       []byte `json:"value,omitempty"`
 }
 
-// String names what the value holds and never prints a key or a value.
+// String describes which parts the value has and never prints a key or a value.
 func (v Value) String() string {
 	var held []string
 	if v.Certificate != "" {
@@ -111,7 +115,7 @@ func (v Value) String() string {
 // GoString redacts like String.
 func (v Value) GoString() string { return v.String() }
 
-// CertKey is an x509-ca value as the pki package reads it.
+// CertKey returns an x509-ca value as a pki.CertKey.
 func (v Value) CertKey() pki.CertKey {
 	return pki.CertKey{Certificate: v.Certificate, Key: v.Key}
 }
@@ -129,7 +133,7 @@ func GenerateValue(m materials.Material, now time.Time) (Value, error) {
 		if m.Subject != nil {
 			commonName, organizations = m.Subject.CommonName, m.Subject.Organizations
 		}
-		// A CA that is cross-signed has the cross certificate below it.
+		// The cross certificate is a CA below a cross-signed CA.
 		maxPathLen := 0
 		if m.CrossSign {
 			maxPathLen = 1
@@ -153,13 +157,13 @@ func GenerateValue(m materials.Material, now time.Time) (Value, error) {
 	return Value{}, fmt.Errorf("unknown material type %q", m.Type)
 }
 
-// KeyName is the name of a named-symmetric-key created at now: the template with {time} replaced
-// by the time in UTC, such as 20261204t093000z.
+// KeyName returns the name of a named-symmetric-key created at now. It replaces {time} in the
+// template with the time in UTC, such as 20261204t093000z.
 func KeyName(template string, now time.Time) string {
 	return strings.ReplaceAll(template, "{time}", strings.ToLower(now.UTC().Format("20060102T150405Z")))
 }
 
-// newSigningKey creates a signing key of the algorithm, PEM PKCS#8.
+// newSigningKey creates a signing key for the algorithm and returns it as PEM PKCS#8.
 func newSigningKey(algorithm string) (string, error) {
 	var key any
 	var err error
@@ -179,8 +183,9 @@ func newSigningKey(algorithm string) (string, error) {
 	return pki.EncodeKey(key)
 }
 
-// publicOf is the part of a value of the type that is accepted besides another: an x509-ca's
-// certificate, a signing-key's public key, a named key and a random value whole.
+// publicOf returns the part of a value that is kept when it is accepted besides another value. This
+// is the certificate of an x509-ca, the public key of a signing-key, and all of a named key or a
+// random value.
 func publicOf(t MaterialType, v Value) (Value, error) {
 	switch t {
 	case materials.X509CA:

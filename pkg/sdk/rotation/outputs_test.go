@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
-// tracked are outputs as a caller keeps them; Derived lists those of the materials named.
+// tracked is a list of outputs that a caller tracks. Derived returns those of the named materials.
 type tracked []rotation.TrackedOutput
 
 func (t tracked) Derived(_ context.Context, materials []string) ([]rotation.TrackedOutput, error) {
@@ -26,10 +26,9 @@ func (t tracked) Derived(_ context.Context, materials []string) ([]rotation.Trac
 	return out, nil
 }
 
-// The finish waits for the outputs of the rotated materials whose versions differ from the
-// secrets': one issued before the rotation is stale, one refreshed after the accept phase was
-// applied is not, an expired one and one of another material do not count. finishNow passes
-// the guard.
+// The finish waits for outputs of the rotated materials whose versions differ from the secrets. An
+// output issued before the rotation is stale. One refreshed after the accept phase was applied is
+// not. Expired outputs and outputs of another material do not count. finishNow passes the guard.
 func TestStepWaitsForStaleOutputs(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	nodes := c.RotationNodes("a")
@@ -62,7 +61,7 @@ func TestStepWaitsForStaleOutputs(t *testing.T) {
 		t.Errorf("reason %q", g[0].Reason)
 	}
 
-	// Refreshed now, the output records the versions of the refresh phase, and the finish runs.
+	// Refreshed now, the output records the versions of the refresh phase. The finish then runs.
 	outputs[0].Materials = versions("ca")
 	p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Saved == rotation.TransitionFinish || len(p.WaitingFor.Guards) > 0
@@ -93,7 +92,7 @@ func TestFinishNowPassesStaleOutputs(t *testing.T) {
 	}
 }
 
-// Without Outputs, or for the cluster CA, which changes no material, the guard never holds.
+// The guard never holds without Outputs, or for the cluster CA, which changes no material.
 func TestNoOutputsNoGuard(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	nodes := c.RotationNodes("a")
@@ -115,7 +114,8 @@ func TestNoOutputsNoGuard(t *testing.T) {
 	}
 }
 
-// A rotation of a material no output derives from, as a symmetric key, asks for no versions.
+// A symmetric key has no versions, as no output can derive from it. Its rotation must not ask for
+// any.
 func TestOutputsOfOtherMaterials(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	nodes := c.RotationNodes("a")

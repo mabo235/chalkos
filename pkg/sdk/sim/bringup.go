@@ -17,11 +17,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
-// bringUp brings cluster c up from nothing with pkg/sdk/bringup, as chalkctl config apply does
-// with the descriptor's bootstrap and join, and gives the trail: each line the bring-up says,
-// then how it ended, and before each delivery the materials it carries with their keys, as the
-// descriptor's roles cut them. No node holds materials at the start; the endpoints join.endpoints
-// names answer.
+// bringUp brings cluster c up from nothing with pkg/sdk/bringup, using the descriptor's bootstrap
+// and join as chalkctl config apply does. At the start no node has materials. The endpoints in
+// join.endpoints always answer.
+//
+// It returns the trail: each line of the bring-up, and at the end its result. Before each delivery,
+// the trail lists the materials that the node gets with their keys.
 func (sc Scenario) bringUp(t *testing.T, w *world, c Cluster) (string, error) {
 	t.Helper()
 	l, err := sc.newLab(t, w, c)
@@ -75,8 +76,8 @@ func (sc Scenario) bringUp(t *testing.T, w *world, c Cluster) (string, error) {
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
-// withKeys names the materials of the cut a node receives with their keys or secret values, or
-// none: the shares decide them, leaves always carry their keys and are left out.
+// withKeys lists the materials in the cut that the node gets with their keys or secret values, or
+// "none". Leaves are left out, because they always have their keys.
 func withKeys(cut *nodev1.Materials) string {
 	var names []string
 	for _, m := range cut.GetMaterials() {

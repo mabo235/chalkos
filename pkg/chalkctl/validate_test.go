@@ -16,8 +16,8 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// reservedPlugin is a flavor that links the validator reserved, which an image with Network
-// documents runs: it refuses a Network address of 10.0.0.99, and records what it read.
+// reservedPlugin is a flavor that links the validator reserved, which runs for images with Network
+// documents. The validator refuses the Network address 10.0.0.99 and records its input.
 type reservedPlugin struct{ read *[]byte }
 
 func (p reservedPlugin) Flavor() sdkflavor.Flavor { return p }
@@ -52,12 +52,13 @@ func (p reservedPlugin) Validators(s *schema.Schemas) []outputs.LinkedValidator 
 	}}}
 }
 
-// withPlugin builds chalkctl with p for the test, beside its flavors.
+// withPlugin adds p to the flavors of the test's chalkctl.
 func (ta *testApp) withPlugin(p flavor.Plugin) {
 	ta.setFlavors(append(slices.Clone(ta.flavors), p))
 }
 
-// chalkctl validate runs the validators its flavors link on each node's config, as the node would.
+// chalkctl validate runs the validators linked by its flavors on each node's config, as the node
+// would.
 func TestValidateRunsLinkedValidators(t *testing.T) {
 	var read []byte
 	ta := newTestApp(t)

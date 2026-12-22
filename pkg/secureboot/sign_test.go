@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// certTable returns the revision, type and length of each entry of the signed image's
-// certificate table, which follows the image at certOffset.
+// certTable returns the revision, type and length of each entry in the certificate table of the
+// signed image. The table starts at offset, after the image.
 func certTable(t *testing.T, signed []byte) (offset int64, entries [][3]uint32) {
 	t.Helper()
 	l, err := readLayout(bytes.NewReader(signed), int64(len(signed)))
@@ -28,9 +28,10 @@ func certTable(t *testing.T, signed []byte) (offset int64, entries [][3]uint32) 
 	return l.certOffset, entries
 }
 
-// TestSign signs a UKI, systemd-boot and an image of a size that is not a multiple of eight with
-// a db key and checks the signatures as firmware with the db certificate would, as sbverify does
-// when it is on PATH, and against the certificate table sbsign writes when it is.
+// TestSign signs a UKI, systemd-boot and an image whose size is not a multiple of eight with a db
+// key. It checks the signatures as firmware with the db certificate would. If sbverify and sbsign
+// are on PATH, it also checks them with sbverify and compares the certificate table with that of
+// sbsign.
 func TestSign(t *testing.T) {
 	dir := t.TempDir()
 	db := newSigner(t, dir, "db", nil, false)

@@ -20,9 +20,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// writeUKI writes the image's UKI to the ESP, checked as an upgrade checks it, and then receives
-// the boot loader, which it checks and returns with the NixOS system the UKI boots. The UKI is the
-// image's first generation, with no tries counter: the first boot has nothing to fall back to.
+// writeUKI writes the image's UKI to the ESP with the same checks as an upgrade. Then it receives
+// and checks the boot loader. It returns the boot loader and the NixOS system that the UKI boots.
+// The UKI becomes the image's first generation. It has no tries counter, because the first boot has
+// nothing to fall back to.
 func (i *Installer) writeUKI(ctx context.Context, espPart gpt.Partition, h upgrade.Header, parts io.Reader) (loader []byte, system string, err error) {
 	err = i.withESP(ctx, espPart, func(dir string) error {
 		if err := i.change("write the UKI"); err != nil {
@@ -32,8 +33,9 @@ func (i *Installer) writeUKI(ctx context.Context, espPart gpt.Partition, h upgra
 		if err != nil {
 			return err
 		}
-		// The UKIs of an earlier install go once the new one is written, so only a half-written one
-		// of the same image, which the new one replaces, frees space for it.
+		// UKIs of an earlier install are only removed after the new one is written. Only a
+		// half-written UKI of the same image is replaced by the new one, so only this frees space
+		// for it.
 		space, err := esp.SpaceOf(dir)
 		if err != nil {
 			return err
@@ -59,10 +61,10 @@ func (i *Installer) writeUKI(ctx context.Context, espPart gpt.Partition, h upgra
 	return loader, system, err
 }
 
-// removeOtherUKIs leaves on the ESP mounted at dir only keep and tmp, removing every other UKI,
-// half-written and staged ones included. The installer owns this ESP, and a UKI an earlier attempt
-// left, of a higher generation or of an image ID that sorts first, could boot before keep in
-// systemd-boot; a staged image boots with no config slot of the new install.
+// removeOtherUKIs removes every UKI except keep and tmp from the ESP mounted at dir, including
+// half-written and staged ones. The installer owns this ESP. A UKI from an earlier attempt could
+// boot before keep if it has a higher generation or an image ID that systemd-boot sorts first. A
+// staged image would boot without a config slot from the new install.
 func (i *Installer) removeOtherUKIs(dir, keep, tmp string) error {
 	remove, err := esp.Unnamed(dir, tmp)
 	if err != nil {
@@ -87,8 +89,8 @@ func (i *Installer) receiveUKI(tmp string, h upgrade.Header, parts io.Reader) ([
 	return i.receiveBootLoader(h, parts)
 }
 
-// receiveBootLoader receives the boot loader, the image's last part, and checks it: its SHA-256,
-// that it is built for the image's architecture, and with Secure Boot enforced, its signature.
+// receiveBootLoader receives the boot loader, the last part of the image. It checks the SHA-256,
+// the architecture and, if Secure Boot is enforced, the signature.
 func (i *Installer) receiveBootLoader(h upgrade.Header, parts io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.Grow(int(h.BootLoader.Size))
@@ -108,9 +110,9 @@ func (i *Installer) receiveBootLoader(h upgrade.Header, parts io.Reader) ([]byte
 	return loader, nil
 }
 
-// writeBootLoader installs any board firmware before making the boot loader visible at the
-// ESP's removable-media path. The firmware gets a mount of its own, so it is on the disk and
-// checked there first: an interrupted or damaged copy leaves no loader to boot.
+// writeBootLoader writes any board firmware and then the boot loader, at the ESP's removable-media
+// path. The firmware is written in a separate mount and checked after it is on the disk. If the
+// copy is interrupted or damaged, there is no boot loader and the target does not boot.
 func (i *Installer) writeBootLoader(ctx context.Context, espPart gpt.Partition, loader []byte, firmware []firmwareFile) error {
 	if len(firmware) > 0 {
 		if err := i.withESP(ctx, espPart, func(dir string) error { return i.writeFirmware(dir, firmware) }); err != nil {
@@ -168,8 +170,8 @@ func (i *Installer) findESP(ctx context.Context, disk storage.BlockDisk) (gpt.Pa
 	return table.findType(gpt.TypeESP)
 }
 
-// withESP mounts the target's ESP in the install's own directory, where nothing else uses it,
-// passes the directory to use, and then flushes the file system and unmounts it.
+// withESP mounts the target's ESP in the install's own directory, which nothing else uses, and
+// calls use with that directory. Afterwards it flushes the file system and unmounts it.
 func (i *Installer) withESP(ctx context.Context, espPart gpt.Partition, use func(dir string) error) (err error) {
 	dir := filepath.Join(i.WorkDir, "esp")
 	if err := i.releaseESP(ctx); err != nil {
@@ -193,8 +195,8 @@ func (i *Installer) withESP(ctx context.Context, espPart gpt.Partition, use func
 	return use(dir)
 }
 
-// releaseESP unmounts the target's ESP where a crashed chalkd may have left it mounted, which
-// keeps the target in use.
+// releaseESP unmounts the target's ESP if a crashed chalkd left it mounted. The target would
+// otherwise still be in use.
 func (i *Installer) releaseESP(ctx context.Context) error {
 	return hostops.Release(ctx, i.Ops, "the ESP", filepath.Join(i.WorkDir, "esp"), "", nil)
 }
@@ -215,13 +217,13 @@ func (i *Installer) removeBootLoader(ctx context.Context, espPart gpt.Partition)
 	})
 }
 
-// loaderFile is the boot loader's file on the ESP mounted at dir.
+// loaderFile returns the path of the boot loader on the ESP mounted at dir.
 func (i *Installer) loaderFile(dir string) string {
 	return filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(i.loader(), `\`), `\`, "/")))
 }
 
-// randomizeESP gives the ESP a random partition UUID: systemd-boot reports it as the boot
-// partition, and no other disk carrying the same image may match it.
+// randomizeESP gives the ESP a random partition UUID. systemd-boot reports this UUID as the boot
+// partition, so no other disk with the same image may have it.
 func (i *Installer) randomizeESP(ctx context.Context, disk storage.BlockDisk) error {
 	espPart, err := i.findESP(ctx, disk)
 	if err != nil {
@@ -233,9 +235,9 @@ func (i *Installer) randomizeESP(ctx context.Context, disk storage.BlockDisk) er
 	return nil
 }
 
-// loader is where the image's systemd-boot sits on the ESP, the removable-media path of the
-// architecture, as the UEFI boot entry names it; empty for an architecture chalkos builds no
-// images for.
+// loader returns the path of the image's systemd-boot on the ESP, as used in the UEFI boot entry.
+// This is the removable-media path for the architecture. It is empty for an architecture without
+// chalkos images.
 func (i *Installer) loader() string {
 	a, ok := arch.ByName(i.Architecture)
 	if !ok {

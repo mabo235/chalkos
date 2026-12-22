@@ -1,7 +1,7 @@
-// Package simrand makes the simulator's random decisions keyed: each is a function of the seed
-// and a stable name of the decision point, such as "reboot/db-3#1/boot", and not of how many
-// numbers were drawn before it. Goroutine order then does not change a run's outcome, and
-// removing one decision leaves every other unchanged.
+// Package simrand makes the random decisions of the simulator. Each decision depends only on the
+// seed and on a stable name for the decision, such as "reboot/db-3#1/boot". It does not depend on
+// how many numbers were drawn before. The order of goroutines therefore does not change a run's
+// outcome, and removing one decision does not affect the others.
 package simrand
 
 import (
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// uint64Of is the decision of key under seed as 64 random bits.
+// uint64Of returns 64 random bits for key under seed.
 func uint64Of(seed uint64, key string) uint64 {
 	h := sha256.New()
 	var b [8]byte
@@ -20,8 +20,8 @@ func uint64Of(seed uint64, key string) uint64 {
 	return binary.BigEndian.Uint64(h.Sum(nil))
 }
 
-// Decide is a number in [0, 1) that depends only on seed and key. A decision that happens with
-// probability p is Decide(seed, key) < p.
+// Decide returns a number in [0, 1) that depends only on seed and key. For an event with
+// probability p, check Decide(seed, key) < p.
 func Decide(seed uint64, key string) float64 {
 	return float64(uint64Of(seed, key)>>11) / (1 << 53)
 }
@@ -29,8 +29,8 @@ func Decide(seed uint64, key string) float64 {
 // Range is a range of durations, Min to Max inclusive.
 type Range struct{ Min, Max time.Duration }
 
-// Draw is a duration of r for key under seed, at nanosecond resolution: Min when Max is not
-// above it.
+// Draw returns a duration from r for key under seed, at nanosecond resolution. It returns Min if
+// Max is not greater than Min.
 func (r Range) Draw(seed uint64, key string) time.Duration {
 	if r.Max <= r.Min {
 		return r.Min

@@ -14,8 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// own gives s maps, slices and records of its own before a method changes them: a copy of
-// Secrets shares them with the original, and what the method changes stays out of the original.
+// own gives s its own copies of maps, slices and records before a method changes them. Copying a
+// Secrets value shares them, so a change would otherwise reach the original.
 func (s *Secrets) own() {
 	s.CA, s.NodeIssuer = s.CA.clone(), s.NodeIssuer.clone()
 	s.PendingRevocations = slices.Clone(s.PendingRevocations)
@@ -36,7 +36,7 @@ func (s *Secrets) own() {
 	}
 }
 
-// CheckCluster refuses secrets of another cluster than the one named.
+// CheckCluster returns an error if the secrets are not those of the given cluster.
 func (s Secrets) CheckCluster(cluster string) error {
 	if s.Cluster != cluster {
 		return fmt.Errorf("the secrets file is cluster %s's, not %s's", s.Cluster, cluster)
@@ -44,8 +44,8 @@ func (s Secrets) CheckCluster(cluster string) error {
 	return nil
 }
 
-// NodeIssuerBundle is the bundle of node issuers the cluster's nodes accept node peers of: the one
-// that issues, then the one accepted while it rotates.
+// NodeIssuerBundle returns the node issuers whose certificates the cluster's nodes accept from each
+// other: the one that issues, followed by the one that is also accepted during a rotation.
 func (s Secrets) NodeIssuerBundle() (string, error) {
 	m, err := s.Effective(materials.NodeIssuer)
 	if err != nil {
@@ -58,8 +58,8 @@ func (s Secrets) NodeIssuerBundle() (string, error) {
 	return trustBundle(m.Current.CertKey(), accepted), nil
 }
 
-// validateCA checks the cluster CA: core material, a root that names the cluster, and its next
-// and accepted values roots naming it too.
+// validateCA checks the cluster CA. Its current, next and accepted values must be root CAs that
+// name the cluster.
 func (s Secrets) validateCA() error {
 	if err := validateCore(s.CA); err != nil {
 		return fmt.Errorf("ca: %w", err)
@@ -102,8 +102,8 @@ func (s Secrets) validateCA() error {
 	return nil
 }
 
-// validateNodeIssuer checks the node issuer: core material that a cluster CA of the file issued
-// and that names the cluster, as do those it accepts.
+// validateNodeIssuer checks the node issuer. Its current and accepted values must be issued by a
+// cluster CA of the file and name the cluster.
 func (s Secrets) validateNodeIssuer() error {
 	if err := validateCore(s.NodeIssuer); err != nil {
 		return fmt.Errorf("nodeIssuer: %w", err)
@@ -125,8 +125,9 @@ func (s Secrets) validateNodeIssuer() error {
 	return nil
 }
 
-// validateCore checks a CA of the file's own: an x509-ca no image declares, whose current and
-// next values are CAs with their keys. The caller checks what it accepts.
+// validateCore checks one of the file's own CAs, the cluster CA or the node issuer. It must be an
+// x509-ca that no image declares, and its current and next values must be CAs with their keys. The
+// caller checks the accepted values.
 func validateCore(m Material) error {
 	if m.Type != materials.X509CA {
 		return fmt.Errorf("the type is %q, want x509-ca", m.Type)
@@ -145,8 +146,8 @@ func validateCore(m Material) error {
 	return nil
 }
 
-// issuerNames checks that a node issuer's subject names the cluster: it issues the nodes of one
-// cluster, and its subject is how a log line or a refusal names that cluster.
+// issuerNames checks that a node issuer's subject names the cluster. Log lines and refusals
+// identify the cluster by this subject.
 func issuerNames(certificate, cluster string) error {
 	cert, err := pki.ParseCertificate([]byte(certificate))
 	if err != nil {
@@ -161,7 +162,8 @@ func issuerNames(certificate, cluster string) error {
 	return nil
 }
 
-// validateMaterial checks a material's current and accepted values by its type.
+// validateMaterial checks the current, next and accepted values of a material according to its
+// type.
 func validateMaterial(m *Material) error {
 	if m == nil {
 		return errors.New("empty")
@@ -243,8 +245,8 @@ func parsePublicKey(data string) (any, error) {
 	return x509.ParsePKIXPublicKey(block.Bytes)
 }
 
-// validKeyName checks the name of a named symmetric key, which a ciphertext may carry as a prefix
-// and chalkctl prints: no colon, space or control character.
+// validKeyName checks the name of a named symmetric key. A ciphertext may start with the name and
+// chalkctl prints it, so it must not contain a colon, a space or a control character.
 func validKeyName(name string) error {
 	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("the name %q is empty or holds a colon, space or control character", name)

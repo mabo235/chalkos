@@ -28,7 +28,7 @@ func TestExecRunnerSetsEnv(t *testing.T) {
 	}
 }
 
-// A quiet tool's standard error stays off the console; its error carries it.
+// The standard error of a quiet tool is in its error but not on the console.
 func TestExecRunnerQuiet(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {

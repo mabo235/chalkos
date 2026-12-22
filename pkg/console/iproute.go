@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// ipLink is a link as ip -json address show prints it.
+// ipLink is a link in the output of ip -json address show.
 type ipLink struct {
 	IfName    string   `json:"ifname"`
 	OperState string   `json:"operstate"`
@@ -23,14 +23,14 @@ type ipAddr struct {
 	PrefixLen int    `json:"prefixlen"`
 }
 
-// ipRoute is a route as ip -json route show prints it.
+// ipRoute is a route in the output of ip -json route show.
 type ipRoute struct {
 	Dst      string `json:"dst"`
 	Gateway  string `json:"gateway"`
 	Dev      string `json:"dev"`
 	Protocol string `json:"protocol"`
 	Metric   int    `json:"metric"`
-	// Nexthops are the paths of a multipath route, which has no gateway or dev of its own.
+	// Nexthops are the paths of a multipath route. Such a route has no gateway or dev itself.
 	Nexthops []ipNexthop `json:"nexthops"`
 }
 
@@ -41,7 +41,7 @@ type ipNexthop struct {
 	Weight  int    `json:"weight"`
 }
 
-// parseLinks reads the output of the addresses diagnostic.
+// parseLinks parses the output of the addresses diagnostic.
 func parseLinks(out []byte) ([]ipLink, error) {
 	var links []ipLink
 	if err := json.Unmarshal(out, &links); err != nil {
@@ -50,7 +50,7 @@ func parseLinks(out []byte) ([]ipLink, error) {
 	return links, nil
 }
 
-// parseRoutes reads the output of the routes diagnostic.
+// parseRoutes parses the output of the routes diagnostic.
 func parseRoutes(out []byte) ([]ipRoute, error) {
 	var routes []ipRoute
 	if err := json.Unmarshal(out, &routes); err != nil {
@@ -59,8 +59,8 @@ func parseRoutes(out []byte) ([]ipRoute, error) {
 	return routes, nil
 }
 
-// globalAddresses lists the addresses of the addresses diagnostic's output whose scope is neither
-// link nor host, in the order ip prints them.
+// globalAddresses returns the addresses in the output of the addresses diagnostic, in the same
+// order. It leaves out those with the scope link or host.
 func globalAddresses(out []byte) ([]string, error) {
 	links, err := parseLinks(out)
 	if err != nil {

@@ -9,33 +9,36 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// rotations is what runs the rotation of a target: the driver's own for the cluster CA and the node
-// issuer, the rotation the flavor's descriptor declares for a material or group, or the generic
+// rotations runs the rotation of a target. There is one implementation for the cluster CA and the
+// node issuer, one for rotations that a flavor's descriptor declares, and one for the generic
 // rotation of a material.
 type rotations interface {
-	// CheckStart refuses to start a rotation of r's target, as on a cluster without the nodes it
-	// runs through. It runs before the rotation is saved; r.Rotation() is the Rotation of the
-	// target in its accept phase, with the materials it changes and nothing else.
+	// CheckStart refuses to start a rotation that cannot run, for example if the cluster has none
+	// of the nodes it needs. It runs before the rotation is saved. r.Rotation() then only has the
+	// target, the accept phase and the materials it changes.
 	CheckStart(ctx context.Context, r *Run) error
-	// Converge converges the phase r.Rotation() is in on the nodes, a bounded unit of work, as
-	// Run.Converge and Run.ConvergeInTurn do, and returns the nodes that have not confirmed it;
-	// none once every node did. It runs on every Step, also once the phase is applied.
+	// Converge does a bounded unit of work to bring the nodes to the phase of r.Rotation(), usually
+	// through Run.Converge or Run.ConvergeInTurn. It returns the nodes that have not confirmed the
+	// phase, and none once all did. It runs on every Step, even after the phase is applied.
 	Converge(ctx context.Context, r *Run) ([]NodeWait, error)
-	// Complete runs, once every node confirmed a phase not yet applied, what follows it before
-	// it is recorded applied; a failed save repeats it, so it is safe to repeat.
+	// Complete runs once every node confirmed the phase, before the phase is recorded as applied.
+	// If that save fails, Complete runs again, so it must be safe to repeat.
 	Complete(ctx context.Context, r *Run) error
-	// FinishGuards returns every guard of r's target's finish that holds, with their Kind, Name
-	// and Overridable set; the driver sets their Target. With finishNow a rotation does not ask an
-	// overridable hook guard: it returns it unasked, with Hook nil, and the driver passes it.
+	// FinishGuards returns the guards that still hold the finish, with Kind, Name and Overridable
+	// set. The driver sets Target. With finishNow, an overridable hook guard is returned without
+	// calling its hook. Its Hook is nil, and the driver passes it.
 	FinishGuards(ctx context.Context, r *Run, finishNow bool) ([]Guard, error)
-	// Finished says what the end of a rotation of t leaves, as Finished.State and Advice.
+	// Finished returns what the end of a rotation of t leaves, for Finished.State and
+	// Finished.Advice.
 	Finished(t clustersecrets.Target) (state, advice string)
 }
 
-// rotatorOf is what runs t with the bundle and the declarations of t's cluster. A rotation the
-// secrets record, rot, whose materials an image change since its begin dropped or moved to another
-// group, continues as the generic rotation of the materials its record names, whatever the
-// descriptor declares now.
+// rotatorOf returns the implementation that rotates t. b and d are the bundle and the declarations
+// of t's cluster, and rot is the rotation in the secrets, if any.
+//
+// An image change may have dropped the materials of rot or moved them to another group. The
+// rotation then continues generically with the materials in its record, whatever the descriptor
+// declares now.
 func rotatorOf(b *orchestration.Bundle, t clustersecrets.Target, d *materials.Declarations, rot *clustersecrets.Rotation) (rotations, error) {
 	if t.IsCA() || t.IsNodeIssuer() {
 		return caRotations{}, nil

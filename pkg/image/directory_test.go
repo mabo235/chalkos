@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// FindRaw takes the directory's path literally, so a bracket in it is no pattern.
+// FindRaw does not treat a bracket in the directory's path as a pattern.
 func TestFindRawBracketInPath(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "image [1]")
 	if err := os.Mkdir(dir, 0o755); err != nil {

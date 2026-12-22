@@ -33,14 +33,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// installedNode is a node in normal mode that runs the image test-metal and holds no config, no
-// volume and no materials: what Front.Prepare asks of a node before it delivers.
+// installedNode is a node in normal mode that runs the image test-metal, without config, volumes or
+// materials. It answers the calls that Front.Prepare makes before a delivery.
 type installedNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	name    string
 	schemas map[string][]byte
 	secrets []byte
-	// materials are those the node reports it holds.
+	// materials are the materials the node reports.
 	materials *nodev1.MaterialsStatus
 }
 
@@ -60,10 +60,10 @@ func (n *installedNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*n
 	return nil, connect.NewError(connect.CodeNotFound, "no config")
 }
 
-// secretsLab is the cluster lab of n1 and n2, whose image declares the materials of
-// secretstest.Declarations with the CA ca's lifetime changed, and whose nodes enroll a recovery
-// key on a new encrypted volume; the secrets of lab; and a connection to each node, served over
-// TLS with a node certificate issued an hour ago, and each node.
+// secretsLab returns the cluster lab with n1 and n2, its secrets, a connection to each node, and
+// the nodes. The image declares the materials of secretstest.Declarations, with a changed lifetime
+// for the CA ca. The nodes enroll a recovery key on a new encrypted volume. They are served over
+// TLS with node certificates issued an hour ago.
 func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[string]*client.Conn, map[string]*installedNode) {
 	t.Helper()
 	path := delivertest.Lab(t, "n1", "n2")
@@ -132,8 +132,8 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 	return c, &s, conns, nodes
 }
 
-// warnedOnce is a WarnOnce that keeps each warning once, as chalkctl prints the materials
-// preflight's, and counts the calls.
+// warnedOnce is a WarnOnce that keeps each warning once, as chalkctl prints them, and counts the
+// calls.
 type warnedOnce struct {
 	mu    sync.Mutex
 	calls int
@@ -152,10 +152,10 @@ func (w *warnedOnce) warn(warning string) {
 	w.kept = append(w.kept, warning)
 }
 
-// TestPrepareWithSecrets prepares deliveries to two nodes side by side, with the cluster's
-// secrets: each request carries the node's cut of the materials and the fallback secret its new
-// encrypted volume enrolls, and the warning of the changed generation parameters goes through
-// WarnOnce from each node, which keeps it once.
+// TestPrepareWithSecrets prepares deliveries to two nodes in parallel, with the cluster's secrets.
+// It proves that each request carries the node's own materials and the fallback secret for its new
+// encrypted volume. Both nodes pass the warning about changed generation parameters to WarnOnce,
+// which keeps it once.
 func TestPrepareWithSecrets(t *testing.T) {
 	c, s, conns, _ := secretsLab(t)
 	once := &warnedOnce{}
@@ -214,9 +214,9 @@ func TestPrepareWithSecrets(t *testing.T) {
 	}
 }
 
-// TestPrepareRefusesARevokedNode refuses a node whose certificate was issued before its name's
-// cutoff, and with IgnoreRevoked delivers to it all the same. A Front without Output callbacks
-// says nothing.
+// TestPrepareRefusesARevokedNode proves that a node whose certificate was issued before its name's
+// cutoff is refused, unless IgnoreRevoked is set. It also proves that a Front works without Output
+// callbacks.
 func TestPrepareRefusesARevokedNode(t *testing.T) {
 	c, s, conns, _ := secretsLab(t)
 	if _, err := s.Revoke("n1", "test", time.Now()); err != nil {
@@ -238,9 +238,10 @@ func TestPrepareRefusesARevokedNode(t *testing.T) {
 	}
 }
 
-// A node that holds its materials gets none again until its leaf is due: once two thirds of the
-// leaf's lifetime passed, Prepare delivers the node its materials, with a leaf issued anew, and
-// Refresh has a node that runs the config get them. A delivery of config alone goes all the same.
+// TestPrepareRenewsADueLeaf proves that a node with its materials gets them again only once a leaf
+// is due, after two thirds of its lifetime. Prepare then sends the materials with a new leaf, and
+// Refresh asks for them on a node that already runs the config. A delivery of only config still
+// works.
 func TestPrepareRenewsADueLeaf(t *testing.T) {
 	c, s, conns, nodes := secretsLab(t)
 	f := &deliver.Front{Cluster: c, Secrets: s, Fallback: func(_ context.Context, node, _ string) (string, error) {
@@ -275,7 +276,7 @@ func TestPrepareRenewsADueLeaf(t *testing.T) {
 		t.Errorf("Refresh of a node that holds a fresh leaf = %v, %v", refresh, err)
 	}
 
-	// The leaf the node holds was issued 250 days ago, for a year.
+	// The node's leaf was issued 250 days ago and is valid for a year.
 	issued := time.Now().Add(-250 * 24 * time.Hour)
 	leaf.NotBefore, leaf.NotAfter = timestamppb.New(issued), timestamppb.New(issued.AddDate(1, 0, 0))
 	if p, err = f.Prepare(t.Context(), conns["n1"], "n1"); err != nil {
@@ -294,7 +295,8 @@ func TestPrepareRenewsADueLeaf(t *testing.T) {
 	if refresh, err := f.Refresh(t.Context(), conns["n1"], "n1"); err != nil || !refresh {
 		t.Errorf("Refresh of a node that holds a due leaf = %v, %v", refresh, err)
 	}
-	// A delivery of config alone still goes: a due leaf waits for a delivery that sends materials.
+	// A delivery of only config still works. The due leaf waits for a delivery that sends
+	// materials.
 	for name, o := range map[string]deliver.Options{
 		"a trial":            {Try: time.Minute},
 		"an ordered trial":   {Try: time.Minute, Ordered: true},

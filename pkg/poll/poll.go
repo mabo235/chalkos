@@ -1,4 +1,4 @@
-// Package poll waits for a condition by checking it again and again.
+// Package poll waits for a condition by checking it repeatedly.
 package poll
 
 import (
@@ -8,22 +8,25 @@ import (
 	"time"
 )
 
-// Until runs check every interval until it passes, up to timeout; a timeout of 0 or less checks
-// once. Each check gets a context that ends at the timeout, so a check stuck in a call cannot
-// overrun it; the single check of a timeout already past gets ctx. A Permanent error ends the wait
-// at once. A failed wait returns the last check's error, or the one before when the timeout cut the
-// last check short, with ctx's cause when ctx ended it, prefixed "waiting for <what>: " when what
-// is not empty.
+// Until runs check every interval until it passes or timeout is over. A timeout of 0 or less checks
+// once.
+//
+// Each check gets a context that ends at the timeout, so a blocked call cannot exceed it. The
+// single check of a timeout of 0 or less gets ctx itself. A Permanent error ends the wait at once.
+//
+// A failed wait returns the error of the last check. If the timeout interrupted that check, it
+// returns the error of the one before. If ctx ended the wait, the error includes its cause. If what
+// is not empty, the error starts with "waiting for <what>: ".
 func Until(ctx context.Context, what string, timeout, interval time.Duration, check func(context.Context) error) error {
 	return wait(ctx, what, time.Now().Add(timeout), interval, check)
 }
 
-// UntilDone is Until bounded by ctx alone: it checks until a check passes or ctx ends.
+// UntilDone is Until without a timeout. It checks until a check passes or ctx ends.
 func UntilDone(ctx context.Context, what string, interval time.Duration, check func(context.Context) error) error {
 	return wait(ctx, what, time.Time{}, interval, check)
 }
 
-// wait checks until deadline, or until ctx ends when deadline is zero.
+// wait checks until deadline. If deadline is zero, it checks until ctx ends.
 func wait(ctx context.Context, what string, deadline time.Time, interval time.Duration, check func(context.Context) error) error {
 	checkCtx := ctx
 	if !deadline.IsZero() && time.Until(deadline) > 0 {
@@ -37,7 +40,7 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 		if err == nil {
 			return nil
 		}
-		// A check the timeout cut short says less than the one before it.
+		// If the timeout interrupted this check, the previous error says more.
 		if prev != nil && checkCtx.Err() != nil && ctx.Err() == nil {
 			return named(what, prev)
 		}
@@ -49,7 +52,7 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 		if later {
 			pause = l.After
 		}
-		// A check that asks to be retried after the deadline is not checked again.
+		// If the check wants to be retried only after the deadline, there is no further check.
 		last := false
 		if !deadline.IsZero() {
 			left := time.Until(deadline)
@@ -81,15 +84,15 @@ func named(what string, err error) error {
 	return fmt.Errorf("waiting for %s: %w", what, err)
 }
 
-// Permanent is a check's error that waiting does not change.
+// Permanent wraps a check's error that waiting will not fix.
 type Permanent struct{ Err error }
 
 func (p Permanent) Error() string { return p.Err.Error() }
 
 func (p Permanent) Unwrap() error { return p.Err }
 
-// Later is a check's error that asks for the next look after After rather than after the wait's
-// interval, as a hook that answers RETRY with a delay does.
+// Later wraps a check's error and asks for the next check after After, not after the wait's
+// interval. A hook that answers RETRY with a delay does this.
 type Later struct {
 	Err   error
 	After time.Duration
@@ -99,15 +102,15 @@ func (l Later) Error() string { return l.Err.Error() }
 
 func (l Later) Unwrap() error { return l.Err }
 
-// Sustained is a condition a wait finds again and again, which counts once it has held for
-// Window without a look finding it otherwise.
+// Sustained tracks a condition over repeated checks. The condition counts once every check during
+// Window has found it.
 type Sustained struct {
 	Window time.Duration
 	since  time.Time
 }
 
-// Holds records that a look found the condition, and reports whether it has held for the window
-// since the first look that found it.
+// Holds records that a check found the condition. It reports whether the condition has held for the
+// window since it was first found.
 func (s *Sustained) Holds() bool {
 	now := time.Now()
 	if s.since.IsZero() {
@@ -116,5 +119,5 @@ func (s *Sustained) Holds() bool {
 	return now.Sub(s.since) >= s.Window
 }
 
-// Reset records that a look found the condition no longer holds.
+// Reset records that a check no longer found the condition.
 func (s *Sustained) Reset() { s.since = time.Time{} }

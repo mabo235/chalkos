@@ -13,8 +13,8 @@ import (
 // sectorSize is the sector size of the disk images WriteTable writes.
 const sectorSize = 512
 
-// The GPT WriteTable writes: 128 entries of 128 bytes, which take 32 sectors after each header,
-// and partitions from 1 MiB on, as systemd-repart lays out an image.
+// WriteTable writes 128 entries of 128 bytes, which take 32 sectors after each header. Partitions
+// start at 1 MiB, as in an image from systemd-repart.
 const (
 	entryCount     = 128
 	entrySize      = 128
@@ -22,25 +22,25 @@ const (
 	firstUsableLBA = 2048
 )
 
-// AttrReadOnly is the GPT attribute that marks a partition read-only, as systemd-repart marks an
-// image's store partitions.
+// AttrReadOnly is the GPT attribute for a read-only partition. systemd-repart sets it on the store
+// partitions of an image.
 const AttrReadOnly = uint64(1) << 60
 
-// Entry is a partition WriteTable writes. Start and Size are in bytes, multiples of 512; Type
-// and UUID are UUIDs; Name is the partition's label.
+// Entry is a partition for WriteTable. Start and Size are in bytes and must be multiples of 512.
+// Type and UUID are UUIDs. Name is the partition's label.
 type Entry struct {
 	Start, Size      int64
 	Type, UUID, Name string
 	Attributes       uint64
 }
 
-// TableSize is the size of a disk image whose last partition ends at end: the backup GPT's
-// entries and header follow it.
+// TableSize returns the size of a disk image whose last partition ends at end. The entries and
+// header of the backup GPT follow that partition.
 func TableSize(end int64) int64 { return end + (entrySectors+1)*sectorSize }
 
-// WriteTable writes a protective MBR and a GPT of 512-byte sectors with the disk GUID and the
-// entries, the primary table at the start of a disk image of size bytes and the backup at its end.
-// The entries must lie between 1 MiB and the backup table.
+// WriteTable writes a protective MBR and a GPT with 512-byte sectors, the disk GUID and the
+// entries. The primary table is at the start of a disk image of size bytes, and the backup is at
+// its end. The entries must be between 1 MiB and the backup table.
 func WriteTable(w io.WriterAt, size int64, diskGUID string, entries []Entry) error {
 	if size%sectorSize != 0 || len(entries) > entryCount {
 		return fmt.Errorf("a GPT of %d entries on a disk of %d bytes", len(entries), size)
@@ -95,7 +95,7 @@ func WriteTable(w io.WriterAt, size int64, diskGUID string, entries []Entry) err
 		return h
 	}
 	mbr := make([]byte, sectorSize)
-	// One partition of the type 0xEE covers the disk, as far as 32-bit sector numbers reach.
+	// One partition of type 0xEE covers the disk, up to the limit of 32-bit sector numbers.
 	copy(mbr[446:], []byte{0x00, 0x00, 0x02, 0x00, 0xee, 0xff, 0xff, 0xff})
 	binary.LittleEndian.PutUint32(mbr[454:], 1)
 	binary.LittleEndian.PutUint32(mbr[458:], uint32(min(lastLBA, 0xffffffff)))
@@ -117,7 +117,8 @@ func WriteTable(w io.WriterAt, size int64, diskGUID string, entries []Entry) err
 	return nil
 }
 
-// putGUID writes a UUID in GPT's byte order: its first three fields little-endian.
+// putGUID writes a UUID in the byte order of GPT, in which the first three fields are
+// little-endian.
 func putGUID(b []byte, uuid string) error {
 	raw, err := hex.DecodeString(strings.ReplaceAll(uuid, "-", ""))
 	if err != nil || len(raw) != 16 {

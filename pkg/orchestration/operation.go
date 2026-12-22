@@ -22,28 +22,31 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// Commands names the flavor's chalkctl commands: the first name is canonical, the others aliases.
+// Commands has the names of the flavor's chalkctl command. The first is the canonical name, and the
+// others are aliases.
 type Commands struct {
 	Names []string `json:"names"`
 }
 
-// Operation is a command of the flavor: Args are its flags (a JSON Schema object whose properties
-// become --<name> flags), Steps run in order. CLI marks an operation that only chalkctl runs.
+// Operation is a command of the flavor. Args is a JSON Schema object whose properties become
+// --<name> flags. Steps run in order. CLI marks an operation that only chalkctl can run.
 type Operation struct {
 	Help string          `json:"help"`
 	Args json.RawMessage `json:"args,omitempty"`
 	CLI  bool            `json:"cli,omitempty"`
-	// DerivesFrom are the managed materials the operation's outputs are made from: an x509-ca it
-	// issues from or whose certificates it renders, a signing key whose public key it renders. A
-	// rotation of one of them makes the outputs stale; a caller that keeps them runs the
-	// operation again. An operation with DerivesFrom calls no hook that writes.
+	// DerivesFrom lists the managed materials that the operation's outputs are made from. That is
+	// an x509-ca it issues from or whose certificates it renders, or a signing key whose public key
+	// it renders. After a rotation of one of them the outputs are stale, and a caller that keeps
+	// them runs the operation again. An operation with DerivesFrom must not call a hook that
+	// writes.
 	DerivesFrom []string `json:"derivesFrom,omitempty"`
 	Steps       []OpStep `json:"steps"`
 }
 
 // OpStep is a hook call (Hook, On, Args) or an engine primitive (Engine with Issue or Render).
-// Name is what later steps read it as, steps.<name>, and what the operation's trail calls it; the
-// hook's or the engine primitive's name when empty. Output is what of it the operation gives.
+// Later steps read its result as steps.<name>, and the operation's trail shows the same name. An
+// empty Name means the name of the hook or primitive. Output says which part of the result the
+// operation returns.
 type OpStep struct {
 	Name   string            `json:"name,omitempty"`
 	Hook   string            `json:"hook,omitempty"`
@@ -55,7 +58,7 @@ type OpStep struct {
 	Output *Output           `json:"output,omitempty"`
 }
 
-// Key is the step's name, else its hook's or its engine primitive's.
+// Key returns the step's name, or the name of its hook or engine primitive if it has none.
 func (s OpStep) Key() string {
 	switch {
 	case s.Name != "":
@@ -66,14 +69,15 @@ func (s OpStep) Key() string {
 	return s.Engine
 }
 
-// The engine's primitives an operation's step names.
+// The engine primitives that an operation's step can use.
 const (
 	EngineIssue  = "issue"
 	EngineRender = "render"
 )
 
-// Issue is a leaf from a managed x509-ca material of the cluster, From. Usages are client and
-// server; the subject's fields and Validity are CEL, giving strings and a list of strings.
+// Issue issues a leaf certificate from From, a managed x509-ca material of the cluster. Usages are
+// "client" and "server". Validity and the fields of Subject are CEL. They give strings, except the
+// organizations, which are a list of strings.
 type Issue struct {
 	From     string       `json:"from"`
 	Usages   []string     `json:"usages"`
@@ -81,27 +85,27 @@ type Issue struct {
 	Validity string       `json:"validity"`
 }
 
-// IssueSubject is an issued leaf's subject: CEL giving its common name and its organizations.
+// IssueSubject is the subject of an issued leaf. Both fields are CEL.
 type IssueSubject struct {
 	CommonName    string `json:"commonName"`
 	Organizations string `json:"organizations,omitempty"`
 }
 
-// RenderFuncs are the functions of a render step's template beside text/template's own: base64
-// encodes a value's text as standard base64, as a kubeconfig's certificate-authority-data,
-// client-certificate-data and client-key-data take PEM.
+// RenderFuncs are the functions available in a render step's template, besides those of
+// text/template. base64 encodes a value's text as standard base64. A kubeconfig needs this for the
+// PEM in certificate-authority-data, client-certificate-data and client-key-data.
 var RenderFuncs = template.FuncMap{
 	"base64": func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) },
 }
 
-// Render is a Go text/template shipped in the descriptor, with values given by CEL.
+// Render is a Go text/template in the descriptor. Its Values are CEL.
 type Render struct {
 	Template string            `json:"template"`
 	Values   map[string]string `json:"values,omitempty"`
 }
 
-// Output is what the operation gives of a step, under Name: a credential, a table, text or JSON,
-// written to a file (File) or to standard output.
+// Output is a step result that the operation returns under Name: a credential, a table, text or
+// JSON. It is written to File if set, and otherwise to standard output.
 type Output struct {
 	Name string      `json:"name"`
 	Type string      `json:"type"`
@@ -116,15 +120,15 @@ const (
 	OutputJSON       = "json"
 )
 
-// OutputFile is an output's file: the path it is written to without --<output>, and its mode in
-// octal, such as "0600".
+// OutputFile is the file of an output. Default is the path used without --<output>. Mode is octal,
+// such as "0600".
 type OutputFile struct {
 	Default string `json:"default"`
 	Mode    string `json:"mode"`
 }
 
-// FileMode is the mode the output's file is written with: its file's Mode in octal, else 0600
-// for a credential and 0644 for another output.
+// FileMode returns the mode of the output's file. Without an explicit Mode it is 0600 for a
+// credential and 0644 for any other output.
 func (o Output) FileMode() (uint32, error) {
 	mode := ""
 	if o.File != nil {
@@ -144,26 +148,27 @@ func (o Output) FileMode() (uint32, error) {
 	return uint32(m), nil
 }
 
-// CoreCommands are chalkctl's own commands, which no flavor command may be named. chalkctl's
-// tests keep the list in step with its command tree.
+// CoreCommands are chalkctl's own commands. A flavor command must not use these names. chalkctl's
+// tests check that the list matches its command tree.
 var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "context", "disks", "gen",
 	"help", "install", "logs", "node", "recovery-key", "rotate", "run", "runs", "secrets",
 	"secureboot", "status", "storage", "upgrade", "validate", "version"}
 
-// ReservedFlags are the flags chalkctl gives every operation's command besides one per output,
-// which no argument or output may be named. chalkctl's tests keep the list in step with them.
+// ReservedFlags are the flags that chalkctl gives every operation's command, besides one flag per
+// output. No argument or output may use these names. chalkctl's tests check that the list is up to
+// date.
 var ReservedFlags = []string{"address", "client", "cluster", "context", "file", "help", "identity",
 	"overwrite", "runs-dir", "secrets", "take-over", "timeout"}
 
-// word is a command's or an operation's name.
+// word matches the name of a command or an operation.
 var word = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-// identifier is an argument's or an output's name, which CEL reads as args.<name> and chalkctl
-// makes the flag FlagName gives.
+// identifier matches the name of an argument or an output. CEL reads an argument as args.<name>,
+// and FlagName turns the name into a chalkctl flag.
 var identifier = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*$`)
 
-// FlagName is the flag of an argument or an output: its name in kebab case, as --max-moves of
-// maxMoves.
+// FlagName returns the flag of an argument or an output: the name in kebab case. maxMoves becomes
+// max-moves.
 func FlagName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -176,12 +181,12 @@ func FlagName(name string) string {
 	return b.String()
 }
 
-// ArgTypes are the JSON Schema types an operation's argument may be, each a flag of chalkctl:
-// a string (a duration too), a boolean, an integer or an array of strings.
+// argTypes are the JSON Schema types allowed for an operation's argument. An array must be of
+// strings, and a duration is a string.
 var argTypes = []string{"array", "boolean", "integer", "string"}
 
-// operations checks the descriptor's commands and operations against its hooks and the
-// image's declarations of materials, d, nil for an image without them.
+// operations checks the descriptor's commands and operations against its hooks and against d, the
+// image's declarations of materials. d is nil for an image without materials.
 func (c *checks) operations(desc *Descriptor, d *materials.Declarations) {
 	if desc.Commands != nil {
 		for i, name := range desc.Commands.Names {
@@ -256,15 +261,15 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 				c.add(sat+".output.type", "%q; it is credential, as the step gives %s", o.Type, from)
 			}
 		}
-		// A render of a credential is one too, whether or not it is an output.
+		// A render that reads a credential is a credential too, even if it is not an output.
 		if credentialFrom(s, issued) != "" {
 			issued = append(issued, s.Key())
 		}
 	}
 }
 
-// credentialFrom says what makes the step's value a credential: a leaf it issues, or one of the
-// credentials, issued, of earlier steps that its render values read; empty for neither.
+// credentialFrom explains why the step's value is a credential, or returns "" if it is not. It is
+// one if the step issues a leaf, or if its render values read one of the earlier steps in issued.
 func credentialFrom(s OpStep, issued []string) string {
 	switch {
 	case s.Engine == EngineIssue:
@@ -281,7 +286,8 @@ func credentialFrom(s OpStep, issued []string) string {
 	return ""
 }
 
-// stepsRead are the steps an expression reads as steps.<name>; none of one that does not parse.
+// stepsRead returns the steps an expression reads as steps.<name>. It returns nil if the expression
+// does not parse.
 func stepsRead(expr string) []string {
 	parser, err := cel.NewEnv()
 	if err != nil {
@@ -364,8 +370,8 @@ func (c *checks) issue(at string, is Issue, d *materials.Declarations) {
 	}
 }
 
-// derivable reports whether name is an x509-ca or signing-key material of the declarations d,
-// the materials an operation's outputs may derive from.
+// derivable reports whether name is an x509-ca or signing-key material in the declarations d. An
+// operation's outputs can only derive from these types.
 func derivable(d *materials.Declarations, name string) bool {
 	if d == nil {
 		return false
@@ -405,8 +411,8 @@ func (c *checks) output(at string, o Output, args []string, seen map[string]bool
 	}
 }
 
-// ArgNames are the names of the operation's arguments, sorted, refusing args that are no JSON
-// Schema object of properties chalkctl makes flags of.
+// ArgNames returns the names of the operation's arguments, sorted. It fails if args is not a JSON
+// Schema object with properties that chalkctl can turn into flags.
 func ArgNames(op Operation) ([]string, error) {
 	props, err := ArgSchemas(op)
 	if err != nil {
@@ -415,7 +421,7 @@ func ArgNames(op Operation) ([]string, error) {
 	return slices.Sorted(maps.Keys(props)), nil
 }
 
-// ArgSchema is an argument's schema, as far as chalkctl makes a flag of it.
+// ArgSchema has the parts of an argument's schema that chalkctl needs to make a flag.
 type ArgSchema struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
@@ -426,7 +432,7 @@ type ArgSchema struct {
 	} `json:"items,omitempty"`
 }
 
-// ArgSchemas are the operation's arguments by name.
+// ArgSchemas returns the operation's arguments by name.
 func ArgSchemas(op Operation) (map[string]ArgSchema, error) {
 	if len(op.Args) == 0 {
 		return map[string]ArgSchema{}, nil
@@ -465,10 +471,11 @@ func ArgSchemas(op Operation) (map[string]ArgSchema, error) {
 	return out, nil
 }
 
-// laterSteps adds a problem for each steps.<name> the expression at path reads that is no
-// earlier step of the operation.
+// laterSteps adds a problem for each steps.<name> in the expression that is not an earlier step of
+// the operation.
 func (c *checks) laterSteps(x expression, a *celast.AST) {
-	// steps is read by a literal name alone, so the check knows which steps an expression reads.
+	// steps may only be read by a literal name. Otherwise the check cannot tell which steps are
+	// read.
 	named := map[int64]bool{}
 	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
 		if _, in, ok := fieldOf(e); ok && in.Kind() == celast.IdentKind && in.AsIdent() == "steps" {
@@ -495,9 +502,9 @@ func (c *checks) laterSteps(x expression, a *celast.AST) {
 	}))
 }
 
-// materialsRead adds a problem for each materials.<name> the operation expression x reads that
-// derives does not list, and for materials read by anything but a literal name, which the check
-// could not tell.
+// materialsRead adds a problem for each materials.<name> in the operation expression x that derives
+// does not list. It also refuses reading materials without a literal name, because the check cannot
+// tell which material that is.
 func (c *checks) materialsRead(x expression, derives []string, a *celast.AST) {
 	named := map[int64]bool{}
 	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
@@ -517,7 +524,7 @@ func (c *checks) materialsRead(x expression, derives []string, a *celast.AST) {
 	}))
 }
 
-// operationExpressions are the expressions of the descriptor's operations, by operation.
+// operationExpressions returns the expressions of the descriptor's operations, sorted by operation.
 func operationExpressions(d *Descriptor) []expression {
 	var xs []expression
 	for _, name := range slices.Sorted(maps.Keys(d.Operations)) {
@@ -559,7 +566,7 @@ func operationExpressions(d *Descriptor) []expression {
 	return xs
 }
 
-// The names of the operations' object types.
+// The object types of operations.
 const (
 	typeMaterial   = "chalkos.orchestration.Material"
 	typeOpConfig   = "chalkos.orchestration.OperationConfig"
@@ -567,8 +574,8 @@ const (
 	typeOpEndpoint = "chalkos.orchestration.Endpoint"
 )
 
-// operationVars are the variables of the operations' places, but args, which each operation
-// types from its schema.
+// operationVars sets the variables that operations can read. args is missing here because its type
+// depends on the operation (see argsType).
 func (e *envs) operationVars(obj func(string, map[string]*types.Type) *types.Type) {
 	material := obj(typeMaterial, map[string]*types.Type{"cert": types.StringType, "trust": types.StringType, "publicKey": types.StringType})
 	e.vars["steps"] = types.NewMapType(types.StringType, types.DynType)
@@ -581,8 +588,8 @@ func (e *envs) operationVars(obj func(string, map[string]*types.Type) *types.Typ
 	}))
 }
 
-// argsType is the CEL type of the operation's args: an object of its arguments, typed from their
-// schemas.
+// argsType returns the CEL type of the operation's args. It is an object with the operation's
+// arguments, typed from their schemas.
 func (e *envs) argsType(b *Bundle, op string) (*types.Type, error) {
 	if t, ok := e.args[op]; ok {
 		return t, nil
@@ -591,7 +598,7 @@ func (e *envs) argsType(b *Bundle, op string) (*types.Type, error) {
 	if !ok {
 		return nil, fmt.Errorf("no operation %s", op)
 	}
-	// An operation without arguments has an args of no fields, so args.<name> fails the check.
+	// Without arguments, args has no fields, so reading args.<name> fails the check.
 	raw := o.Args
 	if len(raw) == 0 {
 		raw = json.RawMessage(`{"type": "object", "properties": {}}`)
@@ -600,7 +607,7 @@ func (e *envs) argsType(b *Bundle, op string) (*types.Type, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The arguments are the properties alone, so args.<name> of another name fails the check.
+	// Reading an argument that is not in the properties must fail the check.
 	if m, ok := doc.(map[string]any); ok {
 		if _, given := m["additionalProperties"]; !given {
 			m["additionalProperties"] = false
@@ -619,7 +626,7 @@ func (e *envs) argsType(b *Bundle, op string) (*types.Type, error) {
 	return at, nil
 }
 
-// opEnv is the environment of an operation's place.
+// opEnv returns the environment of an operation's place.
 func (e *envs) opEnv(b *Bundle, place Place, op string) (*cel.Env, error) {
 	key := placeKey{place, op}
 	if env, ok := e.byOp[key]; ok {
@@ -642,13 +649,13 @@ func (e *envs) opEnv(b *Bundle, place Place, op string) (*cel.Env, error) {
 	return env, nil
 }
 
-// placeKey is an operation's place, whose args are the operation's.
+// placeKey identifies the environment of a place in one operation. Each operation has its own args.
 type placeKey struct {
 	place Place
 	op    string
 }
 
-// Writes reports whether the hook of the bundle's table writes.
+// Writes reports whether the hook is a write hook in the bundle's table.
 func (b *Bundle) Writes(hookName string) bool {
 	if b.Hooks == nil {
 		return false

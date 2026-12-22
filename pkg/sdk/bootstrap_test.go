@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// bootstrapClient is a bootstrap client of ca, as an image builder issues one.
+// bootstrapClient issues a bootstrap client certificate from ca, as an image builder would.
 func bootstrapClient(t *testing.T, ca pki.CertKey, name string) tls.Certificate {
 	t.Helper()
 	ck, err := pki.IssueClient(ca, name, pki.RoleAdmin, time.Hour, time.Now())
@@ -27,10 +27,11 @@ func bootstrapClient(t *testing.T, ca pki.CertKey, name string) tls.Certificate 
 	return cert
 }
 
-// TestCheckImageBootstrapCA passes an image without a Bootstrap CA and one whose Bootstrap CA
-// issued one of the client certificates, and refuses an image of another Bootstrap CA, naming it.
-// Without client certificates it checks an admin certificate of the secrets' cluster CA that
-// issues, so a cluster CA the secrets accept besides it during a rotation does not do.
+// TestCheckImageBootstrapCA proves that an image passes without a Bootstrap CA, or when its
+// Bootstrap CA issued one of the client certificates. An image of another Bootstrap CA is refused
+// and the error names that CA. Without client certificates, the check uses an admin certificate of
+// the cluster CA that currently issues. A cluster CA that is only accepted during a rotation is not
+// enough.
 func TestCheckImageBootstrapCA(t *testing.T) {
 	s := generateSecrets(t)
 	other := generateSecrets(t)
@@ -81,11 +82,11 @@ func TestCheckImageBootstrapCA(t *testing.T) {
 	}
 }
 
-// TestCheckImageBootstrapCAWithAnIntermediate checks a bootstrap client issued by an intermediate
-// of the image's Bootstrap CA, with the intermediate in its chain. chalkd gives a client the role
-// its certificate names only when the CA it verifies against issued it directly: an image that
-// carries the intermediate accepts it as an admin, and one that carries the root alone would take
-// it for a node, which installs nothing, so the check refuses it.
+// TestCheckImageBootstrapCAWithAnIntermediate checks a bootstrap client that was issued by an
+// intermediate of the Bootstrap CA and has the intermediate in its chain. chalkd grants the role in
+// a certificate only when the CA it verifies against issued the certificate directly. An image that
+// carries the intermediate therefore accepts the client as an admin. An image that carries only the
+// root would treat it as a node, which cannot install anything, so the check refuses it.
 func TestCheckImageBootstrapCAWithAnIntermediate(t *testing.T) {
 	now := time.Now()
 	root, err := pki.NewCA("acme bootstrap 2027", now)

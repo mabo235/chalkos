@@ -9,7 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// acmeDeclarations are a third party's: a replication CA and a cluster token.
+// acmeDeclarations are the declarations of a third-party flavor: a replication CA and a cluster
+// token.
 func acmeDeclarations() *materials.Declarations {
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,
@@ -21,7 +22,7 @@ func acmeDeclarations() *materials.Declarations {
 	}
 }
 
-// acme is the secrets of the acmedb cluster db-a, without materials.
+// acme returns the secrets of the acmedb cluster db-a, without materials.
 func acme(t *testing.T) Secrets {
 	t.Helper()
 	s, err := Generate("db-a", "acmedb", now)
@@ -144,8 +145,9 @@ func TestSyncRefusesAChangedType(t *testing.T) {
 	}
 }
 
-// TestSyncRefusesAnInvalidFile refuses declarations that decode but generate a file ReadJSON
-// rejects, such as a named key whose name holds a space, and changes nothing.
+// TestSyncRefusesAnInvalidFile checks that Sync changes nothing if the declarations are readable
+// but would generate a file that ReadJSON rejects. An example is a named key with a space in its
+// name.
 func TestSyncRefusesAnInvalidFile(t *testing.T) {
 	s, err := Generate("db-b", "chalktest", now)
 	if err != nil {
@@ -178,7 +180,7 @@ func TestSyncWithoutDeclarations(t *testing.T) {
 	}
 }
 
-// Declarations of another flavor than the file's are refused: a cluster keeps its flavor.
+// Declarations of another flavor than the file's are refused.
 func TestSyncRefusesAnotherFlavor(t *testing.T) {
 	s := generate(t)
 	_, err := s.Sync(acmeDeclarations(), now)
@@ -219,8 +221,8 @@ func TestMissing(t *testing.T) {
 	}
 }
 
-// TestMissingReportsAnotherType reports a material the file holds as another type than the
-// declared one apart from a missing one: a sync cannot fix it.
+// TestMissingReportsAnotherType checks that a material with another type than the declared one is
+// reported separately from missing ones, because a sync cannot fix it.
 func TestMissingReportsAnotherType(t *testing.T) {
 	s := acme(t)
 	if _, err := s.Sync(acmeDeclarations(), now); err != nil {
@@ -237,8 +239,8 @@ func TestMissingReportsAnotherType(t *testing.T) {
 	}
 }
 
-// TestPruneKeepsWhatIsDeclaredAgain keeps a material marked orphaned that the declarations declare
-// again, clearing the mark, and Missing names it until a sync does.
+// TestPruneKeepsWhatIsDeclaredAgain checks that Prune keeps an orphaned material that is declared
+// again and clears its mark. Until the mark is cleared, Missing lists the material.
 func TestPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	s := acme(t)
 	if _, err := s.Sync(acmeDeclarations(), now); err != nil {

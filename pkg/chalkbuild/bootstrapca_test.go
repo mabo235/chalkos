@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// newBootstrapCA runs bootstrap-ca new into dir with a new age identity, which it writes to
-// dir/age.key, and returns the identity file's path.
+// newBootstrapCA runs bootstrap-ca new in dir with a new age identity. It returns the path of the
+// identity file, dir/age.key.
 func newBootstrapCA(t *testing.T, dir string) string {
 	t.Helper()
 	id, err := age.GenerateHybridIdentity()
@@ -42,7 +42,8 @@ func newBootstrapCA(t *testing.T, dir string) string {
 	return idFile
 }
 
-// TestBootstrapCANew writes the Bootstrap CA's certificate alone and its key encrypted with age.
+// TestBootstrapCANew checks that the certificate is written without a key, and the key encrypted
+// with age.
 func TestBootstrapCANew(t *testing.T) {
 	dir := t.TempDir()
 	idFile := newBootstrapCA(t, dir)
@@ -78,7 +79,7 @@ func TestBootstrapCANew(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dir, "bootstrap", "bootstrap-ca.key.age")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("bootstrap-ca.key.age: %v, %v", info, err)
 	}
-	// The CA is made once: a second run refuses to replace it.
+	// A second run refuses to replace the CA.
 	ids, err = agefile.ParseIdentities(mustRead(t, idFile), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,15 +89,15 @@ func TestBootstrapCANew(t *testing.T) {
 	}
 }
 
-// TestBootstrapCANewNeedsRecipient refuses a CA whose key would be written unencrypted.
+// TestBootstrapCANewNeedsRecipient checks that the CA's key is never written unencrypted.
 func TestBootstrapCANewNeedsRecipient(t *testing.T) {
 	if status, _, stderr := run("bootstrap-ca", "new", "--name", "acme", "--out", t.TempDir()); status != 2 || !strings.Contains(stderr, "--recipient") {
 		t.Errorf("bootstrap-ca new without --recipient = %d, %q", status, stderr)
 	}
 }
 
-// TestBootstrapCANewRefusesLegacyRecipients refuses to encrypt the key to recipients that are not
-// post-quantum.
+// TestBootstrapCANewRefusesLegacyRecipients checks that the key is not encrypted to recipients that
+// are not post-quantum.
 func TestBootstrapCANewRefusesLegacyRecipients(t *testing.T) {
 	for kind, recipient := range map[string]string{
 		"X25519": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
@@ -113,8 +114,8 @@ func TestBootstrapCANewRefusesLegacyRecipients(t *testing.T) {
 	}
 }
 
-// TestBootstrapCAClientWarnsOfLegacyIdentities decrypts a key encrypted to a legacy X25519
-// identity, and warns that it is not post-quantum.
+// TestBootstrapCAClientWarnsOfLegacyIdentities checks that a legacy X25519 identity still decrypts
+// the key, with a warning that it is not post-quantum.
 func TestBootstrapCAClientWarnsOfLegacyIdentities(t *testing.T) {
 	dir := t.TempDir()
 	idFile := newBootstrapCA(t, dir)
@@ -148,8 +149,8 @@ func TestBootstrapCAClientWarnsOfLegacyIdentities(t *testing.T) {
 	}
 }
 
-// TestBootstrapCAClient issues an installer's client certificate and key in one file, an admin of
-// the Bootstrap CA for a year by default and for --ttl when given.
+// TestBootstrapCAClient checks the client file for an installer: one file with an admin certificate
+// of the Bootstrap CA and its key. The certificate is valid for a year, or for --ttl.
 func TestBootstrapCAClient(t *testing.T) {
 	dir := t.TempDir()
 	idFile := newBootstrapCA(t, dir)
@@ -204,7 +205,8 @@ func TestBootstrapCAClient(t *testing.T) {
 	}
 }
 
-// TestBootstrapCAClientWrongIdentity names the key file it cannot decrypt.
+// TestBootstrapCAClientWrongIdentity checks that the error names the key file that cannot be
+// decrypted.
 func TestBootstrapCAClientWrongIdentity(t *testing.T) {
 	dir := t.TempDir()
 	newBootstrapCA(t, dir)

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// A decision depends on the seed and the key only: the same pair gives the same answer, another
-// seed or key another one, and the answers spread over the range.
+// A decision depends only on the seed and the key. The same pair gives the same number, another
+// seed or key gives another one, and the numbers spread over the range.
 func TestKeyed(t *testing.T) {
 	if Decide(1, "a") != Decide(1, "a") {
 		t.Error("the same seed and key decided differently")

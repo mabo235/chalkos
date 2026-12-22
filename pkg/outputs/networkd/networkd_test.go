@@ -11,10 +11,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs/networkd"
 )
 
-// schemas holds the schemas of networkd's Network and NetDev kinds, as an image generates them.
+// schemas is a directory with the schemas of the Network and NetDev kinds, as an image generates
+// them.
 const schemas = "../../../pkg/schema/schematest/fixtures/networkd"
 
-// documents decodes the documents of an output's input, by kind, with exact numbers.
+// documents decodes the documents of an output's input by kind, with exact numbers.
 func documents(t *testing.T, text string) map[string]any {
 	t.Helper()
 	var byKind map[string]any
@@ -24,7 +25,7 @@ func documents(t *testing.T, text string) map[string]any {
 	return byKind
 }
 
-// Render gives the units of the documents, which a flavor's renderer adds its own to, and Write
+// Render returns the units of the documents. A flavor's renderer can add its own units, and Write
 // writes them all.
 func TestRenderAddAppendWrite(t *testing.T) {
 	units, err := networkd.Render(schemas, documents(t, `{"Network": [
@@ -65,7 +66,7 @@ func TestRenderAddAppendWrite(t *testing.T) {
 	}
 }
 
-// A value that would span lines is refused before it reaches a unit.
+// A value with a line break is refused before it reaches a unit.
 func TestAddRefusesLineBreaks(t *testing.T) {
 	units := networkd.Units{}
 	for _, s := range []networkd.Section{
@@ -85,7 +86,7 @@ func TestAddRefusesLineBreaks(t *testing.T) {
 	}
 }
 
-// Without documents there are no units, so the image's own apply.
+// Without documents Render returns no units, so the image's own units apply.
 func TestRenderWithoutDocuments(t *testing.T) {
 	units, err := networkd.Render(filepath.Join(t.TempDir(), "none"), nil)
 	if err != nil || len(units) != 0 {

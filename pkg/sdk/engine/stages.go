@@ -20,15 +20,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// planStages asks the plan hook of each descriptor the run follows that names one how to take the
-// run's nodes of its flavor to what they are given, and makes the record's plan of its answers:
-// each stage takes the nodes of the flavor its select holds for, in waves of its order, and a node
-// may be in several stages; the nodes no stage gives what the run gives them go through the rest
-// stage, as a run without a plan takes them. A run that recovers its nodes, a rollback and a
-// reboot plan nothing. It runs after the run took its fence, which a call of a staged hook needs.
-// A resume of old plans afresh: it refuses a plan whose stages old's do not lead, before it saves
-// anything, each node of the new plan stands where old left it, and the resume goes on with the
-// first stage old did not finish.
+// planStages asks the plan hook of each descriptor in the run how to take the flavor's nodes to
+// their desired state, and builds the record's plan from the answers. Descriptors without a plan
+// hook are skipped.
+//
+// Each stage takes the flavor's nodes that match its select, in waves of its order. A node may be
+// in several stages. Nodes that no stage takes to their desired state go into the rest stage, which
+// works like a run without a plan. A recovery, a rollback and a reboot have no such plan.
+//
+// planStages runs after the run took its fence, because calling a staged hook needs one. A resume
+// of old plans again. Before it saves anything, it refuses a plan that does not start with old's
+// stages. Each node keeps its state from old, and the resume continues with the first stage that
+// old did not finish.
 func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	if e.req.Recover || e.req.Kind != KindUpgrade && e.req.Kind != KindDeliver {
 		return nil
@@ -98,7 +101,7 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	e.rec.Plans++
 	if old != nil {
 		keepNodes(e.rec, old)
-		// A resume goes on with the first stage the resumed run did not finish.
+		// A resume continues with the first stage that the resumed run did not finish.
 		for e.at < len(e.rec.Plan) && e.rec.Plan[e.at].State == Succeeded {
 			e.at++
 		}
@@ -132,8 +135,9 @@ func (e *Engine) orderRecovery(plan []Stage) error {
 	return fmt.Errorf("held node %s is outside the first stage", name)
 }
 
-// finishes reports whether the stage gives its nodes what the run gives them: an upgrade's the
-// desired image, with the desired config, a delivery's the desired config.
+// finishes reports whether the stage takes its nodes to the run's desired state. For an upgrade
+// this is the desired image, which comes with the desired config. For a delivery it is the desired
+// config.
 func (e *Engine) finishes(st Stage) bool {
 	if e.req.Kind == KindUpgrade {
 		return st.Image == orchestration.ImageDesired
@@ -141,9 +145,9 @@ func (e *Engine) finishes(st Stage) bool {
 	return st.Config != nil && st.Config.Desired
 }
 
-// Patches are the merge patches the stage the run is in gives the node, which a front end's
-// delivery applies to the node's running documents, as IntermediateDocuments does; none when the
-// stage gives it the desired config, or does not take it.
+// Patches returns the merge patches that the current stage gives the node. A front end applies them
+// to the node's running documents with IntermediateDocuments. There are none if the stage gives the
+// desired config or does not take the node.
 func (e *Engine) Patches(node string) []orchestration.StagePatch {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -157,7 +161,7 @@ func (e *Engine) Patches(node string) []orchestration.StagePatch {
 	return st.Config.Patches
 }
 
-// configStage reports whether the stage the run is in gives its nodes config alone, on the image
+// configStage reports whether the current stage gives its nodes only config and keeps the image
 // they run.
 func (e *Engine) configStage() bool {
 	e.mu.Lock()
@@ -165,7 +169,7 @@ func (e *Engine) configStage() bool {
 	return e.at < len(e.rec.Plan) && e.rec.Plan[e.at].Image == orchestration.ImageRunning
 }
 
-// runNodesOf are the run's nodes that p orchestrates, by name.
+// runNodesOf returns the names of the run's nodes that p orchestrates.
 func (e *Engine) runNodesOf(p *descriptorPolicy) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
@@ -176,13 +180,14 @@ func (e *Engine) runNodesOf(p *descriptorPolicy) []string {
 	return names
 }
 
-// planned are the stages of a plan hook's answer in plan: none for a run without one.
+// planned returns the stages of plan that came from a plan hook. There are none for a run without
+// one.
 func planned(plan []Stage) []Stage {
 	return slices.DeleteFunc(slices.Clone(plan), func(st Stage) bool { return st.Select == "" })
 }
 
-// sameStage reports whether two stages are the same stage of a plan: of one name, selecting,
-// requiring and giving the same.
+// sameStage reports whether two stages have the same definition: the same name, conditions,
+// versions, image, config and order.
 func sameStage(a, b Stage) bool {
 	type def struct {
 		Stage, Select, Requires, Done, Image string
@@ -193,7 +198,8 @@ func sameStage(a, b Stage) bool {
 	return sameJSON(def{a.Stage, a.Select, a.Requires, a.Done, a.Image, a.Versions, a.Config, a.Order}, def{b.Stage, b.Select, b.Requires, b.Done, b.Image, b.Versions, b.Config, b.Order})
 }
 
-// stageNames are the stages' names, as "control-plane, addons", or "none".
+// stageNames returns the stages' names for messages, for example "control-plane, addons", or
+// "none".
 func stageNames(stages []Stage) string {
 	var names []string
 	for _, st := range stages {
@@ -205,9 +211,9 @@ func stageNames(stages []Stage) string {
 	return strings.Join(names, ", ")
 }
 
-// callPlan calls p's plan hook on the node planNode picks and decodes its answer. A RETRY is
-// asked again after its delay, until the run's timeout; a DENIED refuses the run with the hook's
-// reason and message.
+// callPlan calls p's plan hook on the node chosen by planNode and decodes its answer. After a RETRY
+// it asks again once the delay has passed, until the run's timeout. A DENIED refuses the run with
+// the hook's reason and message.
 func (e *Engine) callPlan(ctx context.Context, p *descriptorPolicy) (*orchestration.Plan, error) {
 	node, staged, err := e.planNode(ctx, p)
 	if err != nil {
@@ -274,7 +280,7 @@ func (e *Engine) callPlan(ctx context.Context, p *descriptorPolicy) (*orchestrat
 	}
 }
 
-// toStruct is a JSON-like value as a Struct.
+// toStruct converts a JSON-like value to a Struct.
 func toStruct(v map[string]any) (*structpb.Struct, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -284,11 +290,14 @@ func toStruct(v map[string]any) (*structpb.Struct, error) {
 	return s, s.UnmarshalJSON(data)
 }
 
-// planNode is the node whose image plans p's stages, and whether it plans from the image staged
-// there: for an upgrade, the first coordinator of the flavor that runs the bundle the run follows,
-// from its running image, or else the first coordinator the run takes, else its first node, once
-// the engine staged its image there; for a delivery, the first coordinator, else the first node,
-// of the flavor, from its running image.
+// planNode returns the node whose image plans p's stages, and whether it plans from the image
+// staged there.
+//
+//   - A delivery plans from the running image of the flavor's first coordinator, or of its first
+//     node if there is no coordinator.
+//   - An upgrade plans from the running image of the first coordinator that runs the bundle the run
+//     follows. If there is none, planNode takes the first coordinator of the run, or else the run's
+//     first node. If that node does not run the target image yet, planNode stages it there.
 func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, bool, error) {
 	var coordinators []string
 	for _, name := range p.clusterNodes() {
@@ -307,7 +316,7 @@ func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, boo
 		return p.clusterNodes()[0], false, nil
 	}
 	for _, name := range coordinators {
-		if o, _ := e.seenAs(name); o.Bundle != nil && o.Bundle.Digest == p.c.Bundle.Digest {
+		if o, _ := e.seenAs(name); o.Bundle != nil && p.follows(o.Bundle) {
 			return name, false, nil
 		}
 	}
@@ -330,12 +339,13 @@ func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, boo
 	return name, true, nil
 }
 
-// planArgs are the plan hook's arguments: every node of the flavor the run read, with the config
-// and image facts it runs and is given, and its facts hook's answer, and the run's flags. The
-// desired documents are the cluster's; the running ones are given only when the descriptor reads
-// them, as reading them takes the admin role, and otherwise the running config is its version
-// alone. The flags are the descriptor's, at the values the run's --set gave them or else their
-// defaults, as the descriptor's expressions read them.
+// planArgs returns the plan hook's arguments. They have every node of the flavor that the run read,
+// with its running and desired config and image facts and the answer of its facts hook. They also
+// have the descriptor's flags, with the values from --set or else their defaults.
+//
+// The desired documents come from the cluster. The running documents are included only if the
+// descriptor reads them, because reading them needs the admin role. Otherwise the running config
+// has only its version.
 func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 	nodes := map[string]any{}
 	for _, name := range p.clusterNodes() {
@@ -370,11 +380,13 @@ func (e *Engine) planArgs(p *descriptorPolicy) map[string]any {
 	return args
 }
 
-// placeStage is the record's stage of s, a stage p's plan hook answered: its expressions compiled,
-// and its nodes those of names its select holds for, in waves of its order. An upgrade's stage
-// gives the desired image with the desired config, or config alone on the running image: the
-// desired config or merge patches on the running documents, which only the admin role delivers.
-// A delivery's stage gives config alone.
+// placeStage converts s, a stage that p's plan hook returned, to a stage of the record. It checks
+// the stage's expressions. The stage's nodes are those of names that its select matches, in waves
+// of its order.
+//
+// A stage of an upgrade gives either the desired image with the desired config, or only config on
+// the running image. That config is the desired one or merge patches on the running documents, and
+// only the admin role can deliver it. A stage of a delivery gives only config.
 func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []string) (Stage, error) {
 	patches := s.Config != nil && !s.Config.Desired
 	switch {
@@ -435,8 +447,8 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 	if err != nil {
 		return Stage{}, err
 	}
-	// A node the stage's order takes in none of its entries is no first node in the stage,
-	// whatever the descriptor's order made it; beginStage makes it so.
+	// Set an empty map, not nil. beginStage then does not treat a node as a first node because of
+	// the descriptor's order if the stage's own order does not match it.
 	if first == nil {
 		first = map[string]bool{}
 	}
@@ -446,7 +458,7 @@ func (e *Engine) placeStage(p *descriptorPolicy, s orchestration.Stage, names []
 	return st, nil
 }
 
-// stageVars is a stage as its expressions read it: its name and versions.
+// stageVars returns a stage as its expressions read it, with its name and versions.
 func stageVars(name string, versions map[string]any) map[string]any {
 	if versions == nil {
 		versions = map[string]any{}
@@ -454,9 +466,9 @@ func stageVars(name string, versions map[string]any) map[string]any {
 	return map[string]any{"name": name, "versions": versions}
 }
 
-// stageOf is a stage called name, of the waves, whose nodes are names, giving them the image, as a
-// stage of a plan names it, or what the run's kind gives with none: a reboot's delivery when it
-// gives an upgrade's image, else a live one. A delivery that stops at its first delivery takes its
+// stageOf returns a stage called name with the given waves and nodes. image is what a plan's stage
+// says, or empty for what the run's kind gives. The stage's delivery is a reboot if it gives an
+// upgrade's image, and live otherwise. If the run stops at its first delivery, the stage takes its
 // nodes one at a time.
 func (e *Engine) stageOf(name, image string, waves [][]string, names []string) Stage {
 	if e.req.Kind == KindDeliver && e.req.Until == UntilDeliver {
@@ -482,8 +494,8 @@ func (e *Engine) stageOf(name, image string, waves [][]string, names []string) S
 	return st
 }
 
-// restStage is the stage after a plan's stages, of the names, in the waves a run without a plan
-// takes them in.
+// restStage returns the stage that follows a plan's stages, for the given nodes. Its waves are
+// those of a run without a plan.
 func (e *Engine) restStage(names []string) Stage {
 	var waves [][]string
 	for _, w := range e.waves() {
@@ -495,10 +507,10 @@ func (e *Engine) restStage(names []string) Stage {
 	return e.stageOf(orchestration.RestStage, "", waves, names)
 }
 
-// beginStage starts the stage of the plan step runs, and reports whether it skipped it. A stage of
-// a plan is skipped when its done holds, and its nodes go to the rest stage, whose steps leave a
-// node that needs nothing as it is. Otherwise its requires must hold. A stage after the run's first
-// wave reads the cluster afresh first.
+// beginStage starts the current stage of the plan and reports whether it skipped it. A planned
+// stage is skipped if its done holds. Its nodes then go to the rest stage, which does not change a
+// node that needs nothing. Otherwise its requires must hold. After the run's first wave, the
+// cluster is read again before a stage.
 func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	st := &e.rec.Plan[e.at]
 	var p *descriptorPolicy
@@ -518,7 +530,7 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	number := e.at + 1
 	skip := func(why string) (bool, error) {
 		e.mu.Lock()
-		// toRest may have moved the plan.
+		// toRest may have replaced the plan's slice, so take the pointer again.
 		st = &e.rec.Plan[e.at]
 		st.State, st.Skipped = Succeeded, why
 		e.mu.Unlock()
@@ -567,8 +579,8 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	st.State = Running
 	for name, nr := range st.Nodes {
 		nr.Delivery = e.nodeDelivery(st, name)
-		// The nodes go first as the stage's order makes them, a stage of the run's kind's as the
-		// plan's waves made them.
+		// In a planned stage, the stage's own order decides which nodes go first. In any other
+		// stage, the plan's waves decide.
 		if n := e.nodes[name]; n != nil {
 			n.first = e.firsts[name]
 			if st.first != nil {
@@ -581,7 +593,7 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	return false, e.save(ctx)
 }
 
-// wavesLine says a stage's waves, as "cp1 → cp2 → w1 w2".
+// wavesLine formats a stage's waves, for example "cp1 → cp2 → w1 w2".
 func wavesLine(waves [][]string) string {
 	var parts []string
 	for _, w := range waves {
@@ -590,8 +602,7 @@ func wavesLine(waves [][]string) string {
 	return strings.Join(parts, " → ")
 }
 
-// endStage records the stage of the plan step ran done, and makes the next one the stage step
-// runs.
+// endStage records the current stage of the plan as done and moves on to the next one.
 func (e *Engine) endStage(ctx context.Context) error {
 	e.mu.Lock()
 	e.rec.Plan[e.at].State = Succeeded
@@ -600,8 +611,9 @@ func (e *Engine) endStage(ctx context.Context) error {
 	return e.save(ctx)
 }
 
-// nodeDelivery is the delivery class of the node in the stage: a reboot when the stage boots it into
-// another image than it runs, else a live delivery of its config. The lock is held.
+// nodeDelivery returns how the stage changes the node. It is a reboot if the stage boots the node
+// into another image than it runs, and otherwise a live delivery of its config. The caller holds
+// the lock.
 func (e *Engine) nodeDelivery(st *Stage, name string) string {
 	n := e.nodes[name]
 	if st.Delivery == DeliveryLive || n == nil || n.image == nil {
@@ -613,9 +625,9 @@ func (e *Engine) nodeDelivery(st *Stage, name string) string {
 	return DeliveryReboot
 }
 
-// toRest moves the names from the stage step runs, which done skips, to the rest stage, which it
-// adds when the plan has none, when the stage gives them what the run gives them and no later
-// stage of the plan does.
+// toRest moves the nodes in names from the current stage, which is skipped because it is done, to
+// the rest stage. It adds that stage if the plan has none. It moves only nodes that this stage
+// would have taken to their desired state and that no later stage does.
 func (e *Engine) toRest(names []string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -646,7 +658,7 @@ func (e *Engine) toRest(names []string) {
 		e.rec.Plan = e.rec.Plan[:last]
 		e.planners = e.planners[:last]
 	}
-	// A node keeps its record, as a resumed run left it, held or rebooting.
+	// Keep each node's record, because a resumed run may have left the node held or rebooting.
 	kept := map[string]*NodeRecord{}
 	for _, st := range e.rec.Plan[e.at:] {
 		for name, nr := range st.Nodes {
@@ -666,10 +678,10 @@ func (e *Engine) toRest(names []string) {
 	e.planners = append(e.planners, nil)
 }
 
-// readStage reads the cluster again as the stage starts, for its done, requires and the
-// descriptor's constraints: a node of p's flavor the run read before and cannot read now fails
-// the stage, rather than have a rule read what the node reported before. A stage without rules
-// reads it as each wave does.
+// readStage reads the cluster again when the stage starts, for its done and requires and the
+// descriptor's constraints. If a node of p's flavor was read before but cannot be read now, the
+// stage fails, because the rules would otherwise use old data. If there are no rules, it reads the
+// cluster like any wave does.
 func (e *Engine) readStage(ctx context.Context, p *descriptorPolicy, st *Stage) error {
 	if st.Done == "" && st.Requires == "" && len(p.d.Constraints) == 0 {
 		if e.ran > 0 {
@@ -689,9 +701,9 @@ func (e *Engine) readStage(ctx context.Context, p *descriptorPolicy, st *Stage) 
 	return nil
 }
 
-// stageConstraints refuses the stage when a constraint of the descriptor does not hold over the
-// cluster as the stage leaves it: each node of the stage with the image and config the stage gives
-// it, and each other node as it runs.
+// stageConstraints refuses the stage if a constraint of the descriptor would not hold for the
+// cluster after it. The stage's nodes then have the image and config that the stage gives them, and
+// all other nodes keep what they run.
 func (p *descriptorPolicy) stageConstraints(st *Stage) error {
 	if len(p.d.Constraints) == 0 {
 		return nil
@@ -738,8 +750,8 @@ func (p *descriptorPolicy) stageConstraints(st *Stage) error {
 	return nil
 }
 
-// patchedVars is a node's config as a descriptor reads it with the patches merged into its
-// documents, and no version.
+// patchedVars returns a node's config as a descriptor reads it, with the patches merged into its
+// documents and an empty version.
 func patchedVars(cfg map[string]any, patches []orchestration.StagePatch) map[string]any {
 	var docs []any
 	for _, d := range cfg["documents"].([]any) {
@@ -757,8 +769,8 @@ func patchedVars(cfg map[string]any, patches []orchestration.StagePatch) map[str
 	return map[string]any{"version": "", "documents": docs}
 }
 
-// stageVersion reads, before a stage of a plan delivers config to the node, the version of the
-// config the stage gives it, as the front end makes it, and the one it runs.
+// stageVersion reads two config versions before a planned stage delivers to the node: the one that
+// the front end makes for this stage, and the one that the node runs.
 func (e *Engine) stageVersion(ctx context.Context, n *node) error {
 	return e.call(ctx, n.name, func(conn *client.Conn) error {
 		version, err := e.FrontEnd.Version(ctx, conn, n.name)

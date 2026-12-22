@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// recorder records the lines a Lines emits.
+// recorder records the lines that a Lines emits.
 type recorder struct {
 	mu    sync.Mutex
 	lines []Line
@@ -56,7 +56,7 @@ func TestLines(t *testing.T) {
 	}
 }
 
-// Command facts keep every line, however fast they come.
+// No line of a command fact is lost, however fast they arrive.
 func TestLinesKeepsABurst(t *testing.T) {
 	var r recorder
 	l := &Lines{Emit: r.emit}
@@ -70,7 +70,7 @@ func TestLinesKeepsABurst(t *testing.T) {
 	}
 }
 
-// Cut never splits a character and turns invalid UTF-8 into U+FFFD.
+// Cut never splits a character and replaces invalid UTF-8 with U+FFFD.
 func TestCut(t *testing.T) {
 	long := strings.Repeat("x", MaxLine-1) + "é" + "tail"
 	if got := Cut(long); got != strings.Repeat("x", MaxLine-1)+" [cut]" {
@@ -84,7 +84,7 @@ func TestCut(t *testing.T) {
 	}
 }
 
-// A JSON line longer than MaxLine keeps its fields, each cut on its own.
+// A JSON line longer than MaxLine keeps its fields. Each field is cut separately.
 func TestLinesLongJSON(t *testing.T) {
 	var r recorder
 	l := &Lines{Emit: r.emit}
@@ -112,7 +112,7 @@ func TestLinesJSON(t *testing.T) {
 	}
 }
 
-// An attribute cannot set a field the journal or chalkd sets: it takes the prefix X_.
+// An attribute cannot set a field of the journal or chalkd. It gets the prefix X_ instead.
 func TestLinesFieldsCannotForge(t *testing.T) {
 	got := parseLine(`{"level":"INFO","msg":"m","MESSAGE":"a","priority":"0","message_id":"x","syslog_identifier":"sshd","code_file":"f","chalkos_call_id":"forged","Chalkos-Hook":"h","unit":"u","object_pid":"1","messages":"ok"}`)
 	want := map[string]string{"X_MESSAGE": "a", "X_PRIORITY": "0", "X_MESSAGE_ID": "x", "X_SYSLOG_IDENTIFIER": "sshd", "X_CODE_FILE": "f",

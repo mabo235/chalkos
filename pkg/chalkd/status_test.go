@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// sectionErrors are the sections a status names as unreadable, by name.
+// sectionErrors returns the errors of the sections that a status could not read, by section name.
 func sectionErrors(st *nodev1.StatusResponse) map[string]string {
 	errs := map[string]string{}
 	for _, e := range st.Errors {
@@ -21,8 +21,8 @@ func sectionErrors(st *nodev1.StatusResponse) map[string]string {
 	return errs
 }
 
-// A storage status that cannot be parsed leaves the disks out and says why; the other sections
-// answer all the same.
+// If the storage status cannot be parsed, the disks are left out with an error and the other
+// sections are still returned.
 func TestStatusWithAnUnreadableStorageStatus(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	write(t, s.Paths.StorageStatus, "{")
@@ -38,8 +38,8 @@ func TestStatusWithAnUnreadableStorageStatus(t *testing.T) {
 	}
 }
 
-// hangingRunner runs every command as Runner does, but systemctl's list of failed units, which
-// waits for its context to end, as on a systemd that does not answer.
+// hangingRunner runs commands with Runner, except systemctl's list of failed units. That call
+// blocks until its context ends, like a systemd that does not respond.
 type hangingRunner struct{ tool.Runner }
 
 func (h hangingRunner) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
@@ -50,8 +50,8 @@ func (h hangingRunner) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return h.Runner.Exec(ctx, c)
 }
 
-// A systemctl that does not answer ends at the status's bound; the status names the failed units
-// as unreadable and answers with the rest.
+// A systemctl that does not respond is stopped by statusTimeout. The status reports the failed
+// units as unreadable and returns the rest.
 func TestStatusWithASystemctlThatHangs(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, _ := installedServer(t, section("", ""), false)

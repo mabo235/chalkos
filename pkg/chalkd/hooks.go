@@ -37,19 +37,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// hookService serves HookService on the node.
+// hookService implements HookService on the node.
 type hookService struct{ s *Server }
 
-// changeRetry is when a write hook's caller asks again while a change of the node holds its lock.
+// changeRetry is how long a write hook's caller is told to wait when a change of the node holds the
+// lock.
 const changeRetry = 5 * time.Second
 
-// callIDs are the call IDs a caller may choose.
+// callIDs matches the call IDs a caller may choose.
 var callIDs = regexp.MustCompile(`^[0-9a-f]{8,32}$`)
 
-// Run runs one hook: it checks the caller's role against the hook's, finds a write hook's
-// recorded result, validates the arguments, runs the hook, validates its answer, and
-// records a write hook's final result before it answers. A staged call reads the staged image's
-// hook table and runs its hook from that image's store.
+// Run runs one hook. It checks the caller's role, looks for a write hook's recorded result, and
+// validates the arguments. After the hook ran, it validates the answer and records a write hook's
+// final result before it responds. A staged call uses the staged image's hook table and runs the
+// hook from that image's store.
 func (h hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	s := h.s
 	if req.CallId != "" && !callIDs.MatchString(req.CallId) {
@@ -67,8 +68,8 @@ func (h hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	return resp, err
 }
 
-// runHookOf runs the hook req names from table. store and system are the staged image's store
-// and NixOS system for a staged call, empty otherwise.
+// runHookOf runs the hook in req from table. For a staged call, store and system are the staged
+// image's store and NixOS system. Otherwise they are empty.
 func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *hook.Table, store, system string) (*hookv1.RunResponse, error) {
 	entry, schema, ok := table.Hook(req.Hook)
 	if !ok {
@@ -85,8 +86,8 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 		if err := rpc.FenceStill(ctx); err != nil {
 			return nil, err
 		}
-		// The step is the call's from finding its result until the new one is recorded, so two
-		// calls of one step do not both run the hook.
+		// Reserve the step from here until its new result is recorded, so that two calls of the
+		// same step do not both run the hook.
 		release, err := s.hookSteps.reserve(ctx, req.Run, req.Step)
 		if err != nil {
 			return nil, err
@@ -107,8 +108,8 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 	if err := s.checkSchema(table, req.Hook, "args", schema.Args, req.Args); err != nil {
 		return nil, rpc.ReasonWith(connect.CodeInvalidArgument, reason.HookArgs, map[string]string{"hook": req.Hook}, "hook %s: its arguments: %v", req.Hook, err)
 	}
-	// A write hook runs under the node's change lock, so no delivery changes the node under it.
-	// While one holds the lock, the caller asks again, as for any RETRY; nothing is recorded.
+	// A write hook holds the node's change lock, so no delivery changes the node while it runs. If
+	// a delivery holds the lock, the caller gets a RETRY and nothing is recorded.
 	if write {
 		if !s.mu.TryLock() {
 			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, RetryAfter: durationpb.New(changeRetry),
@@ -135,10 +136,11 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 	return resp, nil
 }
 
-// RunNodeHealthHook runs a node health hook of the running image on this node, the node named
-// node, as Run runs a read hook but without a caller: the boot's health check calls it before
-// fleet tools reach the node. Its run is boot-<boot ID>, its step health/<node>/<hook>. quiet
-// leaves an OK answer's line out of the journal, as Status's frequent checks ask.
+// RunNodeHealthHook runs a node health hook of the running image on this node, whose name is node.
+// It works like Run for a read hook, but has no caller, because the boot's health check needs it
+// before fleet tools can reach the node. The run is boot-<boot ID> and the step is
+// health/<node>/<hook>. With quiet, an OK answer is not logged, which suits Status's frequent
+// checks.
 func (s *Server) RunNodeHealthHook(ctx context.Context, node string, h NodeHook, quiet bool) (*hookv1.RunResponse, error) {
 	table := s.HookTable
 	entry, schema, ok := table.Hook(h.Name)
@@ -158,13 +160,14 @@ func (s *Server) RunNodeHealthHook(ctx context.Context, node string, h NodeHook,
 	return resp, nil
 }
 
-// stepReservations are the write hooks' runs and steps that calls hold.
+// stepReservations has the runs and steps of write hooks that calls have reserved.
 type stepReservations struct {
 	mu   sync.Mutex
 	held map[[2]string]chan struct{}
 }
 
-// reserve waits until no other call holds the run's step, or ctx ends, and holds it until release.
+// reserve waits until no other call has the run's step, or ctx ends. The step is then reserved
+// until release is called.
 func (r *stepReservations) reserve(ctx context.Context, run, step string) (release func(), err error) {
 	key := [2]string{run, step}
 	for {
@@ -188,7 +191,8 @@ func (r *stepReservations) reserve(ctx context.Context, run, step string) (relea
 		select {
 		case <-held:
 		case <-ctx.Done():
-			// A call whose deadline ran out says so, as the caller's client reads it as no answer.
+			// Report an exceeded deadline as such, because the caller's client treats it as no
+			// answer.
 			code := connect.CodeCanceled
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				code = connect.CodeDeadlineExceeded
@@ -198,12 +202,12 @@ func (r *stepReservations) reserve(ctx context.Context, run, step string) (relea
 	}
 }
 
-// notStartedError is why a hook did not start: its call's fence no longer holds.
+// notStartedError means that a hook did not start because its call's fence is no longer valid.
 type notStartedError struct{ err error }
 
 func (e *notStartedError) Error() string { return e.err.Error() }
 
-// noHook says why a table has no hook called name.
+// noHook returns the message for a hook called name that is not in the table.
 func noHook(table *hook.Table, name string) string {
 	if table == nil || len(table.Hooks) == 0 {
 		return "the image declares no hooks"
@@ -211,8 +215,8 @@ func noHook(table *hook.Table, name string) string {
 	return fmt.Sprintf("the image declares no hook %s; it declares %s", name, strings.Join(slices.Sorted(maps.Keys(table.Hooks)), ", "))
 }
 
-// hookPeer is the verified client of the call as a hook is told of it; nil without one, as on the
-// console. A node peer's cluster is the node's own, which the call's admission checked.
+// hookPeer returns the call's verified client in the form a hook gets it, or nil without one, as on
+// the console. A node peer's cluster is the node's own, because the call's admission checked it.
 func (s *Server) hookPeer(ctx context.Context) *hookv1.Peer {
 	cert := rpc.Peer(ctx)
 	if cert == nil {
@@ -229,8 +233,8 @@ func (s *Server) hookPeer(ctx context.Context) *hookv1.Peer {
 	return p
 }
 
-// hookRole refuses a caller without the role the hook needs: a node peer reaches only hooks of
-// the node role, and only it does. The console, which runs as root, passes.
+// hookRole refuses a caller without the role the hook needs. A node peer may call only hooks of the
+// node role, and nobody else may call those. The console runs as root and always passes.
 func hookRole(ctx context.Context, name string, need pki.Role) error {
 	if onConsole(ctx) {
 		return nil
@@ -241,9 +245,9 @@ func hookRole(ctx context.Context, name string, need pki.Role) error {
 	return nil
 }
 
-// readHook reports whether req calls a hook of the running image's table that reads alone, or a
-// hook the table lacks, which Run refuses: the authorizer admits both unfenced. A staged call is
-// always fenced: its hook is the staged image's, whose effect the authorizer does not read.
+// readHook reports whether req may run unfenced. That is the case for a read hook in the running
+// image's table. It is also the case for an unknown hook, which Run refuses anyway. A staged call
+// is always fenced, because the authorizer does not know the effect of the staged image's hook.
 func (s *Server) readHook(req any) bool {
 	r, ok := req.(*hookv1.RunRequest)
 	if !ok || r.Staged {
@@ -253,10 +257,10 @@ func (s *Server) readHook(req any) bool {
 	return !ok || schema.Effect == hookv1.HookSchema_EFFECT_READ
 }
 
-// hookFenceRole refuses a fenced call whose caller lacks the hook's role before the authorizer
-// admits its token, so a caller that may not run the hook cannot raise the node's fence with it.
-// A staged call needs the operator role, as the authorizer does not read the staged image's table;
-// Run checks the staged hook's own role as well.
+// hookFenceRole checks the caller's role before the authorizer admits the token of a fenced call. A
+// caller who may not run the hook can then not raise the node's fence with it. A staged call needs
+// the operator role, because the authorizer does not read the staged image's table. Run also checks
+// the staged hook's own role.
 func (s *Server) hookFenceRole(ctx context.Context, req any) error {
 	r, ok := req.(*hookv1.RunRequest)
 	if !ok {
@@ -269,10 +273,10 @@ func (s *Server) hookFenceRole(ctx context.Context, req any) error {
 	return hookRole(ctx, r.Hook, need)
 }
 
-// withStagedHooks calls f with the hook table, store and NixOS system of the image staged in the
-// inactive slot. It holds the lock of upgrades for the call, so the inactive slot stays as it is,
-// and the lock of the node's changes only while it finds the image and mounts its store: the hook
-// runs while other calls change the node.
+// withStagedHooks calls f with the staged image's hook table, store and NixOS system. It holds the
+// lock of upgrades during the call, so the inactive slot does not change. It holds the lock of the
+// node's changes only while it finds the image and mounts its store, so other calls can change the
+// node while the hook runs.
 func (s *Server) withStagedHooks(ctx context.Context, f func(table *hook.Table, store, system string) error) error {
 	if !s.upgrading.TryLock() {
 		return rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; run the staged hook once it ended")
@@ -305,8 +309,8 @@ func (s *Server) withStagedHooks(ctx context.Context, f func(table *hook.Table, 
 				return rpc.Errorf(connect.CodeFailedPrecondition, "the staged image's %w", err)
 			}
 		}
-		// The store stays mounted while s.upgrading is held, which every reader of the inactive
-		// slot takes; Read unmounts it under s.mu again.
+		// The store stays mounted without s.mu, because every reader of the inactive slot must hold
+		// s.upgrading. Read takes s.mu again to unmount it.
 		s.mu.Unlock()
 		locked = false
 		defer func() {
@@ -317,7 +321,7 @@ func (s *Server) withStagedHooks(ctx context.Context, f func(table *hook.Table, 
 	})
 }
 
-// newCallID is a call ID of 16 hex digits.
+// newCallID returns a random call ID of 16 hex digits.
 func newCallID() string {
 	b := make([]byte, 8)
 	rand.Read(b)
@@ -331,22 +335,23 @@ type hookCall struct {
 	table  *hook.Table
 	entry  hook.Entry
 	schema *hookv1.HookSchema
-	// store and system are the staged image's, for a staged call.
+	// store and system are the staged image's. They are empty unless the call is staged.
 	store, system string
 	id            string
 	// self is the name of the node the hook runs on.
 	self string
-	// peer is the client whose call runs the hook; nil on the console and for chalkd's own calls.
+	// peer is the client whose call runs the hook. It is nil on the console and for chalkd's own
+	// calls.
 	peer *hookv1.Peer
-	// quietOK leaves an OK answer's line out of the journal.
+	// quietOK keeps an OK answer out of the journal.
 	quietOK bool
 }
 
-// maxCallLines bounds the log lines chalkd writes to the journal of one call.
+// maxCallLines limits the log lines of one call that chalkd writes to the journal.
 const maxCallLines = 2000
 
-// run runs the hook and checks its answer. Each line the hook logs goes to the journal as it
-// comes, as the hook wrote it, and the answer follows in a line of its own.
+// run runs the hook and checks its answer. Each line the hook logs goes to the journal unchanged
+// and at once. The answer follows on a separate line.
 func (c hookCall) run(ctx context.Context) (*hookv1.RunResponse, error) {
 	emit := c.s.hookJournal(map[string]string{
 		"CHALKOS_CALL_ID": c.id,
@@ -379,8 +384,8 @@ func (c hookCall) run(ctx context.Context) (*hookv1.RunResponse, error) {
 	return resp, nil
 }
 
-// callLog passes a call's log lines to the journal with the call's prefix, at most maxCallLines of
-// them, and keeps the last runner.TailLines for the answer.
+// callLog writes a call's log lines to the journal with the call's prefix, up to maxCallLines. It
+// keeps the last runner.TailLines for the answer.
 type callLog struct {
 	emit   func(runner.Line)
 	prefix string
@@ -403,9 +408,9 @@ func (l *callLog) add(line runner.Line) {
 	}
 }
 
-// answer runs the hook within its timeout and checks its answer against its schema. It checks the
-// call's fence once more just before the hook starts, as fence admission orders it: a newer token
-// admitted until then keeps the hook from starting, with a *notStartedError.
+// answer runs the hook within its timeout and checks its answer against the schema. It checks the
+// call's fence again just before the hook starts. If a newer token was admitted by then, the hook
+// does not start and the error is a *notStartedError.
 func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunResponse, error) {
 	timeout := c.schema.Timeout.AsDuration()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -426,7 +431,7 @@ func (c hookCall) answer(ctx context.Context, lines io.Writer) (*hookv1.RunRespo
 	var resp *hookv1.RunResponse
 	var err error
 	resp, err = c.program(ctx, preq, timeout, lines)
-	// An answer after the deadline is no answer, even one of success.
+	// An answer after the deadline does not count, even a successful one.
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("it ran longer than its timeout %s", timeout)
 	}
@@ -465,7 +470,8 @@ func (c hookCall) program(ctx context.Context, preq *hookv1.ProgramRequest, time
 	return decodeProgramResponse(out)
 }
 
-// decodeProgramResponse reads the one ProgramResponse a program printed, with a RunResponse.
+// decodeProgramResponse reads the output of a program, which must be one ProgramResponse with a
+// RunResponse.
 func decodeProgramResponse(out []byte) (*hookv1.RunResponse, error) {
 	dec := json.NewDecoder(bytes.NewReader(out))
 	var doc json.RawMessage
@@ -488,7 +494,7 @@ func decodeProgramResponse(out []byte) (*hookv1.RunResponse, error) {
 	return resp.GetRun(), nil
 }
 
-// check refuses an answer its schema does not allow, and gives a reason without a domain the
+// check refuses an answer that its schema does not allow. A reason without a domain gets the
 // flavor's.
 func (c hookCall) check(resp *hookv1.RunResponse) error {
 	switch resp.Result {
@@ -525,11 +531,11 @@ func (c hookCall) check(resp *hookv1.RunResponse) error {
 	return nil
 }
 
-// compiledKey names a schema of a hook of the running image's table.
+// compiledKey identifies a schema of a hook in the running image's table.
 type compiledKey struct{ hook, which string }
 
-// checkSchema validates v, nil standing for an empty object, against the JSON Schema of the hook's
-// arguments or facts (which). The running image's schemas are compiled once.
+// checkSchema validates v against the JSON Schema of the hook's arguments or facts, as which says.
+// A nil v counts as an empty object. The running image's schemas are compiled only once.
 func (s *Server) checkSchema(table *hook.Table, name, which string, schema, v *structpb.Struct) error {
 	var compiled *jsonschema.Schema
 	key := compiledKey{name, which}
@@ -551,7 +557,8 @@ func (s *Server) checkSchema(table *hook.Table, name, which string, schema, v *s
 	return compiled.Validate(value)
 }
 
-// compileSchema compiles a JSON Schema; no schema is the empty one, which allows anything.
+// compileSchema compiles a JSON Schema. A missing schema counts as the empty one, which allows
+// anything.
 func compileSchema(schema *structpb.Struct) (*jsonschema.Schema, error) {
 	doc, err := schemaValue(schema)
 	if err != nil {
@@ -564,7 +571,8 @@ func compileSchema(schema *structpb.Struct) (*jsonschema.Schema, error) {
 	return c.Compile("schema.json")
 }
 
-// schemaValue is s as jsonschema decodes JSON, with exact numbers; an empty object for nil.
+// schemaValue converts s to the form jsonschema decodes from JSON, with exact numbers. A nil s
+// becomes an empty object.
 func schemaValue(s *structpb.Struct) (any, error) {
 	if s == nil {
 		s = &structpb.Struct{}
@@ -576,7 +584,8 @@ func schemaValue(s *structpb.Struct) (any, error) {
 	return jsonschema.UnmarshalJSON(bytes.NewReader(data))
 }
 
-// hookRunner is the runner of hook programs: transient units unless a test replaced it.
+// hookRunner returns the runner of hook programs. It uses transient units unless a test replaced
+// it.
 func (s *Server) hookRunner() runner.Runner {
 	if s.HookRunner != nil {
 		return s.HookRunner
@@ -584,7 +593,7 @@ func (s *Server) hookRunner() runner.Runner {
 	return runner.Systemd{}
 }
 
-// hookJournal opens the journal of a call with its fields.
+// hookJournal opens the journal for a call with the given fields.
 func (s *Server) hookJournal(fields map[string]string) func(runner.Line) {
 	if s.HookJournal != nil {
 		return s.HookJournal(fields)
@@ -592,10 +601,11 @@ func (s *Server) hookJournal(fields map[string]string) func(runner.Line) {
 	return (&runner.Journal{Identifier: "chalkos-hook", Fields: fields}).Emit
 }
 
-// grantHookMaterials copies the materials the hooks of table are granted, from the node's, below
-// RunDir/hooks/materials/<hook>, readable by root alone, and returns the directory of the hook
-// called name; empty for a hook granted none. Every call grants every hook of the table anew, so
-// a hook's copies follow the node's materials and a hook that lost its grant loses its copies.
+// grantHookMaterials copies the materials granted to the table's hooks from the node's to
+// RunDir/hooks/materials/<hook>, readable only by root. It returns the directory of the hook called
+// name, or "" if that hook is granted none. Every call copies the materials for all hooks of the
+// table again. The copies then follow the node's materials, and a hook that lost its grant loses
+// its copies.
 func (s *Server) grantHookMaterials(table *hook.Table, name string) (string, error) {
 	grants := map[string][]string{}
 	for hookName, e := range table.Hooks {

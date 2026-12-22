@@ -1,4 +1,4 @@
-# Exercise the exported check, including the reasons for expected failures.
+# Tests the exported check, including the messages of the expected failures.
 { pkgs, self }:
 let
   rev = "1234567890abcdef1234567890abcdef12345678";

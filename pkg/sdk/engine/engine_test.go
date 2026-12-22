@@ -22,8 +22,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// upgrade plans and runs an upgrade of the names to the image with the root hash 2…, until
-// reboot, with the store, and returns the run's record and error.
+// upgrade plans and runs an upgrade of the named nodes to the image with the root hash 2…, until
+// reboot. It returns the run's record and error.
 func (l *lab) upgrade(e *Engine, store Store, names ...string) (*Record, error) {
 	e.Store = store
 	rec, err := e.Plan(context.Background(), l.upgradeRequest(UntilReboot, names...))
@@ -37,8 +37,9 @@ func (l *lab) upgrade(e *Engine, store Store, names ...string) (*Record, error) 
 	return rec, e.Run(ctx)
 }
 
-// An upgrade takes the coordinator first, alone, then the members side by side: each is staged,
-// held, activated, rebooted, waited for and released, and the run says so.
+// TestUpgradeTakesEachNodeThroughItsSteps proves that an upgrade takes the coordinator first, on
+// its own, and then the members in parallel. Each node is staged, held, activated, rebooted, waited
+// for and released, and the run reports this.
 func TestUpgradeTakesEachNodeThroughItsSteps(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	var out lines
@@ -79,9 +80,9 @@ func TestUpgradeTakesEachNodeThroughItsSteps(t *testing.T) {
 	}
 }
 
-// Each ensure step is skipped when the node reports it done: a node with the image staged is not
-// sent it again, one that boots it next is not activated again, one that runs it is only
-// released.
+// TestUpgradeSkipsWhatIsObserved proves that a step is skipped if the node already reports its
+// result. A node with the staged image is not sent it again, a node that boots it next is not
+// activated again, and a node that runs it is only released.
 func TestUpgradeSkipsWhatIsObserved(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2", "w3")
 	l.nodes["w1"].staged = root(2)
@@ -102,7 +103,8 @@ func TestUpgradeSkipsWhatIsObserved(t *testing.T) {
 	}
 }
 
-// Until stage and until activate leave the nodes there and say so.
+// TestUpgradeUntil proves that until stage and until activate leave the nodes at that point and say
+// so.
 func TestUpgradeUntil(t *testing.T) {
 	for until, want := range map[Until][3]int{UntilStage: {1, 0, 0}, UntilActivate: {1, 1, 0}} {
 		l := newLab(t, "cp1", "w1")
@@ -129,8 +131,8 @@ func TestUpgradeUntil(t *testing.T) {
 	}
 }
 
-// failingStore fails the save once w1 is recorded staged, as a crash between the call and the
-// save would.
+// failingStore fails the save after w1 was recorded as staged, like a crash between the call and
+// the save.
 type failingStore struct {
 	MemoryStore
 	failed bool
@@ -144,8 +146,8 @@ func (f *failingStore) Save(ctx context.Context, rec *Record, version string) (s
 	return f.MemoryStore.Save(ctx, rec, version)
 }
 
-// A run that stopped between a call and its save resumes from what the node reports: the image it
-// staged is not sent again.
+// TestUpgradeResumesWithoutRepeatingACall proves that a run that stopped between a call and its
+// save continues from what the node reports. It does not send the staged image again.
 func TestUpgradeResumesWithoutRepeatingACall(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -160,11 +162,11 @@ func TestUpgradeResumesWithoutRepeatingACall(t *testing.T) {
 	}
 }
 
-// The first node refused for a newer fence ends the run: the other node of its batch is sent
-// nothing more, and the record says Fenced.
+// TestStaleFenceStopsTheBatch proves that the first refusal because of a newer fence ends the run.
+// The other node of the batch is sent nothing more, and the record says Fenced.
 func TestStaleFenceStopsTheBatch(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
-	// w2's stage hangs until the run's context ends; w1's is refused for a newer fence.
+	// w2's stage hangs until the run's context ends. w1's is refused because of a newer fence.
 	l.nodes["w2"].block = true
 	e := l.engineOf(&lines{})
 	store := &MemoryStore{}
@@ -184,8 +186,8 @@ func TestStaleFenceStopsTheBatch(t *testing.T) {
 	if !errors.Is(err, ErrFenced) {
 		t.Fatalf("err = %v, want ErrFenced", err)
 	}
-	// The error is the node's alone, without the other node's call the fence cancelled: the
-	// caller says that another run took over.
+	// The error contains only the node's refusal. It leaves out the other node's cancelled call,
+	// and the text that another run took over, which the caller adds.
 	if _, fenced := Fenced(err); !fenced || strings.Contains(err.Error(), ErrFenced.Error()) || strings.Contains(err.Error(), "canceled") {
 		t.Errorf("err = %q, want the node's refusal alone", err)
 	}
@@ -197,7 +199,7 @@ func TestStaleFenceStopsTheBatch(t *testing.T) {
 	}
 }
 
-// A lapsed lease stops the run before its first side effect.
+// TestLapsedLeaseStopsTheRun proves that a lapsed lease stops the run before its first side effect.
 func TestLapsedLeaseStopsTheRun(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -210,7 +212,8 @@ func TestLapsedLeaseStopsTheRun(t *testing.T) {
 	}
 }
 
-// A boot that settles unhealthy for the grace ends the wait with the node held.
+// TestUnhealthyBootEndsTheWait proves that the wait ends when a settled boot stays unhealthy for
+// the grace period. The node stays held.
 func TestUnhealthyBootEndsTheWait(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].unhealthy = true
@@ -223,7 +226,8 @@ func TestUnhealthyBootEndsTheWait(t *testing.T) {
 	}
 }
 
-// A node that falls back stops the run with what it fell back to, and is recorded FellBack.
+// TestFallBackStopsTheRun proves that a node that falls back stops the run and is recorded as
+// FellBack. The error says which image it fell back to.
 func TestFallBackStopsTheRun(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].fallBack = true
@@ -239,7 +243,8 @@ func TestFallBackStopsTheRun(t *testing.T) {
 	}
 }
 
-// A rollback reactivates the previous image on each node and reboots into it.
+// TestRollback proves that a rollback activates the previous image on each node and reboots into
+// it.
 func TestRollback(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	for _, n := range l.nodes {
@@ -268,8 +273,8 @@ func TestRollback(t *testing.T) {
 	}
 }
 
-// A reboot holds the node, reboots it into the image it runs and releases it; NoHold does not
-// hold it.
+// TestReboot proves that a reboot holds the node, reboots it into the image it runs and releases
+// it. With NoHold it does not hold the node.
 func TestReboot(t *testing.T) {
 	for _, noHold := range []bool{false, true} {
 		l := newLab(t, "cp1", "w1")
@@ -298,8 +303,8 @@ func TestReboot(t *testing.T) {
 	}
 }
 
-// deliver plans and runs the delivery of config v2 to the names, and returns the run's record and
-// error.
+// deliver plans and runs the delivery of config v2 to the requested nodes. It returns the run's
+// record and error.
 func (l *lab) deliver(out *lines, req Request) (*Record, error) {
 	e := l.engineOf(out)
 	req.Kind, req.All = KindDeliver, l.names()
@@ -314,8 +319,8 @@ func (l *lab) deliver(out *lines, req Request) (*Record, error) {
 	return rec, e.Run(ctx)
 }
 
-// A delivery on trial waits for the delivered gates and is confirmed over a new connection; a node
-// that runs the config already is skipped.
+// TestDeliveryOnTrial proves that a delivery on trial waits for the delivered gates and is
+// confirmed over a new connection. A node that already runs the config is skipped.
 func TestDeliveryOnTrial(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	l.nodes["n2"].config = "v2"
@@ -348,8 +353,8 @@ func TestDeliveryOnTrial(t *testing.T) {
 	}
 }
 
-// An ordered delivery holds each coordinator and gives it the config on trial, then the other
-// nodes for good.
+// TestOrderedDeliveryHoldsTheCoordinator proves that an ordered delivery holds each coordinator and
+// gives it the config on trial. The other nodes follow and get it for good.
 func TestOrderedDeliveryHoldsTheCoordinator(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var named []string
@@ -405,7 +410,8 @@ func TestResumeAfterDeliveryActionFailure(t *testing.T) {
 	}
 }
 
-// Until deliver leaves the first node's trial open, names the commands that end it and stops.
+// TestUntilDeliverLeavesTheTrialOpen proves that until deliver stops with the first node's trial
+// open and prints the commands that end the trial.
 func TestUntilDeliverLeavesTheTrialOpen(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	l.deliveredActions = []Hook{{Name: "release", Run: func(context.Context, Exec, string) error {
@@ -427,8 +433,9 @@ func TestUntilDeliverLeavesTheTrialOpen(t *testing.T) {
 	}
 }
 
-// A trial its delivered gates do not pass within its deadline is rolled back at once, which ends the
-// run RolledBack with the node Pending, as before the delivery.
+// TestUnservedTrialRollsBack proves that a trial is rolled back at once if its delivered gates do
+// not pass before its deadline. The run ends as RolledBack, and the node is Pending as before the
+// delivery.
 func TestUnservedTrialRollsBack(t *testing.T) {
 	l := newLab(t, "n1")
 	l.undelivered = true
@@ -445,7 +452,8 @@ func TestUnservedTrialRollsBack(t *testing.T) {
 	}
 }
 
-// A node stays held in the words of the flavor that holds it, or by its flavor when it gives none.
+// TestHeldNote proves that the note uses the flavor's words, or says that the node is held by its
+// flavor if there are none.
 func TestHeldNote(t *testing.T) {
 	for _, tc := range []struct {
 		n    *node
@@ -469,8 +477,8 @@ func (otherPolicy) Phase(Phase) PhaseSpec      { return PhaseSpec{} }
 func (otherPolicy) Constraints() []Constraint  { return nil }
 func (otherPolicy) NoCoordinator(string) error { return nil }
 
-// A delivery goes first to the coordinators of a flavor it orders, not to those of another
-// flavor, which go with the other nodes.
+// TestDeliveryOrdersByTheOrderedFlavor proves that a delivery takes the coordinators of a flavor it
+// orders first. Coordinators of another flavor go with the other nodes.
 func TestDeliveryOrdersByTheOrderedFlavor(t *testing.T) {
 	e := &Engine{req: Request{Kind: KindDeliver}, ordered: map[string]bool{"test": true}, nodes: map[string]*node{
 		"a":  {name: "a", flavor: "test", policy: testPolicy{}, role: flavor.Role{Member: true}},
@@ -482,8 +490,7 @@ func TestDeliveryOrdersByTheOrderedFlavor(t *testing.T) {
 	}
 }
 
-// run plans the request and runs it from ctx, with the store, and returns the run's record and
-// error.
+// run plans the request and runs it in ctx with the store. It returns the run's record and error.
 func (l *lab) run(ctx context.Context, e *Engine, store Store, req Request) (*Record, error) {
 	e.Store = store
 	rec, err := e.Plan(context.Background(), req)
@@ -497,8 +504,8 @@ func (l *lab) run(ctx context.Context, e *Engine, store Store, req Request) (*Re
 	return rec, e.Run(ctx)
 }
 
-// A stop during the wait for a held node's health still releases it, as a completion step, and
-// the record says the run stopped as requested.
+// TestStopStillReleases proves that a stop during the wait for a held node's health still releases
+// the node, because that is a completion step. The record says that the run was stopped on request.
 func TestStopStillReleases(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -522,8 +529,7 @@ func TestStopStillReleases(t *testing.T) {
 	}
 }
 
-// staleCall makes a call to node that the node refuses for a newer fence, as one another executor
-// raised.
+// staleCall makes a call to node that the node refuses because of another executor's newer fence.
 func staleCall(ctx context.Context, x Exec, node string) error {
 	return x.Call(ctx, node, func(*client.Conn) error {
 		detail, _ := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "lab/9"})
@@ -531,11 +537,11 @@ func staleCall(ctx context.Context, x Exec, node string) error {
 	})
 }
 
-// A node refused for a newer fence while another node of its batch is held ends the run without
-// releasing the held node: the newer executor owns it.
+// TestStaleFenceSkipsTheRelease proves that a refusal because of a newer fence ends the run without
+// releasing another held node of the batch. The newer executor now owns that node.
 func TestStaleFenceSkipsTheRelease(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
-	// w1 waits for a boot that never comes; w2's ready gate is refused once w1 rebooted.
+	// w1 waits for a boot that never comes. w2's ready gate is refused once w1 has rebooted.
 	l.nodes["w1"].noBoot = true
 	l.ready = func(ctx context.Context, x Exec, node string) error {
 		if node != "w2" {
@@ -572,7 +578,8 @@ func (l *switchLease) Check(time.Time) error {
 	return nil
 }
 
-// A lease that lapses while a hold's gates wait stops the hold before its actions.
+// TestLeaseLapsesDuringAGate proves that a lease that lapses while a hold waits at its gates stops
+// the hold before its actions.
 func TestLeaseLapsesDuringAGate(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	lease := &switchLease{}
@@ -593,8 +600,8 @@ func TestLeaseLapsesDuringAGate(t *testing.T) {
 	}
 }
 
-// A reboot waits for a boot other than the one the node runs when the run starts, which may not
-// be the one the plan read.
+// TestRebootObservesUnderTheHold proves that a reboot waits for a boot other than the one the node
+// runs under the hold. That may differ from the boot the plan read.
 func TestRebootObservesUnderTheHold(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -604,7 +611,7 @@ func TestRebootObservesUnderTheHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The node reboots between the plan and the run; the run's own reboot never boots.
+	// The node reboots between the plan and the run. The run's own reboot never finishes.
 	w1 := l.nodes["w1"]
 	w1.mu.Lock()
 	w1.boot, w1.noBoot = 1, true
@@ -622,8 +629,8 @@ func TestRebootObservesUnderTheHold(t *testing.T) {
 	}
 }
 
-// A delivered gate runs only for the nodes its When selects, by the role the node has also in a
-// delivery that reads no roles to order it.
+// TestDeliveredGateByRole proves that a delivered gate runs only for the nodes its When selects by
+// role. This also works in a delivery that reads no roles for ordering.
 func TestDeliveredGateByRole(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.servesWhen = func(r flavor.Role) bool { return r.Coordinator }
@@ -641,7 +648,8 @@ func TestDeliveredGateByRole(t *testing.T) {
 	}
 }
 
-// ConfirmTrial of an engine that planned nothing reads the node's role for its delivered gates.
+// TestConfirmTrialWithoutAPlan proves that ConfirmTrial reads the node's role for its delivered
+// gates if the engine has not planned anything.
 func TestConfirmTrialWithoutAPlan(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.servesWhen = func(r flavor.Role) bool { return r.Coordinator }
@@ -660,7 +668,7 @@ func TestConfirmTrialWithoutAPlan(t *testing.T) {
 	}
 }
 
-// once fails its first call and passes the others.
+// once returns a function that fails on its first call and succeeds afterwards.
 func once() func(context.Context, Exec, string) error {
 	var called atomic.Bool
 	return func(context.Context, Exec, string) error {
@@ -671,7 +679,8 @@ func once() func(context.Context, Exec, string) error {
 	}
 }
 
-// A run without a timeout, and a phase without one, wait and retry rather than look once.
+// TestZeroTimeoutsRetry proves that a run or a phase without a timeout keeps waiting and retrying,
+// and does not give up after one try.
 func TestZeroTimeoutsRetry(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.gate, l.ready = once(), once()
@@ -688,7 +697,8 @@ type failingTrail struct{ MemoryStore }
 
 func (*failingTrail) Trail(context.Context, TrailEntry) error { return errors.New("the disk is full") }
 
-// A trail that cannot be written warns once, and the run goes on.
+// TestFailingTrailWarnsOnce proves that a trail that cannot be written causes one warning and does
+// not stop the run.
 func TestFailingTrailWarnsOnce(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var out lines
@@ -706,8 +716,8 @@ func TestFailingTrailWarnsOnce(t *testing.T) {
 	}
 }
 
-// Start checks the run's lease before it takes a token, and Take checks it again before it raises
-// the nodes: a lapsed lease raises none.
+// TestStartChecksTheLease proves that Start checks the lease before it takes a token, and that Take
+// checks it again before it raises the nodes. With a lapsed lease no node is raised.
 func TestStartChecksTheLease(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -730,8 +740,8 @@ func TestStartChecksTheLease(t *testing.T) {
 	}
 }
 
-// blockingStore's saves wait until their context ends, as a remote store that does not answer,
-// and count the saves that got a live context with a deadline.
+// blockingStore is a store whose saves block until their context ends, like a remote store that
+// does not answer. It counts the saves whose context was still live and had a deadline.
 type blockingStore struct {
 	MemoryStore
 	bounded int
@@ -745,8 +755,8 @@ func (s *blockingStore) Save(ctx context.Context, _ *Record, _ string) (string, 
 	return "", ctx.Err()
 }
 
-// The saves after a run stopped, of a node's failure and of how the run ended, give up after a
-// while on a store that does not answer.
+// TestSavesAfterAStopAreBounded proves that the saves after a stop give up after a while if the
+// store does not answer. These are the saves of a node's failure and of the run's end.
 func TestSavesAfterAStopAreBounded(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		var out lines
@@ -769,14 +779,14 @@ func TestSavesAfterAStopAreBounded(t *testing.T) {
 	})
 }
 
-// staleError is a node's refusal for a newer fence.
+// staleError returns a node's refusal because of a newer fence.
 func staleError() error {
 	detail, _ := client.NewReasonDetail(reason.StaleFence, map[string]string{"fence": "lab/2", "accepted": "lab/9"})
 	return connect.NewError(connect.CodeFailedPrecondition, "fence lab/2 is older than lab/9").WithDetail(detail)
 }
 
-// A newer fence found after a stop still ends the completion steps, which the stop alone lets
-// run: those under way and those to come.
+// TestFenceAfterAStopEndsTheCompletion proves that a newer fence found after a stop ends the
+// completion steps, both running and later ones. The stop itself lets them run.
 func TestFenceAfterAStopEndsTheCompletion(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -811,7 +821,7 @@ func TestFenceAfterAStopEndsTheCompletion(t *testing.T) {
 	}
 }
 
-// leaseStore lapses the lease while a save waits, once armed.
+// leaseStore makes the lease lapse during a save, once armed.
 type leaseStore struct {
 	MemoryStore
 	lease *switchLease
@@ -825,7 +835,8 @@ func (s *leaseStore) Save(ctx context.Context, rec *Record, version string) (str
 	return s.MemoryStore.Save(ctx, rec, version)
 }
 
-// A lease that lapses while dispatch saves its record stops the side effect.
+// TestDispatchChecksTheLeaseAfterTheSave proves that the side effect is not sent if the lease
+// lapses while dispatch saves the record.
 func TestDispatchChecksTheLeaseAfterTheSave(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -846,8 +857,8 @@ func TestDispatchChecksTheLeaseAfterTheSave(t *testing.T) {
 	}
 }
 
-// Each hands its callback a node only while the run's lease holds, once the run started; a plan
-// reads the nodes without one.
+// TestEachChecksTheLease proves that a started run's Each calls its callback only while the lease
+// holds. A plan has no lease and reads the nodes without one.
 func TestEachChecksTheLease(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -879,8 +890,8 @@ func TestEachChecksTheLease(t *testing.T) {
 	}
 }
 
-// A node the plan found running the config is skipped only when it still runs it once the run
-// reaches it.
+// TestDeliverySkipReadsTheConfigAgain proves that a node the plan found running the config is
+// skipped only if it still runs it when the run reaches it.
 func TestDeliverySkipReadsTheConfigAgain(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	l.nodes["n2"].config = "v2"
@@ -906,7 +917,8 @@ func TestDeliverySkipReadsTheConfigAgain(t *testing.T) {
 	}
 }
 
-// A delivery's or a confirmation's refusal for a newer fence ends the run as a call's does.
+// TestStaleDeliveryFencesTheRun proves that a refusal because of a newer fence also ends the run if
+// it answers a delivery or a confirmation.
 func TestStaleDeliveryFencesTheRun(t *testing.T) {
 	for _, procedure := range []string{"ApplyConfig", "ConfirmConfig"} {
 		l := newLab(t, "n1")
@@ -940,7 +952,8 @@ func TestStaleDeliveryFencesTheRun(t *testing.T) {
 	}
 }
 
-// dispatchLog notes each dispatch a store saves and each call that changes a node, in order.
+// dispatchLog records, in order, each dispatch that a store saves and each call that changes a
+// node.
 type dispatchLog struct {
 	MemoryStore
 	mu   sync.Mutex
@@ -979,7 +992,8 @@ func (d *dispatchLog) lines() []string {
 	return slices.Clone(d.log)
 }
 
-// Each send of a trial's confirmation or rollback is recorded before it goes out, as what it is.
+// TestTrialSendsAreRecordedFirst proves that each confirmation or rollback of a trial is recorded,
+// with its kind, before it is sent.
 func TestTrialSendsAreRecordedFirst(t *testing.T) {
 	l := newLab(t, "n1")
 	l.nodes["n1"].unconfirmed = 1
@@ -1006,17 +1020,19 @@ func TestTrialSendsAreRecordedFirst(t *testing.T) {
 	}
 }
 
-// An upgrade's images are told apart by name: two images of one name are refused.
+// TestPlanRefusesTwoImagesOfOneName proves that an upgrade with two images of the same name is
+// refused, because images are distinguished by name.
 func TestPlanRefusesTwoImagesOfOneName(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	req := l.upgradeRequest(UntilReboot, "w1", "w2")
 	req.Images["w2"] = testImage{name: "next", root: root(3)}
-	if _, err := l.engineOf(&lines{}).Plan(context.Background(), req); err == nil || err.Error() != "w1 and w2 get different images called next; an upgrade tells its images apart by their names" {
+	if _, err := l.engineOf(&lines{}).Plan(context.Background(), req); err == nil || err.Error() != "w1 and w2 get different images called next; an upgrade tells its images apart by their names and architectures" {
 		t.Errorf("err = %v", err)
 	}
 }
 
-// An upgrade that names no Until reboots its nodes, which it plans for.
+// TestUpgradeUntilOmittedReboots proves that an upgrade without Until plans for and does the reboot
+// of its nodes.
 func TestUpgradeUntilOmittedReboots(t *testing.T) {
 	l := newLab(t, "w1")
 	if _, err := l.engineOf(&lines{}).Plan(context.Background(), l.upgradeRequest("", "w1")); err == nil || err.Error() != "w1 is drained through a coordinator, but the cluster has none" {
@@ -1032,7 +1048,7 @@ func TestUpgradeUntilOmittedReboots(t *testing.T) {
 	}
 }
 
-// imageConstraint refuses every upgrade's images with refuse.
+// imageConstraint refuses the images of every upgrade with the error refuse.
 type imageConstraint struct {
 	changeConstraint
 	refuse error
@@ -1042,7 +1058,8 @@ func (c imageConstraint) CheckImages(context.Context, Exec, map[string][]byte) e
 	return c.refuse
 }
 
-// Plan has the constraints check an upgrade's images, unless it recovers its nodes.
+// TestPlanChecksTheImages proves that Plan runs the constraints on an upgrade's images, except for
+// a recovery.
 func TestPlanChecksTheImages(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	refused := errors.New("w1's kubelet would be newer than the API server")
@@ -1057,14 +1074,14 @@ func TestPlanChecksTheImages(t *testing.T) {
 	}
 }
 
-// reboot plans and runs the reboot of w1 with a timeout of 300ms.
+// reboot plans and runs a reboot of w1 with a timeout of 300ms.
 func (l *lab) reboot(out *lines) (*Record, error) {
 	return l.run(context.Background(), l.engineOf(out), &MemoryStore{}, Request{Kind: KindReboot, Nodes: []string{"w1"}, All: l.names(), Until: UntilReboot, Timeout: 300 * time.Millisecond})
 }
 
-// A reboot into the image a node runs is told from the boot before by its boot ID: without one
-// before, the node is rebooted all the same and no boot is found, so the wait ends at its timeout
-// and the node stays held, healthy or not; without one after, the reboot is not found.
+// TestRebootNeedsABootID covers a reboot into the image the node already runs, where only the boot
+// ID shows that the node rebooted. If the ID is missing before or after the reboot, the new boot is
+// not found. The wait then ends at its timeout and the node stays held, even if it is healthy.
 func TestRebootNeedsABootID(t *testing.T) {
 	image := statusview.BootImageName(bootImage(root(1)))
 	for _, unhealthy := range []bool{false, true} {
@@ -1099,8 +1116,8 @@ func TestRebootNeedsABootID(t *testing.T) {
 	}
 }
 
-// A stop between a hold's actions releases the node its first action held; a stop before any
-// action ran releases nothing.
+// TestStopDuringAHold proves that a stop between a hold's actions releases the node that the first
+// action held. A stop before any action ran releases nothing.
 func TestStopDuringAHold(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1135,7 +1152,8 @@ func TestStopDuringAHold(t *testing.T) {
 	}
 }
 
-// A stop skips the release's ordinary actions and still runs its completion actions after them.
+// TestStopSkipsOrdinaryReleaseActions proves that a stop skips the ordinary actions of a release
+// but still runs the completion actions after them.
 func TestStopSkipsOrdinaryReleaseActions(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.unpause = true
@@ -1153,7 +1171,8 @@ func TestStopSkipsOrdinaryReleaseActions(t *testing.T) {
 	}
 }
 
-// A failed activation whose node's status cannot tell its boot keeps the node held.
+// TestFailedActivationWithAnUnknownBootStaysHeld proves that the node stays held if its activation
+// failed and its status does not show which image it boots.
 func TestFailedActivationWithAnUnknownBootStaysHeld(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].activateFails, l.nodes["w1"].loseBoot = true, true
@@ -1166,7 +1185,8 @@ func TestFailedActivationWithAnUnknownBootStaysHeld(t *testing.T) {
 	}
 }
 
-// blockingTrail's appends wait until their context ends, as a remote store that does not answer.
+// blockingTrail is a store whose trail appends block until their context ends, like a remote store
+// that does not answer.
 type blockingTrail struct{ MemoryStore }
 
 func (*blockingTrail) Trail(ctx context.Context, _ TrailEntry) error {
@@ -1174,7 +1194,8 @@ func (*blockingTrail) Trail(ctx context.Context, _ TrailEntry) error {
 	return ctx.Err()
 }
 
-// An append to the trail gives up after a while on a store that does not answer, and warns once.
+// TestTrailWritesAreBounded proves that an append to the trail gives up after a while if the store
+// does not answer, and that the run warns once.
 func TestTrailWritesAreBounded(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		var out lines
@@ -1202,7 +1223,8 @@ func (l *lab) started(t *testing.T, e *Engine, store Store) context.Context {
 	return ctx
 }
 
-// A lease that lapses while Via pins its coordinator stops the call.
+// TestViaChecksTheLeaseAfterThePin proves that the call is not made if the lease lapses while Via
+// saves its choice of coordinator.
 func TestViaChecksTheLeaseAfterThePin(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -1222,8 +1244,8 @@ func TestViaChecksTheLeaseAfterThePin(t *testing.T) {
 	}
 }
 
-// A coordinator's refusal for a newer fence ends Via with that refusal: no other coordinator is
-// asked.
+// TestViaKeepsTheStaleRefusal proves that Via stops at a coordinator's refusal because of a newer
+// fence. It returns that refusal and asks no other coordinator.
 func TestViaKeepsTheStaleRefusal(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1")
 	e := l.engineOf(&lines{})
@@ -1239,7 +1261,8 @@ func TestViaKeepsTheStaleRefusal(t *testing.T) {
 	}
 }
 
-// A callback of Each refused for a newer fence ends the run: no later node's callback runs.
+// TestEachNotesAStaleCallback proves that the run ends if a callback of Each is refused because of
+// a newer fence. The callback does not run for later nodes.
 func TestEachNotesAStaleCallback(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	e := l.engineOf(&lines{})
@@ -1261,8 +1284,9 @@ func TestEachNotesAStaleCallback(t *testing.T) {
 	}
 }
 
-// A node that runs the config with an activation that did not finish gets the config again,
-// without a trial, which the node refuses for the config it runs.
+// TestDeliveryResumesAnUnfinishedActivation proves that a node with an unfinished activation of the
+// config gets it again. This delivery is not a trial, because the node refuses a trial of the
+// config it already runs.
 func TestDeliveryResumesAnUnfinishedActivation(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	n2 := l.nodes["n2"]
@@ -1284,9 +1308,10 @@ func TestDeliveryResumesAnUnfinishedActivation(t *testing.T) {
 	}
 }
 
-// A node that runs the config but gets a delivery all the same gets it for good, as on trial it
-// would refuse a config that does not change it: also an ordered delivery's coordinator, which is
-// held first, and with --until deliver.
+// TestDeliveryRefreshesForGood covers a node that gets a delivery although it already runs the
+// config. It gets the config for good, because a node refuses a trial that changes nothing. This
+// also applies to a coordinator in an ordered delivery, which is held first, and to --until
+// deliver.
 func TestDeliveryRefreshesForGood(t *testing.T) {
 	t.Run("coordinator", func(t *testing.T) {
 		l := newLab(t, "cp1", "w1")
@@ -1338,8 +1363,9 @@ func TestDeliveryRefreshesForGood(t *testing.T) {
 	})
 }
 
-// An ordered delivery holds a coordinator before it gives it again a config whose activation did
-// not finish, as that may restart its services as much as a new one.
+// TestDeliveryHoldsACoordinatorBeforeResuming proves that an ordered delivery holds a coordinator
+// before it repeats an unfinished activation, because that can restart services as much as a new
+// config.
 func TestDeliveryHoldsACoordinatorBeforeResuming(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var named []string
@@ -1361,8 +1387,9 @@ func TestDeliveryHoldsACoordinatorBeforeResuming(t *testing.T) {
 	}
 }
 
-// A delivery hold that runs gates alone holds nothing, so a delivery the front end then refuses
-// leaves no hold in the node's record; one whose action ran records it.
+// TestDeliveryRecordsAHoldOnlyAnActionMade proves that a hold is recorded only if one of its
+// actions ran. If the hold has only gates and the front end then refuses the delivery, the node's
+// record shows no hold.
 func TestDeliveryRecordsAHoldOnlyAnActionMade(t *testing.T) {
 	for _, gate := range []bool{true, false} {
 		l := newLab(t, "cp1", "w1")
@@ -1382,8 +1409,8 @@ func TestDeliveryRecordsAHoldOnlyAnActionMade(t *testing.T) {
 	}
 }
 
-// A node that runs the config by the time the run reaches it, though the plan found it running
-// another, is skipped.
+// TestDeliverySkipsANodeThatRunsTheConfigSinceThePlan proves that a node is skipped if it runs the
+// config when the run reaches it, even if the plan found it running another.
 func TestDeliverySkipsANodeThatRunsTheConfigSinceThePlan(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	var out lines
@@ -1408,8 +1435,9 @@ func TestDeliverySkipsANodeThatRunsTheConfigSinceThePlan(t *testing.T) {
 	}
 }
 
-// An ordered delivery confirms each coordinator before the next node: it cannot leave the trials
-// of several nodes open. One node's trial it leaves open.
+// TestOrderedDeliveryRefusesNoConfirm proves that an ordered delivery to several nodes refuses
+// NoConfirm. It must confirm each coordinator before the next node, so it cannot leave several
+// trials open. For one node, the trial can stay open.
 func TestOrderedDeliveryRefusesNoConfirm(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	var named []string
@@ -1429,8 +1457,8 @@ func TestOrderedDeliveryRefusesNoConfirm(t *testing.T) {
 	}
 }
 
-// watch runs f and fails the test when it does not end within a minute, as a run that waits on a
-// node that never answers.
+// watch runs f and fails the test if it does not return within a minute, for example because a run
+// waits for a node that never answers.
 func watch(t *testing.T, f func()) {
 	t.Helper()
 	done := make(chan struct{})
@@ -1445,7 +1473,8 @@ func watch(t *testing.T, f func()) {
 	}
 }
 
-// A rollback of a trial whose node does not answer gives up by the end of the trial's wait.
+// TestTrialRollbackIsBounded proves that rolling a trial back gives up when the wait for the trial
+// ends, if the node does not answer.
 func TestTrialRollbackIsBounded(t *testing.T) {
 	l := newLab(t, "n1")
 	l.undelivered = true
@@ -1460,7 +1489,8 @@ func TestTrialRollbackIsBounded(t *testing.T) {
 	}
 }
 
-// A rollback of a trial refused for a newer fence ends the run Fenced.
+// TestStaleTrialRollbackFencesTheRun proves that the run ends as Fenced if the rollback of a trial
+// is refused because of a newer fence.
 func TestStaleTrialRollbackFencesTheRun(t *testing.T) {
 	l := newLab(t, "n1")
 	l.undelivered = true
@@ -1478,7 +1508,8 @@ func TestStaleTrialRollbackFencesTheRun(t *testing.T) {
 	}
 }
 
-// A run stops only where its kind does.
+// TestPlanRefusesAnUntilOfAnotherKind proves that a run accepts only the Until values of its own
+// kind.
 func TestPlanRefusesAnUntilOfAnotherKind(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	for _, req := range []Request{
@@ -1494,7 +1525,7 @@ func TestPlanRefusesAnUntilOfAnotherKind(t *testing.T) {
 	}
 }
 
-// A policy's action ends with the run's timeout.
+// TestActionsEndWithTheTimeout proves that a policy's action is ended by the run's timeout.
 func TestActionsEndWithTheTimeout(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.hold2 = func(ctx context.Context, _ string) error {
@@ -1510,7 +1541,8 @@ func TestActionsEndWithTheTimeout(t *testing.T) {
 	}
 }
 
-// A node whose boot cannot be read under the hold is neither activated nor rebooted.
+// TestUnknownBootUnderTheHoldStopsTheReboot proves that a node is neither activated nor rebooted if
+// its boot cannot be read under the hold.
 func TestUnknownBootUnderTheHoldStopsTheReboot(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	w1 := l.nodes["w1"]
@@ -1529,7 +1561,8 @@ func TestUnknownBootUnderTheHoldStopsTheReboot(t *testing.T) {
 	}
 }
 
-// A stop that ends an ordinary release action still runs the completion actions after it.
+// TestStopDuringAReleaseActionStillCompletes proves that the completion actions still run after a
+// stop ended an ordinary release action.
 func TestStopDuringAReleaseActionStillCompletes(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1547,7 +1580,8 @@ func TestStopDuringAReleaseActionStillCompletes(t *testing.T) {
 	}
 }
 
-// GateWait is at most the run's timeout, DefaultTimeout when it names none.
+// TestGateWaitIsAtMostTheTimeout proves that GateWait never exceeds the run's timeout, or
+// DefaultTimeout if the run sets none.
 func TestGateWaitIsAtMostTheTimeout(t *testing.T) {
 	e := &Engine{GateWait: time.Hour}
 	if got := e.gateWait(); got != DefaultTimeout {
@@ -1559,7 +1593,8 @@ func TestGateWaitIsAtMostTheTimeout(t *testing.T) {
 	}
 }
 
-// cancellingStore refuses saves once their context ended, and ends ctx once it saved w1 Done.
+// cancellingStore refuses saves whose context has ended. It cancels ctx once it has saved w1 as
+// Done.
 type cancellingStore struct {
 	MemoryStore
 	cancel context.CancelFunc
@@ -1576,8 +1611,8 @@ func (s *cancellingStore) Save(ctx context.Context, rec *Record, version string)
 	return v, err
 }
 
-// A run whose context ends once its last node is done records it Succeeded all the same, with the
-// line that says what it did last in its trail.
+// TestRunEndsSucceededAfterALateStop proves that a run whose context ends after its last node was
+// done is still recorded as Succeeded. The summary is the last line of its trail.
 func TestRunEndsSucceededAfterALateStop(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1593,8 +1628,9 @@ func TestRunEndsSucceededAfterALateStop(t *testing.T) {
 	}
 }
 
-// A newer fence one node of a wave was refused for records the run Fenced, also after another
-// node's error that names its reason.
+// TestFenceAfterAnotherReasonInTheWave proves that the run is recorded as Fenced if any node of a
+// wave refused it because of a newer fence. An earlier error of another node with its own reason
+// does not hide this.
 func TestFenceAfterAnotherReasonInTheWave(t *testing.T) {
 	detail, _ := client.NewReasonDetail(reason.TrialRecordUnreadable, nil)
 	other := connect.NewError(connect.CodeFailedPrecondition, "the trial record cannot be read").WithDetail(detail)
@@ -1610,7 +1646,8 @@ func TestFenceAfterAnotherReasonInTheWave(t *testing.T) {
 	}
 }
 
-// A rollback whose image is staged but does not boot next makes it boot next.
+// TestRollbackActivatesAStagedImage proves that a rollback activates its image if it is staged but
+// would not boot next.
 func TestRollbackActivatesAStagedImage(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	for _, n := range l.nodes {
@@ -1627,7 +1664,8 @@ func TestRollbackActivatesAStagedImage(t *testing.T) {
 	}
 }
 
-// A node no hold action held is not released after a stop.
+// TestStopDoesNotReleaseANodeNoActionHeld proves that a stop does not release a node that no hold
+// action has held.
 func TestStopDoesNotReleaseANodeNoActionHeld(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.noDrain = true
@@ -1645,7 +1683,8 @@ func TestStopDoesNotReleaseANodeNoActionHeld(t *testing.T) {
 	}
 }
 
-// A failed activation whose node booted the image meanwhile keeps the node held.
+// TestFailedActivationThatBootedStaysHeld proves that a node stays held if its activation failed
+// but it booted the image anyway.
 func TestFailedActivationThatBootedStaysHeld(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].activateFails, l.nodes["w1"].bootsOnFailure = true, true
@@ -1658,8 +1697,8 @@ func TestFailedActivationThatBootedStaysHeld(t *testing.T) {
 	}
 }
 
-// A node that restarts while its ready gates check it is released only once its new boot was
-// checked too.
+// TestReadyGatesCheckTheBootTheyPass proves that a node that restarts during its ready gates is
+// released only after its new boot was checked too.
 func TestReadyGatesCheckTheBootTheyPass(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	w1 := l.nodes["w1"]
@@ -1682,8 +1721,8 @@ func TestReadyGatesCheckTheBootTheyPass(t *testing.T) {
 	}
 }
 
-// A boot that settles unhealthy gets its own grace period, though the boot before used up its own
-// while the node did not answer.
+// TestEachBootGetsItsGrace proves that an unhealthy boot gets a full grace period, even if the
+// previous boot used up its own while the node did not answer.
 func TestEachBootGetsItsGrace(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	w1 := l.nodes["w1"]
@@ -1697,8 +1736,8 @@ func TestEachBootGetsItsGrace(t *testing.T) {
 	w1.onStatus = func(health bool) error {
 		switch {
 		case phase == 0 && health && w1.boot == 1:
-			// The first boot is found settled and unhealthy, then the node does not answer for
-			// longer than the grace period and boots again.
+			// The first boot settles and is unhealthy. The node then does not answer for longer
+			// than the grace period and boots again.
 			phase, downUntil = 1, time.Now().Add(2*e.Grace)
 		case phase == 1 && time.Now().Before(downUntil):
 			return connect.NewError(connect.CodeUnavailable, "rebooting")
@@ -1719,21 +1758,22 @@ func TestEachBootGetsItsGrace(t *testing.T) {
 	}
 }
 
-// A rollback sends no image: the node has it.
+// TestRollbackSendsNothing proves that a rollback sends no image, because the node already has it.
 func TestRollbackSendsNothing(t *testing.T) {
-	e := &Engine{req: Request{Kind: KindRollback}, rollbackTo: bootImage(root(0)), nodes: map[string]*node{"w1": {name: "w1"}}}
+	e := &Engine{req: Request{Kind: KindRollback}, rollbackTo: rollback{images: map[string]*nodev1.BootImage{"": bootImage(root(0))}}, nodes: map[string]*node{"w1": {name: "w1"}}}
 	st := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Running: bootImage(root(1)), Previous: bootImage(root(0))}}
 	if e.Sends("w1", st) {
 		t.Error("a rollback sends its image")
 	}
 }
 
-// refreshingFront has every node that runs the config get a delivery all the same.
+// refreshingFront requests a delivery for every node that already runs the config.
 type refreshingFront struct{ testFrontEnd }
 
 func (refreshingFront) Refresh(context.Context, *client.Conn, string) (bool, error) { return true, nil }
 
-// A Refresher has a node that runs the config get a delivery all the same.
+// TestDeliveryRefreshesANodeThatRunsTheConfig proves that a node that already runs the config gets
+// a delivery if the Refresher asks for one.
 func TestDeliveryRefreshesANodeThatRunsTheConfig(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	l.nodes["n2"].config = "v2"
@@ -1756,8 +1796,9 @@ func TestDeliveryRefreshesANodeThatRunsTheConfig(t *testing.T) {
 	}
 }
 
-// A node that answers that it runs the run's image already, without taking the config the run
-// gives it, is delivered that config before it is done.
+// TestAlreadyInstalledGetsItsConfig covers a node that answers an upgrade by saying that it already
+// runs the image, and does not take the config sent with it. The run delivers the config before the
+// node is done.
 func TestAlreadyInstalledGetsItsConfig(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	l.nodes["w1"].installed = true

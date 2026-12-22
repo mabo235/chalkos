@@ -6,36 +6,38 @@ import (
 	"time"
 )
 
-// Manager is the environment with which systemd-run and systemctl reach systemd's manager on its
-// private socket: chalkd renders before sysinit.target, where the system bus does not run yet.
+// Manager is the environment variable that makes systemd-run and systemctl use the private socket
+// of systemd's manager. chalkd renders before sysinit.target, when the system bus is not running
+// yet.
 const Manager = "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/systemd/private"
 
-// StoreOnly are the properties of a transient unit that runs programs from the store alone: in the
-// unit's mount namespace no other file system lets a file run as a program.
+// StoreOnly are the properties of a transient unit that may only run programs from the store. Files
+// on any other file system cannot be executed in the unit's mount namespace.
 var StoreOnly = []string{"--property=NoExecPaths=/", "--property=ExecPaths=/nix/store"}
 
-// Hardened are the properties every transient unit that runs an image's programs shares:
-// renderers, checks and validators, diagnostics, command facts and the image checker. Each
-// sandbox adds its user, capabilities, devices, network, namespaces, memory and what it hides
-// besides.
-//   - The system is read-only, programs run from the store alone, and nothing gains privileges.
-//   - Kernel tunables, modules, logs, control groups, the clock and the hostname are out of
-//     reach, other users' processes are invisible, and realtime scheduling, personality changes
-//     and writable executable memory are refused.
-//   - System calls are those of @system-service, systemd's set for services: file, socket,
-//     process, signal, timer, IPC and key ring calls, unshare and setns among them, which a
-//     check's unshare --map-root-user --net takes. Mounts, module loading, the clock, raw I/O,
-//     reboot, swap, tracing, BPF and seccomp are not. A filtered call fails with EPERM, so a
-//     program that tries one fails with an error rather than a signal.
-//   - /run/chalkos is an empty read-only tmpfs: what chalkd and the image's flavor keep below it,
-//     the config, credentials and keys, is hidden whatever its path, and a sandbox binds back what
-//     it needs, such as a renderer's $OUT. It is a tmpfs because systemd cannot bind a path below
-//     an InaccessiblePaths= path. systemd itself hides /run/credentials from every unit with a
-//     mount namespace, as these: a unit without credentials finds it inaccessible, and a unit
-//     with credentials, as a hook granted materials, finds only its own there. A property of
-//     its own for /run/credentials would replace that and keep a unit from its own credentials.
-//   - At most 256 processes and threads together: a Go program starts a thread for every four
-//     CPUs while it collects garbage.
+// Hardened are the properties that all transient units share that run an image's programs:
+// renderers, checks and validators, diagnostics, command facts and the image checker. Each sandbox
+// adds its own user, capabilities, devices, network, namespaces, memory limit and further hidden
+// paths.
+//   - The system is read-only, only programs from the store run, and nothing gains privileges.
+//   - Kernel tunables, modules, logs, control groups, the clock and the hostname are protected.
+//     Other users' processes are invisible. Realtime scheduling, personality changes and writable
+//     executable memory are refused.
+//   - Only the system calls of systemd's set @system-service are allowed. It includes calls for
+//     files, sockets, processes, signals, timers, IPC and key rings. It also includes unshare and
+//     setns, which a check needs for unshare --map-root-user --net. It excludes mounts, module
+//     loading, the clock, raw I/O, reboot, swap, tracing, BPF and seccomp. A refused call fails
+//     with EPERM, so the program gets an error and no signal.
+//   - /run/chalkos is an empty read-only tmpfs. This hides everything that chalkd and the image's
+//     flavor keep there, such as the config, credentials and keys. A sandbox binds back what it
+//     needs, such as a renderer's $OUT. That is why it is a tmpfs: systemd cannot bind a path below
+//     an InaccessiblePaths= path.
+//   - /run/credentials needs no property. systemd already hides it from every unit with a mount
+//     namespace. A unit without credentials cannot access it. A unit with credentials, such as a
+//     hook with granted materials, finds only its own there. A property here would replace that and
+//     hide a unit's own credentials from it.
+//   - At most 256 processes and threads may run. A Go program starts a thread for every four CPUs
+//     during garbage collection.
 var Hardened = append([]string{
 	"--property=NoNewPrivileges=yes",
 	"--property=ProtectSystem=strict",
@@ -57,8 +59,8 @@ var Hardened = append([]string{
 	"--property=TasksMax=256",
 }, StoreOnly...)
 
-// UnitTimeout bounds each question to the manager about a unit, asked after the caller's context
-// may have ended.
+// UnitTimeout limits each systemctl call about a unit. These calls may happen after the caller's
+// context has ended, so they need their own limit.
 const UnitTimeout = 10 * time.Second
 
 // systemctl runs systemctl on the manager with args.
@@ -68,17 +70,17 @@ func systemctl(args ...string) ([]byte, error) {
 	return Run(ctx, append([]string{"systemctl"}, args...), nil, MaxOutput, Manager)
 }
 
-// StopUnit stops and resets a transient unit: one systemd-run stopped waiting for, which may run
-// on, or one a crashed chalkd left behind, which would keep a new unit of its name from starting.
-// It reports no errors.
+// StopUnit stops and resets a transient unit. This is needed for a unit that may still run after
+// systemd-run stopped waiting for it. It is also needed for one that a crashed chalkd left behind,
+// because no new unit could start under its name. StopUnit reports no errors.
 func StopUnit(unit string) {
 	systemctl("stop", unit)
 	systemctl("reset-failed", unit)
 }
 
-// FailedUnit asks the manager why a transient oneshot unit failed, which it keeps until the unit
-// is reset, and resets it. status is "exit N", "unknown" or the Result; ok is false when the
-// manager did not answer.
+// FailedUnit asks the manager why a transient oneshot unit failed, and then resets the unit. The
+// manager keeps the answer until the reset. status is "exit N", "unknown" or the Result. ok is
+// false if the manager did not answer.
 func FailedUnit(unit string) (result, status string, ok bool) {
 	show, err := systemctl("show", "--property=Result", "--property=ExecMainStatus", unit)
 	systemctl("reset-failed", unit)

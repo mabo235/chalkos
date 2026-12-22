@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// tokenDeclarations declare a random clusterToken every node holds with its key.
+// tokenDeclarations declares a random clusterToken that every node gets with its key.
 func tokenDeclarations() *materials.Declarations {
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,
@@ -27,7 +27,7 @@ func tokenDeclarations() *materials.Declarations {
 	}
 }
 
-// tokenSecrets are the secrets of cluster db-a, whose images declare tokenDeclarations.
+// tokenSecrets returns the secrets of cluster db-a, whose images declare tokenDeclarations.
 func tokenSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
 	s, err := clustersecrets.Generate("db-a", "", time.Now())
@@ -56,7 +56,8 @@ func newTokenCluster(t *testing.T, names ...string) (*rotationtest.Cluster, *rot
 	return c, rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}, nodes
 }
 
-// delivered is the clusterToken the node holds: its current value and how many it accepts.
+// delivered returns the clusterToken on the node: its current value and the number of accepted
+// values.
 func delivered(t *testing.T, n *rotationtest.Node) ([]byte, int) {
 	t.Helper()
 	n.Mu.Lock()
@@ -72,9 +73,9 @@ func delivered(t *testing.T, n *rotationtest.Node) ([]byte, int) {
 	return nil, 0
 }
 
-// A material no flavor rotates is rotated generically: accept delivers every holder its materials
-// with the new value accepted, switch makes it current, refresh delivers again, and finish drops
-// the old one, with no pause.
+// A material without a declared rotation rotates generically and without a pause. Accept delivers
+// the new value as accepted, switch makes it current, refresh delivers again, and finish drops the
+// old value.
 func TestStepRotatesAMaterialGenerically(t *testing.T) {
 	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
 	old := store.Secrets().Materials["clusterToken"].Current.Value
@@ -109,7 +110,7 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 	}
 }
 
-// holdingFlavor names its holders of the node issuer.
+// holdingFlavor is a flavor that reports the nodes in holders as holders of the node issuer.
 type holdingFlavor struct {
 	holders []string
 }
@@ -117,13 +118,13 @@ type holdingFlavor struct {
 func (holdingFlavor) Name() string                                { return "holding" }
 func (f holdingFlavor) NodeIssuerHolders(flavor.Cluster) []string { return f.holders }
 
-// The node issuer holders are checked on every Step: a holder whose image cannot be delivered the
-// node issuer, as one that joined the rotation's nodes after its begin, stops the phase.
+// Every Step checks the holders of the node issuer. The phase stops at a holder whose image cannot
+// receive the node issuer, even if that node joined after the begin.
 func TestHoldersCheckedEveryStep(t *testing.T) {
 	c, store, d := newLab(t, "cp1", "cp2", "cp3")
 	holders := &holdingFlavor{}
 	d.Flavors = flavor.Set{holders}
-	// Every node of the image gets the node issuer with its key.
+	// These declarations give the node issuer with its key to every node.
 	holding := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "true", Key: []string{materials.NodeIssuer}}}}
 	nodes := c.RotationNodes("cp1", "cp2")
 	for i := range nodes {
@@ -134,7 +135,7 @@ func TestHoldersCheckedEveryStep(t *testing.T) {
 	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
-	// cp3 runs an image whose declarations give it no node issuer.
+	// cp3 runs an image whose declarations do not give it the node issuer.
 	d.Flavors = flavor.Set{holdingFlavor{holders: []string{"cp1", "cp2", "cp3"}}}
 	withoutNodeIssuer := &materials.Declarations{APIVersion: materials.APIVersion}
 	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Declarations: withoutNodeIssuer})
@@ -144,8 +145,8 @@ func TestHoldersCheckedEveryStep(t *testing.T) {
 	}
 }
 
-// The cluster CA's rotation runs on every node of the cluster: each trusts the new CA alone at
-// the end, and serves a certificate of the node issuer the new CA signed anew.
+// The cluster CA's rotation runs on every node of the cluster. At the end each node only trusts the
+// new CA, and serves a certificate of the node issuer that the new CA signed anew.
 func TestClusterCARotation(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "cp1"}, {Name: "w1"}})
@@ -172,8 +173,8 @@ func TestClusterCARotation(t *testing.T) {
 	}
 }
 
-// A rotation whose material the cluster's images stopped declaring since its begin continues as
-// the generic rotation of the materials its record names.
+// If the images stop declaring a material during its rotation, the rotation continues generically
+// with the materials in its record.
 func TestStepContinuesARotationOfADroppedMaterial(t *testing.T) {
 	_, store, d, nodes := newTokenCluster(t, "v1")
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
@@ -187,16 +188,17 @@ func TestStepContinuesARotationOfADroppedMaterial(t *testing.T) {
 	}
 }
 
-// pend makes the node report units as pending, and stuck those a delivery leaves pending.
+// pend sets the units that the node reports as pending, and those in stuck that stay pending after
+// a delivery.
 func pend(n *rotationtest.Node, pending, stuck []string) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	n.Pending, n.Stuck = pending, stuck
 }
 
-// A phase delivered to a node whose granted units do not run with their materials is not applied:
-// the driver delivers again, which restarts them, and waits while they stay pending, naming them.
-// It moves on once they run with the materials, though the node held them all along.
+// A phase is not applied while a node's granted units still run with old materials. The driver
+// delivers again, which restarts the units, then waits and lists the units that stay pending. It
+// moves on once they have restarted. The node holds the right materials the whole time.
 func TestStepWaitsForPendingUnits(t *testing.T) {
 	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
@@ -218,8 +220,8 @@ func TestStepWaitsForPendingUnits(t *testing.T) {
 	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "v1" || w[0].Failed || !strings.Contains(w[0].Err.Error(), "db.service") || !strings.Contains(w[0].Err.Error(), "chalkctl logs v1 --unit=db.service, see chalkctl status v1") || strings.Contains(w[0].Err.Error(), "systemctl") {
 		t.Fatalf("waiting for %+v, want v1 with db.service named", w)
 	}
-	// db.service starts once restarted again; a new Driver, as of a resumed run, delivers again
-	// although v1 holds its materials.
+	// db.service starts after another restart. A new Driver, as in a resumed run, delivers again
+	// although v1 already holds its materials.
 	pend(c.Nodes["v1"], []string{"db.service"}, nil)
 	d = &rotation.Driver{Client: "rotation-test"}
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
@@ -230,8 +232,8 @@ func TestStepWaitsForPendingUnits(t *testing.T) {
 	}
 }
 
-// A unit not granted the rotated material, nor a leaf issued from it, holds up no step while it is
-// pending.
+// A pending unit does not hold up a rotation if it is granted neither the rotated material nor a
+// leaf issued from it.
 func TestStepPassesUnitsOfOtherMaterials(t *testing.T) {
 	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
@@ -245,8 +247,8 @@ func TestStepPassesUnitsOfOtherMaterials(t *testing.T) {
 	})
 }
 
-// UnitsRestarted waits for every pending unit without units to wait for, and for none with an
-// empty list.
+// With nil units, UnitsRestarted waits for every pending unit. With an empty list it waits for
+// none.
 func TestUnitsRestartedWithoutUnits(t *testing.T) {
 	st := &nodev1.StatusResponse{Materials: &nodev1.MaterialsStatus{PendingUnits: []string{"backup.service"}}}
 	if err := rotation.UnitsRestarted("v1", st, nil); err == nil || !strings.Contains(err.Error(), "backup.service") {
@@ -257,7 +259,7 @@ func TestUnitsRestartedWithoutUnits(t *testing.T) {
 	}
 }
 
-// UnitsGranted are the units granted one of the materials or a leaf issued from one.
+// UnitsGranted returns the units that are granted one of the materials or a leaf issued from one.
 func TestUnitsGranted(t *testing.T) {
 	d := &materials.Declarations{
 		Leaves:  map[string]materials.LeafSpec{"client": {From: "ca"}},
@@ -271,8 +273,8 @@ func TestUnitsGranted(t *testing.T) {
 	}
 }
 
-// A node that could not read its granted units' states confirms nothing: its materials section
-// carries an error in place of the pending units.
+// UnitsRestarted fails for a node that could not read the state of its granted units. Its status
+// then has an error for the materials section and no list of pending units.
 func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
 	st := &nodev1.StatusResponse{Errors: []*nodev1.SectionError{{Section: "materials", Message: "read which granted units run with their files: systemctl did not answer"}}}
 	err := rotation.UnitsRestarted("v1", st, []string{"db.service"})
@@ -284,9 +286,9 @@ func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
 	}
 }
 
-// A begin of a group whose x509-ca asks to be cross-signed, while its CA was made before
-// crossSign was set, warns that the rotation goes without a cross certificate; the next rotation
-// cross-signs the CA the first made, and warns of nothing.
+// A CA made before crossSign was set cannot sign a cross certificate. Beginning the rotation of its
+// group then gives a warning. That rotation makes a CA that can, so the next one cross-signs
+// without a warning.
 func TestStepWarnsOfACAItCannotCrossSign(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	decl := secretstest.Declarations()
@@ -316,9 +318,8 @@ func TestStepWarnsOfACAItCannotCrossSign(t *testing.T) {
 	}
 }
 
-// A leaf a node holds that is due for renewal does not keep a rotation of another material from
-// counting the node as holding its phase's materials: a rotation looks for the materials it
-// rotates, and leaves are renewed by deliveries.
+// A leaf that is due for renewal does not hold up the rotation of another material. Deliveries
+// renew leaves, and a rotation only checks the materials it rotates.
 func TestStepPassesADueLeaf(t *testing.T) {
 	decl := tokenDeclarations()
 	decl.Materials["peerCA"] = materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "peers"}, Algorithm: "ecdsa-p256", Lifetime: "10y"}
@@ -336,7 +337,7 @@ func TestStepPassesADueLeaf(t *testing.T) {
 	for i := range nodes {
 		nodes[i].Declarations = decl
 	}
-	// A leaf with 100 days left, within its renewBefore of 300 days.
+	// This leaf has 100 days left, which is within its renewBefore of 300 days.
 	due, err := pki.IssueLeaf(s.Materials["peerCA"].Current.CertKey(), pki.Leaf{CommonName: "peer", Client: true, Validity: 100 * 24 * time.Hour}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -344,7 +345,7 @@ func TestStepPassesADueLeaf(t *testing.T) {
 	store, d := rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: decl, Begin: true}
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
-		// Each node holds a due leaf before the next Step, whatever the last delivery gave it.
+		// Give each node a due leaf before the next Step, whatever the last delivery sent.
 		for _, n := range c.Nodes {
 			n.Mu.Lock()
 			for _, m := range n.Materials.GetMaterials() {

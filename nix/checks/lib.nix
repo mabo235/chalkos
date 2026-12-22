@@ -1,5 +1,5 @@
-# What the flake checks share: the test images and their environment, and the builders of the
-# checks that run a node's units, validate a directory of YAML or report evaluation tests.
+# Shared by the flake checks: the test images and their environment, and builders for checks that
+# run a node's units, validate a directory of YAML or report evaluation tests.
 {
   pkgs,
   self,
@@ -8,14 +8,16 @@
 let
   inherit (pkgs) lib;
   chalkPkgs = self.packages.${pkgs.stdenv.hostPlatform.system};
-  # The test image, whose units the unit checks run.
+  # The test image whose units the unit checks run.
   worker = testing.test-kvm.nixos;
 
-  # Runs the script as root of user and network namespaces of its own. In there:
-  # - run/ and var/ of the build directory are /run and /var;
-  # - /etc holds the worker's schemas and the root user alone, nothing of the host's.
-  # The units' scripts so run as on a node, and their chalkcfg reads the documents the script
-  # writes below /run/chalkos/config.
+  # Runs the script as root in its own user and network namespaces, so that the units' scripts run
+  # as on a node:
+  #
+  # - run/ and var/ of the build directory are /run and /var.
+  # - /etc has only the worker's schemas and the root user, and nothing from the host.
+  #
+  # chalkcfg reads the documents that the script writes below /run/chalkos/config.
   onNode = script: ''
     mkdir -p run/chalkos/config var etc/chalkos
     echo 'root:x:0:0:root:/:/bin/sh' >etc/passwd
@@ -28,15 +30,16 @@ let
       --bind "$PWD" "$PWD" --chdir "$PWD" ${lib.getExe script}
   '';
 
-  # The functions of a check's script:
-  # - fail <message>: reports the error, runs the script's debug function, if it defines one, to
-  #   print what explains the failure, and fails the check;
-  # - retry <tries> <message> <command>...: runs the command until it succeeds, at most tries
-  #   times, 0.1 seconds apart, and fails with the message if it never does; with an empty message
-  #   it returns 1 instead, and the caller must test the result;
-  # - refuses <what> <pattern> <command>...: the command, what names it, must fail, and what it
-  #   prints, which stays in refused.log, must hold the pattern as fixed text; an empty pattern
-  #   checks nothing of what it prints.
+  # Functions for a check's script:
+  #
+  # - fail <message>: reports the error and fails the check. If the script defines a function debug, it
+  #   runs first, to print what explains the failure.
+  # - retry <tries> <message> <command>...: runs the command until it succeeds, at most tries times,
+  #   0.1 seconds apart. If it never succeeds, the check fails with the message. With an empty message
+  #   it returns 1 instead, and the caller must test the result.
+  # - refuses <what> <pattern> <command>...: the command must fail, and its output must contain the
+  #   fixed text pattern, unless that is empty. what describes the command. The output stays in
+  #   refused.log.
   prelude = ''
     fail() {
       echo "error: $*" >&2
@@ -71,12 +74,13 @@ in
 
   runTests = import ../../lib/run-tests.nix;
 
-  # A check that runs the test script as on a node, with the tools given on its PATH. The script
-  # is shellchecked, and runs with errexit, nounset and pipefail. It may call the functions of
+  # A check that runs a test script as on a node, with the given tools on its PATH. The script is
+  # checked with shellcheck and runs with errexit, nounset and pipefail. It may use the functions of
   # prelude and:
-  # - document <group> <Kind> <name> <spec>: writes the v1alpha1 config document of the JSON spec
-  #   where chalkd delivers it;
-  # - stub <name>: a sh script stub/<name> that runs what the standard input holds.
+  #
+  # - document <group> <Kind> <name> <spec>: writes a v1alpha1 config document with the JSON spec to
+  #   the place where chalkd delivers it.
+  # - stub <name>: creates the sh script stub/<name> from standard input.
   unitCheck =
     name: runtimeInputs: text:
     pkgs.runCommand "chalkos-${name}" { nativeBuildInputs = [ pkgs.bubblewrap ]; } ''
@@ -108,8 +112,8 @@ in
       touch $out
     '';
 
-  # A check that copies the directory, links the image directories given below it by their
-  # relative paths, and runs the command in it; the command is chalkctl validate unless given.
+  # A check that copies the directory, links the given image directories into it by their relative
+  # paths, and runs the command there, by default chalkctl validate.
   validateDirectory =
     {
       name,
@@ -131,11 +135,12 @@ in
       touch $out
     '';
 
-  # A check of tests in the form of lib.runTests: each test* attribute has an expr and an expected
-  # value. It builds when every test passes and fails its build, not the evaluation, with the tests
-  # that failed, so the other checks of the same nix build still build. A test whose comparison
-  # throws fails too; builtins.tryEval catches throw and assert alone, so another error, such as a
-  # missing attribute, still fails the evaluation.
+  # A check for tests in the form of lib.runTests: each test* attribute has an expr and an expected
+  # value. If a test fails, the check's build fails and lists it. The evaluation still succeeds, so
+  # the other checks of the same nix build are built.
+  #
+  # A test whose comparison throws fails too. builtins.tryEval only catches throw and assert, so any
+  # other error, such as a missing attribute, still fails the evaluation.
   evalTests =
     name: description: tests:
     let
@@ -162,7 +167,7 @@ in
     in
     pkgs.runCommand "chalkos-${name}-tests"
       {
-        # Values are shown, never built.
+        # Drop the string context: the values are only shown and must not be built.
         report = builtins.unsafeDiscardStringContext (
           lib.optionalString (
             failed != [ ]

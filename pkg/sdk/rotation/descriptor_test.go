@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// tokenRotation is a descriptor of the flavor db whose rotation of clusterToken is rotations, and
-// its hooks: ready, current and drained read, restart and reencrypt write.
+// tokenRotation returns the bundle of the flavor db. rot is its declared rotation of clusterToken.
+// Its hooks ready, current and drained read, restart and reencrypt write.
 func tokenRotation(t *testing.T, rot string) *orchestration.Bundle {
 	t.Helper()
 	read := func(name string) hook.Handler {
@@ -36,8 +36,8 @@ func tokenRotation(t *testing.T, rot string) *orchestration.Bundle {
 	return b
 }
 
-// newDeclared is newTokenCluster's lab with the bundle's hooks, restart and reencrypt writing,
-// and the request of a rotation of clusterToken with the bundle.
+// newDeclared sets up the cluster of newTokenCluster with the bundle's hooks. It also returns the
+// request that rotates clusterToken with the bundle.
 func newDeclared(t *testing.T, b *orchestration.Bundle, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver, []rotation.Node, rotation.Request) {
 	t.Helper()
 	c, store, d, nodes := newTokenCluster(t, names...)
@@ -46,7 +46,7 @@ func newDeclared(t *testing.T, b *orchestration.Bundle, names ...string) (*rotat
 	return c, store, d, nodes, req
 }
 
-// script sets the node's answers of the hook.
+// script sets the answers of the hook on the node.
 func script(n *rotationtest.Node, hook string, answers ...string) {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
@@ -56,10 +56,10 @@ func script(n *rotationtest.Node, hook string, answers ...string) {
 	n.Script[hook] = answers
 }
 
-// The nodes each selects take a phase one at a time: before passes on a node before it gets its
-// materials, the hooks run on it after them, and the next node's turn comes once gate passes on
-// it. The other holders get their materials after them. A phase in which a node already holds
-// its materials, as the refresh, runs no hook on it.
+// The nodes selected by each take a phase one at a time. before passes on a node before it gets its
+// materials, the hooks run after that, and the next node's turn comes once gate passes. The other
+// holders get their materials last. If a node already holds the materials of a phase, as in the
+// refresh, no hook runs on it.
 func TestDeclaredRotationInTurn(t *testing.T) {
 	b := tokenRotation(t, `{"each": "role.coordinator", "before": {"hook": "ready"}, "gate": {"hook": "current"}, "hooks": [{"hook": "restart", "on": "target"}]}`)
 	c, store, d, nodes, req := newDeclared(t, b, "a", "b", "c")
@@ -97,7 +97,7 @@ func TestDeclaredRotationInTurn(t *testing.T) {
 	if !slices.Contains(said, "  a applied the accept phase") || !slices.Contains(said, "  c holds its materials as the secrets have them") {
 		t.Errorf("said %q", said)
 	}
-	// The switch delivers again, the refresh nothing.
+	// The switch delivers again. The refresh delivers nothing.
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && p.Rotation.Applied
 	})
@@ -108,14 +108,14 @@ func TestDeclaredRotationInTurn(t *testing.T) {
 	}
 }
 
-// A node counts once gate answers OK on it: a RETRY or a DENIED keeps the phase waiting for it,
-// with the hook's answer, and before holds back its turn alike.
+// A node is done only once gate answers OK on it. Until then the phase waits for the node and
+// reports the hook's answer, whether RETRY or DENIED. before delays a node's turn in the same way.
 func TestDeclaredRotationGate(t *testing.T) {
 	b := tokenRotation(t, `{"before": {"hook": "ready"}, "gate": {"hook": "current"}}`)
 	c, store, d, nodes, req := newDeclared(t, b, "a", "b")
 	script(c.Nodes["a"], "current", "RETRY 5s components restart", "DENIED STALE old files", "OK")
 	script(c.Nodes["b"], "ready", "DENIED LAGGING b is behind", "OK")
-	// The begin, then a's delivery.
+	// The first Step begins the rotation, the second delivers to a.
 	for range 2 {
 		if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestDeclaredRotationGate(t *testing.T) {
 	}
 }
 
-// A DENIED answer whose reason is among a step's done counts as OK.
+// A DENIED answer counts as OK if its reason is in the step's done list.
 func TestDeclaredRotationDone(t *testing.T) {
 	b := tokenRotation(t, `{"gate": {"hook": "current", "done": ["UNUSED"]}}`)
 	c, store, d, nodes, req := newDeclared(t, b, "a")
@@ -150,12 +150,18 @@ func TestDeclaredRotationDone(t *testing.T) {
 	}
 }
 
-// Refresh runs once every node applied the refresh and holds the phase while it answers RETRY.
-// The finish waits for finishAfter after the switch and for each of finishGuards, asked together
-// and reported together: a RETRY with refreshOnRetry runs refresh again under a step of its own,
-// a DENIED holds, a hook that does not answer holds as UNANSWERED and fails nothing, and a guard
-// past its expectWithin is overdue. finishNow passes finishAfter and the overridable guards
-// without asking them; the one that is not overridable is asked and holds until it answers OK.
+// The refresh hook runs once every node applied the refresh, and the phase waits while it answers
+// RETRY.
+//
+// The finish waits for finishAfter and for each of finishGuards. These are asked and reported
+// together:
+//   - A RETRY with refreshOnRetry runs the refresh hook again, under its own step name.
+//   - A DENIED keeps the guard holding.
+//   - A hook that does not answer keeps it holding as UNANSWERED, without failing the rotation.
+//   - A guard that holds longer than its expectWithin is overdue.
+//
+// finishNow passes finishAfter and the overridable guards without asking them. The guard that is
+// not overridable is still asked, and holds until it answers OK.
 func TestDeclaredRotationFinishGuards(t *testing.T) {
 	b := tokenRotation(t, `{"each": "role.coordinator", "refresh": {"hook": "reencrypt", "on": {"anyOf": "role.coordinator"}},
 		"finishAfter": "duration(string(cluster.nodes.size()) + 'h')",
@@ -209,7 +215,7 @@ func TestDeclaredRotationFinishGuards(t *testing.T) {
 		t.Errorf("drained's RETRY did not run refresh again: %q", events)
 	}
 
-	// Asked again on the next Step: current denies now, past its expectWithin.
+	// The next Step asks again. current now answers DENIED, and its expectWithin has passed.
 	if p, err = d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
@@ -226,8 +232,8 @@ func TestDeclaredRotationFinishGuards(t *testing.T) {
 		t.Errorf("refresh ran again within the driver's timeout: %q", events)
 	}
 
-	// finishNow passes finishAfter, current and ready unasked; drained answers OK and the finish
-	// runs.
+	// finishNow passes finishAfter, current and ready without asking. drained is asked and answers
+	// OK, so the finish runs.
 	req.Begin, req.FinishNow = false, true
 	if p, err = d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
 		t.Fatalf("finishNow: %+v, %v", p, err)
@@ -246,7 +252,7 @@ func TestDeclaredRotationFinishGuards(t *testing.T) {
 	}
 }
 
-// A rotation whose each selects no node of the cluster does not begin.
+// A rotation does not begin if its each selects no node of the cluster.
 func TestDeclaredRotationWithoutNodes(t *testing.T) {
 	b := tokenRotation(t, `{"each": "false"}`)
 	_, store, d, nodes, req := newDeclared(t, b, "a")
@@ -255,7 +261,7 @@ func TestDeclaredRotationWithoutNodes(t *testing.T) {
 	}
 }
 
-// A material the descriptor declares no rotation of rotates generically, calling no hook.
+// A material without a declared rotation rotates generically, without calling a hook.
 func TestUndeclaredRotationIsGeneric(t *testing.T) {
 	b := tokenRotation(t, `{}`)
 	b.Descriptor.Rotations = map[string]orchestration.Rotation{"otherToken": {Gate: &orchestration.Step{Hook: "current"}}}
@@ -270,8 +276,8 @@ func TestUndeclaredRotationIsGeneric(t *testing.T) {
 	}
 }
 
-// A hook of hooks that answers RETRY is asked again after its delay, within the node's delivery;
-// a DENIED one fails the delivery.
+// When one of the hooks answers RETRY, it is asked again after its delay, within the node's
+// delivery. A DENIED fails the delivery.
 func TestDeclaredRotationHookRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := tokenSecrets(t)

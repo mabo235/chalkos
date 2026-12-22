@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// testGlyphs are the test font's bitmaps, and x one it lacks. Each covers less than half of its
-// cell, as a real font's glyphs do, which the cell's background colour relies on.
+// testGlyphs are the bitmaps of the test font. x is not in the font. Each covers less than half of
+// its cell, like the glyphs of a real font, because the background colour is detected by this.
 var testGlyphs = map[rune][]byte{
 	' ': {0x00, 0x00, 0x00, 0x00},
 	'A': {0x40, 0xa0, 0xe0, 0x00}, // .X.. X.X. XXX. ....
@@ -20,8 +20,8 @@ var testGlyphs = map[rune][]byte{
 	'x': {0x10, 0x00, 0x00, 0x00}, // ...X .... .... ....
 }
 
-// testFont is a PSF2 font of 4x4 glyphs, as kbd writes them: a blank, A, B, and one glyph for
-// both a non-ASCII character and C, which the text reads as C.
+// testFont returns a PSF2 font with 4x4 glyphs in the format that kbd writes: a blank, A, B, and
+// one glyph for both C and a non-ASCII character. The last must be read as C.
 func testFont(t *testing.T) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -40,7 +40,8 @@ func testFont(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// render draws rows of text with testGlyphs, grey on black, the cells of reversed black on grey.
+// render draws rows of text with testGlyphs in grey on black. The cells in reversed are black on
+// grey.
 func render(rows []string, reversed map[[2]int]bool) *Screen {
 	fg, bg := [3]byte{0xaa, 0xaa, 0xaa}, [3]byte{0, 0, 0}
 	s := &Screen{Width: 4 * len(rows[0]), Height: 4 * len(rows)}
@@ -72,7 +73,7 @@ func TestFontText(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := render([]string{"AB C", "C xA"}, map[[2]int]bool{{0, 1}: true})
-	// A reversed cell reads as its character; one no glyph draws reads as ?.
+	// A reversed cell gives its character. A cell that matches no glyph gives ?.
 	if got, want := f.Text(s), []string{"AB C", "C ?A"}; !slices.Equal(got, want) {
 		t.Errorf("Text = %q, want %q", got, want)
 	}

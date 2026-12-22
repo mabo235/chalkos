@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// A contract artifact names its subject and artifact type, its header is the container's, and its
-// one layer is the contract; ReadHeader, the disk format's, refuses it.
+// A contract artifact has a subject, an artifact type, the container's header and the contract as
+// its only layer. ReadHeader, which is for the disk format, refuses it.
 func TestBuildContract(t *testing.T) {
 	root := strings.Repeat("cd", 32)
 	runnable := ocitest.Runnable(t, "lab-container", root, ocitest.ContainerContract(root))
@@ -39,8 +39,8 @@ func TestBuildContract(t *testing.T) {
 	}
 }
 
-// A container image's contract has no repart definitions and reads; the disk format refuses an
-// image whose contract has none.
+// A container image's contract is valid without repart definitions. The disk format refuses an
+// image without them.
 func TestContractWithoutDefinitions(t *testing.T) {
 	dir := t.TempDir()
 	c := ocitest.ContainerContract(strings.Repeat("cd", 32))
@@ -64,8 +64,8 @@ func TestContractWithoutDefinitions(t *testing.T) {
 	}
 }
 
-// Read follows the runnable manifest's pin to its contract: on both kinds of registry, a second
-// contract of the same image, pushed before it, changes nothing.
+// Read uses the contract that the runnable manifest pins. A second contract for the same image,
+// pushed earlier, makes no difference. This holds for both kinds of registry.
 func TestReadFollowsThePinnedContract(t *testing.T) {
 	root := strings.Repeat("cd", 32)
 	forged := ocitest.ContainerContract(root)
@@ -86,9 +86,9 @@ func TestReadFollowsThePinnedContract(t *testing.T) {
 	}
 }
 
-// Read refuses a container image whose pinned contract is missing or describes another image, a
-// runnable manifest that pins no contract, and a contract named by its own digest, on both kinds
-// of registry.
+// Read refuses these on both kinds of registry: a container image whose pinned contract is missing
+// or describes another image, a runnable manifest that pins no contract, and a contract referenced
+// by its own digest.
 func TestReadContainerImageRefuses(t *testing.T) {
 	root, other := strings.Repeat("cd", 32), strings.Repeat("ef", 32)
 	for kind, host := range ocitest.Registries(t) {
@@ -122,8 +122,8 @@ func TestReadContainerImageRefuses(t *testing.T) {
 	}
 }
 
-// A referrer that holds the pinned contract layer but does not describe the image, pushed first,
-// does not hide a valid one.
+// A referrer that has the pinned contract layer but does not describe the image does not hide a
+// valid one, even if it was pushed first.
 func TestReadPassesOverAnInvalidPinnedReferrer(t *testing.T) {
 	root, other := strings.Repeat("cd", 32), strings.Repeat("ef", 32)
 	for kind, host := range ocitest.Registries(t) {
@@ -138,9 +138,9 @@ func TestReadPassesOverAnInvalidPinnedReferrer(t *testing.T) {
 	}
 }
 
-// A push whose fallback index update failed after the contract's upload is retried: the retry
-// finds the contract's manifest there, which go-containerregistry then does not index, so Push
-// adds it to the sha256-<digest> index itself before it tags the runnable image.
+// Push repairs an earlier push that uploaded the contract but failed to update the fallback index.
+// On the retry the contract's manifest already exists, so go-containerregistry does not index it.
+// Push then adds it to the sha256-<digest> index itself, before it tags the runnable image.
 func TestPushRepairsTheFallbackIndex(t *testing.T) {
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
 	descs, err := ms.Descriptors()
@@ -168,7 +168,7 @@ func TestPushRepairsTheFallbackIndex(t *testing.T) {
 	}
 }
 
-// A mirror that serves the runnable image but not its referrer is passed over for the registry.
+// If a mirror has the runnable image but not its referrer, Read skips it and uses the registry.
 func TestReadPassesOverAMirrorWithoutTheReferrer(t *testing.T) {
 	host, mirror := ocitest.Registry(t), ocitest.Registry(t)
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))

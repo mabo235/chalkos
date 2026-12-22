@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Parse takes nothing, or one report, and returns each refusal once, in the order printed; Encode
-// prints what Parse reads.
+// Parse accepts nothing or one report, and returns each refusal once in the printed order. It can
+// read what Encode prints.
 func TestParse(t *testing.T) {
 	for _, empty := range []string{"", "\n", `{"refusals": []}`} {
 		if rs, err := Parse([]byte(empty)); err != nil || rs != nil {
@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// A report outside the format is an error of the program.
+// A report that does not fit the format is an error of the program.
 func TestParseRefuses(t *testing.T) {
 	ok := `{"kind": "Demo", "name": "one", "path": "spec.name", "message": "taken"}`
 	for name, c := range map[string]struct{ data, want string }{
@@ -71,7 +71,7 @@ func TestParseRefuses(t *testing.T) {
 	}
 }
 
-// Message reports each refusal once, after "the config is refused: ", as a rule's refusal reads.
+// Message has each refusal once after "the config is refused: ", in the style of a rule's refusal.
 func TestMessage(t *testing.T) {
 	a := Refusal{Kind: "Network", Name: "50-lab", Path: "spec.match.name", Message: "one"}
 	b := Refusal{Kind: "BGPPeer", Name: "fabric", Path: "spec.interfaces", Message: "two"}
@@ -80,16 +80,16 @@ func TestMessage(t *testing.T) {
 	}
 }
 
-// Printable replaces C0 and C1 control characters, DEL and bidirectional controls with spaces and
-// keeps other runes, letters outside ASCII among them.
+// Printable replaces C0 and C1 control characters, DEL and bidirectional controls with spaces. It
+// keeps all other runes, including letters outside ASCII.
 func TestPrintable(t *testing.T) {
 	if got := Printable("a\nb\x1b[2J\u009b\x7f\u202e\u2066\u00e9"); got != "a b [2J    \u00e9" {
 		t.Errorf("Printable = %q", got)
 	}
 }
 
-// A refusal of a whole document leaves out the path, and one of no document, such as a kind's
-// rule, is its message alone. Where is what comes before the message.
+// The refusal of a whole document has no path. A refusal without a document, such as that of a
+// kind's rule, is only its message. Where returns what comes before the message.
 func TestStringWithoutPath(t *testing.T) {
 	if got := (Refusal{Kind: "Demo", Name: "one", Message: "taken"}).String(); got != "Demo/one: taken" {
 		t.Errorf("without a path = %q", got)
@@ -102,8 +102,8 @@ func TestStringWithoutPath(t *testing.T) {
 	}
 }
 
-// Errorf is a refusal as an error, which reads as the refusal does and which errors.As finds
-// through a wrapping error.
+// Errorf returns a refusal as an error with the same text. errors.As finds it inside a wrapping
+// error.
 func TestErrorf(t *testing.T) {
 	err := fmt.Errorf("render: %w", Errorf("VRF", "tenant", "spec.interfaces[0]", "%s covers the device of VRF %s", "t*", "tenant"))
 	e, ok := errors.AsType[*Error](err)
@@ -115,8 +115,8 @@ func TestErrorf(t *testing.T) {
 	}
 }
 
-// Split finds every Error that errors.Join and %w wrap, each once and in order, and returns what
-// else the tree holds, with the text around it, as errors of their own.
+// Split finds every Error wrapped by errors.Join and %w, each once and in order. It returns the
+// other errors in the tree separately, with their surrounding text.
 func TestSplit(t *testing.T) {
 	a := Errorf("VRF", "a", "spec.table", "one")
 	b := Errorf("VRF", "b", "spec.table", "two")

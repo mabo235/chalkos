@@ -9,11 +9,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Expiries reports the cluster CA, the node issuer and each target of x509-ca materials, a group
-// once at its earliest CA, with the renewal window of each.
+// TestExpiriesOfEveryTarget proves that Expiries reports the cluster CA, the node issuer and each
+// target of x509-ca materials, with the renewal window of each. A group appears once, with the CA
+// that expires first.
 func TestExpiriesOfEveryTarget(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
-	// The store CA expires first of the group.
+	// The store CA is the first of its group to expire.
 	store, err := pki.NewCAFor("store-ca", nil, 0, 2*365*24*time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)

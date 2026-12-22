@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ioURingSetup sets up an io_uring, as QEMU's main loop does, and prints the errno it fails with.
+// ioURingSetup sets up an io_uring like QEMU's main loop and prints the errno of the failure.
 func ioURingSetup() {
 	var params [120]byte
 	fd, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, 4, uintptr(unsafe.Pointer(&params)), 0)
@@ -25,8 +25,8 @@ func ioURingSetup() {
 	os.Exit(0)
 }
 
-// TestDenyIOURing makes io_uring unavailable to the programs a process starts afterwards, so QEMU
-// falls back to its epoll main loop.
+// TestDenyIOURing checks that io_uring is unavailable to programs that a process starts afterwards,
+// so that QEMU uses its epoll main loop.
 func TestDenyIOURing(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {

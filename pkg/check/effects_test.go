@@ -13,9 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// Due names each effect a delivery takes with what fired it, an output whose state changed, a kind
-// whose documents did or a rule that holds, and the outputs that changed; an effect nothing fired
-// is left out. PlanOf adds each effect's actions.
+// Due returns the changed outputs, and each due effect with its cause: a changed output, a changed
+// kind or a rule that is true. Other effects are left out. PlanOf adds the actions of each effect.
 func TestDue(t *testing.T) {
 	s := testSchemas(t)
 	translate := func(text string) config.Redacted {
@@ -67,8 +66,8 @@ func TestDue(t *testing.T) {
 	}
 }
 
-// A delivery whose effects name no prerequisite plans them in one batch: in the order of their
-// names, with what they share named.
+// Effects without prerequisites are planned in a single batch, sorted by name, and each lists the
+// effects it shares actions with.
 func TestPlanOfAnUnorderedDelivery(t *testing.T) {
 	plan, err := PlanOf(Effects{Defs: map[string]effects.Definition{
 		"resolver": {Reload: []string{"resolver.service"}},
@@ -107,8 +106,8 @@ func TestPlanShowsRuntimePrerequisitesAndReadiness(t *testing.T) {
 	}
 }
 
-// A dry run predicts the policy for each state without asking systemd. Compare
-// that policy with the actual commands when the batch runs in each state.
+// A dry run plans the unit's action for every state without asking systemd. This test compares the
+// plan with the commands that the batch really runs in each state.
 func TestPlanUnitActions(t *testing.T) {
 	const unit = "dns.service"
 	for _, tc := range []struct {
@@ -130,7 +129,7 @@ func TestPlanUnitActions(t *testing.T) {
 			due := []string{"base"}
 			fired := []Fired{{Name: "base"}}
 			if len(tc.def.Restart) > 0 {
-				// A second effect requests a restart without permitting a start.
+				// A second effect requests a restart but does not allow a start.
 				defs["fallback"] = effects.Definition{Restart: []string{unit}}
 				due = append(due, "fallback")
 				fired = append(fired, Fired{Name: "fallback"})

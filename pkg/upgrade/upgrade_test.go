@@ -33,16 +33,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade/upgradetest"
 )
 
-// TestUpgradeAndFallBack installs an image as the next generation, boots it until its tries are
-// used up, and finds the disk booting the image before; installed again, the image gets another
-// generation, and once blessed, a boot of it is final.
+// TestUpgradeAndFallBack installs an image as the next generation and boots it until its tries are
+// used up. The disk then boots the previous image. Installed again, the image gets another
+// generation. Once a boot of it is blessed, it stays the next boot.
 func TestUpgradeAndFallBack(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, old)
 	oldUKI := l.file("chalkos_1.efi")
 	rescue := upgradetest.UKI(map[string]string{"IMAGE_ID": "rescue", "IMAGE_VERSION": "1"}, old.Root)
 	os.WriteFile(filepath.Join(l.esp, esp.LinuxDir, "rescue_7.efi"), rescue, 0o644)
-	// A UKI is of the image its os-release names, whatever its file is called.
+	// The os-release of a UKI determines its image, not its file name.
 	other := upgradetest.UKI(map[string]string{"IMAGE_ID": "rescue", "IMAGE_VERSION": "2"}, newImage(t, "r", 3).Root)
 	os.WriteFile(filepath.Join(l.esp, esp.LinuxDir, "chalkos_rescue.efi"), other, 0o644)
 	res, err := l.install(img)
@@ -65,7 +65,7 @@ func TestUpgradeAndFallBack(t *testing.T) {
 		t.Error("a UKI of another image changed")
 	}
 
-	// Two boots that are never found healthy use the tries up.
+	// Two boots that are never found healthy use up the tries.
 	for range 2 {
 		if e := l.attempt(); !bytes.Equal(e.RootHash, img.Root) {
 			t.Fatalf("booted %s", e.File)
@@ -78,7 +78,7 @@ func TestUpgradeAndFallBack(t *testing.T) {
 		t.Error("the failed UKI is gone")
 	}
 
-	// Installed again, the image is the next generation, and the entry that failed is retired.
+	// Installed again, the image gets the next generation, and the entry that failed is removed.
 	if res, err = l.install(img); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +94,9 @@ func TestUpgradeAndFallBack(t *testing.T) {
 	}
 }
 
-// TestFourKnDisk upgrades a node whose disk has 4096-byte sectors, which sfdisk counts sizes in: a
-// store larger than an eighth of the 1 MiB slot fits, and one larger than the slot is refused
-// before anything changes.
+// TestFourKnDisk upgrades a node whose disk has 4096-byte sectors, the unit in which sfdisk counts
+// sizes. A store larger than an eighth of the 1 MiB slot fits. A store larger than the slot is
+// refused before anything changes.
 func TestFourKnDisk(t *testing.T) {
 	old := newImageOfBlocks(t, "a", 3, 100)
 	l := newLabOf(t, old, 4096)
@@ -122,9 +122,9 @@ func TestFourKnDisk(t *testing.T) {
 	}
 }
 
-// TestDowngrade goes back to the image the node ran before: it becomes the next generation, so it
-// boots first, from the slot that still holds its store, and the disk falls back to the newer
-// image once its tries are used up.
+// TestDowngrade goes back to the image the node ran before. It gets the next generation, so it
+// boots first, from the slot that still has its store. The disk falls back to the newer image once
+// the tries are used up.
 func TestDowngrade(t *testing.T) {
 	older, newer := newImage(t, "a", 1), newImage(t, "b", 3)
 	l := newLab(t, older)
@@ -155,9 +155,9 @@ func TestDowngrade(t *testing.T) {
 	}
 }
 
-// TestGenerationsPastNine upgrades a node again and again: each upgrade's entry is the next
-// generation, and chalkos_10.efi boots before chalkos_9.efi, as systemd-boot compares numbers in
-// IDs as numbers.
+// TestGenerationsPastNine upgrades a node many times. Each upgrade's entry has the next generation.
+// chalkos_10.efi boots before chalkos_9.efi, because systemd-boot compares numbers in IDs as
+// numbers.
 func TestGenerationsPastNine(t *testing.T) {
 	images := []image{newImage(t, "a", 3), newImage(t, "b", 3)}
 	l := newLab(t, images[0])
@@ -173,7 +173,8 @@ func TestGenerationsPastNine(t *testing.T) {
 		l.boots(img, 3)
 		e := l.attempt()
 		l.bless(e)
-		// The images take turns in the slots: slot B, partitions 4 and 5, holds the even generations.
+		// The images alternate between the slots. Slot B, partitions 4 and 5, has the even
+		// generations.
 		verity := 2
 		if generation%2 == 0 {
 			verity = 4
@@ -185,10 +186,10 @@ func TestGenerationsPastNine(t *testing.T) {
 	}
 }
 
-// TestGenerationsByName counts the generation a name on the ESP gives the image, whatever its UKI
-// holds, as systemd-boot orders the entry by its name: an upgrade's entry is the next one. A UKI
-// that cannot be read is retired, as the image's other entries; one of another image stays, as
-// does one whose os-release names no image ID, which systemd-boot sorts by its ID.
+// TestGenerationsByName checks that an upgrade's generation is above every generation in a file
+// name on the ESP, whatever the UKI contains, because systemd-boot orders entries by name. A UKI
+// that cannot be read is removed like the image's other entries. A UKI of another image stays. So
+// does one whose os-release has no image ID, which systemd-boot sorts by its ID.
 func TestGenerationsByName(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	rescue := upgradetest.UKI(map[string]string{"IMAGE_ID": "rescue", "IMAGE_VERSION": "1"}, old.Root)
@@ -221,8 +222,8 @@ func TestGenerationsByName(t *testing.T) {
 	}
 }
 
-// TestUpgradeFromSlotB runs the image of slot B and installs the next into slot A, never
-// writing slot B or its UKI.
+// TestUpgradeFromSlotB runs the image in slot B and installs the next one into slot A. Slot B and
+// its UKI are never written.
 func TestUpgradeFromSlotB(t *testing.T) {
 	a, b, c := newImage(t, "a", 3), newImage(t, "b", 3), newImage(t, "c", 3)
 	l := newLab(t, a)
@@ -253,9 +254,9 @@ func TestUpgradeFromSlotB(t *testing.T) {
 	l.boots(c, 3)
 }
 
-// TestAlreadyStaged installs the image that boots next again: nothing changes while its entry has
-// tries left and the slot holds its store. Once the slot was changed, or the tries were used up,
-// it is installed anew, as the next generation.
+// TestAlreadyStaged installs the image that boots next again. Nothing changes while its entry has
+// tries left and the slot has its store. If the slot was changed or the tries are used up, the
+// image is installed again as the next generation.
 func TestAlreadyStaged(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	l := newLab(t, old)
@@ -275,7 +276,7 @@ func TestAlreadyStaged(t *testing.T) {
 		}
 	}
 	unchanged("chalkos_2+3.efi")
-	// A boot of it that was not found healthy, after which the node runs the old image again.
+	// The image was booted once and not found healthy, and the node runs the old image again.
 	l.attempt()
 	unchanged("chalkos_2+2-1.efi")
 
@@ -287,7 +288,7 @@ func TestAlreadyStaged(t *testing.T) {
 	}
 	l.boots(img, 3)
 
-	// Its tries used up, the image is installed again.
+	// Once its tries are used up, the image is installed again.
 	for range 3 {
 		l.attempt()
 	}
@@ -297,12 +298,15 @@ func TestAlreadyStaged(t *testing.T) {
 	l.boots(img, 3)
 }
 
-// TestStageAndActivate stages an image without activating it: the disk boots the running image,
-// and the UKI waits under its staged name with the generation it was staged with, which an install
-// of the image again keeps. Activate refuses another image and, stopped before its rename, leaves
-// the UKI staged; then it makes the image boot next with its tries and, asked again, answers that
-// it boots next already. Once the node runs it, staging another image replaces the image before,
-// so a rollback is refused, and staging a third replaces the staged one.
+// TestStageAndActivate covers staging an image and activating it later:
+//
+//   - While the image is only staged, the disk boots the running image. The UKI keeps its staged
+//     name and generation, even if the image is installed again.
+//   - Activate refuses another image. If it is stopped before its rename, the UKI stays staged.
+//   - Activate makes the image boot next with its tries. A second call reports that it already
+//     boots next.
+//   - Once the node runs the image, staging another one replaces the previous image, so a rollback
+//     is refused. Staging a third one replaces the staged one.
 func TestStageAndActivate(t *testing.T) {
 	a, b, c, d := newImage(t, "a", 3), newImage(t, "b", 2), newImage(t, "c", 3), newImage(t, "d", 3)
 	l := newLab(t, a)
@@ -323,7 +327,8 @@ func TestStageAndActivate(t *testing.T) {
 	if res := l.stage(b); res.Active || !res.AlreadyStaged || res.Entry != ".staged-chalkos_2.efi" || res.Wrote {
 		t.Errorf("staging the staged image again = %+v", res)
 	}
-	// CheckStaged is asked only once the image staged is the one asked for, and its error refuses.
+	// CheckStaged is only called if the staged image is the requested one. Its error refuses the
+	// activation.
 	var checked [][]byte
 	l.node.CheckStaged = func(rootHash []byte) error {
 		checked = append(checked, rootHash)
@@ -364,7 +369,8 @@ func TestStageAndActivate(t *testing.T) {
 	if _, err := l.node.Rollback(ctx, a.Root, nil, nil); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("the image %x is staged in the inactive slot", c.Root)) {
 		t.Errorf("rollback while an image is staged = %v", err)
 	}
-	// The staged UKI's generation counts as an entry's: the image staged next takes the one above.
+	// The staged UKI's generation counts like an entry's, so the image staged next gets the one
+	// above.
 	if res := l.stage(d); res.Entry != ".staged-chalkos_4.efi" || !res.Wrote || l.file(".staged-chalkos_3.efi") != nil {
 		t.Errorf("stage another image = %+v; the staged UKI before kept: %v", res, l.file(".staged-chalkos_3.efi") != nil)
 	}
@@ -377,10 +383,10 @@ func TestStageAndActivate(t *testing.T) {
 	l.boots(d, 3)
 }
 
-// TestDeactivate undoes an activation: the UKI goes back under its staged name, the disk boots the
-// running image again, and a second activation names the entry as the first did. It refuses
-// without an image staged and for another image, answers that a staged image is inactive already,
-// and leaves the entry booting next when stopped before its rename.
+// TestDeactivate undoes an activation. The UKI gets its staged name back, the disk boots the
+// running image again, and a second activation gives the entry the same name as the first.
+// Deactivate refuses if no image is staged or if another image is requested. It reports if the
+// image is already inactive. If it is stopped before its rename, the entry still boots next.
 func TestDeactivate(t *testing.T) {
 	a, b, c := newImage(t, "a", 3), newImage(t, "b", 2), newImage(t, "c", 3)
 	l := newLab(t, a)
@@ -421,10 +427,10 @@ func TestDeactivate(t *testing.T) {
 	}
 }
 
-// TestStagedGenerationsNeverGoBack stages an image after one that failed and fell back, whose
-// entry the retirement removes, and stages another over it: the staged UKI's generation was
-// chosen above the failed entry's, so the image staged next takes one above that, and no entry
-// takes the ID of one the node booted before.
+// TestStagedGenerationsNeverGoBack stages an image after another one failed and the node fell back,
+// and then stages a third image over it. The first staging removes the failed entry, but chose its
+// generation above that entry's. The third image gets the generation above that one. No entry
+// therefore gets the ID of an entry the node booted before.
 func TestStagedGenerationsNeverGoBack(t *testing.T) {
 	a, b, c, d := newImage(t, "a", 3), newImage(t, "b", 2), newImage(t, "c", 3), newImage(t, "d", 3)
 	l := newLab(t, a)
@@ -455,8 +461,8 @@ func TestStagedGenerationsNeverGoBack(t *testing.T) {
 	l.boots(d, 3)
 }
 
-// TestUpgradeWhoseActivationFails stops an upgrade at its activation: the error is a StagedError
-// that names the staged UKI, and the image stays staged for a later activation.
+// TestUpgradeWhoseActivationFails stops an upgrade at its activation. The error is a StagedError
+// with the name of the staged UKI, and the image stays staged for a later activation.
 func TestUpgradeWhoseActivationFails(t *testing.T) {
 	a, b := newImage(t, "a", 3), newImage(t, "b", 2)
 	l := newLab(t, a)
@@ -481,9 +487,9 @@ func TestUpgradeWhoseActivationFails(t *testing.T) {
 
 var errCrash = errors.New("crash")
 
-// TestInterruptedUpgrade stops an upgrade before each change it makes: the disk boots the running
-// image or the new one with all its tries, and the upgrade run again completes, without writing
-// the slot again once it held the image.
+// TestInterruptedUpgrade stops an upgrade before each change it makes. The disk boots the running
+// image, or the new one with all its tries. Run again, the upgrade completes. It does not write the
+// slot again if the slot already has the image.
 func TestInterruptedUpgrade(t *testing.T) {
 	a, b, c := newImage(t, "a", 3), newImage(t, "b", 3), newImage(t, "c", 3)
 	for _, start := range []struct {
@@ -502,8 +508,8 @@ func TestInterruptedUpgrade(t *testing.T) {
 			l.runFrom(b, "chalkos_2.efi", 4, 5)
 			return l
 		}, c},
-		// The retirement removes the UKI of an image the node fell back from and a UKI left half
-		// written.
+		// The retirement removes the UKI of an image that the node fell back from, and a UKI that
+		// was left half written.
 		{"with a failed image and a temporary file", func(t *testing.T) *lab {
 			l := newLab(t, a)
 			if _, err := l.install(b); err != nil {
@@ -534,8 +540,8 @@ func TestInterruptedUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("changes: %q", changes)
-			// A slot that held the image before is never written; one that did not is written until
-			// the hash tree was.
+			// If the slot had the image from the start, it is never written. Otherwise the second
+			// upgrade writes it, unless the first one had finished writing the hash tree.
 			written := !full.Wrote
 			for i, change := range changes {
 				written = written || i > 0 && changes[i-1] == "write the hash tree"
@@ -588,7 +594,7 @@ func TestInterruptedTransfer(t *testing.T) {
 // TestRefusesBeforeChanging checks what is refused before anything changes.
 func TestRefusesBeforeChanging(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
-	// What the node itself fails at; Install refuses the rest with a RefusalError.
+	// These failures are the node's own. Install refuses the others with a RefusalError.
 	nodeFailures := map[string]bool{
 		"an entry that boots another store":                      true,
 		"no second slot":                                         true,
@@ -607,9 +613,9 @@ func TestRefusesBeforeChanging(t *testing.T) {
 		{"no platform", func(h *Header) { h.Platform = "" }, nil, "platform are required"},
 		{"another architecture", func(h *Header) { h.Architecture = "arm64" }, nil, "the image is built for arm64, this machine for x86-64"},
 		{"a store larger than the slot", func(h *Header) { h.Store.Size = 2 << 20 }, nil, "do not fit"},
-		// An upgrade leaves the boot loader as it is.
+		// An upgrade does not change the boot loader.
 		{"a boot loader", func(h *Header) { h.BootLoader = imagepart.Part{Size: 1, SHA256: upgradetest.Sum([]byte{1})} }, nil, "boot loader"},
-		// The node booted generation 2, which is counted, and falls back to generation 1.
+		// The node booted generation 2, which is counted, and can fall back to generation 1.
 		{"a running boot not found healthy", nil, func(l *lab) {
 			os.Rename(filepath.Join(l.esp, esp.LinuxDir, "chalkos_1.efi"), filepath.Join(l.esp, esp.LinuxDir, "chalkos_2+2-1.efi"))
 			os.WriteFile(filepath.Join(l.esp, esp.LinuxDir, "chalkos_1.efi"), newImage(t, "z", 3).UKI, 0o644)
@@ -625,12 +631,12 @@ func TestRefusesBeforeChanging(t *testing.T) {
 			data, _ := storeslot.PartitionUUIDs(old.Root)
 			l.setUUID(5, data)
 		}, "the inactive slot carries"},
-		// Names chalkd never writes, placed by hand or corrupted.
+		// chalkd never writes such names. They were set by hand or corrupted.
 		{"a booted entry with a leading zero", nil, func(l *lab) {
 			os.Rename(filepath.Join(l.esp, esp.LinuxDir, "chalkos_1.efi"), filepath.Join(l.esp, esp.LinuxDir, "chalkos_01.efi"))
 			l.setVariable("LoaderEntrySelected", "chalkos_01.efi")
 		}, "chalkos_01.efi on the ESP is not named chalkos_<generation>.efi"},
-		// A copy of the running UKI the upgrade keeps, which systemd-boot may sort above the new
+		// The upgrade keeps a copy of the running UKI that systemd-boot may sort above the new
 		// entry.
 		{"a kept copy with a leading zero", nil, func(l *lab) {
 			os.WriteFile(filepath.Join(l.esp, esp.LinuxDir, "chalkos_01.efi"), old.UKI, 0o644)
@@ -647,7 +653,7 @@ func TestRefusesBeforeChanging(t *testing.T) {
 		{"no generation after the highest", nil, func(l *lab) {
 			os.WriteFile(filepath.Join(l.esp, esp.LinuxDir, "chalkos_18446744073709551615.efi"), []byte("not a UKI"), 0o644)
 		}, "too large"},
-		// A node's ESP keeps the size its install laid out, which a larger UKI outgrows.
+		// A node's ESP keeps the size from its install, and a larger UKI may not fit.
 		{"an ESP without room for the UKI", nil, func(l *lab) {
 			l.node.ESPSpace = func(string) (esp.Space, error) { return esp.Space{Free: 0, Block: 512}, nil }
 		}, "the ESP has 0 bytes free, and the UKI of "},
@@ -695,8 +701,8 @@ func TestRefusesBeforeChanging(t *testing.T) {
 	}
 }
 
-// TestRefusesBeforeActivating checks what is refused once the image arrived: the slot stays
-// retired and the disk boots the running image.
+// TestRefusesBeforeActivating checks what is refused after the image has been received. The slot
+// stays retired and the disk boots the running image.
 func TestRefusesBeforeActivating(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	flip := func(b []byte, i int) []byte {
@@ -717,7 +723,8 @@ func TestRefusesBeforeActivating(t *testing.T) {
 	noTries.UKI = upgradetest.UKI(upgradetest.OSRelease("chalkos", 0), img.Root)
 	otherArch := img
 	otherArch.UKI = ukitest.WithMachine(img.UKI, 0xaa64)
-	// Another store than the running one: an upgrade carrying that is refused before it starts.
+	// This is not the running store's root hash, because such an upgrade ends before it receives
+	// anything.
 	wrongRoot := img
 	wrongRoot.Root = newImage(t, "c", 3).Root
 	for _, tc := range []struct {
@@ -730,7 +737,7 @@ func TestRefusesBeforeActivating(t *testing.T) {
 		{"a store that does not match the root hash", withHeader(wrongRoot), "root hash"},
 		{"a corrupted UKI", func() image { c := img; c.UKI = flip(img.UKI, 700); return c }(), "UKI's SHA-256"},
 		{"a UKI of another platform", withOSRelease(func(o map[string]string) { o["CHALKOS_PLATFORM"] = "kvm" }), "platform is \"kvm\""},
-		// systemd-boot would order the entry by the version before its generation.
+		// systemd-boot would order the entry by its version before its generation.
 		{"a UKI with an image version", withOSRelease(func(o map[string]string) { o["IMAGE_VERSION"] = "0.3.0" }), "sets IMAGE_VERSION to \"0.3.0\""},
 		{"a UKI without IMAGE_VERSION", withOSRelease(func(o map[string]string) { delete(o, "IMAGE_VERSION") }), "has no IMAGE_VERSION"},
 		{"a UKI booting another store", withHeader(otherStore), "boots another store"},
@@ -756,7 +763,7 @@ func TestRefusesBeforeActivating(t *testing.T) {
 	}
 }
 
-// withHeader gives an image the header of its store and UKI as they are.
+// withHeader gives an image a header that matches its current store and UKI.
 func withHeader(img image) image {
 	img.header = img.headerFor(img.UKI)
 	img.header.RootHash = img.Root
@@ -809,7 +816,7 @@ func TestSecureBoot(t *testing.T) {
 	}
 }
 
-// TestRebootHelps decides whether a reboot after an unhealthy boot leads the boot loader on.
+// TestRebootHelps checks whether a reboot after an unhealthy boot gets the boot loader any further.
 func TestRebootHelps(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
 	for _, tc := range []struct {
@@ -854,7 +861,7 @@ type tableLock struct {
 func (l *tableLock) Lock()   { l.mu.Lock(); l.held.Store(true) }
 func (l *tableLock) Unlock() { l.held.Store(false); l.mu.Unlock() }
 
-// watchedRunner runs commands as the runner it wraps, after showing each to check.
+// watchedRunner calls check with each command before it runs it with the wrapped runner.
 type watchedRunner struct {
 	tool.Runner
 	check func(ctx context.Context, name string, args []string)
@@ -865,9 +872,9 @@ func (r watchedRunner) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
 	return r.Runner.Exec(ctx, c)
 }
 
-// TestPartitionTableLocks checks that every read and change of the partition table runs while
-// the node holds the lock it shares with chalkd's storage changes, and takes the disk's lock
-// against other tools.
+// TestPartitionTableLocks checks that the node holds two locks during every read and change of the
+// partition table: the lock it shares with chalkd's storage changes, and the disk's lock, which
+// keeps other tools out.
 func TestPartitionTableLocks(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	l := newLab(t, old)
@@ -897,8 +904,8 @@ func TestPartitionTableLocks(t *testing.T) {
 	}
 }
 
-// TestChangesOutliveTheCaller cancels the upgrade's context as it changes the partition table: a
-// client that goes away must not kill sfdisk while it writes.
+// TestChangesOutliveTheCaller cancels the upgrade's context while it changes the partition table.
+// If a client goes away, sfdisk must not be killed while it writes.
 func TestChangesOutliveTheCaller(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	l := newLab(t, old)
@@ -918,8 +925,8 @@ func TestChangesOutliveTheCaller(t *testing.T) {
 	l.node.Install(ctx, img.header, img.Stream())
 }
 
-// holdDisk takes the disk's BSD lock, as another program changing its partitions would, until
-// the returned release.
+// holdDisk takes the disk's BSD lock, like another program that changes its partitions, until the
+// returned function is called.
 func (l *lab) holdDisk() func() {
 	l.t.Helper()
 	f, err := os.Open(l.disk)
@@ -935,16 +942,16 @@ func (l *lab) holdDisk() func() {
 	return release
 }
 
-// TestDiskLockedElsewhere waits a bounded time for the disk's lock that another program holds,
-// and fails the upgrade with why, instead of holding the partition table's lock, which chalkd's
-// other requests wait for, as long as the other program holds the disk's.
+// TestDiskLockedElsewhere checks that an upgrade only waits a limited time for the disk's lock if
+// another program holds it, and then fails with the reason. Otherwise it would keep holding the
+// partition table's lock, which chalkd's other requests wait for.
 func TestDiskLockedElsewhere(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	l := newLab(t, old)
 	lock := &tableLock{}
 	l.node.TableLock = lock
 	l.node.LockWait = 500 * time.Millisecond
-	// A program holds the disk's lock for good.
+	// Another program holds the disk's lock and does not release it.
 	release := l.holdDisk()
 	start := time.Now()
 	result := make(chan error, 1)
@@ -956,7 +963,7 @@ func TestDiskLockedElsewhere(t *testing.T) {
 	select {
 	case err = <-result:
 	case <-time.After(time.Minute):
-		// Released, the disk lets the upgrade end before the test does.
+		// Release the disk, so that the upgrade ends before the test does.
 		release()
 		<-result
 		t.Fatal("the upgrade waits for the disk's lock for good")
@@ -975,7 +982,7 @@ func TestDiskLockedElsewhere(t *testing.T) {
 	}
 }
 
-// stage installs img, failing the test on an error.
+// stage installs img and fails the test on an error.
 func (l *lab) stage(img image) Result {
 	l.t.Helper()
 	res, err := l.node.Install(context.Background(), img.header, img.Stream())
@@ -985,7 +992,7 @@ func (l *lab) stage(img image) Result {
 	return res
 }
 
-// tempUKIs are the UKIs on the ESP written under the temporary name.
+// tempUKIs returns the UKIs on the ESP that have a temporary name.
 func (l *lab) tempUKIs() []string {
 	l.t.Helper()
 	unnamed, err := esp.Unnamed(l.esp, "")
@@ -999,8 +1006,8 @@ func (l *lab) tempUKIs() []string {
 	return slices.DeleteFunc(unnamed, func(name string) bool { return slices.Contains(staged, name) })
 }
 
-// TestRemovesTheTemporaryUKI removes the UKI written under its temporary name when the upgrade
-// fails after it was written, so it does not fill the ESP.
+// TestRemovesTheTemporaryUKI checks that the UKI is removed from its temporary name if the upgrade
+// fails after writing it. Otherwise such files would fill the ESP.
 func TestRemovesTheTemporaryUKI(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	var changes []string
@@ -1035,8 +1042,9 @@ func TestRemovesTheTemporaryUKI(t *testing.T) {
 	}
 }
 
-// TestESPSpaceCountsTheRetiredUKIs installs an image whose UKI fits the ESP only once the
-// retirement removed the UKI of the image staged before it, and refuses one that does not fit.
+// TestESPSpaceCountsTheRetiredUKIs installs an image whose UKI only fits on the ESP once the
+// retirement has removed the UKI of the previously staged image. It refuses a UKI that still does
+// not fit.
 func TestESPSpaceCountsTheRetiredUKIs(t *testing.T) {
 	old, first, next := newImage(t, "a", 3), newImage(t, "b", 3), newImage(t, "c", 3)
 	l := newLab(t, old)
@@ -1067,8 +1075,9 @@ func TestESPSpaceCountsTheRetiredUKIs(t *testing.T) {
 	}
 }
 
-// TestHeaderValidate checks the header's boot loader, optional, with its size and SHA-256
-// together, and bounded, and requires an architecture chalkos builds images for.
+// TestHeaderValidate checks the header's boot loader and architecture. The boot loader is optional,
+// needs both a size and a SHA-256, and has a maximum size. The architecture must be one that
+// chalkos builds images for.
 func TestHeaderValidate(t *testing.T) {
 	img := newImage(t, "b", 3)
 	for _, tc := range []struct {
@@ -1097,9 +1106,9 @@ func TestHeaderValidate(t *testing.T) {
 	}
 }
 
-// TestSkippedStoreIsChecked installs an image again into the slot that holds it, though no entry
-// boots it any more: the store and hash tree are not written again, but their SHA-256 is checked
-// all the same.
+// TestSkippedStoreIsChecked installs an image again into the slot that already has it, although no
+// entry boots it any more. The store and hash tree are not written again, but their SHA-256 is
+// still checked.
 func TestSkippedStoreIsChecked(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	for _, tc := range []struct {
@@ -1126,9 +1135,9 @@ func TestSkippedStoreIsChecked(t *testing.T) {
 	}
 }
 
-// TestInstallsAnotherImageName installs an image of another name than the running one: a node
-// may change its image's name through an upgrade, and the check of its config against the image's
-// schemas is what guards that.
+// TestInstallsAnotherImageName installs an image with another name than the running one. A node may
+// change its image's name through an upgrade. The check of its config against the image's schemas
+// protects against an unsuitable image.
 func TestInstallsAnotherImageName(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	osRelease := upgradetest.OSRelease("chalkos", 3)
@@ -1141,9 +1150,9 @@ func TestInstallsAnotherImageName(t *testing.T) {
 	}
 }
 
-// TestInstallPassesOverAHeldStoreOfAPull installs an image pulled from a registry again into the
-// slot that holds it, though no entry boots it any more: the pull fetches the UKI alone, and the
-// install writes no partition.
+// TestInstallPassesOverAHeldStoreOfAPull pulls an image from a registry and installs it into the
+// slot that already has it, although no entry boots it any more. The pull only fetches the UKI, and
+// the install writes no partition.
 func TestInstallPassesOverAHeldStoreOfAPull(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	l := newLab(t, old)
@@ -1196,8 +1205,8 @@ func TestInstallPassesOverAHeldStoreOfAPull(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesAStreamGoingOnAfterTheUKI refuses a stream with bytes after the UKI, or whose
-// read after the UKI fails.
+// TestInstallRefusesAStreamGoingOnAfterTheUKI refuses a stream that has more bytes after the UKI,
+// or that fails when read after the UKI.
 func TestInstallRefusesAStreamGoingOnAfterTheUKI(t *testing.T) {
 	old, img := newImage(t, "a", 3), newImage(t, "b", 3)
 	for tail, want := range map[io.Reader]string{

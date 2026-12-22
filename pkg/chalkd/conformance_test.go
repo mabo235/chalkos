@@ -17,8 +17,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// outcome is what a caller of the node API acts on of an answer: the hook's result, its reason,
-// whether it was replayed and the delay of a RETRY, or the code and reason of an error.
+// outcome is the part of an answer that a caller of the node API acts on. For a hook, that is the
+// result, its reason, whether it was replayed and the delay of a RETRY. For an error, it is the
+// code and reason.
 type outcome struct {
 	Result     string
 	Reason     string
@@ -45,18 +46,21 @@ func outcomeOf(resp *hookv1.RunResponse, err error) outcome {
 	return o
 }
 
-// conformanceCall is a call of the conformance test: the context's fence, "" for none, and the
-// request.
+// conformanceCall is one call of the conformance test, with its request and the context's fence.
+// The fence is "" for none.
 type conformanceCall struct {
 	name  string
 	fence string
 	req   *hookv1.RunRequest
 }
 
-// conformanceCalls are the calls both nodes answer, in order, after the node took the fence
-// lab/6: an unfenced read, a write without a token and with an older one, a write that retries
-// and then answers, the same step again, which replays the result, a denial, an unknown hook, and
-// a staged call without a token and on a node that stages no image.
+// conformanceCalls are the calls sent to both nodes, in this order, after the node took the fence
+// lab/6:
+//   - an unfenced read
+//   - a write without a token, and one with an older token
+//   - a write that retries and then answers, and the same step again, which replays the result
+//   - a denial and an unknown hook
+//   - a staged call without a token, and one on a node that stages no image
 var conformanceCalls = []conformanceCall{
 	{"read unfenced", "", &hookv1.RunRequest{Hook: "echo", Args: mustStruct(map[string]any{"message": "hi"})}},
 	{"write without a token", "", &hookv1.RunRequest{Hook: "settle", Run: "r1", Step: "s1", Attempt: 1}},
@@ -70,17 +74,17 @@ var conformanceCalls = []conformanceCall{
 	{"a staged call without a staged image", "lab/6", &hookv1.RunRequest{Hook: "echo", Staged: true, Args: mustStruct(map[string]any{"message": "hi"})}},
 }
 
-// simScript is what the simulated node answers in place of the fixture's programs: settle retries
-// once, as the fixture's does at its first attempt, and refuse denies.
+// simScript has the simulated node's answers, which match those of the fixture's programs. settle
+// asks for a retry on its first attempt, and refuse denies.
 var simScript = map[string][]string{
 	"settle": {"RETRY 1s settling, attempt 1", "OK settled at attempt 2"},
 	"refuse": {"DENIED NOT_TODAY the fixture refuses"},
 }
 
-// TestSimnodeConformance runs the same hook calls against chalkd's handlers, served over TLS with
-// the fixture's programs, and against a simulated node of package simnode, and compares what a
-// caller acts on of each answer: fences, the replay of a write's result, a retry, a denial and
-// the refusals. The simulator's node may not drift from chalkd.
+// TestSimnodeConformance checks that a simulated node of package simnode behaves like chalkd. It
+// sends the same hook calls to the simulator and to chalkd's handlers, which run the fixture's
+// programs over TLS. It then compares what a caller acts on: fences, replayed writes, retries,
+// denials and refusals.
 func TestSimnodeConformance(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)
@@ -101,7 +105,7 @@ func TestSimnodeConformance(t *testing.T) {
 			t.Fatalf("%s: take the fence: %v", name, err)
 		}
 	}
-	// An older token than the node holds is refused by Fence itself, and a newer one taken.
+	// Fence itself refuses a token older than the node's and accepts a newer one.
 	for _, token := range []string{"lab/3", "lab/6"} {
 		_, wantErr := real.Fence(fencedCtx(token), &nodev1.FenceRequest{})
 		_, gotErr := simConn.Fence(fencedCtx(token), &nodev1.FenceRequest{})

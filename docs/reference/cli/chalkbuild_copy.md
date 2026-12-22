@@ -43,8 +43,7 @@ each manifest by digest, the root first, and the tag last, as chalkbuild push do
 directory each referrer gets an index.json entry of its artifact type and no name, where --from
 finds it; containerd's image import skips such an entry, unless ctr images import --digests
 imports it as an image of its own. A chalkos image that does not resolve, such as a runnable
-image without its contract, fails its copy, and so does an index that holds a chalkos image,
-which copy copies by its own digest. Any other image, a KubeVirt containerDisk included, is
+image without its contract, fails its copy. An index of chalkos images goes with all of them. Any other image, a KubeVirt containerDisk included, is
 copied as it is. copy copies no cosign signatures; cosign copy copies those.
 
 copy prints a line for each reference and destination: copied, with a chalkos image's format and

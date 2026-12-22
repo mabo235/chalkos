@@ -10,44 +10,52 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// FixedChange is a change of a field that every node of a cluster holds alike, as an image's
-// schema marks it with x-chalkos-fixed: the document's kind and name, the field's path below the
-// document, such as spec.domain, and its old and new values. The values are JSON values with the
-// image's defaults filled in and integers in plain digits; nil stands for no value: left out
-// without a default, written as null, or below a group that is null or left out.
+// FixedChange is a change to a field that must be the same on every node of a cluster. The image's
+// schema marks such fields with x-chalkos-fixed. Path is the field's path in the document, such as
+// spec.domain. Old and New are JSON values with the image's defaults filled in and integers in
+// plain digits. They are nil when the field has no value: it is left out and has no default, it is
+// null, or it lies below a group that is null or left out.
 type FixedChange struct {
 	Kind, Name, Path string
 	Old, New         any
 }
 
-// FixedChanges are the changes from old to next, the documents of one node at two times, of the
-// fields that the contract's schemas mark as held alike by every node of a cluster. It is
+// FixedChanges returns the changes from old to next in the fields that must be the same on every
+// node of a cluster. old and next are the documents of one node at two times. It is
 // FixedChangesBetween with c on both sides.
 func FixedChanges(c Contract, old, next []config.Document) ([]FixedChange, error) {
 	return FixedChangesBetween(c, c, old, next)
 }
 
-// FixedChangesBetween are the changes from old to next, the documents of one node at two times or
-// of two nodes, whose images' contracts are oldC and nextC, of the fields that either contract's
-// schemas mark as held alike by every node of a cluster, in the order of next's documents and,
-// per document, depth first with the fields of each level in name order. Each side takes the
-// defaults of its own contract, so two nodes that both leave a field out differ where their images
-// default it apart. A document of next is compared with old's document of the same kind and name,
-// or, for a kind a node holds once, with old's one document of the kind whatever its name. A
-// document that only one side holds is no change: the kinds' own rules cover documents that come
-// and go. A list or a map compares as a whole. A kind that neither contract declares marks
-// nothing; one that only one contract declares has that contract's marks, and the side whose
-// contract does not declare it compares without defaults. The kinds' generator puts no mark below
-// a union of types other than a nullable one, so a marked field holds its value in whichever
-// branch the document takes. Contracts that declare a kind both, one of which a node holds once
-// and the other several of, pair its documents by different rules, so FixedChangesBetween refuses
-// them, naming the kind, whether or not the documents hold it.
+// FixedChangesBetween returns the changes from old to next in the fields that must be the same on
+// every node of a cluster. old and next are the documents of one node at two times, or of two
+// nodes. oldC and nextC are the contracts of their images. A field counts if either contract marks
+// it.
 //
-// The documents must come from config.Parse, whose numbers are json.Numbers, and each side must
-// be valid against its contract's schemas, since FixedChangesBetween does not validate them: it
-// compares their values with the defaults filled in, so a field written as null differs from one
-// left out where the schema gives it a default, an integer compares by its value, one that a
-// default spells 1.0 too, and any other number by its spelling, 0.5 differing from 5e-1.
+// Changes come in the order of next's documents. Within a document they are depth first, with the
+// fields of each level in name order. A list or a map is compared as a whole.
+//
+// Documents are paired by kind and name. For a kind that a node holds only once, the name does not
+// matter. A document that exists on only one side is not a change, because the kinds' own rules
+// cover documents that come and go.
+//
+// Each side takes the defaults of its own contract. Two nodes that both leave a field out therefore
+// differ when their images have different defaults for it. A kind that only one contract declares
+// has that contract's marks, and the other side is compared without defaults. A kind that neither
+// contract declares has no marks.
+//
+// FixedChangesBetween refuses contracts that disagree on whether a node holds a kind once or
+// several times, since they pair its documents by different rules. The error names the kind. This
+// does not depend on whether the documents contain the kind.
+//
+// The generator of the kinds puts no mark below a union of types, except for a nullable one. A
+// marked field therefore has its value whichever branch the document takes.
+//
+// The documents must come from config.Parse, whose numbers are json.Numbers. Each side must already
+// be valid against its contract's schemas; this is not checked here. Values are compared after the
+// defaults are filled in, so a field written as null differs from a field left out that has a
+// default. Integers are compared by value, even if a default is written as 1.0. Other numbers are
+// compared by spelling, so 0.5 differs from 5e-1.
 func FixedChangesBetween(oldC, nextC Contract, old, next []config.Document) ([]FixedChange, error) {
 	if oldC.Image == nil || oldC.Image.Schemas == nil || nextC.Image == nil || nextC.Image.Schemas == nil {
 		return nil, errors.New("the contract holds no schemas, so it marks no field that every node holds alike")
@@ -99,8 +107,8 @@ func FixedChangesBetween(oldC, nextC Contract, old, next []config.Document) ([]F
 	return out, nil
 }
 
-// defaulted is d's object with the defaults of s filled in where s declares d's kind, declared
-// tells, and as it is where s does not.
+// defaulted returns d's object with the defaults of s filled in. If s does not declare d's kind, as
+// declared says, the object is returned unchanged.
 func defaulted(s *schema.Schemas, declared bool, d config.Document) (map[string]any, error) {
 	if !declared {
 		return d.Object, nil
@@ -112,13 +120,16 @@ func defaulted(s *schema.Schemas, declared bool, d config.Document) (map[string]
 	return filled, nil
 }
 
-// fixedPaths are the fields of the kind that x-chalkos-fixed marks in any of the schemas, each a
-// property's name per level, depth first in name order. Each walk covers the whole schema, every
-// branch of an anyOf too, since a nullable field carries its mark on its anyOf and a field inside
-// a nullable group on its own node below one; it stops at a marked field and never descends into
-// a list's items or a map's values, which compare as a whole. The branches of an anyOf share
-// their Field, and two schemas may mark the same field, so a path is kept once; sorting the paths
-// keeps depth first order, since a walk visits the fields of each level in name order.
+// fixedPaths returns the paths of the fields that x-chalkos-fixed marks in any of the schemas,
+// depth first in name order. A path has one property name per level.
+//
+// Each walk covers the whole schema, including every branch of an anyOf. A nullable field has its
+// mark on the anyOf, and a field inside a nullable group has it on its own node below one. The walk
+// stops at a marked field. It does not enter the items of a list or the values of a map, which are
+// compared as a whole.
+//
+// The same path can be found twice, in two branches of an anyOf or in two schemas, and is kept
+// once. Sorting the paths gives depth-first order.
 func fixedPaths(apiVersion, kind string, schemas ...*schema.Schemas) [][]string {
 	var paths [][]string
 	for _, s := range schemas {
@@ -141,8 +152,8 @@ func fixedPaths(apiVersion, kind string, schemas ...*schema.Schemas) [][]string 
 	return paths
 }
 
-// counterpart is old's document that d, a document of the kind k, is compared with: of the same
-// kind and name, or old's one document of a kind that a node holds once.
+// counterpart returns the document of old that d is compared with. It has the same kind and name,
+// or only the same kind if a node holds the kind k once.
 func counterpart(k schema.Kind, old []config.Document, d config.Document) (config.Document, bool) {
 	if !k.Multiple {
 		return config.Documents(old).Single(d.APIVersion, d.Kind)
@@ -156,8 +167,8 @@ func counterpart(k schema.Kind, old []config.Document, d config.Document) (confi
 	return old[i], true
 }
 
-// valueAt is the value at path, a property's name per level, in the decoded document v; nil where
-// v holds none.
+// valueAt returns the value at path in the decoded document v, or nil if there is none. A path has
+// one property name per level.
 func valueAt(v any, path []string) any {
 	for _, step := range path {
 		m, ok := v.(map[string]any)

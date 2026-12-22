@@ -75,8 +75,9 @@ func TestInstallInPlace(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceWithAReadOnlySecretsFile installs from a secrets file chalkctl can't write, as
-// one in the Nix store: checking the file again before the install only reads it.
+// TestInstallInPlaceWithAReadOnlySecretsFile proves that an install works with a secrets file
+// chalkctl cannot write, such as one in the Nix store. The check of the file just before the
+// install only reads it.
 func TestInstallInPlaceWithAReadOnlySecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()
@@ -92,8 +93,8 @@ func TestInstallInPlaceWithAReadOnlySecretsFile(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesARetiredName installs no node of a retired name: its certificate would be
-// refused everywhere.
+// TestInstallRefusesARetiredName proves that a node with a retired name is not installed. Its
+// certificate would be refused everywhere.
 func TestInstallRefusesARetiredName(t *testing.T) {
 	ta := newTestApp(t)
 	if _, err := ta.secrets.Retire("n1"); err != nil {
@@ -113,8 +114,9 @@ func TestInstallRefusesARetiredName(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceRefusesAStaleSecretsFile names a secrets file older than the trust of the
-// installed node it reaches stale, rather than only that the node is installed.
+// TestInstallInPlaceRefusesAStaleSecretsFile proves that install reports an outdated secrets file
+// when it reaches an installed node with newer trust. The error must not only say that the node is
+// installed.
 func TestInstallInPlaceRefusesAStaleSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -127,8 +129,8 @@ func TestInstallInPlaceRefusesAStaleSecretsFile(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceRefusesAnotherPlatform refuses to install a node in place that runs an image
-// of another platform than its image's.
+// TestInstallInPlaceRefusesAnotherPlatform proves that a node is not installed in place if it runs
+// an image of another platform than its image in the cluster files.
 func TestInstallInPlaceRefusesAnotherPlatform(t *testing.T) {
 	ta := newTestApp(t)
 	writeImageDir(t, filepath.Join(ta.dir, "images", "test-metal"), "test-kvm", "kvm", testRootHash, false)
@@ -163,8 +165,8 @@ func TestInstallRefusesWrongFingerprint(t *testing.T) {
 	}
 }
 
-// TestInstallNamesTheSourceOfAnUnreachableAddress names an address install cannot reach with
-// where it comes from, as status does.
+// TestInstallNamesTheSourceOfAnUnreachableAddress proves that the error for an unreachable address
+// says where the address comes from, as for status.
 func TestInstallNamesTheSourceOfAnUnreachableAddress(t *testing.T) {
 	ta := newTestApp(t)
 	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, unreachableAddress))
@@ -173,16 +175,16 @@ func TestInstallNamesTheSourceOfAnUnreachableAddress(t *testing.T) {
 	}
 }
 
-// TestInstallFromPartsStreamsTheImage sends the installer the image's store, hash tree, UKI and
-// boot loader with the header describing them, and the image's definitions. The image may be
-// another than the node's image in the cluster files: the installer checks the config against the
-// image's schemas.
+// TestInstallFromPartsStreamsTheImage proves that the installer gets the image's store, hash tree,
+// UKI and boot loader, the header that describes them, and the image's definitions. The image may
+// have another name than the node's image in the cluster files, because the installer checks the
+// config against the image's own schemas.
 func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 	ta := newTestApp(t)
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
 	schematest.Copy(t, filepath.Join(imageDir, "schemas"), sdktest.Schemas...)
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
-	// The build named its revision and tag, which the node records.
+	// Add a revision and a tag to the metadata, for the node to record.
 	md, err := os.ReadFile(filepath.Join(imageDir, "metadata.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -228,8 +230,8 @@ func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 	}
 }
 
-// TestInstallChecksThePlatform refuses an image of another platform than the node's image in
-// the cluster files before the installer is sent anything.
+// TestInstallChecksThePlatform proves that an image of another platform than the node's image in
+// the cluster files is refused before anything is sent to the installer.
 func TestInstallChecksThePlatform(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()
@@ -265,8 +267,9 @@ func TestInstallReportsNodeRefusal(t *testing.T) {
 	}
 }
 
-// TestInstallInPlaceOnAnImageOfAnotherName installs a node in place that runs an image of
-// another name than its image's: the node checks the config against its image's schemas.
+// TestInstallInPlaceOnAnImageOfAnotherName proves that a node can be installed in place when its
+// image has another name than the one in the cluster files. The node checks the config against its
+// own image's schemas.
 func TestInstallInPlaceOnAnImageOfAnotherName(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()
@@ -283,8 +286,8 @@ func TestInstallInPlaceOnAnImageOfAnotherName(t *testing.T) {
 	}
 }
 
-// checkerStore is the store of an image whose system /nix/store/x holds a checker and the
-// fixture schemas, as install.Store reads it.
+// checkerStore is an image store for install.Store. Its system /nix/store/x contains a checker and
+// the fixture schemas.
 type checkerStore string
 
 func newCheckerStore(t *testing.T) checkerStore {
@@ -308,9 +311,9 @@ func (d checkerStore) Resolve(name string) (string, error) {
 
 func (d checkerStore) Dir() string { return filepath.Join(string(d), "nix", "store") }
 
-// checkingFromParts makes s install from the installer as FromParts does, as far as the config
-// goes: it keeps the request and the image's parts, and has the image whose store is st check the
-// config, with s's own code as the image's checker, and keeps what the check gave.
+// checkingFromParts replaces s's install from the installer with one that handles only the config,
+// like FromParts. It records the request and the image's parts. The image with the store st then
+// checks the config, with s's own code as the checker, and the result is recorded in checked.
 func checkingFromParts(s *chalkd.Server, st checkerStore, got *install.PartsRequest, parts *[]byte, checked *install.Checked) {
 	s.CheckImage = imagecheck.Local{Check: s.Check}
 	s.FromParts = func(ctx context.Context, req install.PartsRequest) error {
@@ -325,8 +328,8 @@ func checkingFromParts(s *chalkd.Server, st checkerStore, got *install.PartsRequ
 	}
 }
 
-// A config the image's validator refuses, which chalkctl's own checks pass, fails the install
-// from the installer with the image's message, and the node is not installed.
+// This config passes chalkctl's own checks, but the image's validator refuses it. The install then
+// fails with the image's message, and the node is not installed.
 func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 	ta := newTestApp(t)
 	imageDir := testUpgradeImage(t, "test-metal", "0.1.0")
@@ -353,9 +356,8 @@ func TestInstallFromPartsRefusedByTheImage(t *testing.T) {
 	}
 }
 
-// TestInstallFromPartsSendsTheImageContract sends the installer the schemas of the image it
-// installs, which it checks the config with, and the node's materials, which the installer writes
-// once the image checked the config.
+// TestInstallFromPartsSendsTheImageContract proves that the installer gets the schemas of the image
+// it installs and checks the config with them.
 func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	ta := newTestApp(t)
 	flavorCluster(t, ta.fleetFile, secretstest.Flavor)
@@ -366,7 +368,7 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(imageDir, materials.File), string(declared))
-	// The image carries the flavor of n1's cluster.
+	// Give the image the flavor of n1's cluster.
 	md, err := os.ReadFile(filepath.Join(imageDir, "metadata.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -375,9 +377,10 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	writeFile(t, filepath.Join(imageDir, "repart.d", "50-state.conf"), "[Partition]\nLabel=state\n")
 	s := sdktest.Maintenance()
 	s.Installer = true
-	// The installer's image carries no flavor.
+	// The installer's own image has no flavor.
 	s.Flavor = flavor.None
-	// The installer's own image has no schemas: the config checks against those sent alone.
+	// The installer's own image has no schemas either, so the config can only be checked against
+	// those that were sent.
 	none := t.TempDir()
 	if err := os.Mkdir(filepath.Join(none, imagecontract.SchemasDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -396,15 +399,15 @@ func TestInstallFromPartsSendsTheImageContract(t *testing.T) {
 	if checked.Config.Version == "" {
 		t.Errorf("checked config = %+v, want it translated for the image sent", checked.Config)
 	}
-	// An install delivers no materials: the node gets them with its first config apply.
+	// An install delivers no materials. The node gets them with its first config apply.
 	if len(checked.State) != 0 {
 		t.Errorf("the install writes %d parts of STATE, want none", len(checked.State))
 	}
 }
 
-// wipingInstall is a node in maintenance mode that runs the installer, an image directory for it,
-// and the arguments of an install of n1 onto it with --wipe-disk; installs counts what the
-// installer received.
+// wipingInstall starts a node in maintenance mode that runs the installer, and creates an image
+// directory for it. It returns the arguments of an install of n1 with --wipe-disk. installs counts
+// the installs the installer received.
 func wipingInstall(t *testing.T, ta *testApp, extra ...string) (args []string, installs *int) {
 	t.Helper()
 	imageDir := testUpgradeImage(t, "gpu-metal", "0.1.0")
@@ -422,10 +425,10 @@ func wipingInstall(t *testing.T, ta *testApp, extra ...string) (args []string, i
 	return ta.args(append([]string{"install", "n1", "--fingerprint", s.Fingerprint, "--image", imageDir, "--wipe-disk"}, extra...), addr), installs
 }
 
-// TestInstallRefusesARetirementCommittedMeanwhile checks the secrets file again before the
-// installer gets the header: a retirement committed while the install ran, here while it asked to
-// wipe the disk, would otherwise leave the installed node with lists from before it, which no
-// trust update reaches in maintenance mode.
+// TestInstallRefusesARetirementCommittedMeanwhile proves that the secrets file is checked again
+// before the installer gets the header. Here a name is retired while install asks about wiping the
+// disk. The installed node would otherwise have outdated lists, and no trust update reaches it in
+// maintenance mode.
 func TestInstallRefusesARetirementCommittedMeanwhile(t *testing.T) {
 	ta := newTestApp(t)
 	args, installs := wipingInstall(t, ta)
@@ -445,8 +448,8 @@ func TestInstallRefusesARetirementCommittedMeanwhile(t *testing.T) {
 	}
 }
 
-// TestInstallIgnoreRevokedConfirmsBeforeTheCutoff asks to wipe the disk before it moves the
-// revoked node's cutoff: a declined install leaves the cutoff where it was.
+// TestInstallIgnoreRevokedConfirmsBeforeTheCutoff proves that install asks about wiping the disk
+// before it moves the revoked node's cutoff. If the user declines, the cutoff stays where it was.
 func TestInstallIgnoreRevokedConfirmsBeforeTheCutoff(t *testing.T) {
 	ta := newTestApp(t)
 	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {

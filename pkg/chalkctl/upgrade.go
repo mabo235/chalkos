@@ -17,15 +17,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
-	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// upgradeRun is chalkctl upgrade's run of deliver.Upgrade: it says what the run upgrades, asks
-// for the confirmation and runs the engine under a new fence.
+// upgradeRun is a run of deliver.Upgrade for chalkctl upgrade. It prints what will be upgraded,
+// asks for confirmation and runs the engine with a new fence.
 type upgradeRun struct {
 	a *app
-	// reach reaches the cluster's nodes, and out prints the run's lines.
+	// reach is the node set of the cluster. out prints the run's lines.
 	reach nodeSet
 	out   *printer
 	u     *deliver.Upgrade
@@ -33,39 +32,40 @@ type upgradeRun struct {
 	flags flavor.NodeFlags
 	// rollback is set for upgrade --rollback, which boots the nodes' previous image.
 	rollback bool
-	// confirm asks before the run changes the first node, as a run that names no node takes every
-	// node of the cluster files.
+	// confirm makes the run ask before it changes the first node. It is set if no node was given,
+	// because the run then takes every node of the cluster files.
 	confirm bool
-	// store holds the run lock already for upgrade --resume, which continues its run.
+	// store is set for upgrade --resume, and already has the run lock.
 	store *engine.FileStore
 }
 
-// upgradeStep is how far a run takes each node, as --until names it.
+// upgradeStep is a value of --until: how far a run takes each node.
 type upgradeStep string
 
 const (
-	// untilStage stops once the node's image is staged: its store written, its config checked by
-	// the image's own checker and kept, its UKI on the ESP under a name the boot loader does not
-	// boot.
+	// untilStage stops once the node's image is staged. Its store is then written, and its UKI is
+	// on the ESP under a name that the boot loader ignores. The image's own checker has checked the
+	// config, which is stored for the image.
 	untilStage upgradeStep = "stage"
-	// untilActivate stops once the image boots next.
+	// untilActivate stops once the image is set to boot next.
 	untilActivate upgradeStep = "activate"
-	// untilReboot reboots the node into the image, held by its flavor, and waits until it is
-	// healthy.
+	// untilReboot reboots the node into the image and waits until it is healthy. The node's flavor
+	// holds it meanwhile.
 	untilReboot upgradeStep = "reboot"
 )
 
-// upgradeOptions are how a run upgrades, as its flags give it.
+// upgradeOptions are the options of an upgrade run, taken from its flags.
 type upgradeOptions struct {
 	until upgradeStep
-	// recovery recovers named nodes without cluster rollout checks or flavor coordination.
+	// recovery recovers the given nodes without the cluster's rollout checks and without flavor
+	// coordination.
 	recovery bool
-	// retryFailed installs the image again on nodes that fell back from it; each node is upgraded
-	// once per run, so a second fall back stops the run.
+	// retryFailed installs the image again on nodes that fell back from it. A run upgrades each
+	// node only once, so a second fallback stops the run.
 	retryFailed    bool
 	maxUnavailable int
-	// passwordFile holds the password of nodes whose fallback is a password, which the config's new
-	// encrypted volumes are enrolled with.
+	// passwordFile contains the password for nodes whose fallback is a password. The config's new
+	// encrypted volumes are enrolled with it.
 	passwordFile string
 }
 
@@ -73,13 +73,13 @@ type upgradeFlags struct {
 	upgradeOptions
 	node  nodeFlags
 	image string
-	// pools are --pool's values, POOL=IMAGE.
+	// pools are the values of --pool, in the form POOL=IMAGE.
 	pools          []string
 	diff, rollback bool
 	options        optionFlags
 	run            runFlags
 	timeout        time.Duration
-	// resume continues the cluster's unfinished run; changed reports whether a flag was given.
+	// resume continues the cluster's unfinished run. changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
 }
@@ -160,8 +160,9 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 	return a.upgradeCluster(ctx, f, named, pools)
 }
 
-// upgradeCluster upgrades, or rolls back, the nodes named of the cluster f names, or every node of
-// it but the locked ones; pools are the images --pool names by pool.
+// upgradeCluster upgrades or rolls back nodes of the cluster selected by f. It takes the nodes in
+// named, or all nodes that are not locked if named is empty. pools maps pool names to the images
+// from --pool.
 func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string, pools map[string]string) error {
 	s, err := a.reach(ctx, f.node, soleNode(named), true)
 	if err != nil {
@@ -171,11 +172,13 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	if len(pools) > 0 && c.Partial() {
 		return cli.Usagef("--pool names a pool of the cluster files; pass --file")
 	}
-	// The nodes refuse an upgrade below the operator role, but only once a node is drained.
+	// The nodes also refuse an upgrade without the operator role, but only after a node has been
+	// drained.
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
 		return fmt.Errorf("upgrade needs the %s role; the %s role may not upgrade nodes", pki.RoleOperator, deliver.RoleLabel(role))
 	}
-	// --resume runs the planning below with the inputs the run recorded, under the run lock.
+	// For --resume, the planning below uses the inputs of the recorded run and happens under the
+	// run lock.
 	var (
 		resumed *engine.Record
 		store   *engine.FileStore
@@ -237,7 +240,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		CheckGiven: func(g deliver.Given) error {
 			img, ok := g.(*diskImage)
 			if !ok {
-				// chalkctl gives only the disk images --image opens, whose metadata.json names
+				// chalkctl only passes disk images opened for --image, whose metadata.json contains
 				// their flavor.
 				return fmt.Errorf("--image: %s is no image directory; chalkctl checks the flavor of an image directory only", g.Label())
 			}
@@ -295,7 +298,8 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	if req.Nodes, req.Observed, err = u.Find(ctx, named, candidates); err != nil {
 		return err
 	}
-	// No node is drained or sent an image that declares a material the secrets file lacks.
+	// Check the materials of every image before any node is drained or receives one. The secrets
+	// file must have all of them.
 	images := u.Images()
 	secrets := a.materialsSecrets(ctx, f.node.Secrets, creds, c.Name(), images)
 	for _, name := range slices.Sorted(maps.Keys(images)) {
@@ -333,15 +337,23 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	return r.run(ctx, rec)
 }
 
-// run says what the run upgrades, asks for the confirmation when no node is named, and runs the
-// engine under a new fence.
+// run prints what the run upgrades and runs the engine with a new fence. If no node was given, it
+// first asks for confirmation.
 func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
+	architectures := map[string]bool{}
 	for _, g := range r.u.Groups() {
-		r.out.say("upgrading %s on %s to %s: %s", g.Name, g.Platform, g.Image.Name(), strings.Join(g.Nodes, ", "))
+		architectures[g.Image.Header().GetArchitecture()] = true
+	}
+	for _, g := range r.u.Groups() {
+		platform := g.Platform
+		if len(architectures) > 1 {
+			platform += " (" + g.Image.Header().GetArchitecture() + ")"
+		}
+		r.out.say("upgrading %s on %s to %s: %s", g.Name, platform, g.Image.Name(), strings.Join(g.Nodes, ", "))
 	}
 	order := r.e.Order()
 	if r.rollback {
-		r.out.say("rolling back %s to %s: %s", strs.Count(len(order), "node"), statusview.BootImageName(r.e.RollbackTo()), strings.Join(order, ", "))
+		r.out.say("rolling back %s to %s: %s", strs.Count(len(order), "node"), r.e.RollbackTo(), strings.Join(order, ", "))
 	}
 	if r.confirm && len(order) > 0 {
 		if err := r.a.confirm(ctx, fmt.Sprintf("upgrade with no node named changes every node of %s, %s", r.reach.cluster.Name(), strs.Count(len(order), "node")), ""); err != nil {

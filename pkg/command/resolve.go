@@ -9,19 +9,19 @@ import (
 	"strings"
 )
 
-// maxLinks bounds the symbolic links a path of an image follows, as the kernel's limit does.
+// maxLinks limits how many symbolic links are followed for one path, like the kernel's limit.
 const maxLinks = 40
 
-// Resolve is where name, an absolute path in the image rooted at root, is on this node. Symbolic
-// links resolve within the image, so /etc's links into /nix/store name the image's store. An error
-// wraps fs.ErrNotExist when there is no such file.
+// Resolve returns where a file of the image rooted at root is on this node. name is its absolute
+// path in the image. Symbolic links are resolved within the image, so a link from /etc into
+// /nix/store leads to the image's store. If there is no such file, the error wraps fs.ErrNotExist.
 func Resolve(root, name string) (string, error) {
 	return resolve(name, func(p string) (string, error) { return filepath.Join(root, filepath.FromSlash(p)), nil })
 }
 
-// ResolveInStore is where name, a path in an image's store at store, is on this node, symbolic
-// links followed within the store. A link out of the store wraps fs.ErrNotExist, since the store
-// is all of the image there is.
+// ResolveInStore returns where a file of an image is on this node, if only the image's store is
+// available, at store. name is the file's path in the image. Symbolic links are followed within the
+// store. For a link out of the store, the error wraps fs.ErrNotExist.
 func ResolveInStore(store, name string) (string, error) {
 	return resolve(name, func(p string) (string, error) {
 		switch p {
@@ -35,8 +35,8 @@ func ResolveInStore(store, name string) (string, error) {
 	})
 }
 
-// resolve follows name's symbolic links as paths of an image, which host maps to where they are
-// on this node, and returns where the file is.
+// resolve follows the symbolic links in name, a path in an image, and returns where the file is on
+// this node. host maps a path in the image to its place on the node.
 func resolve(name string, host func(string) (string, error)) (string, error) {
 	if !path.IsAbs(name) {
 		return "", fmt.Errorf("%s is not an absolute path of the image", name)

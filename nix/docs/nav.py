@@ -19,7 +19,7 @@ def pages(nav):
 config = Path(sys.argv[1])
 project = tomllib.loads(config.read_text())["project"]
 docs = config.parent / project.get("docs_dir", "docs")
-# An entry that is a URL leads off the site, as to a flavor's own site.
+# Skip URLs, which link to other sites, such as a flavor's.
 missing = [
     p
     for p in pages(project.get("nav", []))

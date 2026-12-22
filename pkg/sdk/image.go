@@ -11,11 +11,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// RegistryImageHeader is the header of the image in a registry a, as a node that pulls it is sent
-// it: the image's ID, platform, architecture, root hash and provenance, and the size and SHA-256
-// of its store, hash tree and UKI, and of its boot loader when bootLoader is set, from its
-// layers' descriptors. An install onto a disk writes the boot loader; an upgrade and an install
-// in place keep the node's.
+// RegistryImageHeader returns the header that a node pulling the registry image a is sent. It has
+// the image's ID, platform, architecture, root hash and provenance, and the size and SHA-256 of its
+// store, hash tree and UKI, taken from the layers' descriptors. bootLoader adds the boot loader.
+// Set it for an install onto a disk. An upgrade and an install in place keep the node's own boot
+// loader.
 func RegistryImageHeader(a *ociimage.Artifact, bootLoader bool) (*nodev1.ImageHeader, error) {
 	root, err := hex.DecodeString(a.Header.RootHash)
 	if err != nil {

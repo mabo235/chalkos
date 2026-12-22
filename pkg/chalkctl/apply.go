@@ -30,33 +30,35 @@ type applyConfigFlags struct {
 	node         nodeFlags
 	passwordFile string
 	staged, diff bool
-	// dryRun has the node check the config and print the delivery's plan in place of applying it.
+	// dryRun has the node check the config and print the delivery's plan without applying it.
 	dryRun bool
-	// materials delivers the nodes' materials, fresh leaves included, even when they hold them.
+	// materials delivers the nodes' materials with fresh leaves, even to nodes that already have
+	// them.
 	materials bool
-	// ignoreRevoked delivers to a node whose certificate its name's cutoff revokes.
+	// ignoreRevoked also delivers to a node whose certificate is revoked by the cutoff of its name.
 	ignoreRevoked bool
-	// ignoreReadiness makes failed runtime readiness checks warnings.
+	// ignoreReadiness turns failed runtime readiness checks into warnings.
 	ignoreReadiness bool
-	// try is how long the config is on trial; zero applies it for good. noConfirm leaves the
-	// trial open. ignoreUnits are the units the trial's health check leaves out.
+	// try is how long the config is on trial; zero applies it for good. noConfirm leaves the trial
+	// open. The trial's health check skips ignoreUnits.
 	try         time.Duration
 	noConfirm   bool
 	ignoreUnits []string
-	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
-	// to on trial.
+	// until is how far a delivery goes. untilDeliver stops after the first node it delivers to and
+	// leaves that node on trial.
 	until applyStep
-	// options are the flags of the flavors' engine options; run those of the run's orchestration.
+	// options are the flags of the flavors' engine options. run are the flags of the run's
+	// orchestration.
 	options optionFlags
 	run     runFlags
-	// resume continues the cluster's unfinished delivery; changed reports whether a flag was given.
+	// resume continues the cluster's unfinished delivery. changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
 }
 
-// unkept are the flags given that a run's record keeps no value of, which a resume cannot give
-// again: the payload flags, whose values may be secrets, and the flags that relax a delivery's
-// checks.
+// unkept returns the given flags that a run's record does not store, so a resume cannot repeat
+// them. These are the payload flags, whose values may be secret, and the flags that relax a
+// delivery's checks.
 func (f applyConfigFlags) unkept() []string {
 	var flags []string
 	for name, given := range map[string]bool{"--materials": f.materials, "--ignore-unit": len(f.ignoreUnits) > 0, "--ignore-readiness": f.ignoreReadiness, "--ignore-revoked": f.ignoreRevoked} {
@@ -68,8 +70,8 @@ func (f applyConfigFlags) unkept() []string {
 	return flags
 }
 
-// applyConfigCommand returns config apply, or with short its short form, chalkctl apply. Each call
-// builds a command of its own with its own flags, so both can be in the tree.
+// applyConfigCommand returns config apply or, with short, its short form chalkctl apply. Each call
+// builds a new command with its own flags, so both can be in the tree.
 func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	f := applyConfigFlags{node: nodeFlags{needs: "config apply"}, until: untilConfirm}
 	cmd := &cobra.Command{
@@ -107,8 +109,9 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	f.run.register(fs)
 	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try, --no-confirm, --allow-disruption, --set, --allow-degraded and --max-pause")
 	f.changed = fs.Changed
-	// A trial delivers config alone to the running image and changes it; a dry run checks config
-	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
+	// A trial changes the running image's config and delivers only config. A dry run checks only
+	// config. applyConfig checks the flags that require another flag: --no-confirm and
+	// --ignore-unit.
 	cmd.MarkFlagsMutuallyExclusive("dry-run", "diff")
 	for _, other := range []string{"staged", "diff", "dry-run", "materials"} {
 		cmd.MarkFlagsMutuallyExclusive("try", other)
@@ -124,11 +127,11 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	if _, err := f.run.values(); err != nil {
 		return err
 	}
-	// These deliver without a run, which alone follows a flavor's orchestration.
+	// These modes deliver without a run, and only a run follows a flavor's orchestration.
 	if (f.staged || f.diff || f.dryRun) && f.run.given(f.changed) {
 		return cli.Usagef("--set, --allow-disruption, --allow-degraded and --max-pause go with a run, not with --staged, --diff or --dry-run")
 	}
-	// A node named twice gets the config once, as upgrade upgrades it once.
+	// A node given twice gets the config once.
 	var names []string
 	for _, name := range pos {
 		if !slices.Contains(names, name) {
@@ -140,7 +143,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		return a.resumeDelivery(ctx, f, pos)
 	}
 	several := len(pos) > 1
-	// The node checks the names of the units --ignore-unit leaves out.
+	// The node itself checks the unit names given with --ignore-unit.
 	switch {
 	case several && (f.staged || f.diff):
 		return cli.Usagef("--staged and --diff take one node")
@@ -223,7 +226,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 	return a.deliverToNodes(ctx, f, nodes)
 }
 
-// applyStep is how far config apply takes the nodes, as --until names it.
+// applyStep is how far config apply takes the nodes: the value of --until.
 type applyStep string
 
 const (
@@ -234,18 +237,20 @@ const (
 	untilConfirm applyStep = "confirm"
 )
 
-// deliverToNodes delivers the cluster files' config to the nodes named, node by node, on the
-// engine, stopping at the first failure. When the config changes what a flavor's constraint bounds,
-// such as the Kubernetes API server's version, the constraint checks what the cluster's nodes run,
-// and the coordinators go first, one at a time, each held and on trial until it serves. Nodes that
-// run the config already are left alone, so a rerun continues. The plan reads the nodes under the
-// run lock.
+// deliverToNodes delivers the cluster files' config to the named nodes with the engine, one node at
+// a time. It stops at the first failure. Nodes that already run the config are skipped, so a rerun
+// continues where the last one stopped.
+//
+// The config may change something a flavor's constraint bounds, such as the Kubernetes API server's
+// version. The constraint then checks what the cluster's nodes run, and the coordinators go first,
+// one at a time. Each coordinator is held and stays on trial until it serves. The plan reads the
+// nodes under the run lock.
 func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
 		return err
 	}
-	// An unknown name stops the delivery before the plan reads any node.
+	// Refuse an unknown name before the plan reads any node.
 	for _, name := range names {
 		if err := s.cluster.Node(name); err != nil {
 			return err
@@ -262,10 +267,10 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 	return a.deliverRun(ctx, f, names, s, store, nil, f.options.get())
 }
 
-// bringUp bootstraps and joins the cluster s reaches, as bringup.Cluster does, under a fence of
-// the run lock store holds: a cluster whose descriptor declares no bootstrap takes none. The
-// bootstrap is recorded in the secrets file --secrets names, and the bring-up says its lines as
-// the run setup's output does, on standard output.
+// bringUp bootstraps and joins the cluster that s reaches with bringup.Cluster, under a fence of
+// the run lock in store. It does nothing for a cluster whose descriptor declares no bootstrap. The
+// bootstrap is recorded in the --secrets file. Progress goes to standard output, like that of the
+// run setup.
 func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store *engine.FileStore) error {
 	st := a.setup(s, f.node.Secrets)
 	err := bringup.Cluster{
@@ -278,16 +283,16 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 			return err
 		},
 	}.Run(ctx, store)
-	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
-	// reads each node's image and names what is wrong with it.
+	// Skip the bring-up when chalkctl cannot read the cluster's images. The delivery that follows
+	// reads each node's image and reports what is wrong with it.
 	if errors.Is(err, bringup.ErrNoBundle) {
 		return nil
 	}
 	return err
 }
 
-// resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the
-// nodes it recorded, with the inputs it recorded, as config apply --resume.
+// resumeDelivery implements config apply --resume. It continues the cluster's unfinished delivery
+// with the recorded inputs. The named nodes must be the recorded ones.
 func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
@@ -312,8 +317,9 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 	return a.deliverRun(ctx, f, names, s, store, rec, in.Options)
 }
 
-// deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
-// the flavors' options: a new run, or with resumed the continuation of that unfinished run.
+// deliverRun plans and runs the delivery to the nodes that s reaches, under the run lock in store
+// and with the flavors' options. It starts a new run, or continues the unfinished run resumed when
+// that is set.
 func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
 	out := &printer{w: a.stdout}
 	front := a.deliveryFront(f, s, out)
@@ -344,8 +350,8 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 	return a.runEnded(err, e, s, f.node.NodeFlags, "config apply "+strings.Join(names, " "))
 }
 
-// deliveryFront is config apply's front end of a delivery to the nodes s reaches, with the flags
-// f, saying what it does through out.
+// deliveryFront returns config apply's front end for a delivery to the nodes that s reaches. It
+// reports progress to out.
 func (a *app) deliveryFront(f applyConfigFlags, s nodeSet, out *printer) *deliver.Front {
 	var secrets *clustersecrets.Secrets
 	if s.creds != nil {
@@ -363,8 +369,8 @@ func (a *app) deliveryFront(f applyConfigFlags, s nodeSet, out *printer) *delive
 	}
 }
 
-// deliveryOutput is what the SDK's front ends say, as chalkctl prints it: progress through out,
-// warnings on standard error, the materials preflight's warnings once per command.
+// deliveryOutput prints the messages of the SDK's front ends. Progress goes to out and warnings to
+// standard error. The warnings of the materials preflight are printed once per command.
 func (a *app) deliveryOutput(out *printer) deliver.Output {
 	return deliver.Output{
 		Say: out.say,
@@ -384,11 +390,11 @@ func (a *app) deliveryOutput(out *printer) deliver.Output {
 	}
 }
 
-// dryRunConfig has each node of names check the cluster files' config as its delivery, in turn,
-// and prints what each delivery would change; without names, every node a delivery without names
-// takes. A refusing node does not stop the others, and only a node named alone fails with its own
-// error. It changes nothing, so it takes neither the run
-// lock nor a token, and the nodes do not fence it.
+// dryRunConfig has each named node in turn check the cluster files' config, and prints what a
+// delivery would change. Without names it takes the nodes that a delivery without names takes. A
+// node that refuses does not stop the others. If only one node is named, its own error is returned.
+// A dry run changes nothing, so it takes neither the run lock nor a token, and the nodes do not
+// fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
@@ -434,8 +440,9 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 	return nil
 }
 
-// refusesConfig reports whether err refuses a node's config, which a dry run counts apart from
-// other failures, such as a node missing from the cluster files, unreachable or on trial.
+// refusesConfig reports whether err means that a node's config is refused. A dry run counts this
+// separately from other failures, such as a node that is missing from the cluster files,
+// unreachable or on trial.
 func refusesConfig(err error) bool {
 	for e, ok := errors.AsType[*flavor.NodeError](err); ok; e, ok = errors.AsType[*flavor.NodeError](e.Err) {
 		if e.Refused {
@@ -445,8 +452,8 @@ func refusesConfig(err error) bool {
 	return false
 }
 
-// refusedByNode reports whether the node's answer to a dry run refuses the config, rather than
-// failing for the node's own reasons, such as a running upgrade.
+// refusedByNode reports whether the node refused the config in a dry run. It is false when the node
+// failed for its own reasons, such as a running upgrade.
 func refusedByNode(err error) bool {
 	switch connect.CodeOf(err) {
 	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
@@ -455,9 +462,9 @@ func refusedByNode(err error) bool {
 	return false
 }
 
-// deliverConfig delivers the cluster files' config to the node t with --staged, or with --dry-run
-// has the node check it and prints what the delivery would change; with --diff it prints the
-// diff.
+// deliverConfig handles --staged, --dry-run and --diff for the node t. With --staged it delivers
+// the cluster files' config. With --dry-run the node checks the config, and deliverConfig prints
+// what the delivery would change. With --diff it prints the diff.
 func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) (err error) {
 	conn, err := dialInstalled(t)
 	if err != nil {
@@ -477,8 +484,9 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		}
 		return flavor.Named(t.name, err)
 	}
-	// The node answers by what it found: an image staged in between takes the config as any
-	// --staged delivery, and a pending config is named whatever chalkctl expected.
+	// The answer describes what the node found, which may differ from what chalkctl expected. If an
+	// image was staged in the meantime, the config was delivered to it. If the node keeps the
+	// config pending, say so.
 	if pending := resp.Pending; pending != nil && f.staged {
 		if f.dryRun {
 			fmt.Fprintf(a.stdout, "%s: no image is staged; config %s would be held pending, unchecked, for the next upgrade, which checks it against its image\n", t.name, pending.Version)
@@ -498,7 +506,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	return nil
 }
 
-// describeEffect uses the original action descriptions on older nodes.
+// describeEffect describes an effect of the plan. Older nodes get the original action descriptions.
 func describeEffect(e *nodev1.PlannedEffect) string {
 	by := strings.Join(e.FiredBy, ", ")
 	if e.Batch == 0 {
@@ -521,8 +529,8 @@ func describeEffect(e *nodev1.PlannedEffect) string {
 }
 
 // writePlan prints a dry run's plan: the config versions, outputs, effects with their actions and
-// causes, and storage changes, each "none" when empty. A plan for the staged image has no outputs
-// or effects; one for the running image ends with the staged or pending config.
+// causes, and storage changes. Empty sections say "none". A plan for the staged image has no
+// outputs or effects. A plan for the running image ends with the staged or pending config.
 func writePlan(w io.Writer, name string, resp *nodev1.ApplyConfigResponse, staged bool) {
 	p := resp.GetPlan()
 	which := "config"
@@ -578,7 +586,7 @@ func writePlan(w io.Writer, name string, resp *nodev1.ApplyConfigResponse, stage
 }
 
 type rollbackConfigFlags struct {
-	// node needs no cluster files: the node keeps the config it rolls back to.
+	// node needs no cluster files, because the node keeps the config it rolls back to.
 	node nodeFlags
 	diff bool
 }
@@ -599,8 +607,8 @@ func (a *app) rollbackConfigCommand() *cobra.Command {
 	return cmd
 }
 
-// rollbackConfig delivers the node's previous config again, as the node keeps it, and prints what
-// it changes in the node's config; with --diff it prints the whole diff and changes nothing.
+// rollbackConfig makes the node apply its stored previous config again and prints a summary of the
+// changes. With --diff it prints the whole diff and changes nothing.
 func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name string) error {
 	t, err := a.target(ctx, f.node, name)
 	if err != nil {
@@ -616,9 +624,9 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 		return flavor.Named(t.name, err)
 	}
 	version, replaced := st.PreviousConfigVersion, st.ConfigVersion
-	// During a trial, roll back to the config from before it; a node that runs it already, after
-	// a failed rollback at the deadline, gets it again to finish that rollback, and the config on
-	// trial stays its previous.
+	// During a trial, roll back to the config from before it. If a rollback at the deadline failed,
+	// the node may already run that config. It then gets it again to finish the rollback, and the
+	// config on trial stays its previous one.
 	tr := st.Trial
 	if tr != nil {
 		version = tr.PreviousVersion
@@ -626,9 +634,10 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 			replaced = tr.Version
 		}
 	}
-	// An unreadable trial record names no earlier config: fall back to the previous config, which a
-	// rollback at the deadline may have made the config on trial, so a second rollback undoes it;
-	// without one, redeliver the running config, which removes the record.
+	// An unreadable trial record does not say which config came before the trial, so fall back to
+	// the previous config. A rollback at the deadline may have made the config on trial the
+	// previous one; a second rollback undoes that. Without a previous config, deliver the running
+	// config again, which removes the record.
 	if e := st.TrialError; e != "" {
 		if version != "" {
 			fmt.Fprintf(a.stderr, "chalkctl: warning: %s: the record of a config's trial cannot be read: %s; the rollback delivers config %s, the node's previous config, which is the config on trial if a rollback at the trial's deadline replaced it already; if it is, a second config rollback undoes it\n", t.name, e, version)
@@ -688,7 +697,8 @@ func printApplied(w io.Writer, changes []*nodev1.StorageChange, units []string) 
 	}
 }
 
-// warnDelivery prints delivery warnings, including effects whose rules or readiness checks failed.
+// warnDelivery prints a delivery's warnings, including effects whose rules or readiness checks
+// failed.
 func (a *app) warnDelivery(name string, resp *nodev1.ApplyConfigResponse) {
 	for _, w := range resp.GetWarnings() {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", name, w)
@@ -721,7 +731,8 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 	if err != nil {
 		return err
 	}
-	// The contract and the delivery are read, and the reset confirmed, under the run lock.
+	// Take the run lock before reading the contract and the delivery and before asking for
+	// confirmation.
 	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "storage reset", t.name)
 	if err != nil {
 		return err
@@ -743,7 +754,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 	if err := a.confirm(ctx, fmt.Sprintf("storage reset wipes the volume %s of %s at %s, and its data is lost", pos[1], t.name, t.addr), t.name); err != nil {
 		return err
 	}
-	// Without a fallback the node is not asked for its volumes.
+	// Only a fallback needs the node's volumes.
 	var fallback string
 	if d.Identity.Storage.Fallback != storage.FallbackNone {
 		st, err := conn.Status(ctx, &nodev1.StatusRequest{})
@@ -762,7 +773,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 }
 
 func (a *app) discardPendingCommand() *cobra.Command {
-	// The node holds the config it drops, so no cluster files needs to give it.
+	// The node has the config it drops, so no cluster files are needed.
 	var n nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "discard <node>",
@@ -777,7 +788,7 @@ func (a *app) discardPendingCommand() *cobra.Command {
 	return cmd
 }
 
-// discardPending has the node drop the config it holds pending and says which it dropped.
+// discardPending has the node drop its pending config and prints which one it was.
 func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) error {
 	t, err := a.target(ctx, n, name)
 	if err != nil {

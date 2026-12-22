@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The file names the flavor; a missing file is a plain image; an empty file, two lines or a
-// name with a slash is refused.
+// Read returns the name in the file. A missing file means a plain image. An empty file, two lines,
+// or a name with a slash is refused.
 func TestRead(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {

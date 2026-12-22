@@ -2,8 +2,8 @@ package storage
 
 import "fmt"
 
-// DiskRef is a disk as the SystemDisk and Volume kinds name it: by its path or by selector keys,
-// each null where it is not given.
+// DiskRef is a reference to a disk in the SystemDisk and Volume kinds, by path or by selector keys.
+// A key that is not given is null.
 type DiskRef struct {
 	Path   *string `json:"path"`
 	Model  *string `json:"model"`
@@ -13,7 +13,7 @@ type DiskRef struct {
 	Type   *string `json:"type"`
 }
 
-// Ref is the reference d gives: its path, or else its selector.
+// Ref returns the reference in d, which is its path, or its selector if it has no path.
 func (d DiskRef) Ref() (Ref, error) {
 	sel := Selector{}
 	set := func(dst *string, v *string) bool {

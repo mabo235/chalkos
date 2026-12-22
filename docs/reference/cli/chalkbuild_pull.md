@@ -13,6 +13,8 @@ Pulls the chalkos image a reference names, by tag or by digest, from its registr
 directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
 and every fetch after it names the digest.
 
+When the reference names an index of several architectures, --arch selects the image to pull.
+
 Without --layout, the directory becomes an image directory as nix build makes it: the raw disk
 image, repart-output.json and the contract's files, metadata.json, schemas, repart.d and the
 optional files at its root. The cluster files' directory source, install, upgrade, chalklab and
@@ -47,6 +49,7 @@ own.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--arch`{ #flag-arch } | string | `x86-64` | Architecture of the image to pull when the reference names an index: x86-64 or arm64. |
 | `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots and the client file's cluster CA. |
 | `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one and whose cluster CA verifies the registry beside the system's roots. |
 | `--layout`{ #flag-layout } | boolean | `false` | Write the OCI layout the registry serves, whose manifest keeps its digest, instead of an image directory. |
@@ -54,6 +57,9 @@ own.
 ## Examples
 
 ```sh
+# Pull the arm64 image of an index.
+chalkbuild pull --arch arm64 ghcr.io/example/node-metal:v1.2.0 images/node-metal-arm64
+
 # Pull an image for the cluster files' directory source at a site without a registry.
 chalkbuild pull ghcr.io/example/node-metal:v1.2.0 images/node-metal
 

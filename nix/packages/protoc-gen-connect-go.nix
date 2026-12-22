@@ -1,7 +1,8 @@
-# protoc-gen-connect-go of connect-go v2, which buf generate runs for the Connect code of
-# pkg/api. nixpkgs's plugin is of connect-go v1 and generates code for the v1 library. The
-# generated code must suit the connectrpc.com/connect/v2 of go.mod, so the version here moves with
-# it: set version, then hash and vendorHash from the errors of the next build.
+# protoc-gen-connect-go of connect-go v2. buf generate runs it to generate the Connect code of
+# pkg/api. nixpkgs only has the plugin of connect-go v1, which generates code for the v1 library.
+#
+# The version must match connectrpc.com/connect/v2 in go.mod. To update it, set version, then take
+# hash and vendorHash from the errors of the next build.
 {
   buildGoModule,
   fetchFromGitHub,
@@ -19,7 +20,7 @@
   };
   vendorHash = "sha256-0XmH9V7Bbuzj//87Ev6KRy6ijsgh7K6JRhhM5WY7K38=";
   subPackages = [ "cmd/protoc-gen-connect-go" ];
-  # The tests build and run the connect-go module's own generated code.
+  # The tests build and run generated code of the connect-go module itself.
   doCheck = false;
   meta = {
     description = "Connect code generator for Go, of connect-go v2";

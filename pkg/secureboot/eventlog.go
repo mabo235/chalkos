@@ -9,11 +9,11 @@ import (
 	"strings"
 )
 
-// EventLog is where Linux exposes the event log the firmware wrote of its measurements into the
-// TPM.
+// EventLog is the file in which Linux exposes the firmware's event log of its TPM measurements.
 const EventLog = "/sys/kernel/security/tpm0/binary_bios_measurements"
 
-// Event types and TPM algorithm IDs of the TCG PC Client Platform Firmware Profile's event log.
+// Event types and TPM algorithm IDs in the event log of the TCG PC Client Platform Firmware
+// Profile.
 const (
 	evNoAction              = 0x3
 	evBootServicesDriver    = 0x80000004
@@ -21,28 +21,29 @@ const (
 	algSHA256               = 0x000b
 )
 
-// Driver is a UEFI driver the firmware loaded from outside its own firmware volumes and measured
-// into PCR 2, as a rule the firmware of a graphics or network card, its option ROM.
+// Driver is a UEFI driver that the firmware loaded from outside its own firmware volumes and
+// measured into PCR 2. This is usually the option ROM of a graphics or network card.
 type Driver struct {
-	// SHA256 is the image's Authenticode digest, which db holds to allow the image.
+	// SHA256 is the image's Authenticode digest. db can allow the image by this digest.
 	SHA256 []byte
-	// DevicePath is where the firmware found the image, as UEFI writes device paths, or its size
-	// when it holds nodes DevicePath does not name.
+	// DevicePath is where the firmware found the image, in UEFI's text form for device paths. If
+	// the path has nodes that devicePathString does not support, it gives only the size of the
+	// path.
 	DevicePath string
 }
 
-// ErrUnsupportedLog is the error of PCR2Drivers for an event log it cannot read the drivers from
-// although it is intact: a log of a TPM 1.2, or one without SHA-256 digests.
+// ErrUnsupportedLog is the error of PCR2Drivers for an intact event log from which it cannot read
+// the drivers. This is a log from a TPM 1.2 or one without SHA-256 digests.
 var ErrUnsupportedLog = errors.New("the event log holds no SHA-256 digests")
 
-// PCR2Drivers reads the drivers measured into PCR 2 from an event log in the crypto-agile format
-// of the TCG PC Client Platform Firmware Profile: the Spec ID event in the format of TPM 1.2
-// logs, which names the digests each event holds, then events of the TCG_PCR_EVENT2 format. The
-// log must hold SHA-256 digests; a log that does not, or is not crypto-agile, is refused with an
-// error that wraps ErrUnsupportedLog.
+// PCR2Drivers returns the drivers measured into PCR 2 from an event log in the crypto-agile format
+// of the TCG PC Client Platform Firmware Profile. Such a log starts with the Spec ID event, in the
+// format of TPM 1.2 logs, which lists the digests in each event. Events in the TCG_PCR_EVENT2
+// format follow. If the log is not crypto-agile or has no SHA-256 digests, the error wraps
+// ErrUnsupportedLog.
 func PCR2Drivers(log []byte) ([]Driver, error) {
 	r := logReader{b: log}
-	// TCG_PCClientPCREvent: the PCR, the type, a SHA-1 digest and the data.
+	// TCG_PCClientPCREvent has the PCR, the type, a SHA-1 digest and the data.
 	r.uint32()
 	typ := r.uint32()
 	r.bytes(20)
@@ -50,8 +51,8 @@ func PCR2Drivers(log []byte) ([]Driver, error) {
 	if r.err != nil {
 		return nil, fmt.Errorf("the event log: %w", r.err)
 	}
-	// TCG_EfiSpecIDEventStruct: the signature, the platform class, the version and errata, the
-	// size of UINTN in units of 4 bytes, then the size of the digest of each algorithm.
+	// TCG_EfiSpecIDEventStruct has the signature, the platform class, the version and errata, and
+	// the size of UINTN in units of 4 bytes. The digest size of each algorithm follows.
 	if typ != evNoAction || !bytes.Equal(spec.bytes(16), []byte("Spec ID Event03\x00")) {
 		return nil, fmt.Errorf("%w: it does not start with the event Spec ID Event03 of crypto-agile logs", ErrUnsupportedLog)
 	}
@@ -99,8 +100,8 @@ func PCR2Drivers(log []byte) ([]Driver, error) {
 		if digest == nil {
 			return nil, errors.New("a driver's event in the event log holds no SHA-256 digest")
 		}
-		// UEFI_IMAGE_LOAD_EVENT: the image's address, its length, its link-time address and the
-		// device path's length, then the device path.
+		// UEFI_IMAGE_LOAD_EVENT has the image's address, its length, its link-time address, the
+		// length of the device path and the device path.
 		load := logReader{b: data}
 		load.bytes(uint64(8 + 2*uintn))
 		path := load.bytes(load.uint(uintn))
@@ -112,14 +113,16 @@ func PCR2Drivers(log []byte) ([]Driver, error) {
 	return drivers, nil
 }
 
-// logReader reads little-endian fields; once the data runs out, it keeps err and returns zeros.
+// logReader reads little-endian fields. When the data runs out, it sets err and returns zeros from
+// then on.
 type logReader struct {
 	b   []byte
 	err error
 }
 
-// bytes returns the next n bytes. When fewer remain, it sets err and returns at most 8 zero
-// bytes, enough for the integers read from it, as n comes from the log and may be huge.
+// bytes returns the next n bytes. If fewer remain, it sets err and returns at most 8 zero bytes,
+// which is enough for any integer read from the result. The limit is needed because n comes from
+// the log and may be huge.
 func (r *logReader) bytes(n uint64) []byte {
 	if r.err != nil || n > uint64(len(r.b)) {
 		r.err = errors.New("cut short")
@@ -142,9 +145,9 @@ func (r *logReader) uint(size int) uint64 {
 	return binary.LittleEndian.Uint64(r.bytes(8))
 }
 
-// devicePathString writes a device path of the nodes that lead to an option ROM as UEFI writes
-// them, such as PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff); a path of other nodes as its
-// size.
+// devicePathString returns UEFI's text form of a device path that leads to an option ROM, such as
+// PciRoot(0x0)/Pci(0x3,0x0)/Offset(0x10a00,0x2f9ff). For a path with other nodes it returns a text
+// with the size.
 func devicePathString(path []byte) string {
 	other := fmt.Sprintf("a device path of %d bytes", len(path))
 	var nodes []string
@@ -163,7 +166,8 @@ func devicePathString(path []byte) string {
 			// The end of the path.
 			return strings.Join(nodes, "/")
 		case typ == 2 && sub == 1 && len(data) == 8:
-			// An ACPI node: a PCI root bridge of the EISA ID PNP0A03, or PNP0A08 of PCI Express.
+			// An ACPI node for a PCI root bridge. The EISA ID is PNP0A03, or PNP0A08 for PCI
+			// Express.
 			uid := binary.LittleEndian.Uint32(data[4:])
 			switch binary.LittleEndian.Uint32(data) {
 			case 0x0a0341d0:
@@ -174,11 +178,11 @@ func devicePathString(path []byte) string {
 				return other
 			}
 		case typ == 1 && sub == 1 && len(data) == 2:
-			// A PCI node: the function, then the device.
+			// A PCI node has the function first, then the device.
 			nodes = append(nodes, fmt.Sprintf("Pci(%#x,%#x)", data[1], data[0]))
 		case typ == 4 && sub == 8 && len(data) == 20:
-			// A relative offset range, of the image in the ROM: a reserved field, then the first
-			// and the last byte.
+			// A relative offset range says where the image is in the ROM. It has a reserved field,
+			// then the first and the last byte.
 			nodes = append(nodes, fmt.Sprintf("Offset(%#x,%#x)", binary.LittleEndian.Uint64(data[4:]), binary.LittleEndian.Uint64(data[12:])))
 		default:
 			return other

@@ -20,6 +20,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/fatfs"
 	"github.com/chalkos-dev/chalkos/pkg/image"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
@@ -29,8 +30,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
-// buildImage writes an image directory, as an image's build lays it out, with the repart
-// definitions of a whole system region.
+// buildImage writes an image directory like an image's build, with the repart definitions of a
+// complete system region.
 func buildImage(t *testing.T, seed string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "built")
@@ -39,7 +40,7 @@ func buildImage(t *testing.T, seed string) string {
 	return dir
 }
 
-// fromDirectory is the image of an image directory, with its manifest's digest.
+// fromDirectory returns the header and the manifest digest of the image in an image directory.
 func fromDirectory(t *testing.T, dir string) (ociimage.Header, v1.Hash) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), dir)
@@ -58,17 +59,17 @@ func fromDirectory(t *testing.T, dir string) (ociimage.Header, v1.Hash) {
 	return h, d
 }
 
-// TestDirectoryRoundTrip pulls an image by tag into an image directory that reads as the image
-// pushed: the same header, contract and manifest digest. The tag resolves to the digest, which
-// the pull reports. Its raw disk image has the GPT, the ESP and slot A an image's build gives it,
-// and its contract's files are those of the built directory.
+// TestDirectoryRoundTrip checks that an image pulled by tag gives an image directory with the
+// header, contract and manifest digest of the pushed image. The pull reports the digest to which
+// the tag resolved. The raw disk image has the same GPT, ESP and slot A as an image's build, and
+// the contract's files are those of the built directory.
 func TestDirectoryRoundTrip(t *testing.T) {
 	built := buildImage(t, "a")
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	pinned := ocitest.PushDirectory(t, built, ref)
 	out := filepath.Join(t.TempDir(), "node-metal")
 
-	p, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref))
+	p, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +153,8 @@ func TestDirectoryRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDirectoryKeepsTheWholeContract pulls an image whose contract holds every optional file
-// into a directory whose contract reads as the built one, and finds the image there on a second
-// pull.
+// TestDirectoryKeepsTheWholeContract checks that the contract of a pulled image is the same as the
+// built one if it has every optional file. A second pull finds the image in the directory.
 func TestDirectoryKeepsTheWholeContract(t *testing.T) {
 	built := buildImage(t, "a")
 	for _, name := range []string{"flavor-facts.json", "orchestration.json", "hooks.json", "secrets.json"} {
@@ -165,7 +165,7 @@ func TestDirectoryKeepsTheWholeContract(t *testing.T) {
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	ocitest.PushDirectory(t, built, ref)
 	out := filepath.Join(t.TempDir(), "node-metal")
-	if _, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil {
+	if _, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ociimage.ReadContractDir(out)
@@ -179,14 +179,14 @@ func TestDirectoryKeepsTheWholeContract(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the pulled contract is %+v, want %+v", got, want)
 	}
-	if p, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil || !p.Present {
+	if p, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || !p.Present {
 		t.Errorf("pulling the same image again: %+v, %v, want it left as present", p, err)
 	}
 }
 
-// TestDirectoryIsReproducible pulls the same image twice into the same raw disk image, byte for
-// byte, whose disk GUID, ESP partition UUID and ESP volume ID are those systemd-repart gives an
-// image's build.
+// TestDirectoryIsReproducible checks that pulling an image twice gives the same raw disk image,
+// byte for byte. Its disk GUID, ESP partition UUID and ESP volume ID are those that systemd-repart
+// uses in an image's build.
 func TestDirectoryIsReproducible(t *testing.T) {
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	ocitest.PushDirectory(t, buildImage(t, "a"), ref)
@@ -194,7 +194,7 @@ func TestDirectoryIsReproducible(t *testing.T) {
 	var raw string
 	for i := range sums {
 		out := filepath.Join(t.TempDir(), "node-metal")
-		if _, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil {
+		if _, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil {
 			t.Fatal(err)
 		}
 		raw = filepath.Join(out, "chalkos.raw")
@@ -218,8 +218,8 @@ func TestDirectoryIsReproducible(t *testing.T) {
 			t.Errorf("sfdisk --dump prints no %q:\n%s", want, dump)
 		}
 	}
-	// The test image's 4 MiB ESP is too small for FAT32, so its boot sector is FAT16's, which gives
-	// a 16-bit FAT size and the volume ID at 0x27.
+	// The test image's ESP of 4 MiB is too small for FAT32. It has a FAT16 boot sector, with a
+	// 16-bit FAT size and the volume ID at 0x27.
 	data, err := os.ReadFile(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -233,14 +233,14 @@ func TestDirectoryIsReproducible(t *testing.T) {
 	}
 }
 
-// TestLayoutKeepsTheDigest pulls an image by tag into the OCI layout of its manifest, which reads
-// as the image of the digest pushed, and pushes it, as chalkbuild push does, to the same digest.
+// TestLayoutKeepsTheDigest checks that an image pulled by tag as an OCI layout has the pushed
+// digest, and that pushing the layout like chalkbuild push gives the same digest again.
 func TestLayoutKeepsTheDigest(t *testing.T) {
 	host := ocitest.Registry(t)
 	pinned := ocitest.PushDirectory(t, buildImage(t, "a"), host+"/lab/node-metal:v1")
 	out := filepath.Join(t.TempDir(), "node-metal")
 
-	p, err := imagepull.Layout(context.Background(), host+"/lab/node-metal:v1", out, ocitest.Source(t, host+"/lab/node-metal:v1"))
+	p, err := imagepull.Layout(context.Background(), host+"/lab/node-metal:v1", arch.Default, out, ocitest.Source(t, host+"/lab/node-metal:v1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +260,8 @@ func TestLayoutKeepsTheDigest(t *testing.T) {
 	}
 }
 
-// TestPullRefusesACorruptedLayer refuses a store layer the registry serves with other bytes than
-// its digest names, and leaves no directory behind.
+// TestPullRefusesACorruptedLayer checks that a store layer is refused if its bytes do not match its
+// digest, and that no directory is left behind.
 func TestPullRefusesACorruptedLayer(t *testing.T) {
 	built := buildImage(t, "a")
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), built)
@@ -288,9 +288,9 @@ func TestPullRefusesACorruptedLayer(t *testing.T) {
 	})
 	ref := host + "/lab/node-metal:v1"
 	ocitest.Push(t, img, ref)
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		parent := t.TempDir()
-		_, err := pull(context.Background(), ref, filepath.Join(parent, "out"), ocitest.Source(t, ref))
+		_, err := pull(context.Background(), ref, arch.Default, filepath.Join(parent, "out"), ocitest.Source(t, ref))
 		if err == nil || !strings.Contains(err.Error(), digest.Hex) {
 			t.Errorf("%s: err = %v, want the store's digest refused", name, err)
 		}
@@ -298,8 +298,8 @@ func TestPullRefusesACorruptedLayer(t *testing.T) {
 	}
 }
 
-// TestPullRefusesAStoreUnlikeItsHashTree refuses an image whose store matches its digest but not
-// its hash tree, as a node does.
+// TestPullRefusesAStoreUnlikeItsHashTree checks that an image is refused if its store matches the
+// digest but not the hash tree. A node refuses it too.
 func TestPullRefusesAStoreUnlikeItsHashTree(t *testing.T) {
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), buildImage(t, "a"))
 	if err != nil {
@@ -320,9 +320,9 @@ func TestPullRefusesAStoreUnlikeItsHashTree(t *testing.T) {
 	}
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	ocitest.Push(t, tampered, ref)
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		parent := t.TempDir()
-		_, err := pull(context.Background(), ref, filepath.Join(parent, "out"), ocitest.Source(t, ref))
+		_, err := pull(context.Background(), ref, arch.Default, filepath.Join(parent, "out"), ocitest.Source(t, ref))
 		if err == nil || !strings.Contains(err.Error(), "its store does not match its hash tree") {
 			t.Errorf("%s: err = %v, want the store refused", name, err)
 		}
@@ -330,8 +330,8 @@ func TestPullRefusesAStoreUnlikeItsHashTree(t *testing.T) {
 	}
 }
 
-// TestPullOverwritesNothing pulls into an empty directory, leaves a directory holding the image
-// already as it is, and refuses one holding another image or anything else.
+// TestPullOverwritesNothing checks that a pull accepts an empty directory, does not change a
+// directory that already has the image, and refuses one with another image or other content.
 func TestPullOverwritesNothing(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/node-metal:v1"
@@ -339,19 +339,19 @@ func TestPullOverwritesNothing(t *testing.T) {
 	other := ocitest.PushDirectory(t, buildImage(t, "b"), host+"/lab/node-metal:v2")
 	ctx := context.Background()
 
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		out := filepath.Join(t.TempDir(), "out")
 		if err := os.Mkdir(out, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if p, err := pull(ctx, ref, out, ocitest.Source(t, ref)); err != nil || p.Present {
+		if p, err := pull(ctx, ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || p.Present {
 			t.Fatalf("%s: pulling into an empty directory: %+v, %v", name, p, err)
 		}
-		if p, err := pull(ctx, ref, out, ocitest.Source(t, ref)); err != nil || !p.Present {
+		if p, err := pull(ctx, ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || !p.Present {
 			t.Errorf("%s: pulling the same image again: %+v, %v, want it left as present", name, p, err)
 		}
 		_, digest, _ := strings.Cut(other, "@")
-		if _, err := pull(ctx, host+"/lab/node-metal:v2", out, ocitest.Source(t, host+"/lab/node-metal:v2")); err == nil || !strings.Contains(err.Error(), "not "+digest) {
+		if _, err := pull(ctx, host+"/lab/node-metal:v2", arch.Default, out, ocitest.Source(t, host+"/lab/node-metal:v2")); err == nil || !strings.Contains(err.Error(), "not "+digest) {
 			t.Errorf("%s: pulling another image over it: %v", name, err)
 		}
 
@@ -362,7 +362,7 @@ func TestPullOverwritesNothing(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(busy, "notes.txt"), []byte("mine"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pull(ctx, ref, busy, ocitest.Source(t, ref)); err == nil || !strings.Contains(err.Error(), "is not empty and holds no image") {
+		if _, err := pull(ctx, ref, arch.Default, busy, ocitest.Source(t, ref)); err == nil || !strings.Contains(err.Error(), "is not empty and holds no image") {
 			t.Errorf("%s: pulling into a directory of other files: %v", name, err)
 		}
 		if data, err := os.ReadFile(filepath.Join(busy, "notes.txt")); err != nil || !bytes.Equal(data, []byte("mine")) {
@@ -371,8 +371,8 @@ func TestPullOverwritesNothing(t *testing.T) {
 	}
 }
 
-// assertEmpty fails unless dir is empty: a failed pull leaves neither its directory nor a
-// temporary one.
+// assertEmpty fails the test unless dir is empty. A failed pull must not leave its directory or a
+// temporary one behind.
 func assertEmpty(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -384,15 +384,15 @@ func assertEmpty(t *testing.T, dir string) {
 	}
 }
 
-// Each format's image pulls into an image directory that holds its contract, a raw disk for the
-// disk format alone, and a second pull finds the image there.
+// An image of each format can be pulled into an image directory with its contract. Only the disk
+// format has a raw disk image. A second pull finds the image there.
 func TestDirectoryEveryFormat(t *testing.T) {
 	for _, fi := range ocitest.FormatImages(t) {
 		t.Run(fi.Format.Name(), func(t *testing.T) {
 			ref := ocitest.Registry(t) + "/x/" + fi.Format.Name() + ":v1"
 			pinned := ocitest.PushManifests(t, fi.Image, ref)
 			dir := filepath.Join(t.TempDir(), "pulled")
-			p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref))
+			p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref))
 			if err != nil || p.Reference != pinned[0] || p.Header != fi.Image.Header || p.Present {
 				t.Fatalf("Directory = %+v, %v", p, err)
 			}
@@ -403,22 +403,22 @@ func TestDirectoryEveryFormat(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "chalkos.raw")); (err == nil) != (fi.Format == ociimage.DiskFormat) {
 				t.Errorf("the pull of an image of the %s format wrote chalkos.raw: %v", fi.Format.Name(), err == nil)
 			}
-			if p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
+			if p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
 				t.Errorf("second Directory = %+v, %v", p, err)
 			}
 		})
 	}
 }
 
-// Each format's image pulls into a layout that holds every manifest of its format in order, and a
-// second pull finds them there.
+// An image of each format can be pulled into a layout with every manifest of the format, in order.
+// A second pull finds them there.
 func TestLayoutEveryFormat(t *testing.T) {
 	for _, fi := range ocitest.FormatImages(t) {
 		t.Run(fi.Format.Name(), func(t *testing.T) {
 			ref := ocitest.Registry(t) + "/x/" + fi.Format.Name() + ":v1"
 			ocitest.PushManifests(t, fi.Image, ref)
 			dir := filepath.Join(t.TempDir(), "pulled")
-			if _, err := imagepull.Layout(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil {
+			if _, err := imagepull.Layout(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil {
 				t.Fatal(err)
 			}
 			got := ocitest.ReadLayout(t, dir)
@@ -427,15 +427,16 @@ func TestLayoutEveryFormat(t *testing.T) {
 			if got.Format != fi.Format || !reflect.DeepEqual(gd, wd) {
 				t.Errorf("layout = the %s format, %v; want %v", got.Format.Name(), gd, wd)
 			}
-			if p, err := imagepull.Layout(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
+			if p, err := imagepull.Layout(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
 				t.Errorf("second Layout = %+v, %v", p, err)
 			}
 		})
 	}
 }
 
-// A second pull finds a container image whose contract layer another tar tool wrote, with a
-// directory entry and modification times, which Contract.Tar does not write byte for byte.
+// A second pull also finds a container image whose contract layer was written by another tar tool.
+// That layer has a directory entry and modification times, so it differs from the output of
+// Contract.Tar.
 func TestDirectoryOfAContractOfAnotherTar(t *testing.T) {
 	root := strings.Repeat("cd", 32)
 	c := ocitest.ContainerContract(root)
@@ -462,7 +463,7 @@ func TestDirectoryOfAContractOfAnotherTar(t *testing.T) {
 	ocitest.PushImages(t, ref, runnable, contract)
 	dir := filepath.Join(t.TempDir(), "pulled")
 	for i, present := range []bool{false, true} {
-		if p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || p.Present != present {
+		if p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || p.Present != present {
 			t.Errorf("pull %d = %+v, %v", i+1, p, err)
 		}
 	}

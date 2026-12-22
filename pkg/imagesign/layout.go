@@ -59,10 +59,10 @@ func VerifyLayout(ctx context.Context, ms *ociimage.Manifests, cert string) erro
 	return nil
 }
 
-// SignLayout copies the OCI layout in, as chalkbuild oci writes it, to the new directory out with
-// its UKI and boot loader signed with the Secure Boot db key and checked against cert as firmware
-// with cert in db would, and returns the new manifest's digest. It refuses before signing when
-// out exists. in is not changed.
+// SignLayout copies the OCI layout in, as written by chalkbuild oci, to the new directory out and
+// signs the UKI and boot loader with the Secure Boot db key. It checks them like firmware that has
+// cert in db, and returns the digest of the new manifest. If out already exists, SignLayout fails
+// before it signs anything. It does not change in.
 func SignLayout(ctx context.Context, in, out, key, cert string) (v1.Hash, error) {
 	if err := atomicfile.CheckNew(out); err != nil {
 		return v1.Hash{}, err
@@ -117,9 +117,9 @@ func SignLayout(ctx context.Context, in, out, key, cert string) (v1.Hash, error)
 	return ociimage.WriteLayout(ctx, signedMs, out)
 }
 
-// extractLayer writes img's layer of the media type to a new file at path and fails unless it
-// matches the layer's digest (see ociimage.VerifiedReader): a corrupted UKI or boot loader would
-// otherwise come out of signFile validly signed.
+// extractLayer writes the layer of img with the media type to a new file at path. It fails if the
+// content does not match the layer's digest (see ociimage.VerifiedReader). signFile would otherwise
+// put a valid signature on a corrupted UKI or boot loader.
 func extractLayer(img v1.Image, mediaType types.MediaType, path string) error {
 	l, err := ociimage.Layer(img, mediaType)
 	if err != nil {

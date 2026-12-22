@@ -12,11 +12,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// clusterHealth is a descriptor's cluster health: the health hook on a voter, whose facts must
-// say healthy, settled for 1m and looked at every 10s.
+// clusterHealth is a descriptor's cluster health. It runs the health hook on a voter, whose facts
+// must say healthy. It looks every 10s and settles for 1m.
 const clusterHealth = `"health": {"cluster": [{"hook": "health", "on": {"anyOf": "role.voter"}}], "expect": "facts.healthy", "settle": "1m", "interval": "10s"}`
 
-// setHealthy has the health hook give facts healthy as ok, with the nodes down.
+// setHealthy sets the health hook's fact healthy to ok and lists the nodes in down.
 func setHealthy(nodes []*simnode.Node, ok bool, down ...string) {
 	list := []any{}
 	for _, name := range down {
@@ -27,8 +27,9 @@ func setHealthy(nodes []*simnode.Node, ok bool, down ...string) {
 	}
 }
 
-// healthLab is acmeLab of three healthy nodes with the descriptor fields given, clusterHealth
-// unless they give health, planned for an upgrade of every node: its health is the run's.
+// healthLab is acmeLab with three healthy nodes and the given descriptor fields. It adds
+// clusterHealth unless the fields already define health. An upgrade of every node is planned, and
+// the returned health is the run's.
 func healthLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, *Engine, *health, *lines) {
 	t.Helper()
 	if !strings.Contains(fields, `"health"`) {
@@ -47,8 +48,9 @@ func healthLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, 
 	return c, nodes, e, e.healths[0], out
 }
 
-// A look asks the health hook on the first voter, merges its facts and evaluates expect: a
-// denial, an expect that does not hold and a hook that failed are each unhealthy.
+// TestHealthLook proves that a look asks the health hook on the first voter, merges its facts and
+// evaluates expect. A denial, an expect that does not hold and a failed hook each count as
+// unhealthy.
 func TestHealthLook(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, _, h, _ := healthLab(t, "")
@@ -87,8 +89,8 @@ func TestHealthLook(t *testing.T) {
 	})
 }
 
-// A look passes over a voter it does not reach; a node outside the current wave that is down is
-// unhealthy, unless tolerated.
+// TestHealthUnhealthyNodes proves that a look skips a voter it cannot reach. A node outside the
+// current wave that is down makes the cluster unhealthy, unless it is tolerated.
 func TestHealthUnhealthyNodes(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, _, h, _ := healthLab(t, "")
@@ -112,8 +114,9 @@ func TestHealthUnhealthyNodes(t *testing.T) {
 	})
 }
 
-// awaitSettled returns once looks were OK for the settle, 1m: seven looks 10s apart; a denial in
-// between starts the minute again. degraded reports the denial meanwhile.
+// TestHealthAwaitSettled proves that awaitSettled returns once looks were OK for the settle time of
+// 1m, which is seven looks 10s apart. A denial in between starts the minute again, and degraded
+// reports it meanwhile.
 func TestHealthAwaitSettled(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, _, h, _ := healthLab(t, "")
@@ -154,7 +157,8 @@ func TestHealthAwaitSettled(t *testing.T) {
 	})
 }
 
-// An on.each health hook keeps the facts of the nodes that answered before one failed.
+// TestHealthKeepsFactsBeforeAFailure proves that an on.each health hook keeps the facts of the
+// nodes that answered before one failed.
 func TestHealthKeepsFactsBeforeAFailure(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, _, h, _ := healthLab(t, `"health": {"cluster": [{"hook": "health", "on": {"each": "role.voter"}}]}`)
@@ -169,8 +173,9 @@ func TestHealthKeepsFactsBeforeAFailure(t *testing.T) {
 	})
 }
 
-// A window covers no look that started before it opened, and no look after its limit, also when
-// no newer look came yet.
+// TestHealthWindowBounds proves that a window does not cover a look that started before it opened
+// or after its limit. Once the limit has passed, an earlier look is no longer covered either, even
+// if no newer look has finished.
 func TestHealthWindowBounds(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		_, _, _, h, _ := healthLab(t, "")

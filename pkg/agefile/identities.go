@@ -27,23 +27,24 @@ const (
 	SSHKeyCmdEnv  = "SOPS_AGE_SSH_PRIVATE_KEY_CMD"
 )
 
-// Lookup finds age identities, in named files or where SOPS looks for them.
+// Lookup finds age identities, either in given files or in the places where SOPS looks for them.
 type Lookup struct {
 	// UI talks to the user for age plugins.
 	UI *plugin.ClientUI
 	// Passphrase asks for the passphrase of the encrypted SSH key in file.
 	Passphrase func(ctx context.Context, file string) SSHPassphrase
-	// Warn is told of each source that gives no identity; the lookup goes on without it.
+	// Warn is called for each source that yields no identity. The lookup then continues with the
+	// next source.
 	Warn func(error)
 	// Opened, when set, is called with each identity file before it is parsed.
 	Opened func(file string)
-	// Legacy, when set, is told each time an identity that is not post-quantum, an X25519 or SSH
-	// key, decrypts a file.
+	// Legacy, when set, is called each time an X25519 or SSH key decrypts a file, because these are
+	// not post-quantum.
 	Legacy func(warning string)
 }
 
 // File parses an identity file: age identities, one per line, or an SSH private key. Its errors
-// name the file, never its contents.
+// contain the file name but never its contents.
 func (l Lookup) File(ctx context.Context, file string) ([]age.Identity, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -59,12 +60,11 @@ func (l Lookup) File(ctx context.Context, file string) ([]age.Identity, error) {
 	return l.markLegacy(file, ids), nil
 }
 
-// markLegacy wraps the identities among ids, which source gave, that are not post-quantum, so that
-// each decryption with one warns.
+// markLegacy wraps the identities in ids that are not post-quantum, so that each decryption with
+// one of them warns. source is where the identities came from.
 //
-// X25519 and SSH identities decrypt for one more release after chalkos stopped encrypting to
-// them, so that operators can move their secrets to post-quantum keys. Remove them in the next
-// release.
+// chalkos no longer encrypts to X25519 and SSH identities. They still decrypt for one more release,
+// so that operators can move their secrets to post-quantum keys. Remove them in the next release.
 func (l Lookup) markLegacy(source string, ids []age.Identity) []age.Identity {
 	if l.Legacy == nil {
 		return ids
@@ -85,8 +85,8 @@ func (l Lookup) markLegacy(source string, ids []age.Identity) []age.Identity {
 	return ids
 }
 
-// legacyIdentity is an identity that is not post-quantum. It decrypts as the identity it wraps,
-// and calls used each time it does.
+// legacyIdentity wraps an identity that is not post-quantum and calls used after each successful
+// decryption.
 type legacyIdentity struct {
 	age.Identity
 	used func()
@@ -100,23 +100,24 @@ func (i legacyIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
 	return key, err
 }
 
-// Identities returns the identities of all the files, which must load, or, when files is
-// empty, those of every place SOPS reads age identities from, as SOPS v3.13 does:
+// Identities returns the identities of all the files, and fails if one does not load. When files is
+// empty, it reads every place where SOPS v3.13 looks for age identities:
 //
 //   - SOPS_AGE_KEY: identities, separated by whitespace or newlines;
-//   - SOPS_AGE_KEY_CMD: a command, split as a shell would but not run by one, whose output holds
-//     identities;
+//   - SOPS_AGE_KEY_CMD: a command whose output is identities. It is split into words like a shell
+//     command but does not run in a shell;
 //   - SOPS_AGE_KEY_FILE: an identity file;
 //   - sops/age/keys.txt in the user config directory;
 //   - SOPS_AGE_SSH_PRIVATE_KEY_FILE: an SSH private key;
 //   - SOPS_AGE_SSH_PRIVATE_KEY_CMD: a command whose output is an unencrypted SSH private key;
 //   - ~/.ssh/id_ed25519 and ~/.ssh/id_rsa.
 //
-// Every source found adds its identities. As in SOPS, a source that fails or holds no identity is
-// reported to Warn and skipped, and the lookup fails only when no identity remains; its error
-// lists the sources' errors. A default file that does not exist is skipped silently. Cancelling
-// ctx stops the commands. Unlike SOPS, the commands get no SOPS_AGE_RECIPIENT, as an age file
-// does not name its recipients, and they write their standard error to the user's.
+// The identities of all sources are combined. As in SOPS, a source that fails or has no identity is
+// reported to Warn and skipped. The lookup fails only when no identity was found, with an error
+// that lists the errors of the sources. A default file that does not exist is skipped silently.
+//
+// Cancelling ctx stops the commands. Their standard error goes to the user's. Unlike in SOPS, the
+// commands do not get SOPS_AGE_RECIPIENT, because an age file does not name its recipients.
 func (l Lookup) Identities(ctx context.Context, files []string) ([]age.Identity, error) {
 	var ids []age.Identity
 	if len(files) > 0 {
@@ -167,8 +168,9 @@ func (l Lookup) Identities(ctx context.Context, files []string) ([]age.Identity,
 		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
 			return
 		}
-		// A default key may be one age cannot use, such as an encrypted SSH key in the old
-		// format without its .pub; another one may still decrypt the file.
+		// age may be unable to use a default key, such as an encrypted SSH key in the old format
+		// without its .pub file. That is only a warning, because another key may still decrypt the
+		// file.
 		parsed, err := l.File(ctx, file)
 		add("", parsed, err)
 	}
@@ -212,8 +214,8 @@ func configDir() (string, error) {
 	return os.UserConfigDir()
 }
 
-// splitWords puts each whitespace-separated word of SOPS_AGE_KEY on its own line, skipping
-// comment lines, as SOPS allows several identities on one line there.
+// splitWords puts each whitespace-separated word of SOPS_AGE_KEY on its own line and skips comment
+// lines. SOPS allows several identities on one line there.
 func splitWords(s string) []byte {
 	var out bytes.Buffer
 	for line := range strings.Lines(s) {
@@ -227,8 +229,9 @@ func splitWords(s string) []byte {
 	return out.Bytes()
 }
 
-// run runs the command, split as SOPS splits it, and returns its output. Its standard error is
-// the user's, for commands that ask for something. Cancelling ctx kills the command.
+// run splits the command into words as SOPS does, runs it and returns its output. The command
+// writes its standard error to the user's, so that it can ask for something. Cancelling ctx kills
+// it.
 func run(ctx context.Context, command string) ([]byte, error) {
 	args, err := shlex.Split(command)
 	if err != nil {

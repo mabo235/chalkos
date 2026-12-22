@@ -10,32 +10,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// DefaultLockWait is how long Sfdisk waits for a disk's lock when LockWait is zero.
+// DefaultLockWait is how long Sfdisk waits for a disk's lock if LockWait is zero.
 const DefaultLockWait = 30 * time.Second
 
-// lockRetry is how often Sfdisk tries again to take a disk's lock another program holds.
+// lockRetry is the time between attempts to lock a disk that another program has locked.
 const lockRetry = 250 * time.Millisecond
 
-// Sfdisk runs sfdisk on one disk with the disk's BSD lock, as systemd-repart takes it and as udev
-// waits for before it probes the disk. sfdisk takes the lock before it reads or writes anything.
-// While another program holds it, sfdisk runs again for a bounded time instead of waiting
-// unbounded: its callers hold locks of their own, such as chalkd's, that other requests wait for.
+// Sfdisk runs sfdisk on one disk. sfdisk takes the disk's BSD lock before it reads or writes
+// anything. systemd-repart takes the same lock, and udev waits for it before it probes the disk.
+//
+// While another program has the lock, sfdisk is run again until LockWait has passed. It must not
+// wait without a limit, because its callers have locks that other requests wait for, such as
+// chalkd's.
 type Sfdisk struct {
 	Run tool.Runner
 	// Disk is the disk's device.
 	Disk string
-	// LockWait is how long a run waits for the disk's lock; DefaultLockWait when zero.
+	// LockWait is how long a run waits for the disk's lock. Zero means DefaultLockWait.
 	LockWait time.Duration
 }
 
-// Exec runs sfdisk with the arguments, which name the disk where sfdisk expects it.
+// Exec runs sfdisk with the arguments, which must include the disk where sfdisk expects it.
 func (s Sfdisk) Exec(ctx context.Context, args ...string) ([]byte, error) {
 	wait := s.LockWait
 	if wait == 0 {
 		wait = DefaultLockWait
 	}
 	var out []byte
-	// The lock wait bounds the retries, not a run: sfdisk that writes the table is not killed.
+	// LockWait limits only the retries. An sfdisk that is writing the table is not killed.
 	err := poll.Until(ctx, "", wait, lockRetry, func(context.Context) error {
 		var err error
 		out, err = tool.Run(ctx, s.Run, "sfdisk", append([]string{"--lock=nonblock"}, args...)...)
@@ -53,7 +55,7 @@ func (s Sfdisk) Exec(ctx context.Context, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("another program kept %s locked for %v: %w", s.Disk, wait, err)
 }
 
-// locked tells whether sfdisk failed because another program holds the disk's lock.
+// locked reports whether sfdisk failed because another program has locked the disk.
 func locked(err error) bool {
 	return strings.Contains(err.Error(), "already locked")
 }

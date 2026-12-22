@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// TestAdminCertificateIsAnHourOfAdmin checks that AdminCertificate issues a certificate for the
-// name given that grants the admin role and expires after AdminValidity.
+// TestAdminCertificateIsAnHourOfAdmin proves that the certificate carries the given name, grants
+// the admin role and expires after AdminValidity.
 func TestAdminCertificateIsAnHourOfAdmin(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	s := secretstest.Cluster(t, "lab", now)
@@ -34,8 +34,8 @@ func TestAdminCertificateIsAnHourOfAdmin(t *testing.T) {
 	}
 }
 
-// The admin certificate comes from the cluster CA of the secrets, and a node of another cluster
-// does not accept it.
+// TestAdminCertificateIsOfTheCluster proves that the cluster CA of the secrets issues the
+// certificate, and that a node of another cluster does not accept it.
 func TestAdminCertificateIsOfTheCluster(t *testing.T) {
 	now := time.Now()
 	prod := secretstest.Cluster(t, "prod", now)

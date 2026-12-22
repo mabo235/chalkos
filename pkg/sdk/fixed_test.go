@@ -10,13 +10,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// The fixture kinds of the group fixed.example.org: Net, of which a node holds several, whose
-// spec.outer.domain, spec.ranges, spec.mode (default safe), the map spec.labels, the nullable
-// spec.alias, the nullable spec.tier (default gold), spec.group.zone (default z) inside the
-// nullable spec.group, spec.pair.key, which both branches of spec.pair's anyOf mark, and the
-// integer spec.port, whose default the schema spells 1.0, every node of a cluster holds alike and
-// whose notes are free; Site, of which a node holds one, whose spec.host is held alike; and Free,
-// which marks nothing.
+// The fixture kinds belong to the group fixed.example.org.
+//
+//   - Net: a node holds several. Every field must be the same on all nodes, except notes, which are
+//     free. Defaults are spec.mode safe, spec.tier gold, spec.group.zone z, and an integer
+//     spec.port whose default is written as 1.0. spec.alias, spec.tier and spec.group are nullable,
+//     spec.labels is a map, and both branches of spec.pair's anyOf mark spec.pair.key.
+//   - Site: a node holds one. Its spec.host must be the same on all nodes.
+//   - Free: has no marks.
 const (
 	netSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -81,7 +82,7 @@ const (
 }`
 )
 
-// fixedContract is the contract of the fixture kinds.
+// fixedContract returns the contract of the fixture kinds.
 func fixedContract(t *testing.T) sdk.Contract {
 	t.Helper()
 	return contractOf(t, map[string]string{
@@ -91,7 +92,7 @@ func fixedContract(t *testing.T) sdk.Contract {
 	})
 }
 
-// contractOf is the contract of the schema files given by name.
+// contractOf returns the contract of the given schema files, keyed by name.
 func contractOf(t *testing.T, files map[string]string) sdk.Contract {
 	t.Helper()
 	data := map[string][]byte{}
@@ -119,9 +120,10 @@ func fixedDocs(t *testing.T, docs ...[3]string) []config.Document {
 	return parsed
 }
 
-// FixedChanges finds the changes of marked fields alone: nested, a list as a whole and with the
-// image's defaults; a kind a node holds once pairs whatever the names; unmarked kinds, free
-// fields and documents that only one side holds are no change.
+// TestFixedChanges proves that FixedChanges finds only changes of marked fields. It covers nested
+// fields, a list compared as a whole and the image's defaults. A kind that a node holds once is
+// paired whatever the names are. Unmarked kinds, free fields and documents on only one side are not
+// changes.
 func TestFixedChanges(t *testing.T) {
 	c := fixedContract(t)
 	net := func(spec string) [3]string { return [3]string{"Net", "a", spec} }
@@ -155,8 +157,9 @@ func TestFixedChanges(t *testing.T) {
 	}
 }
 
-// A map compares as a whole, and the walk finds the marks of a nullable field, on its anyOf, and
-// of a field inside a nullable group, below the anyOf, as chalkosLib.mkOption puts them.
+// TestFixedChangesOfMapsAndNullables proves that a map is compared as a whole. It also proves that
+// the walk finds the mark of a nullable field on its anyOf, and of a field inside a nullable group
+// below the anyOf. chalkosLib.mkOption puts them there.
 func TestFixedChangesOfMapsAndNullables(t *testing.T) {
 	c := fixedContract(t)
 	net := func(spec string) []config.Document { return fixedDocs(t, [3]string{"Net", "a", spec}) }
@@ -186,8 +189,9 @@ func TestFixedChangesOfMapsAndNullables(t *testing.T) {
 	}
 }
 
-// Defaults fill a field left out, also inside a group a document holds empty, but not one written
-// as null; a nullable group left out and one written as null are alike.
+// TestFixedChangesOfDefaults proves that a default fills a field that is left out, also inside a
+// group that is empty in the document. It does not fill a field written as null. A nullable group
+// that is left out equals one that is null.
 func TestFixedChangesOfDefaults(t *testing.T) {
 	c := fixedContract(t)
 	net := func(spec string) []config.Document { return fixedDocs(t, [3]string{"Net", "a", spec}) }
@@ -218,8 +222,8 @@ func TestFixedChangesOfDefaults(t *testing.T) {
 	}
 }
 
-// The changes of one document come depth first with the fields of each level in name order, and
-// a field that two branches of an anyOf mark changes once.
+// TestFixedChangesOrderAndBranches proves that the changes of a document come depth first, with the
+// fields of each level in name order. A field that two branches of an anyOf mark is reported once.
 func TestFixedChangesOrderAndBranches(t *testing.T) {
 	c := fixedContract(t)
 	net := func(spec string) []config.Document { return fixedDocs(t, [3]string{"Net", "a", spec}) }
@@ -251,7 +255,8 @@ func TestFixedChangesOrderAndBranches(t *testing.T) {
 	}
 }
 
-// A kind the contract does not declare marks nothing, even on both sides.
+// TestFixedChangesOfAnUndeclaredKind proves that a kind the contract does not declare has no marks,
+// even if both sides contain it.
 func TestFixedChangesOfAnUndeclaredKind(t *testing.T) {
 	old := fixedDocs(t, [3]string{"Other", "a", "{host: a.example}"})
 	next := fixedDocs(t, [3]string{"Other", "a", "{host: b.example}"})
@@ -261,7 +266,8 @@ func TestFixedChangesOfAnUndeclaredKind(t *testing.T) {
 	}
 }
 
-// A contract without schemas cannot tell which fields are fixed.
+// TestFixedChangesWithoutSchemas proves that a contract without schemas is refused, because it
+// cannot tell which fields are fixed.
 func TestFixedChangesWithoutSchemas(t *testing.T) {
 	if _, err := sdk.FixedChanges(sdk.Contract{}, nil, nil); err == nil {
 		t.Error("FixedChanges of a contract without schemas passed")
@@ -271,11 +277,12 @@ func TestFixedChangesWithoutSchemas(t *testing.T) {
 	}
 }
 
-// Between two contracts each side takes its own contract's defaults, so two nodes that both
-// leave a field out differ where their images default it apart; the marks of either contract
-// count, and a kind that only one contract declares keeps that contract's marks.
+// TestFixedChangesBetween proves that each side takes its own contract's defaults, so two nodes
+// that leave a field out differ when their images have different defaults. The marks of either
+// contract count, also for a kind that only one contract declares.
 func TestFixedChangesBetween(t *testing.T) {
-	// other is the fixture with mode defaulting to fast, spec.extra marked, and no Site.
+	// other differs from the fixture: mode defaults to fast, spec.extra is marked, and there is no
+	// Site.
 	other := contractOf(t, map[string]string{
 		"fixed.example.org_v1_Net.json": strings.NewReplacer(
 			`"default": "safe"`, `"default": "fast"`,
@@ -306,9 +313,9 @@ func TestFixedChangesBetween(t *testing.T) {
 	}
 }
 
-// Two contracts that declare a kind with a different count per node pair its documents by
-// different rules, so FixedChangesBetween refuses them, naming the kind, in either order and
-// whether or not the documents hold the kind.
+// TestFixedChangesBetweenRefusesAKindDeclaredApart proves that contracts are refused when one
+// allows a kind once per node and the other several times. The error names the kind. The order of
+// the contracts and the content of the documents do not matter.
 func TestFixedChangesBetweenRefusesAKindDeclaredApart(t *testing.T) {
 	single := contractOf(t, map[string]string{
 		"fixed.example.org_v1_Net.json":  strings.Replace(netSchema, `"multiple": true`, `"multiple": false`, 1),

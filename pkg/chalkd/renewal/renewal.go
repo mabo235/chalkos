@@ -1,5 +1,5 @@
-// Package renewal renews a certificate, or a set of them, once it is due, as chalkd renews the
-// node certificate and a flavor its own.
+// Package renewal renews one or more certificates when they are due. chalkd uses it for the node
+// certificate, and flavors for their own.
 package renewal
 
 import (
@@ -10,35 +10,37 @@ import (
 	"time"
 )
 
-// The time between two checks, and the first wait after a failure, which doubles up to maxRetry.
+// These are the time between two checks and the first wait after a failure. The wait doubles up to
+// maxRetry.
 const (
 	check      = time.Hour
 	firstRetry = time.Minute
 	maxRetry   = time.Hour
 )
 
-// Renewal renews a certificate, or a set of them, once it is due, checking about hourly. A failed
-// renewal keeps what is there and is tried again with backoff.
+// Renewal renews one or more certificates when they are due. It checks about once an hour. If a
+// renewal fails, the old certificates stay and the renewal is retried with backoff.
 type Renewal struct {
-	// What names what is renewed, in the log.
+	// What describes the renewed certificates in the log.
 	What string
-	// Due reports whether the renewal is due at now and when what it renews expires; there being
-	// nothing to renew yet is no error.
+	// Due reports whether the renewal is due at now, and when the certificates expire. It is not an
+	// error if there is nothing to renew yet.
 	Due func(now time.Time) (due bool, expires time.Time, err error)
-	// Renew renews; nil for what something else renews, which Run then only logs once it is due.
+	// Renew makes the renewal. If it is nil, something else renews the certificates, and Run only
+	// logs when that is due.
 	Renew func(ctx context.Context, now time.Time) error
-	// Timeout bounds each attempt, so a peer that accepts the connection and never answers does
-	// not stop the renewal for good.
+	// Timeout limits each attempt. Otherwise a peer that accepts the connection but never answers
+	// would block the renewal forever.
 	Timeout time.Duration
 
 	mu      sync.Mutex
 	problem string
-	// force asks for a renewal now, whether it is due or not.
+	// force requests a renewal now, even if it is not due.
 	force chan struct{}
 }
 
-// New checks about hourly, gives each attempt a minute and retries after a minute, then up to
-// hourly.
+// New returns a Renewal that checks about once an hour and gives each attempt one minute. The first
+// retry comes after a minute, and later ones up to an hour apart.
 func New(what string, due func(time.Time) (bool, time.Time, error), renew func(context.Context, time.Time) error) *Renewal {
 	return &Renewal{
 		What:    what,
@@ -49,8 +51,8 @@ func New(what string, due func(time.Time) (bool, time.Time, error), renew func(c
 	}
 }
 
-// Problem says why the last renewal failed and when what it renews expires; "" while none
-// failed.
+// Problem returns why the last renewal failed and when the certificates expire. It is "" if the
+// last one did not fail.
 func (r *Renewal) Problem() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -64,15 +66,15 @@ func (r *Renewal) setProblem(problem string) {
 }
 
 // Run renews when due until ctx ends. The first check comes soon after the start, so a node that
-// was off when a renewal fell due renews at once.
+// was off when a renewal became due catches up quickly.
 func (r *Renewal) Run(ctx context.Context) {
 	wait := jitter(check / 10)
 	retry := time.Duration(0)
-	// forced is a forced renewal that has not succeeded yet. Any other attempt follows a check
-	// that found the renewal due: one that failed may have been made unnecessary since, by a
-	// preparation or a delivered certificate, and renewing again would restart what runs on it.
+	// forced is set until a forced renewal succeeds. All other attempts need a check that finds the
+	// renewal due. After a failure, a preparation or a delivered certificate may have made the
+	// renewal unnecessary, and renewing again would restart the services that use the certificates.
 	forced := false
-	// logged is set once a renewal without Renew logged that it is due.
+	// logged is set once a renewal without Renew has logged that it is due.
 	logged := false
 	for {
 		select {
@@ -89,7 +91,8 @@ func (r *Renewal) Run(ctx context.Context) {
 		case !forced && !due:
 			logged = false
 		case r.Renew == nil:
-			// Nothing here renews: the renewal says once that it is due, and Status says what to do.
+			// Nothing on this node can renew. Log once that the renewal is due; Status says what to
+			// do.
 			if due && !logged {
 				log.Printf("%s is due for renewal and expires %s; nothing on this node renews it", r.What, expires.UTC().Format(time.RFC3339))
 			}
@@ -112,7 +115,7 @@ func (r *Renewal) Run(ctx context.Context) {
 				problem += "; expires " + expires.UTC().Format(time.RFC3339)
 			}
 			r.setProblem(problem)
-			// Jitter keeps the nodes that lost their issuer together from all asking again
+			// The jitter keeps nodes that lost their issuer at the same time from all asking again
 			// at once.
 			wait = retry - retry/10 + jitter(retry/5)
 			log.Printf("%s: %s; trying again in %v", r.What, problem, wait.Round(time.Second))
@@ -120,12 +123,13 @@ func (r *Renewal) Run(ctx context.Context) {
 		}
 		retry, forced = 0, false
 		r.setProblem("")
-		// The next check comes after an hour, give or take a tenth.
+		// The next check comes after an hour, plus or minus a tenth.
 		wait = check - check/10 + jitter(check/5)
 	}
 }
 
-// jitter returns a random duration below d, so nodes that started together spread their checks.
+// jitter returns a random duration below d, so nodes that started together do not all check at the
+// same time.
 func jitter(d time.Duration) time.Duration {
 	if d <= 0 {
 		return 0
@@ -133,12 +137,12 @@ func jitter(d time.Duration) time.Duration {
 	return rand.N(d)
 }
 
-// Force renews at once, whether the renewal is due or not. Only test images use it, after each
+// Force renews at once, even if the renewal is not due. Only test images use it, after each
 // delivery of config.
 func (r *Renewal) Force() {
 	select {
 	case r.force <- struct{}{}:
 	default:
-		// A forced renewal is pending already.
+		// A forced renewal is already pending.
 	}
 }

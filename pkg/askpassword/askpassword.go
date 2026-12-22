@@ -1,6 +1,7 @@
-// Package askpassword is a systemd password agent (docs/PASSWORD_AGENTS.md): each ask.* ini file
-// in /run/systemd/ask-password names a datagram socket that takes "+" and the password, or "-" to
-// cancel. The asking process accepts answers from root and its own user alone.
+// Package askpassword is a systemd password agent (docs/PASSWORD_AGENTS.md). Each password request
+// is an ini file ask.* in /run/systemd/ask-password with the path of a datagram socket. The answer
+// sent there is "+" followed by the password, or "-" to cancel. The asking process only accepts
+// answers from root and its own user.
 package askpassword
 
 import (
@@ -22,38 +23,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Dir is where systemd's password requests wait.
+// Dir is the directory with systemd's pending password requests.
 const Dir = "/run/systemd/ask-password"
 
-// MaxPassword is the longest password, in bytes, that the asking process takes: it reads a
-// datagram of LINE_MAX bytes and the "+" before the password, and drops a longer one.
+// MaxPassword is the longest password, in bytes, that the asking process accepts. It reads a
+// datagram of LINE_MAX bytes plus the leading "+", and drops anything longer.
 const MaxPassword = 2048
 
 // Request is one password request: the [Ask] section of its file.
 type Request struct {
 	// Path is the request's file.
 	Path string
-	// PID is the asking process; zero when the file names none.
+	// PID is the asking process, or zero when the file does not name one.
 	PID int
 	// Socket is the datagram socket the answer goes to.
 	Socket       string
 	AcceptCached bool
-	// Echo says the password may show as it is typed; Silent says not even its length may.
+	// Echo allows showing the password as it is typed. Silent forbids showing even its length.
 	Echo   bool
 	Silent bool
-	// NotAfter is the CLOCK_MONOTONIC time in microseconds the request ends at; zero, or the
-	// largest value as systemd's infinity, for none.
+	// NotAfter is when the request ends, as a CLOCK_MONOTONIC time in microseconds. Zero and the
+	// largest value, systemd's infinity, both mean that it never ends.
 	NotAfter uint64
-	// Message is the question, as systemd wrote it; it may hold any byte but a newline.
+	// Message is the question as systemd wrote it. It may contain any byte except a newline.
 	Message string
 	Icon    string
-	// ID names what asks, such as cryptsetup:/dev/vdb1.
+	// ID identifies what is asking, such as cryptsetup:/dev/vdb1.
 	ID string
 	// Since is the file's modification time, which orders the requests.
 	Since time.Time
 }
 
-// Ended reports whether the request is past NotAfter at now, a CLOCK_MONOTONIC time.
+// Ended reports whether the request's NotAfter has passed at now, a CLOCK_MONOTONIC time.
 func (r Request) Ended(now time.Duration) bool {
 	if r.NotAfter == 0 || r.NotAfter == math.MaxUint64 || now < 0 {
 		return false
@@ -61,8 +62,8 @@ func (r Request) Ended(now time.Duration) bool {
 	return uint64(now/time.Microsecond) > r.NotAfter
 }
 
-// Parse reads a request's file. As systemd's agents do, it leaves a field whose value does not
-// parse at its default; a request without an absolute socket path it refuses.
+// Parse reads a request's file. Like systemd's agents, it keeps a field's default when the value
+// does not parse. It refuses a request without an absolute socket path.
 func Parse(path string, data []byte) (Request, error) {
 	r := Request{Path: path}
 	section := ""
@@ -111,7 +112,7 @@ func Parse(path string, data []byte) (Request, error) {
 	return r, nil
 }
 
-// parseBool reads a boolean as systemd writes and reads it; def when s is none.
+// parseBool parses the boolean values that systemd accepts, and returns def for anything else.
 func parseBool(s string, def bool) bool {
 	switch strings.ToLower(s) {
 	case "1", "yes", "y", "true", "t", "on":
@@ -122,8 +123,8 @@ func parseBool(s string, def bool) bool {
 	return def
 }
 
-// Agent reads the requests of a directory. Zero fields mean the system's own: Dir, the
-// CLOCK_MONOTONIC clock, and whether a process runs.
+// Agent reads the requests in a directory. The zero value of each field selects the system's: Dir,
+// the CLOCK_MONOTONIC clock, and a check whether the process is running.
 type Agent struct {
 	Dir   string
 	Now   func() time.Duration
@@ -132,8 +133,9 @@ type Agent struct {
 
 func (a Agent) dir() string { return cmp.Or(a.Dir, Dir) }
 
-// Pending lists the requests that wait for an answer, oldest first: those not past NotAfter whose
-// process runs. A file that went since the listing, or that does not parse, is left out.
+// Pending lists the requests that wait for an answer, oldest first. It leaves out requests past
+// their NotAfter, requests whose process has ended, and files that have disappeared or do not
+// parse.
 func (a Agent) Pending() ([]Request, error) {
 	entries, err := os.ReadDir(a.dir())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -176,9 +178,9 @@ func (a Agent) Pending() ([]Request, error) {
 	return reqs, nil
 }
 
-// Watch signals on the channel when a request comes or goes in the directory, a signal for one
-// or several changes, until ctx ends or the directory goes; the channel closes then, and a new
-// Watch follows a directory made anew.
+// Watch signals on the channel when requests appear in or disappear from the directory. One signal
+// may stand for several changes. The channel closes when ctx ends or the directory is removed. If
+// the directory is created again, call Watch again.
 func (a Agent) Watch(ctx context.Context) (<-chan struct{}, error) {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
@@ -189,7 +191,7 @@ func (a Agent) Watch(ctx context.Context) (<-chan struct{}, error) {
 		unix.Close(fd)
 		return nil, fmt.Errorf("watch %s: %w", a.dir(), err)
 	}
-	// A non-blocking descriptor reads through Go's poller, so closing the file ends a read.
+	// Go's poller handles a non-blocking descriptor, so closing the file ends a pending read.
 	f := os.NewFile(uintptr(fd), "inotify")
 	changes := make(chan struct{}, 1)
 	stop := context.AfterFunc(ctx, func() { f.Close() })
@@ -215,8 +217,8 @@ func (a Agent) Watch(ctx context.Context) (<-chan struct{}, error) {
 	return changes, nil
 }
 
-// ignored reports whether events, as inotify reads them, end the watch: the kernel removed it,
-// as the directory went.
+// ignored reports whether the inotify events include IN_IGNORED: the kernel ended the watch because
+// the directory was removed.
 func ignored(events []byte) bool {
 	for len(events) >= unix.SizeofInotifyEvent {
 		mask := binary.NativeEndian.Uint32(events[4:8])
@@ -229,9 +231,9 @@ func ignored(events []byte) bool {
 	return false
 }
 
-// Answer sends the password to the request's socket. The datagram it builds is cleared once
-// sent; the caller clears password. A password longer than MaxPassword fails, as the asking
-// process would drop it.
+// Answer sends the password to the request's socket. It clears its own copy of the password
+// afterwards; the caller must clear password. It refuses a password longer than MaxPassword, which
+// the asking process would drop.
 func (r Request) Answer(password []byte) error {
 	if len(password) > MaxPassword {
 		return fmt.Errorf("the password is longer than %d bytes", MaxPassword)
@@ -242,7 +244,7 @@ func (r Request) Answer(password []byte) error {
 	return r.send(reply)
 }
 
-// Cancel tells the request that no password comes.
+// Cancel tells the asking process that it will not get a password.
 func (r Request) Cancel() error { return r.send([]byte("-")) }
 
 func (r Request) send(reply []byte) error {
@@ -255,7 +257,7 @@ func (r Request) send(reply []byte) error {
 	return err
 }
 
-// monotonic is CLOCK_MONOTONIC, the clock of NotAfter.
+// monotonic returns the CLOCK_MONOTONIC time, the clock that NotAfter uses.
 func monotonic() time.Duration {
 	var ts unix.Timespec
 	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
@@ -264,8 +266,7 @@ func monotonic() time.Duration {
 	return time.Duration(ts.Nano())
 }
 
-// running reports whether the process runs; one of another user, which kill may not signal,
-// runs too.
+// running reports whether the process is running. EPERM means that it runs as another user.
 func running(pid int) bool {
 	err := unix.Kill(pid, 0)
 	return err == nil || errors.Is(err, unix.EPERM)

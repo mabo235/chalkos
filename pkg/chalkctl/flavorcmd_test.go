@@ -18,6 +18,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
@@ -31,8 +32,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// flavorNode is an installed n1 whose image carries the chalktest flavor's hooks, with
-// HookService.Run and Logs answered by a hookNode; addr reaches it.
+// flavorNode installs n1 with an image that has the chalktest flavor's hooks. A hookNode answers
+// HookService.Run and Logs. The returned address reaches the node.
 func flavorNode(t *testing.T, ta *testApp) (*hookNode, string, *chalkd.Server) {
 	t.Helper()
 	s, _ := installedNode(t, ta, nil)
@@ -56,8 +57,8 @@ func flavorNode(t *testing.T, ta *testApp) (*hookNode, string, *chalkd.Server) {
 	return n, addr, s
 }
 
-// TestFlavorCommandByName runs greet by the flavor's name, its alias and through run: echo is
-// called on n1 with the greeting, and its message is the output.
+// TestFlavorCommandByName runs greet by the flavor's name, by its alias and through run. Each calls
+// echo on n1 with the greeting and prints its message.
 func TestFlavorCommandByName(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -77,7 +78,7 @@ func TestFlavorCommandByName(t *testing.T) {
 			t.Errorf("chalkctl %v calls %v", line, r)
 		}
 	}
-	// The trail on stderr names the step once, and leaves out the message stdout prints.
+	// The progress on stderr shows the step once, without the message that is already on stdout.
 	if !strings.Contains(ta.stderr.String(), "hook    echo on n1 ") || strings.Contains(ta.stderr.String(), "echoed") {
 		t.Errorf("the trail on stderr:\n%s", ta.stderr)
 	}
@@ -86,7 +87,7 @@ func TestFlavorCommandByName(t *testing.T) {
 	}
 }
 
-// greet's flags are its arguments: --text, with the schema's description and default.
+// greet has a flag for its argument, --text, with the description and default of the schema.
 func TestFlavorCommandFlagsFromArgs(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -101,7 +102,7 @@ func TestFlavorCommandFlagsFromArgs(t *testing.T) {
 	}
 }
 
-// A core command wins over a flavor's command of its name.
+// A core command wins over a flavor's command with the same name.
 func TestCoreCommandWins(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -119,8 +120,8 @@ func TestCoreCommandWins(t *testing.T) {
 	}
 }
 
-// descriptorImage writes an image directory of a flavor whose descriptor names the commands
-// given, and the fixture's hooks as that flavor's.
+// descriptorImage writes an image directory of a flavor. Its descriptor declares the given command
+// names, and its hooks are the fixture's.
 func descriptorImage(t *testing.T, dir, flavorName string, names ...string) {
 	t.Helper()
 	writeImageDir(t, dir, filepath.Base(dir), "metal", testRootHash, false)
@@ -129,8 +130,8 @@ func descriptorImage(t *testing.T, dir, flavorName string, names ...string) {
 	writeFile(t, filepath.Join(dir, hook.TableFile), strings.Replace(hookTableOf(t), `"flavor":"chalktest"`, `"flavor":"`+flavorName+`"`, 1))
 }
 
-// twoFlavors writes a fleet of the clusters a and b, whose images carry the flavors a and b,
-// both of which name the alias x.
+// twoFlavors writes a fleet with the clusters a and b. Their images carry the flavors a and b,
+// which both claim the alias x.
 func twoFlavors(t *testing.T, ta *testApp) string {
 	t.Helper()
 	descriptorImage(t, filepath.Join(ta.dir, "images", "a-metal"), "a", "a", "x")
@@ -162,7 +163,7 @@ spec: {clusterRef: {name: b}, imageName: b-metal, machines: {b1: {address: 10.0.
 func TestAliasClaimedTwiceIsDropped(t *testing.T) {
 	ta := newTestApp(t)
 	path := twoFlavors(t, ta)
-	// The root takes no --file: an unknown command finds the fleet by the context.
+	// The root command has no --file, so an unknown command finds the fleet through the context.
 	ta.setContext(t, "lab", contexts.Context{File: path})
 	if got := ta.execute(context.Background(), "x", "greet"); got != 2 {
 		t.Fatalf("chalkctl x exits with %d", got)
@@ -190,7 +191,7 @@ func TestUnknownCommandNamesTheFlavors(t *testing.T) {
 	}
 }
 
-// The help lists the fleet's flavors, from the cache once their image directory is gone.
+// The help lists the fleet's flavors from the cache when their image directory is gone.
 func TestHelpListsFlavorsOffline(t *testing.T) {
 	ta := newTestApp(t)
 	ta.cacheHome = t.TempDir()
@@ -213,7 +214,7 @@ func TestHelpListsFlavorsOffline(t *testing.T) {
 	}
 }
 
-// Without cluster files, the descriptor of the node --address names gives the command.
+// Without cluster files, the command comes from the descriptor of the node at --address.
 func TestFlavorCommandFromAddress(t *testing.T) {
 	ta := newTestApp(t)
 	n, addr, s := flavorNode(t, ta)
@@ -228,8 +229,8 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 		t.Errorf("stdout %q after %d calls", got, len(n.runs))
 	}
 
-	// The secrets file on standard input, which the node's descriptor was read with, serves the
-	// operation too.
+	// The secrets on standard input are needed for reading the node's descriptor and again for the
+	// operation.
 	data, err := os.ReadFile(secrets)
 	if err != nil {
 		t.Fatal(err)
@@ -243,8 +244,8 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 		t.Errorf("stdout %q with the secrets file on standard input", got)
 	}
 
-	// Without --secrets and --client, the node's descriptor is read with the context's
-	// credentials; --secrets given beats them.
+	// Without --secrets and --client, the node's descriptor is read with the context's credentials.
+	// --secrets wins over them.
 	ta.stdout.Reset()
 	ta.setContext(t, "lab", contexts.Context{Secrets: secrets})
 	if err := ta.run(ctx, []string{"chalktest", "greet", "--text", "hi", "--address", "n1=" + addr}); err != nil {
@@ -262,7 +263,7 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 		t.Errorf("stdout %q with --secrets in context lab", got)
 	}
 
-	// An operation that issues from the cluster's CA is never a node's to name.
+	// An operation that issues from the cluster's CA must not come from a node's descriptor.
 	sdktest.WriteContract(t, s, orchestration.File, strings.Replace(chalktestDescriptor, `"operations": {`,
 		`"operations": {"cert": {"help": "Issue", "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'a'"}, "validity": "'1h'"}, "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}, `, 1))
 	err = ta.run(ctx, []string{"chalktest", "cert", "--address", "n1=" + addr, "--secrets", secrets})
@@ -271,7 +272,7 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 	}
 }
 
-// help and completion stay chalkctl's own, whatever a descriptor names.
+// help and completion stay chalkctl's own commands, even if a descriptor claims these names.
 func TestHelpStaysCore(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -286,8 +287,8 @@ func TestHelpStaysCore(t *testing.T) {
 	}
 }
 
-// An operation's help reads no registry; running it reads an image a tag names afresh, and
-// records an image without a descriptor as such.
+// An operation's help reads no registry. Running the operation reads a tagged image again, and
+// caches when an image has no descriptor.
 func TestOperationHelpReadsNoRegistry(t *testing.T) {
 	ta := newTestApp(t)
 	ta.cacheHome = t.TempDir()
@@ -310,12 +311,12 @@ func TestOperationHelpReadsNoRegistry(t *testing.T) {
 		t.Errorf("greet --help, cached, exits %d after %d registry reads:\n%s", got, reads.Load(), ta.stderr)
 	}
 
-	// The tag now names an image without a descriptor.
+	// The tag now points to an image without a descriptor.
 	plain := t.TempDir()
 	writeImageDir(t, plain, "test-metal", "metal", testRootHash, false)
 	pushTo(t, plain, ref)
 	ta.execute(context.Background(), "run", "--file", ta.fleetFile)
-	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref})); !ok || d != noDescriptor {
+	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref}, arch.Default)); !ok || d != noDescriptor {
 		t.Errorf("the cache maps the tag to %q", d)
 	}
 }
@@ -353,9 +354,9 @@ func TestOperationWriteHookTakesAFence(t *testing.T) {
 	}
 }
 
-// Every root command of chalkctl's own, flavors' compiled commands aside, is one of the names
-// no flavor command may take, and each of those is one; an operation's command takes no flag
-// besides orchestration.ReservedFlags and those of its arguments and outputs.
+// The names that no flavor command may take must be exactly chalkctl's own root commands. Commands
+// compiled in by flavors do not count. An operation's command may only have the flags of
+// orchestration.ReservedFlags and those of its arguments and outputs.
 func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 	root := newCommand(&app{})
 	root.InitDefaultHelpCmd()
@@ -391,9 +392,9 @@ func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 	}
 }
 
-// A flavor whose two clusters carry different descriptors takes its operation's flags from the
-// cluster -c/--cluster names, else the context's, and a flag not given is no argument: the chosen descriptor's default
-// applies.
+// Two clusters of one flavor have different descriptors here. The operation's flags come from the
+// cluster of -c/--cluster, or else of the context. A flag that is not given is not passed, so the
+// chosen descriptor's default applies.
 func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	ta := newTestApp(t)
 	path := twoFlavors(t, ta)
@@ -425,7 +426,7 @@ func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 		}
 	}
 	ta.setContext(t, "lab", contexts.Context{File: path})
-	// Only flags given are arguments.
+	// Only the given flags become arguments.
 	ta.app.args = []string{"a", "greet", "--cluster", "b"}
 	greet, _, err := newCommand(ta.app).Find([]string{"a", "greet"})
 	if err != nil {
@@ -436,7 +437,7 @@ func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	}
 }
 
-// run lists a flavor by a name of one of chalkctl's own commands.
+// Under run, a flavor may have the same name as one of chalkctl's own commands.
 func TestRunTakesACoreName(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
@@ -448,7 +449,7 @@ func TestRunTakesACoreName(t *testing.T) {
 	}
 }
 
-// An operation's help names the highest role its hooks need.
+// An operation's help shows the highest role its hooks need.
 func TestOperationCredentials(t *testing.T) {
 	b, err := orchestration.Load([]byte(chalktestDescriptor), []byte(hookTableOf(t)))
 	if err != nil {
@@ -471,9 +472,9 @@ func TestOperationCredentials(t *testing.T) {
 	}
 }
 
-// An image a tag names is read from the registry first when the line names a flavor, and from
-// the cache when the registry fails; help reads the cache alone. An image a digest pins without
-// a descriptor is recorded as such and not read again.
+// When the command line has a flavor, a tagged image is read from the registry, or from the cache
+// if the registry fails. Help reads only the cache. For a pinned image without a descriptor, the
+// cache records that, and the image is not read again.
 func TestImageBundleOfRegistries(t *testing.T) {
 	ta := newTestApp(t)
 	ta.cacheHome = t.TempDir()
@@ -486,8 +487,8 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	}
 	cache := ta.descriptorCache()
 	tag := fleet.ImageSource{OCI: ref}
-	// A stale entry for the tag: the registry's descriptor wins over it.
-	if err := cache.putImage(imageKey(tag), "sha256:0000"); err != nil {
+	// The cache has an outdated entry for the tag. The registry's descriptor must win.
+	if err := cache.putImage(imageKey(tag, arch.Default), "sha256:0000"); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := imageBundle(c.Fleet(), tag, cache, false); b != nil || err != nil {
@@ -497,7 +498,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 		t.Fatalf("a tag's descriptor: %v, %v", b, err)
 	}
 	gone := fleet.ImageSource{OCI: "127.0.0.1:1/lab/test-metal:v1"}
-	if err := cache.putImage(imageKey(gone), digest); err != nil {
+	if err := cache.putImage(imageKey(gone, arch.Default), digest); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := imageBundle(c.Fleet(), gone, cache, true); err != nil || b == nil {
@@ -519,12 +520,12 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	if b, err := imageBundle(c.Fleet(), src, cache, true); b != nil || err != nil {
 		t.Fatalf("an image without a descriptor: %v, %v", b, err)
 	}
-	if d, ok := cache.image(imageKey(src)); !ok || d != noDescriptor {
+	if d, ok := cache.image(imageKey(src, arch.Default)); !ok || d != noDescriptor {
 		t.Errorf("the cache records %q for an image without a descriptor", d)
 	}
 }
 
-// When the line names a flavor, an image chalkctl cannot read is a warning.
+// When the command line has a flavor, an unreadable image gives a warning.
 func TestUnreadableImageWarns(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "127.0.0.1:1/lab/test-metal:v1"}}`, 1))
@@ -537,7 +538,7 @@ func TestUnreadableImageWarns(t *testing.T) {
 	}
 }
 
-// pushTo pushes the image directory dir, as pushTestImage does, to ref.
+// pushTo pushes the image directory dir to ref, like pushTestImage.
 func pushTo(t *testing.T, dir, ref string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "repart.d", "00-esp.conf"), "[Partition]\nType=esp\n")

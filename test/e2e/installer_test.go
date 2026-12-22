@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// consoleFingerprint waits for chalkd to print its certificate's fingerprint on the console.
+// consoleFingerprint waits until chalkd prints its certificate's fingerprint on the console.
 func consoleFingerprint(t *testing.T, vm *lab.VM) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -29,10 +29,14 @@ func consoleFingerprint(t *testing.T, vm *lab.VM) string {
 	return m[1]
 }
 
-// TestInstallerInstallsOntoLVMDisk boots the signed installer under Secure Boot next to a disk
-// holding an LVM volume group and installs onto it three times: streamed from the host with
-// --wipe-disk and cancelled while slot A is written, refused by the image's validator, and
-// continued on the disk from a registry with the node's credentials. The node then boots it.
+// TestInstallerInstallsOntoLVMDisk boots the signed installer under Secure Boot, with a second disk
+// that has an LVM volume group. It installs onto this disk three times, and the node then boots
+// from it:
+//
+//   - The first install is streamed from the host with --wipe-disk and cancelled while chalkd writes
+//     slot A.
+//   - The second is refused by the image's validator.
+//   - The third continues on the disk from a registry, with the node's credentials.
 func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_LVM_DISK", "CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS_ENROLLED", "CHALKLAB_SB_KEYS", "CHALKLAB_INSTALLER_DIR", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
 	root := rootHash(t, "CHALKLAB_IMAGE_DIR")
@@ -61,11 +65,11 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		files: "nodes/chalklab-target.yaml", registry: "nodes/chalklab-target-registry.yaml",
 	})
 	install := []string{"install", "chalklab-target", "--fingerprint", fingerprint, "--file", inv}
-	// An install streamed from the image's directory wipes the target, whose volume group stayed
-	// inactive, and is cancelled while chalkd writes slot A of the laid-out target; it continues
-	// without --wipe-disk from the registry.
+	// The first install is streamed from the image's directory and wipes the target, whose volume
+	// group stayed inactive. It is cancelled while chalkd writes slot A. The next one continues
+	// from the registry without --wipe-disk.
 	interrupted := cancelledInstall(t, n, "", append(slices.Clone(install), "--image", image, "--wipe-disk", "--yes"))
-	// The store data, hash tree, UKI and boot loader, not the whole raw image.
+	// Only the store data, hash tree, UKI and boot loader are sent, not the whole raw image.
 	m := regexp.MustCompile(`sending ([0-9.]+) MiB `).FindStringSubmatch(interrupted)
 	if m == nil {
 		t.Fatal("chalkctl did not say how many MiB it sends, less than a GiB")
@@ -73,9 +77,10 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	if sent, _ := strconv.ParseFloat(m[1], 64); sent >= 400 {
 		t.Errorf("chalkctl sent %s MiB, want less than 400 MiB", m[1])
 	}
-	// A Greeting that shouts passes chalkctl's checks; the image's validator refuses it once the
-	// image's store is on the disk, and the target boots nothing. The refused install took the disk
-	// up where the cancelled one left it, not laid out anew, and pulled the store from the registry.
+	// chalkctl's checks accept a Greeting in capitals. The image's validator refuses it once the
+	// image's store is on the disk, and the target then boots nothing. The refused install must
+	// continue on the disk where the cancelled one stopped, without a new layout, and pull the
+	// store from the registry.
 	out, err := chalkctl(t, n, "", "install", "chalklab-target", "--fingerprint", fingerprint, "--file", shoutingTarget(t, inv))
 	if err == nil || !strings.Contains(out, "Greeting/hello: spec.message: the message shouts; write it in lower case; the target disk boots nothing") {
 		t.Fatalf("an install of a Greeting that shouts: %v", err)
@@ -92,8 +97,8 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	if _, ok := reg.served.Load(layers[ociimage.StoreType]); !ok {
 		t.Errorf("the installer did not pull the %s layer from the registry", ociimage.StoreType)
 	}
-	// The install of the fixed config continues on the disk too. Slot A holds the store already,
-	// so it pulls the layers after it and not the store.
+	// The install of the fixed config also continues on the disk. Slot A already has the store, so
+	// the installer only pulls the layers after it.
 	reg.served.Clear()
 	pulled := time.Now()
 	out, err = chalkctl(t, n, "", install...)
@@ -109,7 +114,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		t.Errorf("the installer pulled the %s layer, which slot A holds already", ociimage.StoreType)
 	}
 
-	// The boot entry the installer added makes the VM boot the target.
+	// The VM boots the target because the installer added a boot entry.
 	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{
 		"secureboot":      "1",
 		"store_label":     "store_" + root[:16],
@@ -133,19 +138,18 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 	t.Logf("the test took %v", time.Since(start).Round(time.Second))
 }
 
-// shoutingTarget writes, beside the cluster files inv, one whose chalklab-target also gets the
-// Greeting that shouts, which the image's validator refuses and chalkctl's checks pass, and its
-// token, and returns its path.
+// shoutingTarget writes a cluster file next to inv that also gives chalklab-target the Greeting in
+// capitals and its token, and returns its path. chalkctl's checks accept this Greeting, and the
+// image's validator refuses it.
 func shoutingTarget(t *testing.T, inv string) string {
 	t.Helper()
 	files := "nodes/chalklab-target.yaml, nodes/chalklab-target-registry.yaml"
 	return deriveDocs(t, inv, "install-shout.yaml", files+"]", files+", nodes/chalklab/greeting-token.yaml, nodes/chalklab/greeting-shout.yaml]")
 }
 
-// cancelledInstall runs chalkctl with the cluster files given, as chalkctl takes it, and the
-// arguments until chalkd retires slot A of the target, before it writes the store there, then kills
-// it, and waits for chalkd to give the install up while it receives the store. It returns what
-// chalkctl printed.
+// cancelledInstall runs chalkctl with the given cluster files and arguments, and returns its
+// output. It kills chalkctl when chalkd has retired slot A of the target but not yet written the
+// store there. It then waits until chalkd's install fails while receiving the store.
 func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -179,13 +183,15 @@ func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) st
 	return r.out
 }
 
-// TestInstallerISOBoots signs a copy of the generic installer as chalkbuild sign does and boots
-// its ISO as a CD-ROM on firmware in Setup Mode, where chalkd serves any client in maintenance
-// mode. chalkctl secureboot enroll writes the test keys, which signed the copy, without
-// --skip-checks, so chalkd finds the boot loader and UKI the firmware started from the ISO's ESP,
-// and checks the option ROM of the NIC that the TPM event log lists, whose digest --option-roms
-// enrols. The installer boots again with Secure Boot on, chalkctl lists the disks of the machine,
-// and the installer, which runs from the loop device on the CD-ROM, installs onto the blank disk.
+// TestInstallerISOBoots signs a copy of the generic installer, like chalkbuild sign does, and boots
+// its ISO as a CD-ROM on firmware in Setup Mode. chalkd accepts any client in maintenance mode.
+//
+// chalkctl secureboot enroll writes the test keys, which signed the copy. Without --skip-checks,
+// chalkd must find the boot loader and the UKI that the firmware started from the ISO's ESP. It
+// also checks the NIC's option ROM in the TPM event log, whose digest --option-roms enrols.
+//
+// The installer then reboots with Secure Boot on, and chalkctl lists the machine's disks. The
+// installer runs from the loop device on the CD-ROM and installs onto the blank disk.
 func TestInstallerISOBoots(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_SB_KEYS", "CHALKLAB_GENERIC_INSTALLER_DIR", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
@@ -220,15 +226,15 @@ func TestInstallerISOBoots(t *testing.T) {
 		defer cancel()
 		return runLogged(t, exec.CommandContext(ctx, os.Getenv("CHALKLAB_CHALKCTL"), args...))
 	}
-	// OVMF loads the option ROM of the virtio NIC, which the test keys do not sign: --option-roms
-	// enrols the digests the TPM event log lists, and --db-hash one more.
+	// OVMF loads the option ROM of the virtio NIC, which the test keys did not sign. --option-roms
+	// enrols the digests from the TPM event log, and --db-hash another one.
 	hash := strings.Repeat("0123456789abcdef", 4)
 	out, err := run("secureboot", "enroll", "--keys", os.Getenv("CHALKLAB_SB_KEYS"), "--address", n.Addr, "--fingerprint", m[1], "--option-roms", "--db-hash", hash)
 	if err != nil {
 		t.Fatalf("secureboot enroll: %v", err)
 	}
-	// The firmware measured the NIC's option ROM, and db holds its digest and the given one after
-	// the enrolment.
+	// The firmware measured the NIC's option ROM. After the enrolment, db has its digest and the
+	// one given with --db-hash.
 	rom := regexp.MustCompile(`option ROMs the firmware measured:\n  sha256:([0-9a-f]{64}) PciRoot\(`).FindStringSubmatch(out)
 	if rom == nil {
 		t.Fatal("secureboot enroll listed no option ROM")

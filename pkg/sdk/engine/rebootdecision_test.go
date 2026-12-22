@@ -10,8 +10,8 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
-// decideUpgrade's table: what an upgrade does first with a node, by its boot, the run's Until,
-// whether it retries a failed image, and the reboot a resumed run sent.
+// TestDecideUpgrade covers what an upgrade does first with a node. This depends on the node's boot,
+// the run's Until, whether it retries a failed image, and the reboot that a resumed run sent.
 func TestDecideUpgrade(t *testing.T) {
 	target := root(2)
 	before := "7"
@@ -45,7 +45,7 @@ func TestDecideUpgrade(t *testing.T) {
 	}
 }
 
-// decideActivation's table: how the image comes to boot next, for an upgrade and a rollback.
+// TestDecideActivation covers how an upgrade and a rollback make the image boot next.
 func TestDecideActivation(t *testing.T) {
 	target := root(2)
 	active := &nodev1.BootStatus{Staged: bootImage(target), StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE}
@@ -88,7 +88,7 @@ func TestDecideActivation(t *testing.T) {
 	}
 }
 
-// compensate's table: when a node whose reboot step failed or stopped is released, through which
+// TestCompensate covers when a node whose reboot step failed or stopped is released, by which
 // actions, and when the image's activation is undone first.
 func TestCompensate(t *testing.T) {
 	none, all, completion := compensation{}, compensation{release: releaseAll}, compensation{release: releaseCompletion}
@@ -98,24 +98,24 @@ func TestCompensate(t *testing.T) {
 		f    rebootFailure
 		want compensation
 	}{
-		// A hold: an action that ran gets its completion actions after a failure, all the release
-		// after a stop; a node no action held is left alone.
+		// Hold: if an action ran, a failure runs the completion actions and a stop runs the whole
+		// release. A node that no action held is not released.
 		{"hold fails before an action", rebootFailure{at: atHold}, none},
 		{"hold fails after an action", rebootFailure{at: atHold, held: true}, completion},
 		{"stop during the hold", rebootFailure{at: atHold, held: true, stopping: true}, all},
 		{"stop before an action", rebootFailure{at: atHold, stopping: true}, none},
 
-		// Under the hold, before a reboot, the node is released only after a stop.
+		// Under the hold, before a reboot: only a stop releases the node.
 		{"under the hold", rebootFailure{at: atUnderHold, held: true}, none},
 		{"under the hold, stop", rebootFailure{at: atUnderHold, held: true, stopping: true}, all},
 		{"under the hold, not held", rebootFailure{at: atUnderHold, stopping: true}, none},
 
-		// Before a hand-over nothing can interrupt the node: it is released.
+		// Before a hand-over: nothing can interrupt the node, so it is released.
 		{"before the hand-over", rebootFailure{at: atBeforeHandOver, held: true}, all},
 		{"before the hand-over, stop", rebootFailure{at: atBeforeHandOver, held: true, stopping: true}, all},
 		{"before the hand-over, not held", rebootFailure{at: atBeforeHandOver}, none},
 
-		// A failed activation releases the node only when the image does not boot next.
+		// Failed activation: the node is released only if the image does not boot next.
 		{"activation, not next", rebootFailure{at: atActivation, hold: true, held: true, activates: true}, all},
 		{"activation, unknown", rebootFailure{at: atActivation, hold: true, held: true, activates: true, next: nextUnknown}, none},
 		{"activation, boots next anyway", rebootFailure{at: atActivation, hold: true, held: true, activates: true, next: nextAnyway}, none},
@@ -123,7 +123,7 @@ func TestCompensate(t *testing.T) {
 		{"activation, no hold", rebootFailure{at: atActivation, activates: true}, none},
 		{"activation, held by none of its actions", rebootFailure{at: atActivation, hold: true, activates: true}, none},
 
-		// A stop before the reboot left undoes the activation, then releases the node.
+		// A stop before the reboot was sent undoes the activation and then releases the node.
 		{"dispatch, stop", rebootFailure{at: atDispatch, held: true, stopping: true, activates: true}, undoAll},
 		{"dispatch, stop, nothing activated", rebootFailure{at: atDispatch, held: true, stopping: true}, all},
 		{"dispatch, fenced", rebootFailure{at: atDispatch, held: true, activates: true}, none},
@@ -132,7 +132,7 @@ func TestCompensate(t *testing.T) {
 		{"reboot sent, stop", rebootFailure{at: atReboot, held: true, stopping: true, activates: true}, none},
 		{"reboot failed", rebootFailure{at: atReboot, held: true, activates: true}, none},
 
-		// The wait releases the node after a stop, unless a disruption handed it over.
+		// Wait: a stop releases the node, unless a disruption handed it over.
 		{"wait, stop", rebootFailure{at: atWait, held: true, stopping: true}, all},
 		{"wait, timeout", rebootFailure{at: atWait, held: true}, none},
 		{"wait, stop, handed over", rebootFailure{at: atWait, held: true, stopping: true, handedOver: true}, none},
@@ -144,8 +144,8 @@ func TestCompensate(t *testing.T) {
 	}
 }
 
-// nextAfterActivation tells, from the status after a failed activation, whether the image boots
-// next, and why the status cannot tell.
+// TestNextAfterActivation proves that the status after a failed activation shows whether the image
+// boots next. If it does not, the error says why.
 func TestNextAfterActivation(t *testing.T) {
 	tg := bootTarget{image: "next", root: root(2)}
 	status := func(b *nodev1.BootStatus) *nodev1.StatusResponse { return &nodev1.StatusResponse{Boot: b} }

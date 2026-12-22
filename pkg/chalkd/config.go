@@ -21,8 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// configure parses text, YAML config documents, and makes them the config slot of the image t
-// describes for the node called name, as check.Image.Stored does.
+// configure parses the YAML config documents in text into a config slot. The slot is for the node
+// called name and the image t describes, as in check.Image.Stored.
 func configure(name, text string, schemas *schema.Schemas, t config.Target) (slot.Stored, error) {
 	docs, err := config.Parse(strings.NewReader(text))
 	if err != nil {
@@ -35,14 +35,15 @@ func configure(name, text string, schemas *schema.Schemas, t config.Target) (slo
 	return c, nil
 }
 
-// runningTarget is the running image, as config for it is translated, and its schemas.
+// runningTarget returns the running image as a translation target, and its schemas.
 func (s *Server) runningTarget() (config.Target, *schema.Schemas, error) {
 	release := readOSRelease(s.Paths.OSRelease)
 	return config.Target{Platform: release["CHALKOS_PLATFORM"]}, s.Loader.Contract.Schemas, nil
 }
 
-// runningImage is the running image as it checks config, whose programs the loader's renderer
-// runs. It has no target: a check that translates config adds the one runningTarget gives.
+// runningImage returns the running image for checking config. The loader's renderer runs its
+// programs. The image has no target, so a check that translates config must add the one from
+// runningTarget.
 func (s *Server) runningImage() (check.Image, error) {
 	img, err := imageOf(s.Loader.Contract, s.Loader.Render)
 	if err != nil {
@@ -51,8 +52,8 @@ func (s *Server) runningImage() (check.Image, error) {
 	return img, nil
 }
 
-// imageOf is the image of the contract c as it checks config: its schemas, change rules,
-// validators and outputs, whose programs render runs.
+// imageOf returns the image of the contract c for checking config, with its schemas, change rules,
+// validators and outputs. render runs its programs.
 func imageOf(c *contract.Contract, render outputs.Renderer) (check.Image, error) {
 	set, err := c.Rules()
 	if err != nil {
@@ -64,10 +65,10 @@ func imageOf(c *contract.Contract, render outputs.Renderer) (check.Image, error)
 	}, nil
 }
 
-// refusal is err as chalkd answers with it when it is an image's refusal of config: a set the
-// image does not accept as "the config does not suit the image: ...", whichever image refused it,
-// and every other refusal as its stage says it. domainCodes gives each its code, and each carries
-// to the client the reason check.Refusal.ReasonDetail gives it, if any.
+// refusal turns an image's refusal of config into the error chalkd answers with. A config set the
+// image does not accept becomes "the config does not suit the image: ...", whichever image refused
+// it. Other refusals keep the message of their stage. domainCodes provides the code, and
+// check.Refusal.ReasonDetail the reason for the client, if there is one.
 func refusal(err error) error {
 	if r, ok := errors.AsType[*check.Refusal](err); ok && r.Stage == check.StageConfig {
 		return fmt.Errorf("the config does not suit the image: %w", err)
@@ -75,8 +76,9 @@ func refusal(err error) error {
 	return err
 }
 
-// refusalCode is the code of an image's refusal of config: a set the image does not accept is an
-// invalid argument, and config its rules, validators or outputs refuse fails the precondition.
+// refusalCode returns the code of an image's refusal of config. It is an invalid argument when the
+// image does not accept the set, and a failed precondition when rules, validators or outputs refuse
+// it.
 func refusalCode(err error) (connect.Code, bool) {
 	r, ok := err.(*check.Refusal)
 	switch {
@@ -88,8 +90,8 @@ func refusalCode(err error) (connect.Code, bool) {
 	return connect.CodeFailedPrecondition, true
 }
 
-// recordRefused records in the status the outputs that refused a config, when err is their
-// refusal, as a delivery that is not a dry run records them.
+// recordRefused records in the status which outputs refused a config, if err is such a refusal. A
+// dry run must not call it.
 func (s *Server) recordRefused(err error) {
 	r, ok := errors.AsType[*check.Refusal](err)
 	if !ok || r.Stage != check.StageOutputs {
@@ -100,14 +102,17 @@ func (s *Server) recordRefused(err error) {
 	}
 }
 
-// installConfig translates the config an install header delivers for the node name and returns
-// the config slot of the image installed. In place, that image is the running one, which checks
-// the config with check.Run before anything changes, with no old config and every fact null, so
-// a retried install reads nothing an earlier attempt left on STATE; it plans no effects. byImage
-// says the image installed is another one, which the installer writes or an install in place
-// pulls: the header and contract describe that image, and chalkd's own translation only gives the
-// storage the install starts from; the image's checker checks the config once its store is
-// written (installCheck).
+// installConfig translates the config of an install header for the node called name. It returns the
+// config slot of the installed image.
+//
+// For an install in place, the installed image is the running one. It checks the config with
+// check.Run before anything changes. The check gets no old config and every fact is null, so a
+// retried install does not read what an earlier attempt left on STATE. It plans no effects.
+//
+// byImage means that another image is installed, written by the installer or pulled by an install
+// in place. The header and contract then describe that image, and this translation only provides
+// the storage the install starts with. The image's own checker checks the config once its store is
+// written, see installCheck.
 func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, name string, contract *nodev1.ImageContract, byImage bool) (slot.Stored, error) {
 	var (
 		t       config.Target
@@ -143,7 +148,7 @@ func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, nam
 		s.recordRefused(err)
 		return slot.Stored{}, refusal(err)
 	}
-	// The node renders the outputs again at the boot that follows.
+	// The node renders the outputs again at the next boot.
 	if err := res.Staged.ClearFailures(); err != nil {
 		log.Printf("clear the outputs' failures: %v", err)
 	}
@@ -151,11 +156,11 @@ func (s *Server) installConfig(ctx context.Context, h *nodev1.InstallHeader, nam
 	return stored, nil
 }
 
-// headerName is the name of the node an install header installs: the subject of the node
-// certificate it carries, the node certificate followed by the node issuer's, which chalkctl issues
-// to the node's name in the cluster files. The node has no node certificate of its own yet, so this
-// is the only name an install translates its config for; every header carries the certificate, as
-// the install needs it to write the node's credentials.
+// headerName returns the name of the node that an install header installs. It is the subject of the
+// node certificate in the header, which chalkctl issues to the node's name in the cluster files.
+// The node has no certificate of its own yet, so this is the only source of the name. Every header
+// has the certificate, because the install writes it as the node's credentials. The node issuer's
+// certificate follows it in the same field.
 func headerName(h *nodev1.InstallHeader) (string, error) {
 	cert, err := pki.ParseCertificate(h.NodeCertificate)
 	if err != nil {
@@ -167,9 +172,9 @@ func headerName(h *nodev1.InstallHeader) (string, error) {
 	return cert.Subject.CommonName, nil
 }
 
-// headerTarget is the image an install writes that the node does not run, as its header and
-// contract describe it, and the contract's schemas: what chalkd translates the config with before
-// that image checks it, as the installer lays the target disk out by it.
+// headerTarget returns the image an install writes, and its schemas, as the header and contract
+// describe them. chalkd translates the config with these before the image itself can check it,
+// because the installer needs the result to lay out the target disk.
 func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageContract) (config.Target, *schema.Schemas, error) {
 	if len(contract.GetSchemas()) == 0 {
 		return config.Target{}, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header carries config but not the schemas of the image it installs")
@@ -181,8 +186,8 @@ func (s *Server) headerTarget(h *nodev1.InstallHeader, contract *nodev1.ImageCon
 	return config.Target{Platform: h.Image.GetPlatform()}, schemas, nil
 }
 
-// runningVersion is the running image's config slot on STATE and the version of the config it
-// holds; "" while it holds none.
+// runningVersion returns the running image's config slot on STATE and the version of its config.
+// The version is empty when the slot has none.
 func (s *Server) runningVersion() (dir, version string, err error) {
 	if dir, err = s.Loader.Slot(); err != nil {
 		return "", "", fmt.Errorf("find the running image's config slot: %w", err)
@@ -193,8 +198,8 @@ func (s *Server) runningVersion() (dir, version string, err error) {
 	return dir, version, nil
 }
 
-// runningSlot is the running image's config slot on STATE and what it holds; found is false while
-// it holds nothing.
+// runningSlot returns the running image's config slot on STATE and its content. found is false when
+// the slot is empty.
 func (s *Server) runningSlot() (dir string, stored slot.Stored, found bool, err error) {
 	if dir, err = s.Loader.Slot(); err != nil {
 		return "", slot.Stored{}, false, fmt.Errorf("find the running image's config slot: %w", err)
@@ -205,11 +210,13 @@ func (s *Server) runningSlot() (dir string, stored slot.Stored, found bool, err 
 	return dir, stored, found, nil
 }
 
-// GetConfig returns the documents a config slot keeps as they were delivered, the running
-// image's, its previous one, the staged image's or without one the pending config, with every
-// secret value replaced by its hash, so chalkctl can show what a delivery changes. It needs the
-// role ApplyConfig needs: names, addresses and the shape of the config tell an attacker as much as
-// the values would.
+// GetConfig returns the documents of a config slot as they were delivered. That is the slot of the
+// running image, its previous one, or the staged image's. Without a staged image, the last is the
+// pending config. Every secret value is replaced by its hash, so chalkctl can show what a delivery
+// changes.
+//
+// GetConfig needs the same role as ApplyConfig. Names, addresses and the shape of the config tell
+// an attacker as much as the values would.
 func (s *Server) GetConfig(ctx context.Context, req *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,8 +233,8 @@ func (s *Server) GetConfig(ctx context.Context, req *nodev1.GetConfigRequest) (*
 		if err != nil {
 			return nil, fmt.Errorf("find the staged image: %w", err)
 		}
-		// Without a staged image, the next image is the one the next upgrade installs, which
-		// boots with the pending config when there is one.
+		// Without a staged image, the next image is the one a later upgrade installs. It boots with
+		// the pending config, if there is one.
 		dir, pending = slot.Pending(s.Loader.Slots), staged == nil
 		if staged != nil {
 			dir = slot.Dir(s.Loader.Slots, staged)

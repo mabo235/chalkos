@@ -6,7 +6,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
-// Every format of ociimage.Formats has a row in formats.
+// Every format of ociimage.Formats has an entry in formats.
 func TestEveryFormatPulls(t *testing.T) {
 	for _, f := range ociimage.Formats {
 		if _, err := formatOf(f); err != nil {

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Releases the cluster's images from a checkout of the tag v<version>: builds each package
-# <image>-oci of the flake as an OCI layout, signs it for Secure Boot when DB_KEY_FILE and
-# DB_CERT_FILE name the db key and certificate and the format supports signing, pushes it to
-# $REGISTRY/<image>:<tag>, signs the pushed digest and those of the manifests that refer to it,
-# such as a container image's contract, with cosign when COSIGN_KEY names a key or
-# COSIGN_KEYLESS=1, and writes each image's reference with its digest to images.txt. Run it in the flake's directory, logged in to the registry with docker
-# login.
+# Releases the cluster's images from a checkout of the tag v<version>. Run it in the flake's
+# directory, logged in to the registry with docker login. For each package <image>-oci of the flake
+# it:
+#
+# 1. builds the OCI layout,
+# 2. signs it for Secure Boot, if DB_KEY_FILE and DB_CERT_FILE are set to the db key and
+#    certificate and the format supports signing,
+# 3. pushes it to $REGISTRY/<image>:<tag>,
+# 4. signs the pushed digest with cosign, if COSIGN_KEY is set to a key or COSIGN_KEYLESS=1. It also
+#    signs the manifests that refer to the image, such as a container image's contract.
+#
+# images.txt then lists each image's reference with its digest.
 set -euo pipefail
 
 : "${REGISTRY:?set REGISTRY to the registry and path to push to, such as registry.example.com/cluster}"
@@ -38,7 +43,7 @@ for name in $images; do
   repository=$REGISTRY/$name
   layout=$work/$name
   nix build --print-build-logs -o "$layout" ".#$name-oci"
-  # Older versions call the format capability secureBoot. Preserve an explicit false.
+  # Older versions call this field secureBoot. Do not use //, which would skip a value of false.
   info=$("$chalkbuild" inspect --json "$layout")
   secure_boot=$(jq -r 'if has("secureBootCapable") then .secureBootCapable else .secureBoot end' <<<"$info")
   referrers=$(jq -r '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end | .[]' <<<"$info")

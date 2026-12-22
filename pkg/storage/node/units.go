@@ -16,18 +16,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Units are the generator's output: unit files by name, the volume each unit belongs to, and
-// the units each target wants.
+// Units is the output of the generator: the unit files by name, the volume that each unit belongs
+// to, and the units that each target wants.
 type Units struct {
 	files  map[string]string
 	owners map[string]string
 	wants  map[string][]string
 }
 
-// Generate builds units for every volume except VAR, which the initrd mounts: a cryptsetup
-// service for encrypted volumes, and a mount or swap unit for formatted ones. Then it builds a
-// bind mount for each of ExecPaths that no volume is mounted at. All are only wanted, so a
-// missing disk fails its units without holding up the boot.
+// Generate builds the units for every volume except VAR, which the initrd mounts. An encrypted
+// volume gets a cryptsetup service, and a formatted one a mount or swap unit. Each of ExecPaths at
+// which no volume is mounted gets a bind mount. Targets only want these units, so a missing disk
+// does not stop the boot.
 func (s *Storage) Generate(cryptsetup string) (Units, error) {
 	units := Units{files: map[string]string{}, owners: map[string]string{}, wants: map[string][]string{}}
 	mounted, err := s.volumeUnits(units, cryptsetup)
@@ -42,8 +42,8 @@ func (s *Storage) Generate(cryptsetup string) (Units, error) {
 	return units, nil
 }
 
-// volumeUnits adds the units of the volumes the recorded section holds, if any, and returns the
-// mount points it wrote mount units for.
+// volumeUnits adds the units of the volumes in the recorded section, if there is one. It returns
+// the mount points for which it wrote mount units.
 func (s *Storage) volumeUnits(units Units, cryptsetup string) (map[string]bool, error) {
 	mounted := map[string]bool{}
 	section, err := storage.ReadSection(s.SectionFile())
@@ -73,8 +73,8 @@ func (s *Storage) volumeUnits(units Units, cryptsetup string) (map[string]bool, 
 			continue
 		}
 		dev := storage.PartUUIDPath(uuid)
-		// Another disk carrying a copy of the system disk has the same PARTUUIDs; only the
-		// boot disk's partitions get these links.
+		// Another disk with a copy of the system disk has the same PARTUUIDs. These links are only
+		// for the partitions of the boot disk.
 		if v.Disk == storage.SystemDisk {
 			dev = filepath.Join(s.BootPartitions, v.Label)
 		}
@@ -100,8 +100,8 @@ func (s *Storage) volumeUnits(units Units, cryptsetup string) (map[string]bool, 
 	return mounted, nil
 }
 
-// mountOptions are a volume's mount options: those of the exec path it is mounted at, or
-// DataOptions, with exec in place of noexec when the volume asks for it.
+// mountOptions returns a volume's mount options. If it is mounted at an exec path, they are the
+// options of that path. Otherwise they are DataOptions, with exec if the volume asks for it.
 func (s *Storage) mountOptions(v storage.Volume) string {
 	if options, ok := s.ExecPaths[v.MountPoint]; ok {
 		return options
@@ -112,8 +112,8 @@ func (s *Storage) mountOptions(v storage.Volume) string {
 	return DataOptions
 }
 
-// add refuses a unit name another volume already uses: one unit would silently replace the
-// other, such as two volumes with the same mount point.
+// add adds a unit of a volume. It refuses a name that another volume already uses, because one unit
+// would silently replace the other. This happens if two volumes have the same mount point.
 func (u Units) add(volume, name, wantedBy, content string) error {
 	if other, ok := u.owners[name]; ok {
 		return fmt.Errorf("volumes %s and %s both need the unit %s", other, volume, name)
@@ -123,7 +123,7 @@ func (u Units) add(volume, name, wantedBy, content string) error {
 	return nil
 }
 
-// write adds the unit, which the target wants.
+// write adds the unit and makes the target want it.
 func (u Units) write(name, wantedBy, content string) {
 	u.files[name] = content
 	u.wants[wantedBy] = append(u.wants[wantedBy], name)
@@ -153,9 +153,9 @@ const header = "# Written by chalkos-storage from /state/storage.\n"
 
 func deviceUnit(path string) string { return escapePath(path) + ".device" }
 
-// cryptsetupUnit unlocks a volume with its TPM2 key. It waits for tpm2.target, which systemd
-// starts once a TPM the firmware reported is usable, but does not pull it in: on a node without
-// a TPM that would wait for a device that never appears.
+// cryptsetupUnit returns a unit that unlocks a volume with its TPM2 key. The unit is ordered after
+// tpm2.target, which systemd reaches once a TPM reported by the firmware is usable. It does not
+// pull the target in, because a node without a TPM would then wait for a device that never appears.
 func cryptsetupUnit(name, dev, cryptsetup string, prompt bool) string {
 	options := hostops.LUKSOptions{Prompt: prompt}.String()
 	return header + fmt.Sprintf(`[Unit]
@@ -199,9 +199,9 @@ Options=nofail,%s
 `, name, requires(cryptUnit), escapePath(v.MountPoint), source, v.MountPoint, v.Format, options)
 }
 
-// execPathUnit mounts path onto itself with options that allow running programs from it: a bind
-// mount keeps the flags of the mount it comes from, such as VAR's noexec, until it is given its
-// own. systemd orders it after the mounts of path's parent directories and creates path first.
+// execPathUnit returns a unit that mounts path onto itself with options that allow programs to run
+// from it. A bind mount keeps the flags of the original mount, such as VAR's noexec, unless it gets
+// its own. systemd creates path and orders the unit after the mounts of its parent directories.
 func execPathUnit(path, options string) string {
 	return header + fmt.Sprintf(`[Unit]
 Description=Allow running programs from %[1]s
@@ -232,7 +232,7 @@ func (u Units) Of(volume string) []string {
 			names = append(names, name)
 		}
 	}
-	// The cryptsetup service comes before the mount or swap unit on it.
+	// A volume's cryptsetup service starts before its mount or swap unit.
 	slices.SortFunc(names, func(a, b string) int {
 		ca, cb := strings.HasPrefix(a, "systemd-cryptsetup@"), strings.HasPrefix(b, "systemd-cryptsetup@")
 		if ca != cb {

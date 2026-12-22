@@ -1,23 +1,34 @@
-# Builds the flake's checks by the tiers of nix/checks/tiers.nix: the fast checks in one job, and
-# each image and end-to-end check in a job of its own. A ready pull request runs the fast and
-# image tiers, and the end-to-end checks its labels name: e2e names them all, and each other label
-# the checks e2eLabels of the tiers maps it to; adding any label runs the workflow again. Every
-# run but a draft's also runs govulncheck, which reads the Go vulnerability database from the
-# network, and the container test, which runs Docker, on a pull request only with the label e2e or
-# e2e:container; both run outside the flake's checks. Every run but a draft's also builds the
-# arm64 installer and the arm64 images of metal and kvm on an arm64 runner. A pull
-# request's title, which a squash merge makes the subject of its commit on main, must be a
-# Conventional Commit, and each of its commits must carry its author's DCO sign-off. Editing the
-# title or the description runs the workflow again. A draft pull request runs only those two jobs and lint, which builds the tiers' lint
-# checks, and fails result; marking it ready for review runs the workflow again with everything. A push to main runs
-# the fast and image tiers, and the nightly run, which calls this workflow, runs every tier; both
-# open or update an issue labelled ci-failure when a check fails, and one labelled flaky when a
-# check passes only on its retry. The job result is the one check that branch protection requires.
-# Branch protection does not require a branch to be up to date with main: bringing every open
-# pull request up to date after each merge costs a full run each, and the run of the push to main
-# catches the rare change that breaks only beside another. The release pull request, whose files
-# depend on everything merged before it, instead waits in release-pr for a box that a maintainer
-# ticks once main has settled.
+# Builds the flake's checks in the tiers of nix/checks/tiers.nix. The fast checks share one job.
+# Each image check and each end-to-end check has its own job.
+#
+# - A draft pull request only runs lint, pr-title and dco, and its job result fails. Marking it
+#   ready for review runs the workflow again with everything.
+# - A ready pull request runs the fast and image tiers, and the end-to-end checks that its labels
+#   select. The label e2e selects all of them. e2eLabels in tiers.nix maps the other labels to
+#   checks. Adding any label runs the workflow again.
+# - A push to main runs the fast and image tiers.
+# - The nightly run calls this workflow and runs every tier.
+#
+# Every run except a draft's also has these jobs outside the flake's checks:
+#
+# - govulncheck, which reads the Go vulnerability database from the network.
+# - container, which needs Docker. On a pull request it only runs with the label e2e or
+#   e2e:container.
+# - arm64, which builds the arm64 installer and the arm64 images of metal and kvm on an arm64
+#   runner.
+#
+# A pull request's title must be a Conventional Commit, because a squash merge makes it the subject
+# of the commit on main. Each commit needs its author's DCO sign-off. Editing the title or the
+# description runs the workflow again.
+#
+# On main and in the nightly run, a failed check opens or updates an issue labelled ci-failure. A
+# check that only passes on its retry opens or updates one labelled flaky.
+#
+# The job result is the only check that branch protection requires. Branches do not have to be up to
+# date with main, because updating every open pull request after each merge would cost a full run
+# each. The run of the push to main catches the rare change that only breaks together with another.
+# The release pull request is different, because its files depend on everything merged before it.
+# Its job release-pr fails until a maintainer ticks a box once main has settled.
 name: ci
 
 on:
@@ -27,9 +38,9 @@ on:
     branches: [main]
   workflow_call:
 
-# A pull request's newer run cancels its older one, also when an edit or a change between draft
-# and ready starts it; the newer run substitutes from the cache what the older one built. Every
-# commit on main runs to its end.
+# A newer run of a pull request cancels the older one, also when an edit or a change between draft
+# and ready starts it. The newer run takes what the older one built from the cache. On main, the run
+# of every commit finishes.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -37,7 +48,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  # A draft pull request runs no tier; its check jobs skip with this job.
+  # A draft pull request runs no tier. The check jobs are skipped together with this job.
   tiers:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -50,9 +61,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      # Each job's timeout in minutes is its tier's, below the six hours the cache's token lasts.
-      # A push to main runs no end-to-end check; the nightly run, whose event is schedule or
-      # workflow_dispatch, runs them all.
+      # A push to main runs no end-to-end checks. The nightly run, whose event is schedule or
+      # workflow_dispatch, runs all of them. Each job gets the timeout of its tier, in minutes. It
+      # has to stay below six hours, the lifetime of the cache's token.
       - name: List the checks to build
         id: matrix
         env:
@@ -94,20 +105,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Nix with KVM and the binary caches. Every run reads the Cachix cache once the repository
-      # names it in the variable CACHIX_NAME, and runs on main push to it with the secret
-      # CACHIX_AUTH_TOKEN. Every run writes what it builds to Hestia's cache in the GitHub
-      # Actions cache, in its branch's scope.
+      # Installs Nix with KVM and the binary caches. If the repository sets the variable
+      # CACHIX_NAME, every run reads that Cachix cache, and runs on main push to it with the secret
+      # CACHIX_AUTH_TOKEN. Every run writes what it builds to Hestia's cache in the GitHub Actions
+      # cache, in the scope of its branch.
       - uses: ./.github/actions/nix
         with:
           cachix-name: ${{ vars.CACHIX_NAME }}
           cachix-auth-token: ${{ github.ref == 'refs/heads/main' && secrets.CACHIX_AUTH_TOKEN || '' }}
-      # A build that fails is built once more, which rebuilds only what failed, since a download
-      # from a module proxy or registry fails now and then. A retry that passes is no silent pass:
-      # the run's summary and a warning name what failed first, and on main and in the nightly run
-      # report comments it on the issue labelled flaky, as a test that fails and then passes is
-      # flaky. A job with a check in noRetry of the tiers, such as go-race, fails on its first
-      # failed build: a data race that a retry misses is still a race.
+      # A failed build is retried once, because downloads from module proxies and registries
+      # sometimes fail. The retry only rebuilds what failed.
+      #
+      # If the retry passes, the run's summary and a warning show what failed first. On main and in
+      # the nightly run, the job report also adds it to the issue labelled flaky, because a test
+      # that fails and then passes is flaky.
+      #
+      # A job with a check from the tiers' noRetry, such as go-race, is not retried. A data race
+      # that a retry misses is still a race.
       - name: Build ${{ matrix.name }}
         id: build
         env:
@@ -139,8 +153,8 @@ jobs:
           path: retried-${{ matrix.name }}.md
           retention-days: 7
 
-  # A draft pull request builds the lint checks of the tiers, which belong to the fast tier too,
-  # and no other; a ready one builds them in the fast job.
+  # A draft pull request only builds the lint checks of the tiers. They are also in the fast tier,
+  # so a ready pull request builds them in the job fast.
   lint:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -162,10 +176,10 @@ jobs:
           installables=("${checks[@]/#/.#checks.x86_64-linux.}")
           nix build --print-build-logs --no-link --keep-going "${installables[@]}"
 
-  # govulncheck checks the Go code against the Go vulnerability database, which it reads from
-  # vuln.go.dev, and fails when the code calls a function with a known vulnerability; one in a
-  # module the code requires but does not call passes. The database changes every day, so the
-  # nightly run checks main against it every night, also when it skips this workflow.
+  # govulncheck checks the Go code against the Go vulnerability database at vuln.go.dev. It fails if
+  # the code calls a function with a known vulnerability. A vulnerability in a required module
+  # passes if the code does not call it. The database changes every day, so the nightly run checks
+  # main every night, even when it skips this workflow.
   govulncheck:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -185,11 +199,12 @@ jobs:
       - name: Check for vulnerabilities the Go code calls
         run: nix run .#govulncheck
 
-  # The container test runs the container platform's test image in Docker, which the Nix sandbox
-  # cannot reach, so it runs on the runner as the app container-test: unprivileged, then privileged,
-  # which also checks that the host's core pattern and watchdogs stay as they were. Like an
-  # end-to-end check, it runs on a push to main, in the nightly run, and on a ready pull request
-  # with the label e2e or e2e:container.
+  # Runs the test image of the container platform in Docker, first unprivileged and then privileged.
+  # The test also checks that the host's core pattern and watchdogs do not change. The Nix sandbox
+  # cannot reach Docker, so the test runs on the runner as the app container-test.
+  #
+  # Like an end-to-end check, it runs in the nightly run and on a ready pull request with the label
+  # e2e or e2e:container. It also runs on a push to main.
   container:
     if: >-
       ${{ !github.event.pull_request.draft && (github.event_name != 'pull_request'
@@ -232,18 +247,26 @@ jobs:
       - name: Build and verify the arm64 images
         run: nix build --print-build-logs --no-link .#checks.aarch64-linux.arm64-images
 
-  # The release pull request holds exactly one commit, release-please's, on the tip of its base.
-  # Its versioned files and changelog are then those of every pull request merged before it.
-  # Branch protection does not require branches to be up to date, and GitHub runs no check again
-  # when main moves, so a passed run can belong to an older main. release-please rebuilds the pull
-  # request within about a minute of a push to main, as one commit on the new tip, and writes its
-  # description again, which leaves the checkbox of its footer unticked. A maintainer ticks the box
-  # once main has settled; the edit runs the workflow again, and this job then checks, at run time
-  # rather than from the event, that the box is ticked, that the head is release-please's commit on
-  # main's current tip, and that the release workflow of that tip has finished, so release-please
-  # has nothing left to rebuild. "Update branch" adds a merge commit with main's changes but none of
-  # the release's, which this job refuses. Every other pull request skips it, and so does the
-  # release pull request while it is a draft.
+  # Checks that the release pull request is one commit by release-please on the current tip of main.
+  # Only then do its versioned files and changelog cover every pull request merged before it.
+  #
+  # The check is needed because branch protection does not require branches to be up to date, and
+  # GitHub does not run checks again when main moves. A passed run can therefore belong to an older
+  # main.
+  #
+  # After a push to main, release-please rebuilds the pull request within about a minute, as one
+  # commit on the new tip. It also rewrites the description, which clears the checkbox in the
+  # footer. A maintainer ticks the box once main has settled, and that edit runs the workflow again.
+  # This job then checks:
+  #
+  # - that the box is ticked,
+  # - that the head is release-please's commit on main's current tip,
+  # - that the release workflow of that tip has finished, so release-please has nothing left to
+  #   rebuild.
+  #
+  # It reads all of this at run time, because the event's data can be out of date. "Update branch"
+  # adds a merge commit with main's changes but without the release's, so this job refuses it. The
+  # job is skipped for every other pull request and while the release pull request is a draft.
   release-pr:
     if: github.event_name == 'pull_request' && github.head_ref == 'release-please--branches--main' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -251,7 +274,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      # The release workflow's runs of main's tip.
+      # Needed to read the runs of the release workflow for main's tip.
       actions: read
     steps:
       - name: Check that main has settled under the release pull request
@@ -261,14 +284,14 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.base_ref }}
-          # The commits of release-please, which acts as the release GitHub App's bot.
+          # The author of release-please's commits: the bot of the release GitHub App.
           RELEASE_BOT: 365722850+chalkos-releaser[bot]@users.noreply.github.com
-          # The checkbox of pull-request-footer in release-please-config.json.
+          # The text of the checkbox, from pull-request-footer in release-please-config.json.
           SETTLED: "main has settled:"
         run: |
           failed=0
-          # The description as it is now: the event's copy is older when the box was ticked after
-          # the run was queued.
+          # Read the current description. The event's copy is out of date if the box was ticked
+          # after the run was queued.
           body=$(gh api "repos/$GH_REPO/pulls/$NUMBER" --jq .body | tr -d '\r')
           if ! grep -qiF -- "- [x] $SETTLED" <<<"$body"; then
             echo "::error title=Box not ticked::once $BASE has settled and the release workflow of its tip has finished, tick the box \"$SETTLED ...\" in the description of the release pull request; the edit runs CI again"
@@ -296,8 +319,8 @@ jobs:
           fi
           exit "$failed"
 
-  # A squash merge makes the pull request's title the subject of its commit on main, from which
-  # release-please writes the changelog.
+  # A squash merge makes the pull request's title the subject of the commit on main. release-please
+  # writes the changelog from these subjects.
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -314,9 +337,9 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: .github/scripts/pr-title.sh "$TITLE"
 
-  # Each commit of a pull request carries a Signed-off-by trailer of its author, which certifies
-  # the Developer Certificate of Origin; the commits of Renovate and the release App's bot need
-  # none.
+  # Each commit of a pull request needs a Signed-off-by trailer of its author, which certifies the
+  # Developer Certificate of Origin. The commits of Renovate and of the release App's bot are
+  # exempt.
   dco:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -334,11 +357,14 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/dco.sh "$BASE" "$HEAD"
 
-  # The jobs that run on pull requests alone pass on a push or the nightly run when skipped. On a
-  # draft pull request this job fails at once. Branch protection counts a skipped job as passed,
-  # and GitHub keeps a commit's older checks, so a skipped result of the draft's run would pass
-  # the required check while the run that "Ready for review" starts has yet to report its own,
-  # and a passed result of a ready run would still show after "Convert to draft".
+  # The check that branch protection requires. On a push or in the nightly run, the jobs that only
+  # run on pull requests are skipped, and that counts as passed.
+  #
+  # On a draft pull request this job runs and fails at once. It must not be skipped, because branch
+  # protection counts a skipped job as passed and GitHub keeps a commit's older checks. A skipped
+  # result from the draft would satisfy the required check after "Ready for review", until the new
+  # run reports its own. Likewise, a passed result from a ready run would still count after "Convert
+  # to draft".
   result:
     needs: [tiers, check, govulncheck, container, arm64, release-pr, pr-title, dco]
     if: always()
@@ -363,15 +389,15 @@ jobs:
           fi
           echo "tiers: $TIERS, checks: $CHECK, govulncheck: $GOVULNCHECK, container: $CONTAINER, arm64: $ARM64, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
           passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
-          # container runs on a pull request by its labels alone.
+          # On a pull request, container only runs with the right label, so it may be skipped.
           [ "$TIERS" = success ] && [ "$CHECK" = success ] && [ "$GOVULNCHECK" = success ] &&
             [ "$ARM64" = success ] &&
             { [ "$CONTAINER" = success ] || { [ "$EVENT" = pull_request ] && [ "$CONTAINER" = skipped ]; }; } &&
             { [ "$RELEASE_PR" = success ] || [ "$RELEASE_PR" = skipped ]; } &&
             passed "$PR_TITLE" && passed "$DCO"
 
-  # A failed check opens or updates the issue labelled ci-failure, and a check that passed only on
-  # its retry the issue labelled flaky.
+  # Opens or updates the issue labelled ci-failure for a failed check, and the issue labelled flaky
+  # for a check that only passed on its retry.
   report:
     needs: [tiers, check, govulncheck, container, arm64]
     if: always() && github.event_name != 'pull_request'
@@ -393,7 +419,7 @@ jobs:
             gh issue create --title "CI fails on main" --label ci-failure --body "$BODY"
           fi
       - name: Collect the checks that passed on their retry
-        # No check needs its retry on most runs, and then no artifact matches.
+        # Most runs need no retry, and then no artifact matches.
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

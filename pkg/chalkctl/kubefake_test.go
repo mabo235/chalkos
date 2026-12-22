@@ -18,33 +18,39 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// The runtime makes its signal channels at the first signal.Notify, which chalkctl's command tree
-// calls; made inside a synctest bubble, they would belong to it, and the runtime's signal goroutine
-// outside it could not use them. So the tests' process makes them first.
+// The runtime creates its signal channels at the first signal.Notify, which chalkctl's command tree
+// calls. If that happened inside a synctest bubble, the channels would belong to the bubble, and
+// the runtime's signal goroutine outside it could not use them. Create them here, before any test
+// runs.
 func init() {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt)
 	signal.Stop(sigs)
 }
 
-// nodeBehaviour is what the fake controller reads of a node.
+// nodeBehaviour is what the fake controller reads from a node.
 type nodeBehaviour struct {
-	// running and desired are the config versions it writes; root the root hash of both images.
+	// running and desired are the config versions the controller writes. root is the root hash of
+	// both images.
 	running, desired, root string
-	// unreachable is the Ready message of a node the controller does not reach.
+	// unreachable is the Ready message of a node the controller cannot reach.
 	unreachable string
-	// drift is the reason of a False UpToDate condition.
+	// drift is the reason of an UpToDate condition with the status False.
 	drift string
 }
 
-// fakeKube is a fake API server with the fleet kinds and a goroutine standing in for the chalkos
-// controller: it pins every image, reads the store, makes the pools' inline Machines, which they
-// own, writes what nodes says of each node, adds the remove finalizer to Machines it read, and
-// releases a Cluster that asks for it. Start it inside testwait.Bubble.
+// fakeKube is a fake API server with the fleet kinds, plus a goroutine that acts as the chalkos
+// controller. It must be started inside testwait.Bubble. The fake controller does the following:
+//
+//   - pins every image and reads the store
+//   - creates the pools' inline Machines, owned by the pools
+//   - writes what nodes says about each node
+//   - adds the remove finalizer to the Machines it has read
+//   - releases a Cluster that asks for it
 type fakeKube struct {
 	client.Client
 	nodes map[string]nodeBehaviour
-	// noRelease plays a controller that does not know release.
+	// noRelease simulates a controller that does not know release.
 	noRelease bool
 }
 
@@ -52,8 +58,8 @@ func newFakeKube(nodes map[string]nodeBehaviour) *fakeKube {
 	return newFakeKubeOf(kube.Scheme(), nodes)
 }
 
-// newFakeKubeOf is newFakeKube of an API server that knows the kinds of scheme alone, whose
-// REST mapper maps each of them as a namespaced kind, as discovery would.
+// newFakeKubeOf is newFakeKube for an API server that knows only the kinds in scheme. Its REST
+// mapper maps each kind as namespaced, like discovery would.
 func newFakeKubeOf(scheme *runtime.Scheme, nodes map[string]nodeBehaviour) *fakeKube {
 	mapper := apimeta.NewDefaultRESTMapper(nil)
 	for gvk := range scheme.AllKnownTypes() {
@@ -66,8 +72,8 @@ func newFakeKubeOf(scheme *runtime.Scheme, nodes map[string]nodeBehaviour) *fake
 	return &fakeKube{Client: b.Build(), nodes: nodes}
 }
 
-// start plays the controller every second until the returned stop is called, which returns once
-// it stopped, as a bubble needs of its goroutines.
+// start runs the fake controller every second until the returned stop is called. stop returns only
+// after the goroutine has ended, because a bubble requires that.
 func (f *fakeKube) start(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

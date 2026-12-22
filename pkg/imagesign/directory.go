@@ -18,11 +18,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
-// SignDirectory copies the image directory in to the new directory out, signs the UKI and boot
-// loader of its raw image and of each ISO with the Secure Boot db key, and checks them against
-// cert as firmware with cert in db would. It returns the names of the signed disk images. The copy
-// resolves symlinks and keeps disk images sparse; it refuses before copying when out exists, and
-// writes out as atomicfile.NewDir does, so out appears only once every image is signed.
+// SignDirectory copies the image directory in to the new directory out. In the copy it signs the
+// UKI and the boot loader of the raw image and of each ISO with the Secure Boot db key. It then
+// checks them like firmware that has cert in db. It returns the names of the signed disk images.
+//
+// The copy resolves symlinks and keeps disk images sparse. If out already exists, SignDirectory
+// fails before it copies anything. out is created with atomicfile.NewDir, so it only appears once
+// every image is signed.
 func SignDirectory(ctx context.Context, in, out, key, cert string) ([]string, error) {
 	info, err := os.Stat(in)
 	if err != nil {
@@ -80,9 +82,9 @@ func SignDirectory(ctx context.Context, in, out, key, cert string) ([]string, er
 	return names, nil
 }
 
-// checkSecureBoot refuses an image directory whose metadata.json names a platform of a format
-// that boots under no Secure Boot. The installer's names no platform, and a directory without
-// metadata.json holds raw images alone; both are signed.
+// checkSecureBoot returns an error if the metadata.json of an image directory has a platform whose
+// format does not support Secure Boot. The metadata.json of the installer has no platform, and a
+// directory without metadata.json only has raw images. Both can be signed.
 func checkSecureBoot(dir string) error {
 	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -105,7 +107,8 @@ func checkSecureBoot(dir string) error {
 	return checkFormat(dir, f)
 }
 
-// checkFormat refuses an image of the format f in dir unless f's images boot under Secure Boot.
+// checkFormat returns an error for an image in dir if images of the format f do not boot with
+// Secure Boot.
 func checkFormat(dir string, f ociimage.Format) error {
 	if !f.SecureBoot() {
 		return fmt.Errorf("%s holds an image of the %s format: %w", dir, f.Name(), ErrNoSecureBoot)
@@ -113,16 +116,16 @@ func checkFormat(dir string, f ociimage.Format) error {
 	return nil
 }
 
-// ErrNoSecureBoot is the error of an image whose format boots under no Secure Boot, such as a
-// container image: it has no UKI or boot loader to sign.
+// ErrNoSecureBoot is the error for an image whose format does not support Secure Boot. A container
+// image, for example, has no UKI or boot loader to sign.
 var ErrNoSecureBoot = errors.New("an image of that format has no UKI or boot loader that Secure Boot checks")
 
-// diskImage is a disk image of an image directory and the file that describes its partitions.
+// diskImage is a disk image in an image directory, with the file that describes its partitions.
 type diskImage struct{ name, partitions string }
 
-// diskImages finds the disk images of an image directory: its one raw image, which
-// repart-output.json describes, and each ISO, which the .json file named after it describes. It
-// checks that every disk's partitions file exists before SignDirectory copies anything.
+// diskImages finds the disk images in an image directory. These are the only raw image, which
+// repart-output.json describes, and each ISO, which the .json file with the same name describes. It
+// checks that these files exist before SignDirectory copies anything.
 func diskImages(dir string) ([]diskImage, error) {
 	raw, err := image.FindRaw(dir)
 	if err != nil {
@@ -146,14 +149,13 @@ func diskImages(dir string) ([]diskImage, error) {
 	return disks, nil
 }
 
-// errNotFileOrDir is copyTree's error for a directory entry that is, once a symlink is resolved,
-// neither a regular file nor a directory, such as a FIFO or a socket.
+// errNotFileOrDir is the error of copyTree for an entry that is neither a regular file nor a
+// directory after its symlink is resolved, such as a FIFO or a socket.
 var errNotFileOrDir = errors.New("not a regular file or a directory")
 
-// copyTree copies the entries of the directory src into dst with symlinks resolved: disk images
-// without their holes, other files and directories by their content. It refuses a dangling
-// symlink and any entry that resolves to neither a regular file nor a directory: a FIFO would
-// block the copy.
+// copyTree copies the entries of the directory src into dst and resolves symlinks. Disk images are
+// copied as sparse files. A dangling symlink is refused, and so is any entry that is neither a
+// regular file nor a directory. A FIFO, for example, would block the copy.
 func copyTree(ctx context.Context, src, dst string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
@@ -188,8 +190,8 @@ func copyTree(ctx context.Context, src, dst string) error {
 	return nil
 }
 
-// verify checks the UKI and the boot loader on the image's ESP against the db certificates, as
-// firmware with them in db would.
+// verify checks the UKI and the boot loader on the image's ESP like firmware that has the
+// certificates in db.
 func verify(raw string, espOffset int64, certs []*x509.Certificate) error {
 	dir, err := os.MkdirTemp("", "imagesign-")
 	if err != nil {
@@ -208,8 +210,8 @@ func verify(raw string, espOffset int64, certs []*x509.Certificate) error {
 	return nil
 }
 
-// verifyFile checks one EFI binary against the db certificates, as firmware would when deciding
-// whether to run it.
+// verifyFile checks an EFI binary like firmware that has the certificates in db and decides whether
+// to run it.
 func verifyFile(path string, certs []*x509.Certificate) error {
 	f, err := os.Open(path)
 	if err != nil {

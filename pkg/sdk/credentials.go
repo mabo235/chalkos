@@ -9,15 +9,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// AdminValidity is how long an admin certificate from AdminCertificate lives: it serves one run
-// of a command or one reconcile and is never stored.
+// AdminValidity is the lifetime of a certificate from AdminCertificate. The certificate serves one
+// run of a command or one reconcile and is never stored.
 const AdminValidity = time.Hour
 
-// AdminCertificate is an admin client certificate the issuing cluster CA of s issues to name at
-// now, so the nodes of that cluster alone accept it, those that missed a rotation's accept phase
-// among them: the
-// caller's own name, which chalkd's logs and errors carry, such as "chalkctl" or a Cluster API
-// provider's.
+// AdminCertificate issues an admin client certificate at now, from the cluster CA of s that
+// currently issues. Only nodes of that cluster accept it, including nodes that missed the accept
+// phase of a rotation. name identifies the caller in chalkd's logs and errors, for example
+// "chalkctl" or the name of a Cluster API provider.
 func AdminCertificate(s clustersecrets.Secrets, name string, now time.Time) (*tls.Certificate, error) {
 	ck, err := pki.IssueClient(s.CA.Current.CertKey(), name, pki.RoleAdmin, AdminValidity, now)
 	if err != nil {

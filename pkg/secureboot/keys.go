@@ -27,26 +27,31 @@ type KeyPair struct {
 	Key  *rsa.PrivateKey
 }
 
-// Keys are the Secure Boot keys of a machine's owner: the platform key PK, the key exchange key
-// KEK, the db key that signs images, and the GUID that owns their entries in the firmware's
+// Keys are the Secure Boot keys of a machine's owner: the platform key PK, the key exchange key KEK
+// and the db key, which signs images. Owner is the GUID that marks their entries in the firmware's
 // signature lists.
 type Keys struct {
 	PK, KEK, DB KeyPair
 	Owner       [16]byte
 }
 
-// keyFiles are the names of the keys in a key directory, without .key and .crt, as the firmware
-// names its variables.
+// keyFiles are the file names of the keys in a key directory, without .key and .crt. They are the
+// same as the names of the firmware's variables.
 var keyFiles = []string{"PK", "KEK", "db"}
 
-// ownerFile holds the owner GUID in a key directory.
+// ownerFile is the file in a key directory with the owner GUID.
 const ownerFile = "owner.txt"
 
-// NewKeys creates PK, KEK and db in dir: RSA 2048 keys, which firmware commonly supports alone,
-// in name.key, readable by their owner alone, and self-signed SHA-256 certificates in name.crt,
-// valid for 20 years and named "<name> Secure Boot PK", "... KEK" and "... db". owner.txt holds a
-// random GUID, the owner of the entries enrolled. dir is created, or must be empty, and is made
-// readable by its owner alone. When NewKeys fails, it removes the files it wrote.
+// NewKeys creates the keys PK, KEK and db in dir. It creates dir if needed. An existing dir must be
+// empty. Only the owner can access dir afterwards.
+//
+//   - The keys are in <file>.key and only their owner can read them. They are RSA 2048 keys,
+//     because firmware often supports no others.
+//   - The self-signed SHA-256 certificates are in <file>.crt and valid for 20 years. Their names
+//     are "<name> Secure Boot PK", "... KEK" and "... db".
+//   - owner.txt has a random GUID, the owner of the enrolled entries.
+//
+// If NewKeys fails, it removes the files it wrote.
 func NewKeys(dir, name string) (err error) {
 	if err := os.Mkdir(dir, 0o700); errors.Is(err, fs.ErrExist) {
 		entries, err := os.ReadDir(dir)
@@ -110,15 +115,15 @@ func NewKeys(dir, name string) (err error) {
 	return atomicfile.WriteNew(filepath.Join(dir, ownerFile), []byte(GUIDString(owner)+"\n"), 0o644)
 }
 
-// LoadKeys reads the keys NewKeys writes from dir. A key may be PKCS #8 or PKCS #1 PEM, as
-// openssl writes them.
+// LoadKeys reads keys written by NewKeys from dir. A key may also be PKCS #8 or PKCS #1 PEM written
+// by openssl.
 func LoadKeys(dir string) (Keys, error) {
 	return loadKeys(dir, true)
 }
 
-// LoadEnrolmentKeys reads what an enrolment needs from dir: PK and KEK with their keys, which sign
-// the updates, the db certificate without its key, which stays with whoever signs images, and the
-// owner GUID.
+// LoadEnrolmentKeys reads what an enrolment needs from dir: the owner GUID, PK and KEK with their
+// keys, which sign the updates, and the db certificate. It does not read the db key, which stays
+// with whoever signs images.
 func LoadEnrolmentKeys(dir string) (Keys, error) {
 	return loadKeys(dir, false)
 }
@@ -142,12 +147,12 @@ func loadKeys(dir string, dbKey bool) (Keys, error) {
 	return k, nil
 }
 
-// loadKeyPair reads the certificate of the name in dir, and its key when withKey is set.
+// loadKeyPair reads the certificate called name in dir, and its key if withKey is true.
 func loadKeyPair(dir, name string, withKey bool) (KeyPair, error) {
 	return loadPair(filepath.Join(dir, name+".key"), filepath.Join(dir, name+".crt"), withKey)
 }
 
-// loadPair reads the certificate at certPath, and the key at keyPath when withKey is set.
+// loadPair reads the certificate at certPath, and the key at keyPath if withKey is true.
 func loadPair(keyPath, certPath string, withKey bool) (KeyPair, error) {
 	data, err := os.ReadFile(certPath)
 	if err != nil {
@@ -173,7 +178,7 @@ func loadPair(keyPath, certPath string, withKey bool) (KeyPair, error) {
 	return KeyPair{Cert: cert, Key: key}, nil
 }
 
-// parseRSAKey decodes a PEM RSA private key, PKCS #8 or PKCS #1.
+// parseRSAKey decodes an RSA private key in PEM, either PKCS #8 or PKCS #1.
 func parseRSAKey(data []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
@@ -196,7 +201,7 @@ func parseRSAKey(data []byte) (*rsa.PrivateKey, error) {
 	return nil, fmt.Errorf("a PEM block of the type %q, not a private key", block.Type)
 }
 
-// NewGUID returns a random GUID, of version 4, as it is stored.
+// NewGUID returns a random version 4 GUID in its stored form.
 func NewGUID() ([16]byte, error) {
 	var g [16]byte
 	if _, err := rand.Read(g[:]); err != nil {
@@ -208,8 +213,8 @@ func NewGUID() ([16]byte, error) {
 	return g, nil
 }
 
-// ParseGUID reads a GUID as it is written, such as 8be4df61-93ca-11d2-aa0d-00e098032b8c, into the
-// form it is stored in.
+// ParseGUID converts the text form of a GUID, such as 8be4df61-93ca-11d2-aa0d-00e098032b8c, to its
+// stored form.
 func ParseGUID(s string) ([16]byte, error) {
 	parts := strings.Split(s, "-")
 	if len(parts) != 5 || len(parts[0]) != 8 || len(parts[1]) != 4 || len(parts[2]) != 4 || len(parts[3]) != 4 || len(parts[4]) != 12 {

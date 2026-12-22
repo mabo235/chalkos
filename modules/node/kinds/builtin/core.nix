@@ -1,12 +1,12 @@
-# The node's host name, the secrets and the endpoints other documents reference.
+# The node's host name, and the secrets and endpoints that other documents reference.
 { chalkosLib, lib, ... }:
 let
   inherit (lib) mkOption types;
   inherit (chalkosLib.internal) builtin dnsName;
   inherit (chalkosLib.internal.api) groups;
   inherit (chalkosLib.types) address;
-  # A lower-case DNS label, and a lower-case DNS name of such labels joined by dots, which URLs
-  # and certificates take as written.
+  # A lower-case DNS label, and a DNS name made of such labels. URLs and certificates use them as
+  # written.
   label = "[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?";
   lowerDNSName = "${label}([.]${label})*";
 in
@@ -34,8 +34,8 @@ in
       rules = [
         {
           description = "An Endpoint's host is a DNS name, not an address.";
-          # The pattern of host lets dotted digits through, and an IPv6 address has colons,
-          # which it refuses already.
+          # The pattern of host accepts dotted digits, so refuse IPv4 addresses here. It already
+          # refuses IPv6 addresses because of their colons.
           rule = ''documents.all(n, documents[n].spec.host == null || !documents[n].spec.host.matches("^[0-9.]+$"))'';
           messageExpression = ''documents.filter(n, documents[n].spec.host != null && documents[n].spec.host.matches("^[0-9.]+$")).map(n, "Endpoint " + n + ": host " + documents[n].spec.host + " is an address; list it in spec.addresses").join("; ")'';
         }

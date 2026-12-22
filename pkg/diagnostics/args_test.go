@@ -17,8 +17,8 @@ var (
 			"count":   {Type: TypeInt, Min: bound(1), Max: bound(10), Default: "4"},
 		},
 	}
-	// loose takes any integer, any string and values a declaration should not hold, which Call
-	// refuses still where they could read as options or break a line.
+	// loose allows any integer, any string and values that a declaration should not list. Call must
+	// still refuse those that could be read as options or break a line.
 	loose = Definition{
 		Command: []string{"/nix/store/x/bin/t", "{n}", "{p}", "{e}"},
 		Parameters: map[string]Parameter{
@@ -27,7 +27,8 @@ var (
 			"e": {Type: TypeEnum, Values: []string{"-a", "b\n"}, Optional: true},
 		},
 	}
-	// drill has a required name and two optional parameters, one of them within an argument.
+	// drill has a required name and two optional parameters. One of these is only part of an
+	// argument.
 	drill = Definition{
 		Command: []string{"/nix/store/x-ldns/bin/drill", "{name}", "{type}", "@{server}"},
 		Parameters: map[string]Parameter{
@@ -36,7 +37,7 @@ var (
 			"server": {Type: TypeAddress, Optional: true},
 		},
 	}
-	// links runs in the namespace its name fills.
+	// links runs in the network namespace given by its parameter.
 	links = Definition{
 		Command:          []string{"/nix/store/x-iproute2/bin/ip", "-json", "link"},
 		NetworkNamespace: "ns-{name}",
@@ -44,8 +45,8 @@ var (
 	}
 )
 
-// Call fills each placeholder with its argument in its canonical form, or with the parameter's
-// default, and drops an argument that names an optional parameter left out.
+// Call replaces each placeholder with its argument in canonical form or with the default. It drops
+// an argument that contains an optional parameter that was left out.
 func TestCall(t *testing.T) {
 	for name, tc := range map[string]struct {
 		d    Definition
@@ -67,8 +68,8 @@ func TestCall(t *testing.T) {
 	}
 }
 
-// Call refuses a call that leaves out a required parameter, names one the diagnostic lacks, or
-// gives a value that is not of its parameter's type.
+// Call refuses a missing required parameter, an unknown parameter, and a value that does not fit
+// its parameter's type.
 func TestCallRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		d    Definition
@@ -100,7 +101,8 @@ func TestCallRefuses(t *testing.T) {
 	}
 }
 
-// Each type takes its values and passes them in its form; a pattern matches the whole value.
+// Each type accepts its values and converts them to canonical form. A pattern must match the whole
+// value.
 func TestValues(t *testing.T) {
 	for _, tc := range []struct {
 		p             Parameter
@@ -125,8 +127,8 @@ func TestValues(t *testing.T) {
 	}
 }
 
-// ParameterNames lists the parameters a call must give first, then the others, each in the
-// order the command names them.
+// ParameterNames returns the required parameters first and then the others, each in the order of
+// the command.
 func TestParameterNames(t *testing.T) {
 	if got := ping.ParameterNames(); !slices.Equal(got, []string{"address", "count"}) {
 		t.Errorf("ping: %q", got)
@@ -136,8 +138,8 @@ func TestParameterNames(t *testing.T) {
 	}
 }
 
-// Call fills the network namespace's placeholders as it fills the command's, and gives no
-// namespace for a diagnostic of the host's network.
+// Call replaces the placeholders in the network namespace too. A diagnostic of the host's network
+// has no namespace.
 func TestNamespace(t *testing.T) {
 	argv, ns, err := links.Call(map[string]string{"name": "blue"})
 	if err != nil || ns != "ns-blue" || !slices.Equal(argv, []string{"/nix/store/x-iproute2/bin/ip", "-json", "link"}) {
@@ -151,8 +153,8 @@ func TestNamespace(t *testing.T) {
 	}
 }
 
-// Call refuses a filled namespace that leaves /run/netns or is no file's name there, whatever the
-// parameter's declaration lets through.
+// Call refuses a namespace that leads out of /run/netns or is not a plain file name, whatever the
+// parameter's declaration allows.
 func TestNamespaceStaysBelowTheDirectory(t *testing.T) {
 	free := Definition{
 		Command:          []string{"/nix/store/x-iproute2/bin/ip", "link"},

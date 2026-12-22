@@ -1,11 +1,13 @@
-// Package imagecheck runs the checker of an image that does not run, its `chalkd check`, from the
-// image's own store, and serves it the node's facts. chalkd mounts the image's store read-only
-// through dm-verity, as an upgrade checks one; the checker runs in a transient unit of systemd
-// whose /nix/store is that store, so the checker, its renderers and every program they name are
-// the image's own. It reads its input on standard input and writes its result to standard
-// output, as protobuf JSON of chalkos.check.v1, and asks for facts one at a time over a Unix
-// socket. The input carries the documents with their secret values hashed: the checker never
-// sees a Secret's value.
+// Package imagecheck runs the checker of an image that is not running, which is the image's own
+// `chalkd check`, and serves it the node's facts.
+//
+// chalkd mounts the image's store read-only through dm-verity, for example during an upgrade. The
+// checker runs in a transient systemd unit with that store as /nix/store. The checker, its
+// renderers and all programs they use therefore come from the image.
+//
+// The checker reads its input on standard input and writes its result to standard output, both as
+// protobuf JSON of chalkos.check.v1. It requests facts one at a time over a Unix socket. Secret
+// values in the input's documents are hashed, so the checker never sees them.
 package imagecheck
 
 import (
@@ -17,31 +19,31 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Image is an image whose checker runs.
+// Image is the image whose checker runs.
 type Image struct {
 	Store   string // where the image's /nix/store is on this node
 	System  string // the image's NixOS system, a store path
 	Checker string // where its chalkd is on this node: System's sw/bin/chalkd, links followed within the image
 }
 
-// CheckerPath is where an image's system holds the checker, its chalkd.
+// CheckerPath is the path of the checker, the image's chalkd, in the image's system.
 const CheckerPath = "/sw/bin/chalkd"
 
-// Facts loads the node's facts for the checker, as the image declares them. input is what a
-// command fact reads on standard input, config and oldConfig as rules see them. Calls arrive one
+// Facts loads the node's facts for the checker, as the image declares them. Command facts read
+// input on standard input, with config and oldConfig in the form that rules see. Calls are made one
 // at a time, so an implementation need not be safe for concurrent use.
 type Facts interface {
 	Fact(name string, input map[string]any) (any, error)
 }
 
-// Runner runs an image's checker on in and returns its result. An error is a checker that could
-// not run or did not answer; a refusal is part of the result.
+// Runner runs an image's checker with the input in and returns its result. An error means that the
+// checker could not run or did not answer. A refusal is part of the result.
 type Runner interface {
 	Run(ctx context.Context, img Image, in *checkv1.Input, f Facts) (*checkv1.Result, error)
 }
 
-// Encode is docs as the input and the result carry them: each document one JSON object. Only
-// redacted documents leave chalkd for a checker, and only those come back.
+// Encode encodes docs for the input or the result, each document as a JSON object. Only redacted
+// documents are sent to a checker, and only those come back.
 func Encode(docs config.Redacted) ([]string, error) {
 	out := make([]string, docs.Len())
 	for i, d := range docs.Documents() {
@@ -54,8 +56,8 @@ func Encode(docs config.Redacted) ([]string, error) {
 	return out, nil
 }
 
-// Decode is the documents the input or the result carries, their numbers kept exact. The result
-// chalkd decodes is the checker's word, which config.Restore compares with what was delivered.
+// Decode decodes the documents of an input or a result and keeps numbers exact. chalkd cannot trust
+// the documents in a checker's result, so config.Restore compares them with what was delivered.
 func Decode(objects []string) ([]config.Document, error) {
 	docs := make([]config.Document, len(objects))
 	for i, o := range objects {
@@ -68,8 +70,8 @@ func Decode(objects []string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// DecodeRedacted is Decode of the input a checker reads, whose documents chalkd redacted before it
-// encoded them.
+// DecodeRedacted is like Decode for the input of a checker. chalkd redacted these documents before
+// it encoded them.
 func DecodeRedacted(objects []string) (config.Redacted, error) {
 	docs, err := Decode(objects)
 	if err != nil {

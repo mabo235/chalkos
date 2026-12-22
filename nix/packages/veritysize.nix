@@ -1,5 +1,5 @@
-# veritysize, which the image-size check uses to measure an image's store and hash tree the way
-# package verity does.
+# veritysize, with which the image-size check measures an image's store and hash tree like package
+# verity does.
 { buildGoProgram }:
 buildGoProgram {
   pname = "veritysize";

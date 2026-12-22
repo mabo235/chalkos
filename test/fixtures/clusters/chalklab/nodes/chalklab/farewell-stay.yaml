@@ -1,4 +1,4 @@
-# A Farewell the upgrade image's output farewell refuses in its check.
+# A Farewell that the check of the upgrade image's output farewell refuses.
 apiVersion: greeting.example.org/v1alpha1
 kind: Farewell
 metadata: {name: bye}

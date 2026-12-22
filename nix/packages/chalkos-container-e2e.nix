@@ -1,4 +1,4 @@
-# chalkos-container-e2e, the container test as one program, which the app container-test runs.
+# chalkos-container-e2e, the container test as one program. The app container-test runs it.
 { buildGoProgram, treeGoPaths }:
 buildGoProgram {
   pname = "chalkos-container-e2e";

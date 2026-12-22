@@ -40,9 +40,8 @@ func parseRegistries(t *testing.T, text string) Documents {
 	return docs
 }
 
-// TestRegistriesOf gives each Registry's host, user, password and insecure flag, and each
-// Mirror's endpoints, finds them by any name of their host, and leaves passwords empty without
-// Secrets to take them from.
+// TestRegistriesOf checks each Registry's host, user, password and insecure flag, and each Mirror's
+// endpoints. They are found under any name of their host. Without Secrets the passwords are empty.
 func TestRegistriesOf(t *testing.T) {
 	docs := parseRegistries(t, registriesDocs)
 	got, err := RegistriesOf(docs, docs.Secrets().Lookup)
@@ -71,9 +70,9 @@ func TestRegistriesOf(t *testing.T) {
 	}
 }
 
-// TestRegistriesOfRefuses refuses two Registry or two Mirror documents of one registry, by any of
-// its names, an http:// endpoint whose host has no Registry that allows plain HTTP, and a
-// password the config does not hold.
+// TestRegistriesOfRefuses refuses two Registry or two Mirror documents for one registry under any
+// of its names, an http:// endpoint whose host has no Registry that allows plain HTTP, and a
+// password that is missing from the config.
 func TestRegistriesOfRefuses(t *testing.T) {
 	const again = "---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Mirror\nmetadata: {name: again}\nspec: {registry: %s, endpoints: [\"https://m.example\"]}\n"
 	for _, tc := range []struct{ name, docs, want string }{
@@ -101,7 +100,7 @@ func TestRegistriesOfRefuses(t *testing.T) {
 	}
 }
 
-// TestRegistriesOfCA reads ca: cluster, a ca of PEM certificates and clientCertificate: cluster.
+// TestRegistriesOfCA reads ca: cluster, a ca with PEM certificates, and clientCertificate: cluster.
 func TestRegistriesOfCA(t *testing.T) {
 	ca, err := pki.NewCA("lab registry CA", time.Now())
 	if err != nil {
@@ -131,7 +130,7 @@ spec:
 	}
 }
 
-// TestRegistriesOfRefusesABadCA refuses a ca whose PEM holds no certificate that parses.
+// TestRegistriesOfRefusesABadCA refuses a ca whose PEM contains no valid certificate.
 func TestRegistriesOfRefusesABadCA(t *testing.T) {
 	docs := parseRegistries(t, `apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
@@ -143,9 +142,9 @@ spec: {host: lab.example, ca: "-----BEGIN CERTIFICATE-----\nbm9wZQ==\n-----END C
 	}
 }
 
-// TestHostsTOML writes a hosts.toml for each mirrored registry, below docker.io for Docker Hub,
-// with the endpoints in order and then the registry over HTTPS, and one for each host whose
-// Registry allows plain HTTP, reached over HTTP.
+// TestHostsTOML checks that each mirrored registry gets a hosts.toml with its endpoints in order,
+// then the registry over HTTPS. Docker Hub's is below docker.io. Each host whose Registry allows
+// plain HTTP gets one too, reached over HTTP.
 func TestHostsTOML(t *testing.T) {
 	r, err := RegistriesOf(parseRegistries(t, registriesDocs), nil)
 	if err != nil {
@@ -167,9 +166,9 @@ func TestHostsTOML(t *testing.T) {
 	}
 }
 
-// TestHostsTOMLFirst puts the endpoints given before a Mirror's, each with its path as the
-// registry API's root and its CA, writes a hosts.toml for a host only they name, and keeps an
-// insecure Registry's upstream last over plain HTTP.
+// TestHostsTOMLFirst checks that the given endpoints come before a Mirror's, each with its CA and
+// with its path as the registry API's root. A host that only they name gets a hosts.toml too. The
+// upstream of an insecure Registry stays last, over plain HTTP.
 func TestHostsTOMLFirst(t *testing.T) {
 	r, err := RegistriesOf(parseRegistries(t, registriesDocs), nil)
 	if err != nil {
@@ -211,7 +210,8 @@ func TestHostsTOMLFirst(t *testing.T) {
 	}
 }
 
-// TestEndpointRoot reads a path with a v2 segment as the API root, and any other as its prefix.
+// TestEndpointRoot checks that a path with a v2 segment is used as the API root, and any other path
+// as its prefix.
 func TestEndpointRoot(t *testing.T) {
 	for p, want := range map[string]struct {
 		root     string
@@ -232,9 +232,9 @@ func TestEndpointRoot(t *testing.T) {
 	}
 }
 
-// TestHostsTOMLOverridesAndDropsRepeats writes override_path for a Mirror endpoint that names the
-// API root, none for a prefix, and an endpoint that first and the Mirror both name once, as first
-// gives it.
+// TestHostsTOMLOverridesAndDropsRepeats checks that a Mirror endpoint gets override_path if it
+// names the API root, but not if it names a prefix. An endpoint that is in both first and the
+// Mirror is written once, as in first.
 func TestHostsTOMLOverridesAndDropsRepeats(t *testing.T) {
 	r, err := RegistriesOf(parseRegistries(t, `apiVersion: oci.chalkos.dev/v1alpha1
 kind: Mirror

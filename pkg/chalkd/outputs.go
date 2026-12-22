@@ -11,10 +11,12 @@ import (
 )
 
 // renderOutputs renders, checks and stages img's outputs from docs for the node called name. With
-// refuse, a failure refuses the delivery whole and the node keeps serving its outputs; without, as
-// for a delivery that keeps the node's documents, the outputs that passed are staged and the
-// failures logged. The status records the failures unless dry. Renderers read docs redacted, as in
-// the image's checker, and their standard error goes to the journal alone.
+// refuse, any failure refuses the whole delivery, and the node keeps serving its current outputs.
+// Without it, as for a delivery that keeps the node's documents, failures are logged and the
+// successful outputs are staged. The status records the failures unless dry is set.
+//
+// As in the image's checker, renderers get redacted documents. Their standard error goes only to
+// the journal.
 func (s *Server) renderOutputs(ctx context.Context, img check.Image, name string, docs config.Redacted, refuse, dry bool) (*outputs.Staged, error) {
 	staged, err := img.Render(ctx, name, docs, refuse)
 	r, ok := errors.AsType[*check.Refusal](err)

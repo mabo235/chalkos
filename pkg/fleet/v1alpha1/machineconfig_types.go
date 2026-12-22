@@ -7,16 +7,16 @@ import (
 // MachineConfigSpec is a MachineConfig's spec.
 // +kubebuilder:validation:XValidation:rule="has(self.documents) && size(self.documents) > 0",message="documents holds one config document at least",fieldPath=".documents"
 type MachineConfigSpec struct {
-	// Documents are config documents. Secret documents name their values as kubernetes://
-	// sources here; chalkctl also reads inline values and local sources. A MachineConfig
-	// needs one document at least: the API server refuses an omitted or empty list.
+	// Documents are config documents. In the API, Secret documents must name their values as
+	// kubernetes:// sources; chalkctl also reads inline values and local sources. At least one
+	// document is required: the API server refuses an omitted or empty list.
 	// +listType=atomic
 	// +optional
 	Documents []ConfigDocument `json:"documents,omitempty"`
 }
 
-// MachineConfig holds config documents that a Cluster, MachinePool or Machine names in its
-// configs.
+// MachineConfig holds config documents. A Cluster, MachinePool or Machine uses them by naming the
+// MachineConfig in its configs.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:categories=chalkos

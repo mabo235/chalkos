@@ -16,12 +16,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// noFacts are the facts of a node with none: every fact is null.
+// noFacts are the facts of a node where every fact is null.
 type noFacts struct{}
 
 func (noFacts) Fact(string, map[string]any) (any, error) { return nil, nil }
 
-// checkWith has the image of st check text for the node n1 on metal, as chalkd check does.
+// checkWith runs chalkd check with the image of st, for the node n1 on metal, and returns the
+// result for text.
 func checkWith(t *testing.T, s *Server, st dirStore, text string) *checkv1.Result {
 	t.Helper()
 	docs, err := config.Parse(strings.NewReader(text))
@@ -40,8 +41,8 @@ func checkWith(t *testing.T, s *Server, st dirStore, text string) *checkv1.Resul
 	return res
 }
 
-// chalkd check translates the config with the schemas of the image's system: it gives the
-// documents with the image's defaults and their secret values hashed, and the identity.
+// chalkd check translates the config with the schemas of the image's system. The result has the
+// identity and the documents, with the image's defaults and hashed secret values.
 func TestCheckGivesTheDocumentsAndTheIdentity(t *testing.T) {
 	s, _ := configServer(t)
 	res := checkWith(t, s, imageWith(t, s, fixtureSchemas(t), ""), baseConfig)
@@ -73,8 +74,8 @@ func TestCheckGivesTheDocumentsAndTheIdentity(t *testing.T) {
 	}
 }
 
-// chalkd check refuses config the image's schemas do not accept, as a delivery refuses it, and
-// answers with an error for an image whose own files it cannot read.
+// chalkd check refuses config that the image's schemas do not accept, as a delivery does. It
+// returns an error when it cannot read the image's own files.
 func TestCheckRefuses(t *testing.T) {
 	s, _ := configServer(t)
 	withoutDemo := fixtureSchemas(t)
@@ -92,9 +93,9 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
-// refusingImage is the store of an image whose Demo kind refuses the name refuse by a rule, whose
-// validator veto refuses the name veto, and whose output demo of the Demo documents has a
-// renderer that fails for the name fail.
+// refusingImage returns the store of an image that refuses certain names of Demo documents. A rule
+// refuses the name refuse, the validator veto refuses the name veto, and the renderer of the output
+// demo fails for the name fail.
 func refusingImage(t *testing.T, s *Server) dirStore {
 	t.Helper()
 	files := fixtureSchemas(t)
@@ -127,10 +128,9 @@ func refusingImage(t *testing.T, s *Server) dirStore {
 	return st
 }
 
-// chalkd check refuses config by the image's rules, its validators and its renderers, with the
-// stage, the identity of the translation and the reason the node gives the client: CONFIG_REFUSED
-// for rules the config does not meet and a validator's refusal of its documents, none for a
-// renderer that fails.
+// chalkd check refuses config by the image's rules, validators and renderers. Each refusal has the
+// stage, the translated identity and the reason a client gets from the node. The reason is
+// CONFIG_REFUSED for rules and validators, and empty for a renderer that fails.
 func TestCheckRefusesByRulesAndOutputs(t *testing.T) {
 	s, _ := configServer(t)
 	st := refusingImage(t, s)

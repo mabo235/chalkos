@@ -1,10 +1,11 @@
-// Package bringup brings a cluster up as the descriptor of its images declares it: it bootstraps a
-// cluster the secrets file does not record as initialized on one node, checks an initialized one
-// against the ID its nodes report, and has every node that holds no materials join, wave by wave,
-// reporting each node that joined.
-// Cluster runs it on a cluster of cluster files, with materials cut from its secrets store and
-// the endpoint checks of its Endpoint documents, for chalkctl config apply and the chalkos
-// controller alike; orchestration tests run Run against fake nodes.
+// Package bringup brings a cluster up as the descriptor of its images declares. If the secrets file
+// does not record the cluster as initialized, it bootstraps the cluster on one node. Otherwise it
+// checks the recorded ID against the one the nodes report. Then every node without materials joins,
+// wave by wave, and each joined node is reported.
+//
+// Cluster runs a bring-up for a cluster of cluster files. It cuts the materials from the cluster's
+// secrets store and checks the endpoints in its Endpoint documents. chalkctl config apply and the
+// chalkos controller both use it. Orchestration tests run Run against fake nodes.
 package bringup
 
 import (
@@ -29,50 +30,51 @@ import (
 
 // Request is a bring-up of a cluster.
 type Request struct {
-	// Bundle is the descriptor and hooks of the cluster's images; its descriptor declares
-	// bootstrap and join.
+	// Bundle is the descriptor and hooks of the cluster's images. The descriptor declares bootstrap
+	// and join.
 	Bundle *orchestration.Bundle
-	// Cluster is the cluster's name; Nodes its nodes in name order, with their desired
+	// Cluster is the cluster's name. Nodes are its nodes in name order, with their desired
 	// documents.
 	Cluster string
 	Nodes   []phase.Node
-	// Initialized is the cluster's bootstrap the secrets file records; nil before it.
+	// Initialized is the bootstrap recorded in the secrets file, or nil before the bootstrap.
 	Initialized *clustersecrets.Initialized
-	// Call runs fn on a connection to the node, under the fence ctx carries; its error names
+	// Call runs fn on a connection to the node, under the fence that ctx carries. Its error names
 	// the node.
 	Call func(ctx context.Context, node string, fn func(conn *client.Conn) error) error
 	// DeliverMaterials sends the node its materials, cut from the secrets.
 	DeliverMaterials func(ctx context.Context, node string) error
-	// Endpoints checks that the Endpoint documents of the names answer; nil checks none.
+	// Endpoints checks that the named Endpoint documents' endpoints answer. If nil, none are
+	// checked.
 	Endpoints func(ctx context.Context, names []string) error
-	// Record records the cluster's bootstrap with the ID in the secrets file.
+	// Record records in the secrets file that the cluster was bootstrapped with this ID.
 	Record func(ctx context.Context, id string) error
-	// Poll is the time between two looks at a joining node.
+	// Poll is the time between two checks of a joining node.
 	Poll time.Duration
-	// Say, when set, hears each line of the bring-up.
+	// Say, if set, receives each progress line.
 	Say func(format string, args ...any)
-	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
-	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
+	// OnJoined, if set, is called once per bring-up for each node whose joined expression holds.
+	// For the node that bootstrapped the cluster, it is called when the bootstrap has answered.
 	OnJoined func(ctx context.Context, node string)
-	// Await names nodes that hold materials already, whose joined the bring-up waits for, once the
-	// nodes without materials joined, and reports, as for a node whose report a stopped bring-up
-	// lost; names of no node are ignored.
+	// Await lists nodes that already have materials but still need to be reported as joined, for
+	// example because an earlier bring-up stopped before reporting them. The bring-up waits for
+	// them after the nodes without materials have joined. Unknown names are ignored.
 	Await []string
 }
 
-// run is a bring-up under way.
+// run is the state of one bring-up.
 type run struct {
 	Request
 	comp  *orchestration.Compiled
 	d     *orchestration.Descriptor
 	nodes map[string]map[string]any
 	names []string
-	// reported are the nodes OnJoined heard in this bring-up.
+	// reported holds the nodes already reported to OnJoined in this bring-up.
 	reported map[string]bool
 }
 
-// Run brings the cluster up: a bootstrap when it is not initialized, else a check of its ID, then
-// the joins. A descriptor without bootstrap does nothing.
+// Run brings the cluster up. It bootstraps a cluster that is not initialized, or else checks the
+// cluster's ID, and then runs the joins. It does nothing if the descriptor has no bootstrap.
 func Run(ctx context.Context, r Request) error {
 	if r.Bundle == nil || r.Bundle.Descriptor == nil || r.Bundle.Descriptor.Bootstrap == nil {
 		return nil
@@ -104,7 +106,7 @@ func (u *run) say(format string, args ...any) {
 	}
 }
 
-// joined reports the node, which joined, unless it was reported in this bring-up already.
+// joined reports that the node joined, unless this bring-up already reported it.
 func (u *run) joined(ctx context.Context, name string) {
 	if u.reported[name] {
 		return
@@ -116,7 +118,7 @@ func (u *run) joined(ctx context.Context, name string) {
 	}
 }
 
-// cluster is the cluster as a descriptor reads it.
+// cluster returns the cluster variable for the descriptor's expressions.
 func (u *run) cluster() map[string]any {
 	var list []any
 	for _, name := range u.names {
@@ -125,14 +127,14 @@ func (u *run) cluster() map[string]any {
 	return map[string]any{"name": u.Cluster, "nodes": list}
 }
 
-// vars are the variables of an expression about the node, as node and target.
+// vars returns the variables for an expression about the node, which is both node and target.
 func (u *run) vars(name string) map[string]any {
 	n := u.nodes[name]
 	return map[string]any{"node": n, "target": n, "role": n["role"], "cluster": u.cluster(), "flags": orchestration.FlagDefaults(u.d)}
 }
 
-// bootstrap initializes the cluster on the first node by name bootstrap selects, which gets its
-// materials first, and records the ID clusterId gives.
+// bootstrap initializes the cluster on the first node, by name, that bootstrap.select matches. It
+// delivers the node's materials first, and finally records the ID that clusterId evaluates to.
 func (u *run) bootstrap(ctx context.Context) error {
 	bs := u.d.Bootstrap
 	first := ""
@@ -180,8 +182,9 @@ func (u *run) bootstrap(ctx context.Context) error {
 	return nil
 }
 
-// checkID compares the ID clusterIdOf gives of the first node that reports one with the recorded
-// one; a cluster none of whose nodes answers stops. Without clusterIdOf it checks nothing.
+// checkID compares the recorded ID with the ID that clusterIdOf evaluates to on the first node that
+// reports one. If no node reports an ID, the bring-up stops. Without clusterIdOf nothing is
+// checked.
 func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) error {
 	expr := u.d.Bootstrap.ClusterIDOf
 	if expr == "" {
@@ -210,12 +213,14 @@ func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) erro
 		u.Cluster, strings.Join(unanswered, "; "), init.At.UTC().Format(time.RFC3339), init.ID)
 }
 
-// join has the nodes that hold no materials join in the waves of join.order: before a wave the
-// endpoints join.endpoints names must answer, then each node of the wave gets its materials, at
-// most maxParallel at once, and the next batch goes once joined holds for each, within the
-// timeout. After the waves it waits for each node of Await that held materials, within the
-// same timeout: such a node may join only once another node got its materials, so it is waited
-// for once each node that held none has them.
+// join makes the nodes without materials join, in the waves of join.order. Before each wave, the
+// endpoints in join.endpoints must answer. The wave then runs in batches of at most maxParallel
+// nodes: each node of a batch gets its materials, and the next batch starts once joined holds for
+// all of them. Each node must join within the timeout.
+//
+// After the waves, join waits for the nodes of Await that already had materials, with the same
+// timeout. They come last because such a node may only be able to join once another node has its
+// materials.
 func (u *run) join(ctx context.Context) error {
 	j := u.d.Join
 	var joining []string
@@ -285,7 +290,7 @@ func (u *run) join(ctx context.Context) error {
 	return nil
 }
 
-// endpoints checks the endpoints join.endpoints names.
+// endpoints checks the endpoints that join.endpoints evaluates to.
 func (u *run) endpoints(ctx context.Context) error {
 	expr := u.d.Join.Endpoints
 	if expr == "" || u.Endpoints == nil {
@@ -302,8 +307,8 @@ func (u *run) endpoints(ctx context.Context) error {
 	return u.Endpoints(ctx, names)
 }
 
-// waitJoined looks at the node until joined holds for it, for at most timeout: a look runs under
-// the deadline, and joined holding in an answer that came after it does not count.
+// waitJoined polls the node until joined holds for it, for at most timeout. An answer that arrives
+// after the deadline does not count.
 func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	lookCtx, cancel := context.WithDeadline(ctx, deadline)
@@ -331,8 +336,9 @@ func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration
 	}
 }
 
-// status is the node as joined and clusterIdOf read it: its declared node with the materials its
-// status reports and the facts its flavor's facts hook answers, none without a facts hook.
+// status returns the node as the joined and clusterIdOf expressions see it. This is the declared
+// node plus the materials from its status and the facts from its flavor's facts hook, if there is
+// one.
 func (u *run) status(ctx context.Context, name string) (map[string]any, error) {
 	node := map[string]any{}
 	for k, v := range u.nodes[name] {
@@ -361,7 +367,7 @@ func (u *run) status(ctx context.Context, name string) (map[string]any, error) {
 	return node, nil
 }
 
-// deliver sends the node its materials and says so.
+// deliver sends the node its materials and reports it.
 func (u *run) deliver(ctx context.Context, name string) error {
 	if err := u.reach(ctx, name, func() error { return u.DeliverMaterials(ctx, name) }); err != nil {
 		return err
@@ -370,7 +376,7 @@ func (u *run) deliver(ctx context.Context, name string) error {
 	return nil
 }
 
-// joinTimeout is how long a node has to join: join.timeout, else DefaultJoinTimeout.
+// joinTimeout is how long a node may take to join: join.timeout, or DefaultJoinTimeout if unset.
 func (u *run) joinTimeout() time.Duration {
 	if u.d.Join != nil && u.d.Join.Timeout != 0 {
 		return time.Duration(u.d.Join.Timeout)
@@ -378,10 +384,10 @@ func (u *run) joinTimeout() time.Duration {
 	return orchestration.DefaultJoinTimeout
 }
 
-// reach runs call, a call of the node, until the node answers it, for at most the join's timeout:
-// a node installed just before may still be booting into its installed system, and does not
-// answer yet. A call the node did not answer, as its connection was refused or reset, is made
-// again every Poll, and the wait is said once; one the node answered, also with an error, is not.
+// reach repeats call every Poll until the node answers, for at most the join timeout. A node that
+// was just installed may still be booting. Only a call that got no answer is repeated, for example
+// because the connection was refused or reset. An error from the node itself is returned. The wait
+// is reported once.
 func (u *run) reach(ctx context.Context, name string, call func() error) error {
 	deadline := time.Now().Add(u.joinTimeout())
 	said := false
@@ -402,9 +408,9 @@ func (u *run) reach(ctx context.Context, name string, call func() error) error {
 	}
 }
 
-// unreached reports whether err is that of a call the node did not answer because it was not up:
-// its connection was refused, reset or closed, or connect found it unavailable. A node that
-// answered, also with an error, was reached.
+// unreached reports whether a call failed because the node was not up: its connection was refused,
+// reset or closed, or connect returned Unavailable. An error sent by the node itself does not
+// count.
 func unreached(err error) bool {
 	if client.FromNode(err) {
 		return false

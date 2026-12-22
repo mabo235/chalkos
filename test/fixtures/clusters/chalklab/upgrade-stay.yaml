@@ -1,6 +1,5 @@
-# The main cluster with chalklab on the upgrade image of the e2e upgrade test, with a Farewell
-# whose message the upgrade image's output farewell refuses in its check: config its schema and
-# chalkctl validate accept, which only the image's renderers refuse.
+# The main cluster with chalklab on the upgrade image of the e2e upgrade test and a Farewell that
+# the check of its output farewell refuses. The schema and chalkctl validate accept this config.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

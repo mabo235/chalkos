@@ -87,7 +87,7 @@ func TestConsoleSkipDiscardsEarlierLines(t *testing.T) {
 	}
 }
 
-// waitForLines waits until the console holds n lines.
+// waitForLines waits until the console has n lines.
 func waitForLines(t *testing.T, c *Console, n int) {
 	t.Helper()
 	testwait.Eventually(t, fmt.Sprintf("%d lines on the console", n), func() bool {
@@ -97,8 +97,8 @@ func waitForLines(t *testing.T, c *Console, n int) {
 	})
 }
 
-// TestFileConsoleSkip follows a console log from an offset, and Skip passes over what the log
-// holds then, even lines not read yet.
+// TestFileConsoleSkip follows a console log from an offset. Skip must discard everything in the log
+// at that time, even lines that were not read yet.
 func TestFileConsoleSkip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "console.log")
 	if err := os.WriteFile(path, []byte("before\r\n"), 0o644); err != nil {

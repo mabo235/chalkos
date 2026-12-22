@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// open opens an image's parts and, when that succeeds, registers their removal on the test's
-// cleanup so a later failure in the test cannot leak the temporary directory OpenParts made.
+// open opens an image's parts and closes them when the test ends, so that a failing test does not
+// leave the temporary directory of OpenParts behind.
 func open(t *testing.T, dir string, bootLoader bool) (*image.Parts, error) {
 	t.Helper()
 	parts, err := image.ReadPartitions(filepath.Join(dir, "repart-output.json"))
@@ -30,8 +30,8 @@ func open(t *testing.T, dir string, bootLoader bool) (*image.Parts, error) {
 	return p, err
 }
 
-// TestOpenParts reads an image's store, its UKI and boot loader and the architecture both are
-// built for, and removes the copies on Close; without the boot loader asked for, it copies none.
+// TestOpenParts checks that an image's store, UKI, boot loader and architecture are read, and that
+// Close removes the copies. If the boot loader is not requested, it is not copied.
 func TestOpenParts(t *testing.T) {
 	dir := t.TempDir()
 	root := imagetest.Write(t, dir, imagetest.Image{Name: "w-metal", Platform: "metal", Seed: "1"})
@@ -59,8 +59,8 @@ func TestOpenParts(t *testing.T) {
 	}
 }
 
-// TestOpenPartsARM64 selects the arm64 loader and store even when the ESP also holds
-// an x86-64 loader and the reader runs on x86-64.
+// TestOpenPartsARM64 checks that the arm64 loader and store are selected, even if the ESP also has
+// an x86-64 loader and the test runs on x86-64.
 func TestOpenPartsARM64(t *testing.T) {
 	dir := t.TempDir()
 	root := imagetest.Write(t, dir, imagetest.Image{Name: "pi", Platform: "raspberry-pi-4", Seed: "1"})
@@ -87,8 +87,8 @@ func TestOpenPartsARM64(t *testing.T) {
 	}
 }
 
-// TestOpenPartsRefusesABootLoaderOfAnotherArchitecture refuses an image whose boot loader is built
-// for another architecture than its UKI, when the boot loader is asked for.
+// TestOpenPartsRefusesABootLoaderOfAnotherArchitecture checks that an image is refused if its boot
+// loader is requested and is built for another architecture than its UKI.
 func TestOpenPartsRefusesABootLoaderOfAnotherArchitecture(t *testing.T) {
 	dir := t.TempDir()
 	imagetest.Write(t, dir, imagetest.Image{Name: "w-metal", Platform: "metal", Seed: "1"})
@@ -102,8 +102,8 @@ func TestOpenPartsRefusesABootLoaderOfAnotherArchitecture(t *testing.T) {
 	}
 }
 
-// TestOpenPartsRefusesAStoreOfAnotherArchitecture refuses an image whose store partitions are of
-// another architecture than its UKI is built for.
+// TestOpenPartsRefusesAStoreOfAnotherArchitecture checks that an image is refused if its store
+// partitions are for another architecture than its UKI.
 func TestOpenPartsRefusesAStoreOfAnotherArchitecture(t *testing.T) {
 	dir := t.TempDir()
 	imagetest.Write(t, dir, imagetest.Image{Name: "w-metal", Platform: "metal", Seed: "1"})
@@ -123,7 +123,8 @@ func TestOpenPartsRefusesAStoreOfAnotherArchitecture(t *testing.T) {
 	}
 }
 
-// TestOpenPartsRefusesAUKIOfAnotherStore refuses an image whose UKI's usrhash names another store.
+// TestOpenPartsRefusesAUKIOfAnotherStore checks that an image is refused if the usrhash in its UKI
+// is that of another store.
 func TestOpenPartsRefusesAUKIOfAnotherStore(t *testing.T) {
 	dir, other := t.TempDir(), t.TempDir()
 	imagetest.Write(t, dir, imagetest.Image{Name: "w-metal", Platform: "metal", Seed: "1"})

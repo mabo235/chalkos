@@ -1,5 +1,5 @@
-# chalkcfg, which prints a node's config documents. Every image carries it, so it is
-# statically linked and stripped, and takes only the packages it imports.
+# chalkcfg, which prints a node's config documents. It is part of every image, so it is statically
+# linked and stripped, and its source only has the packages it imports.
 { buildGoProgram }:
 buildGoProgram {
   pname = "chalkcfg";

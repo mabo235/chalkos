@@ -10,21 +10,21 @@ import (
 	"strings"
 )
 
-// Partition is one partition of a disk, as sysfs and the udev database describe it.
+// Partition is a partition of a disk, with data from sysfs and the udev database.
 type Partition struct {
 	// Name is the kernel name, such as vda3 or nvme0n1p3.
 	Name   string
 	Device string
 	Number int
 	Size   uint64
-	// Type, Label and UUID are the GPT entry's; Content is what blkid found, such as ext4.
+	// Type, Label and UUID come from the GPT entry. Content is what blkid found, such as ext4.
 	Type    string
 	Label   string
 	UUID    string
 	Content string
 }
 
-// PartUUIDPath is udev's link to the partition with a GPT partition UUID.
+// PartUUIDPath returns udev's link to the partition with this GPT partition UUID.
 func PartUUIDPath(uuid string) string {
 	return "/dev/disk/by-partuuid/" + uuid
 }
@@ -58,8 +58,8 @@ func (h Host) Partitions(disk BlockDisk) ([]Partition, error) {
 	return parts, nil
 }
 
-// readBlock reads the size in bytes of the block device whose sysfs directory is dir, and its
-// properties in the udev database. sysfs counts 512-byte sectors whatever the block size.
+// readBlock returns the size in bytes and the udev properties of the block device with the sysfs
+// directory dir. sysfs always uses sectors of 512 bytes, whatever the block size.
 func (h Host) readBlock(dir string) (uint64, map[string]string, error) {
 	devnum, err := readTrimmed(filepath.Join(dir, "dev"))
 	if err != nil {
@@ -93,10 +93,10 @@ func (h Host) partition(dir, name string) (Partition, error) {
 	}, nil
 }
 
-// PartitionOf follows a partition device, or a link to one, to the kernel's partition and
-// returns the disk it belongs to and the partition as sysfs and the udev database describe it.
-// The partition's Device names the kernel device, so commands act on what was checked, not on
-// a link that may change.
+// PartitionOf resolves dev, a partition device or a link to one. It returns the name of the
+// partition's disk and the partition with its data from sysfs and the udev database. The
+// partition's Device is the kernel's device and not the link, which may change. Commands therefore
+// act on the partition that was checked.
 func (h Host) PartitionOf(dev string) (disk string, p Partition, err error) {
 	rel, ok := strings.CutPrefix(dev, "/dev/")
 	if !ok {

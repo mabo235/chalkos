@@ -13,10 +13,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Encode writes cluster files: each cluster with its pools, then the MachineConfigs they name, as
-// JSON documents separated by ---, which YAML reads. Paths are written as the specs hold them, and
-// a relative source of a MachineConfig's Secret document absolute, so the files read the same
-// from any directory.
+// Encode writes cluster files: each cluster with its pools, then the MachineConfigs they name. The
+// output is JSON documents separated by ---, which YAML parsers read too. Paths are written as they
+// are in the specs. Relative sources in a MachineConfig's Secret documents are made absolute, so
+// that the files read the same from any directory.
 func Encode(clusters ...*Cluster) ([]byte, error) {
 	var b bytes.Buffer
 	write := func(v any) error {
@@ -68,8 +68,8 @@ func Encode(clusters ...*Cluster) ([]byte, error) {
 // localSource matches a source of a local file: its provider and the rest of the URI.
 var localSource = regexp.MustCompile(`(?i)^(file|sops|age)://(.*)$`)
 
-// absoluteSources makes the local sources of the Secret document obj that are relative absolute,
-// against dir.
+// absoluteSources makes the relative local sources of the Secret document obj absolute, resolving
+// them against dir.
 func absoluteSources(obj map[string]any, dir string) {
 	spec, _ := obj["spec"].(map[string]any)
 	sources, _ := spec["sources"].(map[string]any)
@@ -92,8 +92,8 @@ func absoluteSources(obj map[string]any, dir string) {
 	}
 }
 
-// With is the cluster with spec and pools in place of its own, for Encode, as chalklab writes the
-// lab's: it names the MachineConfigs of the cluster's documents.
+// With returns the cluster with its spec and pools replaced, for use with Encode. chalklab uses it
+// to write the lab's cluster. The result still finds the MachineConfigs of the cluster's documents.
 func (c *Cluster) With(spec ClusterSpec, pools []*Pool) *Cluster {
 	return &Cluster{name: c.name, Path: c.Path, Spec: spec, Pools: pools, docs: c.docs}
 }

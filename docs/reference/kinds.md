@@ -362,6 +362,7 @@ Settings a part of a cluster shares: the image its machines run, the config they
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `spec.architecture` | one of `x86-64`, `arm64` | `"x86-64"` | The architecture of the pool's machines that do not set their own. |
 | `spec.clusterRef` | object | required | The cluster the pool's nodes belong to. |
 | `spec.clusterRef.name` | string | required | Name of the cluster. |
 | `spec.configs` | list of object | — | MachineConfigs of the cluster files that every node of the pool gets after its cluster's config, before the pool's files and its own config. |
@@ -370,6 +371,7 @@ Settings a part of a cluster shares: the image its machines run, the config they
 | `spec.imageName` | string | required | The image the pool's nodes run, of its Cluster's images. |
 | `spec.machines` | map of object | — | Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool. |
 | `spec.machines.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
+| `spec.machines.<name>.architecture` | one of `x86-64`, `arm64` | — | The machine's architecture. When omitted, its pool's applies. When the image's oci reference names an index of several architectures, it selects the image the machine gets. |
 | `spec.machines.<name>.configs` | list of object | — | The machine's own MachineConfigs, which it gets after its cluster's and its pool's config. |
 | `spec.machines.<name>.configs[].name` | string | required | Name of a MachineConfig of the cluster files. |
 | `spec.machines.<name>.facts` | object, any fields | — | Values about the machine that the pool's nodeTemplate reads as machine.spec.facts, such as its root disk or rack. |
@@ -391,6 +393,7 @@ A machine of a MachinePool, declared in a document of its own instead of the poo
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `spec.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
+| `spec.architecture` | one of `x86-64`, `arm64` | — | The machine's architecture. When omitted, its pool's applies. When the image's oci reference names an index of several architectures, it selects the image the machine gets. |
 | `spec.clusterRef` | object | required | The cluster the machine belongs to, which its pool's clusterRef names too. |
 | `spec.clusterRef.name` | string | required | Name of the Cluster. |
 | `spec.configs` | list of object | — | The machine's own MachineConfigs, which it gets after its cluster's and its pool's config. |

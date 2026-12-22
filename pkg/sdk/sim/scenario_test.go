@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The YAML and the JSON form of a scenario decode alike, with relative paths resolved against
-// the file's directory.
+// The YAML and JSON forms of a scenario decode to the same value. Relative paths start at the
+// file's directory.
 func TestLoad(t *testing.T) {
 	y, err := Load(filepath.Join("testdata", "upgrade.yaml"))
 	if err != nil {
@@ -29,8 +29,8 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// Decoding is strict: an unknown field, a duplicate key, a second document, a field of the wrong
-// type, a bad trigger, another apiVersion or kind.
+// Strict decoding refuses an unknown field, a duplicate key, a second document, a wrong type, a bad
+// trigger, and another apiVersion or kind.
 func TestDecodeStrict(t *testing.T) {
 	head := "apiVersion: sim.chalkos.dev/v1alpha1\nkind: Scenario\n"
 	for _, c := range []struct{ doc, want string }{
@@ -49,8 +49,8 @@ func TestDecodeStrict(t *testing.T) {
 	}
 }
 
-// Validate names each problem with its field's path: names that do not exist, triggers that
-// select what cannot happen, and incomplete runs, answers and faults.
+// Validate reports each problem with the path of its field: unknown names, triggers for events that
+// cannot happen, and incomplete runs, answers and faults.
 func TestValidate(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
 	if err != nil {
@@ -126,8 +126,8 @@ func mustTrigger(t *testing.T, s string) Trigger {
 	return tr
 }
 
-// A node's materials decode from the scenario and reach its status, in the scenario's cluster
-// when they name none, each with a digest of its own when the scenario gives none.
+// The materials in a scenario reach the node's status. The scenario's cluster is the default for
+// theirs, and each material without a digest gets its own.
 func TestNodeMaterials(t *testing.T) {
 	sc, err := Decode([]byte(`apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario

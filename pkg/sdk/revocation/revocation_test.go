@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// change is a change of the lists of the cluster lab of simulated nodes n1 and n2, whose store
-// is in memory: writes counts Update's writes.
+// change returns a Change for the cluster lab with the simulated nodes n1 and n2 and an in-memory
+// store. The returned counter counts the writes of Update.
 func change(t *testing.T) (*revocation.Change, *int) {
 	t.Helper()
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -39,8 +39,8 @@ func change(t *testing.T) (*revocation.Change, *int) {
 	return ch, &writes
 }
 
-// A revoke takes a token on every node, writes the cutoff once, moves the trust generation on and
-// pushes the new trust to every node, which the simulated nodes refuse.
+// A revoke takes a token on every node, writes the cutoff once, raises the trust generation and
+// pushes the new trust to every node. The simulated nodes refuse the push.
 func TestRevokeWritesTheListsAndPushes(t *testing.T) {
 	ch, writes := change(t)
 	if err := ch.Fence(t.Context()); err != nil {
@@ -77,8 +77,8 @@ func TestRevokeWritesTheListsAndPushes(t *testing.T) {
 	}
 }
 
-// A change that changes nothing writes nothing and pushes nothing; without cluster documents a
-// change writes the lists alone.
+// A change that changes nothing writes and pushes nothing. Without cluster documents, a change only
+// writes the lists.
 func TestUnchangedListsWriteNothing(t *testing.T) {
 	ch, writes := change(t)
 	if err := ch.Fence(t.Context()); err != nil {

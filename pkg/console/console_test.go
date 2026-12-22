@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// In maintenance mode the header keeps the fingerprint and the addresses beyond link-local on
-// screen, which install needs, and the Overview says where to look for the missing status.
+// In maintenance mode the header shows the fingerprint and the addresses that are not link-local,
+// because an install needs them. The Overview says where to look for the missing status.
 func TestHeaderMaintenance(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Maintenance(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "2001:db8::50", "not installed")
@@ -50,7 +50,7 @@ func TestSwitchTabs(t *testing.T) {
 	consoletest.WaitFor(t, tm, "DNS servers")
 }
 
-// On a narrow screen the fingerprint breaks over rows instead of being cut.
+// On a narrow screen the fingerprint is wrapped and not cut.
 func TestFingerprintWraps(t *testing.T) {
 	m := console.New(consoletest.Maintenance(), consoletest.Options())
 	tm := consoletest.Start(t, m)

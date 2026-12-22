@@ -16,12 +16,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// drainAndUncordon are a hold's drain and the completion action that undoes it.
+// drainAndUncordon holds the node with a drain and undoes it with a completion action.
 const drainAndUncordon = `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}]},
 	"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`
 
-// pauseLab is acmeLab of three healthy nodes whose descriptor has clusterHealth and the fields
-// given, with the time each line was said.
+// pauseLab is acmeLab with three healthy nodes, clusterHealth and the given descriptor fields. It
+// also returns the time at which each line was printed.
 func pauseLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, *Engine, *timedLines, []byte) {
 	t.Helper()
 	d := acmeDescriptor(t, clusterHealth+", "+fields)
@@ -33,7 +33,7 @@ func pauseLab(t *testing.T, fields string) (*simnode.Cluster, []*simnode.Node, *
 	return c, nodes, e, out, d
 }
 
-// timedLines are the lines an engine says, with when.
+// timedLines are the lines that an engine printed, each with its time.
 type timedLines struct {
 	lines
 	mu sync.Mutex
@@ -50,22 +50,22 @@ func (o *timedLines) say(format string, args ...any) {
 	o.at[o.all[len(o.all)-1]] = time.Now()
 }
 
-// when is the time the line was said; the zero time when it was not.
+// when returns the time at which the line was printed, or zero if it was not.
 func (o *timedLines) when(line string) time.Time {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.at[line]
 }
 
-// index is the position of the first line that starts with prefix; -1 without one.
+// index returns the position of the first line that starts with prefix, or -1 if there is none.
 func (o *timedLines) index(prefix string) int {
 	o.lines.mu.Lock()
 	defer o.lines.mu.Unlock()
 	return slices.IndexFunc(o.all, func(l string) bool { return strings.HasPrefix(l, prefix) })
 }
 
-// degradeAt has health turn unhealthy, with the node down, when the hook answers on the node,
-// for how long, or until the test ends.
+// degradeAt makes health turn unhealthy, with the node down, when the given hook runs on the node.
+// The degradation lasts for the given time, or until the test ends.
 func degradeAt(t *testing.T, c *simnode.Cluster, nodes []*simnode.Node, hookName, node string, how time.Duration) {
 	c.OnCall = func(h, n string) {
 		if h != hookName || n != node {
@@ -86,7 +86,8 @@ func degradeAt(t *testing.T, c *simnode.Cluster, nodes []*simnode.Node, hookName
 	}
 }
 
-// A run refuses to start on a degraded cluster, unless it allows it, which its record keeps.
+// TestHealthPreflight proves that a run refuses to start on a degraded cluster unless the request
+// allows it. The record then keeps the reason.
 func TestHealthPreflight(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -103,7 +104,7 @@ func TestHealthPreflight(t *testing.T) {
 		e.Nodes, e.Dial = c, c.Dial
 		e.Say, e.Warn = out.say, out.say
 		req.AllowDegraded = "db-3 is being replaced"
-		// The degradation pauses the run at its first safe point; it ends once db-3 caught up.
+		// The degradation pauses the run at its first safe point. It ends once db-3 has caught up.
 		go func() {
 			time.Sleep(3 * time.Minute)
 			unlock := c.Lock()
@@ -123,8 +124,8 @@ func TestHealthPreflight(t *testing.T) {
 	})
 }
 
-// The cluster settles before the first node and after each: each reboot comes a minute of health
-// after the start or the node before.
+// TestSettleBetweenWaves proves that the cluster settles before the first node and after each one.
+// Each reboot comes after a minute of health since the start or the previous node.
 func TestSettleBetweenWaves(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _, e, out, d := pauseLab(t, drainAndUncordon)
@@ -145,9 +146,9 @@ func TestSettleBetweenWaves(t *testing.T) {
 	})
 }
 
-// Health that degrades during db-1's hold pauses the run once db-1 is released, never between
-// its drain and its uncordon, which runs while degraded; the run resumes a minute after health
-// is OK again.
+// TestPauseResumesAfterSettle covers health that degrades during db-1's hold. The run pauses once
+// db-1 is released, never between its drain and its uncordon, which still runs while the cluster is
+// degraded. The run resumes a minute after health is OK again.
 func TestPauseResumesAfterSettle(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -171,8 +172,8 @@ func TestPauseResumesAfterSettle(t *testing.T) {
 	})
 }
 
-// A pause longer than MaxPause stops the run Paused at its safe point; a resume of it continues
-// with the next node once health settled.
+// TestMaxPauseStopsAndResumeContinues proves that a pause longer than MaxPause stops the run as
+// Paused at its safe point. A resume continues with the next node once health has settled.
 func TestMaxPauseStopsAndResumeContinues(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -222,8 +223,9 @@ func TestMaxPauseStopsAndResumeContinues(t *testing.T) {
 	})
 }
 
-// A resume walks the nodes the run finished without a settle around them: it settles once,
-// before the first node it changes, as after a controller restart that resumes a run part way.
+// TestResumeSettlesOnlyAroundUnfinishedNodes proves that a resume does not settle around the nodes
+// that the run had finished. It settles before the first node it changes. This matters after a
+// controller restart that resumes a run part way.
 func TestResumeSettlesOnlyAroundUnfinishedNodes(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -262,8 +264,8 @@ func TestResumeSettlesOnlyAroundUnfinishedNodes(t *testing.T) {
 	})
 }
 
-// stopAfterSettles has the engine's run stop between two waves once the cluster settled the
-// count of times, as a stop request right after a settle does.
+// stopAfterSettles makes the engine's run stop between two waves once the cluster has settled count
+// times, like a stop request right after a settle.
 func stopAfterSettles(e *Engine, out *timedLines, count int) *Stopper {
 	s := NewStopper()
 	settles := 0
@@ -278,14 +280,15 @@ func stopAfterSettles(e *Engine, out *timedLines, count int) *Stopper {
 	return s
 }
 
-// A node the resumed run finished, rolled back while the run was stopped, is upgraded again
-// only after the cluster settled, and the cluster settles after it before the next node.
+// TestResumeSettlesBeforeANodeRolledBack covers a finished node that was rolled back while the run
+// was stopped. The resume upgrades it again only after the cluster has settled, and the cluster
+// settles again before the next node.
 func TestResumeSettlesBeforeANodeRolledBack(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
 		store := &MemoryStore{}
 		e.Store = store
-		// Before db-1, after db-1 and after db-2.
+		// The settles are before db-1, after db-1 and after db-2.
 		stopper := stopAfterSettles(e, out, 3)
 		req := acmeUpgrade(c, acmeImage(t, d))
 		rec, err := runIn(WithStopper(t.Context(), stopper), e, req)
@@ -317,8 +320,8 @@ func TestResumeSettlesBeforeANodeRolledBack(t *testing.T) {
 	})
 }
 
-// A delivery's node the resumed run finished that gets a refresh on the resume is settled before
-// and after, as a node the run delivers to.
+// TestResumeSettlesAfterARefresh proves that a resumed delivery settles before and after a finished
+// node that gets a refresh, like any node it delivers to.
 func TestResumeSettlesAfterARefresh(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, _, e, out, d := pauseLab(t, drainAndUncordon)
@@ -352,8 +355,9 @@ func TestResumeSettlesAfterARefresh(t *testing.T) {
 	})
 }
 
-// A run stopped in the settle after its last wave, its nodes done, is resumed to that settle: it
-// succeeds only once the cluster was healthy for the settle.
+// TestResumeEndsTheLastSettle covers a run stopped in the settle after its last wave, with all
+// nodes done. A resume continues with that settle and succeeds only once the cluster was healthy
+// for the whole settle time.
 func TestResumeEndsTheLastSettle(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -390,9 +394,9 @@ func TestResumeEndsTheLastSettle(t *testing.T) {
 	})
 }
 
-// A gate's timeout in a phase that pauses on one pauses the run before the node's hold, and the
-// phase runs again once health settled; pauses longer than MaxPause in all stop the run Paused
-// with the gate's last answer.
+// TestGateTimeoutPauses proves that a gate's timeout pauses the run before the node's hold if the
+// phase pauses on a timeout. The phase runs again once health has settled. If the pauses together
+// last longer than MaxPause, the run stops as Paused with the gate's last answer.
 func TestGateTimeoutPauses(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m", "onTimeout": "pause"}}`)
@@ -431,15 +435,17 @@ func TestGateTimeoutPauses(t *testing.T) {
 	})
 }
 
-// expectingDrain is drainAndUncordon whose hold expects the target's degradation for the limit.
+// expectingDrain is drainAndUncordon with a hold that expects the target to be degraded for at most
+// limit.
 func expectingDrain(limit string) string {
 	return `"phases": {"beforeReboot": {"actions": [{"hook": "drain", "on": "target"}],
 		"expectDegraded": {"when": "facts.down == [target.name]", "for": "` + limit + `"}},
 	"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`
 }
 
-// A degradation the phase expects does not pause the run: the trail says each use, and the
-// cluster settles after the node before the next.
+// TestExpectedDegradation proves that a degradation that the phase expects does not pause the run.
+// The trail shows each use of the window, and the cluster settles after the node before the next
+// one.
 func TestExpectedDegradation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, expectingDrain("15m"))
@@ -460,7 +466,8 @@ func TestExpectedDegradation(t *testing.T) {
 	})
 }
 
-// A degradation that outlasts the phase's limit pauses the run as any other.
+// TestExpectedDegradationOutlasted proves that a degradation that lasts longer than the phase's
+// limit pauses the run like any other.
 func TestExpectedDegradationOutlasted(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, expectingDrain("1m"))
@@ -474,7 +481,7 @@ func TestExpectedDegradationOutlasted(t *testing.T) {
 	})
 }
 
-// stopAtStore ends the run's context once it saved the node at the step.
+// stopAtStore ends the run's context once it has saved the node at the step.
 type stopAtStore struct {
 	MemoryStore
 	node, step string
@@ -491,8 +498,8 @@ func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (st
 	return v, err
 }
 
-// unsentReboot is a cluster whose node's next call after its reboot was dispatched is stopped
-// before it leaves the client, as a stop that comes then.
+// unsentReboot is a cluster that simulates a stop just after a reboot was dispatched. The node's
+// next call is stopped before it leaves the client.
 type unsentReboot struct {
 	c flavor.Nodes
 	MemoryStore
@@ -531,8 +538,8 @@ func (u *unsentReboot) ViaFirst(ctx context.Context, names []string, next func(e
 	return flavor.ViaFirst(ctx, u.Call, names, next, fn)
 }
 
-// A stop that keeps the reboot from leaving the client undoes the activation, as one before the
-// reboot's dispatch does.
+// TestStopBeforeTheRebootIsSent proves that a stop that keeps the reboot from leaving the client
+// undoes the activation, like a stop before the reboot's dispatch.
 func TestStopBeforeTheRebootIsSent(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, drainAndUncordon)
@@ -553,8 +560,9 @@ func TestStopBeforeTheRebootIsSent(t *testing.T) {
 	})
 }
 
-// A stop after the image's activation and before the reboot undoes the activation before the
-// node's release, so no reboot the run does not hold boots the image; the image stays staged.
+// TestStopAfterActivationDeactivates proves that a stop between the image's activation and the
+// reboot undoes the activation before the node is released. Otherwise a later reboot outside the
+// run would boot the image without a hold. The image stays staged.
 func TestStopAfterActivationDeactivates(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, drainAndUncordon)
@@ -581,15 +589,15 @@ func TestStopAfterActivationDeactivates(t *testing.T) {
 	})
 }
 
-// A resume finds a trial the node rolled back at its deadline while the run did not run, records
-// it so, and delivers the node again.
+// TestResumeAfterTheNodeRolledBack covers a trial that the node rolled back at its deadline while
+// the run was not running. A resume finds and records this, and delivers to the node again.
 func TestResumeAfterTheNodeRolledBack(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
 		c, e, out := acmeLab(t, d, acmeNodes(3, "")...)
 		store := &MemoryStore{}
 		e.Store = store
-		// The run ends while db-1's config is on trial, as a crash would.
+		// The run ends while db-1's config is on trial, as in a crash.
 		ctx, crash := context.WithCancelCause(t.Context())
 		c.OnCall = func(hook, _ string) {
 			if hook == "caught-up" {
@@ -628,8 +636,9 @@ func TestResumeAfterTheNodeRolledBack(t *testing.T) {
 	})
 }
 
-// A paused run whose nodes now get newer config is not resumed: the command run again without
-// --resume plans afresh.
+// TestResumeOfAPausedRunRefusesNewerConfig proves that a paused run is not resumed if its nodes
+// would now get newer config. The command has to run again without --resume, which makes a new
+// plan.
 func TestResumeOfAPausedRunRefusesNewerConfig(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, `"phases": {"delivered": {"gates": [{"hook": "caught-up", "on": "target"}]}}`)
@@ -652,8 +661,8 @@ func TestResumeOfAPausedRunRefusesNewerConfig(t *testing.T) {
 	})
 }
 
-// A degradation while db-2 pulls its image pauses the run before db-2's hold: db-2 is not drained
-// until the run resumed.
+// TestPauseBeforeHold covers a degradation while db-2 pulls its image. The run pauses before db-2's
+// hold, and db-2 is not drained until the run resumes.
 func TestPauseBeforeHold(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -676,7 +685,8 @@ func TestPauseBeforeHold(t *testing.T) {
 	})
 }
 
-// A stop requested during a pause ends the run at once, Stopped at the pause's safe point.
+// TestStopDuringAPause proves that a stop requested during a pause ends the run at once, as Stopped
+// at the pause's safe point.
 func TestStopDuringAPause(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
@@ -706,8 +716,8 @@ func TestStopDuringAPause(t *testing.T) {
 	})
 }
 
-// Without cluster health, a gate's timeout in a phase that pauses runs the phase again at once,
-// until MaxPause, without a pause to wait in.
+// TestGateTimeoutWithoutHealth covers a gate's timeout, in a phase that pauses on one, without
+// cluster health. There is nothing to wait for, so the phase runs again at once, until MaxPause.
 func TestGateTimeoutWithoutHealth(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m", "onTimeout": "pause"}}`)
@@ -727,7 +737,8 @@ func TestGateTimeoutWithoutHealth(t *testing.T) {
 	})
 }
 
-// A node whose activation a stop could not undo stays held, and says why.
+// TestStopAfterActivationUndoFails proves that a node stays held if a stop could not undo its
+// activation, and that the error says why.
 func TestStopAfterActivationUndoFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, drainAndUncordon)
@@ -747,8 +758,8 @@ func TestStopAfterActivationUndoFails(t *testing.T) {
 	})
 }
 
-// A delivery that stops at its first trial neither settles after it nor pauses with it open,
-// however the cluster's health is.
+// TestUntilDeliverDoesNotPause proves that a delivery that stops at its first trial does not settle
+// after it. It also does not pause while the trial is open, whatever the cluster's health.
 func TestUntilDeliverDoesNotPause(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, _ := pauseLab(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target"}]}}`)
@@ -764,8 +775,8 @@ func TestUntilDeliverDoesNotPause(t *testing.T) {
 	})
 }
 
-// While the run settles after a wave, health hooks follow the roles as they change: a leader that
-// moved during the wave is asked, not the node that led before.
+// TestSettleFollowsChangedRoles proves that health hooks follow changed roles while the run settles
+// after a wave. If the leader moved during the wave, the new leader is asked.
 func TestSettleFollowsChangedRoles(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"health": {"cluster": [{"hook": "health", "on": {"anyOf": "role.leader"}}], "settle": "1m", "interval": "10s"}, `+drainAndUncordon)
@@ -786,8 +797,9 @@ func TestSettleFollowsChangedRoles(t *testing.T) {
 	})
 }
 
-// A rollback a stop interrupted after its activation leaves the image staged, which its resume
-// activates again rather than rolling back once more, which the node refuses then.
+// TestRollbackResumesAfterAnUndoneActivation covers a rollback that was stopped after its
+// activation, which leaves the image staged. The resume activates that image again. It does not
+// send a second rollback, because the node would refuse it.
 func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, drainAndUncordon)
@@ -805,8 +817,8 @@ func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 		if err == nil || !slices.Contains(c.Events(), "deactivate db-1") {
 			t.Fatalf("err = %v, events %q\n%s", err, c.Events(), out)
 		}
-		// The previous image now exposes its contract. Losing the descriptor
-		// would skip the drain, so resume must wait for a matching policy.
+		// The previous image now has a descriptor. Without it the drain would be skipped, so the
+		// resume must wait for a matching policy.
 		_, probe, _ := acmeLab(t, d)
 		probe.Nodes, probe.Dial, probe.Store = c, c.Dial, store
 		req.Resume = rec
@@ -833,11 +845,12 @@ func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 	})
 }
 
-// readyPause is a ready gate that pauses the run once it outlasts its timeout.
+// readyPause is a ready gate that pauses the run once it exceeds its timeout.
 const readyPause = `"phases": {"ready": {"gates": [{"hook": "caught-up", "on": "target"}], "timeout": "1m", "onTimeout": "pause"}}`
 
-// A ready gate's timeout in a ready phase that pauses on one pauses the run at the node's ready
-// gate, with the node held on its new image, and asks the gates again once health settled.
+// TestReadyGateTimeoutPauses proves that a ready gate's timeout pauses the run at that gate if the
+// ready phase pauses on a timeout. The node stays held on its new image, and the gates are asked
+// again once health has settled.
 func TestReadyGateTimeoutPauses(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, readyPause)
@@ -860,8 +873,9 @@ func TestReadyGateTimeoutPauses(t *testing.T) {
 	})
 }
 
-// Pauses at a ready gate longer than MaxPause stop the run Paused with the gate's last answer and
-// the node held on its new image; --resume waits for its ready gates again, without a reboot.
+// TestReadyGatePauseStopsAndResumeContinues covers pauses at a ready gate that last longer than
+// MaxPause. The run stops as Paused with the gate's last answer, and the node stays held on its new
+// image. --resume waits for its ready gates again without a reboot.
 func TestReadyGatePauseStopsAndResumeContinues(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, readyPause)
@@ -897,8 +911,8 @@ func TestReadyGatePauseStopsAndResumeContinues(t *testing.T) {
 	})
 }
 
-// A pause at a ready gate that outlasts MaxPause keeps the gate's answer, which paused the run,
-// in the record and the error, though cluster health degraded during the pause.
+// TestReadyGatePauseKeepsTheGateAnswer covers a pause at a ready gate that exceeds MaxPause while
+// cluster health degrades. The record and the error keep the gate's answer, which caused the pause.
 func TestReadyGatePauseKeepsTheGateAnswer(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, readyPause)
@@ -922,8 +936,9 @@ func TestReadyGatePauseKeepsTheGateAnswer(t *testing.T) {
 	})
 }
 
-// A ready gate whose RETRY asks for a look after the ready phase's timeout, and after the wait's
-// --timeout, pauses the run at the phase's timeout rather than failing it at --timeout.
+// TestReadyGateRetryPastTheTimeoutPauses covers a ready gate whose RETRY asks for a look after both
+// the ready phase's timeout and the wait's --timeout. The run pauses at the phase's timeout and
+// does not fail at --timeout.
 func TestReadyGateRetryPastTheTimeoutPauses(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, readyPause)
@@ -943,9 +958,9 @@ func TestReadyGateRetryPastTheTimeoutPauses(t *testing.T) {
 	})
 }
 
-// A delivery to nodes that run the config already changes none of them, so it does not settle:
-// it ends at once. Once one node needs the config, the run settles before that node and after its
-// wave alone.
+// TestDeliverySettlesOnlyAroundChanges proves that a delivery does not settle if all nodes already
+// run the config. It then ends at once. If one node needs the config, the run settles only before
+// that node and after its wave.
 func TestDeliverySettlesOnlyAroundChanges(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, _ := pauseLab(t, drainAndUncordon)

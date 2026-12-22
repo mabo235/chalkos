@@ -1,5 +1,5 @@
-# The acmedb upgrade: db-2 leads and hands its lead off with a retry, and health degrades once
-# after db-3, which pauses the run. Its trail is upgrade.golden.
+# The acmedb upgrade. db-2 leads and hands its lead off with a retry. Health is degraded once after
+# db-3, which pauses the run. The trail is in upgrade.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: upgrade

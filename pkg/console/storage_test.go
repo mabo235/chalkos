@@ -16,8 +16,8 @@ func TestStorage(t *testing.T) {
 	consoletest.Snapshot(t, tm)
 }
 
-// In maintenance mode the Storage tab lists the disks as chalkctl disks does, to pick one to
-// install onto.
+// In maintenance mode the Storage tab lists the disks like chalkctl disks, so that the user can
+// pick one for the install.
 func TestStorageMaintenance(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Maintenance(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "maintenance mode")

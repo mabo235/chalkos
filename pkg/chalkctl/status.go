@@ -31,7 +31,7 @@ import (
 type statusFlags struct {
 	node   nodeFlags
 	output flavor.Output
-	// endpoints checks the cluster's Endpoints in place of reading the nodes' status.
+	// endpoints checks the cluster's Endpoints instead of reading the nodes' status.
 	endpoints bool
 }
 
@@ -84,20 +84,20 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 	return statusview.Write(a.stdout, r.status, r.options)
 }
 
-// statusRead is what status read of a node: its Status and Info, the options statusview writes
-// the status with, the section of its flavor among them, and the problems the status shows.
+// statusRead is what the status command read from a node: its Status and Info, the options for
+// printing them with statusview, including the flavor's section, and the problems found.
 type statusRead struct {
 	name     string
 	status   *nodev1.StatusResponse
 	info     *nodev1.InfoResponse
 	options  statusview.Options
 	problems []string
-	// compared is set when cluster files compare the node.
+	// compared is set if there are cluster files to compare the node with.
 	compared bool
 }
 
-// readStatus reads the status of the node t over conn, with the section of the flavor its Info
-// names.
+// readStatus reads the status of the node t over conn, including the section of the flavor in the
+// node's Info.
 func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
@@ -115,17 +115,20 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor()),
 	}
 	r.problems = statusview.Problems(st, r.options)
-	// A retired name in the cluster files is never issued again; the node has to go.
+	// A node with a retired name gets no new certificate and has to be removed from the cluster
+	// files.
 	if t.creds.secrets != nil && !t.cluster.Partial() && t.secrets.IsRetired(t.name) {
 		r.problems = append(r.problems, "retired")
 	}
 	return r, nil
 }
 
-// readFlavor reads the section of the node's flavor from the status hooks its image's descriptor
-// names: status.hook, then status.admin when chalkctl has the admin role. It is nil for an image
-// without a status hook. A hook the node could not answer stops the read, and its error shows
-// after the blocks read before it, as chalkd's own sections do.
+// readFlavor reads the section of the node's flavor from the status hooks in its image's
+// descriptor. It calls status.hook, and also status.admin if chalkctl has the admin role. It
+// returns nil for an image without a status hook.
+//
+// If the node cannot answer a hook, reading stops. The error is shown after the blocks read before
+// it, as for chalkd's own sections.
 func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) *statusview.Flavor {
 	if name == "" {
 		return nil
@@ -164,35 +167,36 @@ func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) 
 	return f
 }
 
-// statusJSON is a node's status as status -o json prints it.
+// statusJSON is a node's status in the output of status -o json.
 type statusJSON struct {
-	// Cluster is the node's cluster, of status without a node.
+	// Cluster is the node's cluster. It is set only by status without a node.
 	Cluster string `json:"cluster,omitempty"`
 	// Node is the node's name in the cluster files.
 	Node string `json:"node"`
-	// Error says why the node could not be read, as status without a node prints it; the fields
-	// after Problems are then left out.
+	// Error says why the node could not be read. It is set only by status without a node, and the
+	// fields after Problems are then left out.
 	Error string `json:"error,omitempty"`
-	// Healthy is set when the node was read and shows no problem.
+	// Healthy is set if the node was read and has no problems.
 	Healthy bool `json:"healthy"`
-	// Problems are what the node's status shows wrong, each in a few words, as the summary line
-	// names them; their wording may change, their number does not without a cause.
+	// Problems describes each problem in the node's status in a few words, as in the summary line.
+	// The wording may change between releases, but the number of entries changes only if the
+	// problems do.
 	Problems []string `json:"problems"`
-	// Fleet compares the node with the cluster files; left out without one.
+	// Fleet compares the node with the cluster files. It is left out if there are none.
 	Fleet *statusview.Comparison `json:"fleet,omitempty"`
-	// Info and Status are the node's answers to the node API's Info and Status, in protojson.
+	// Info and Status are the node API's Info and Status responses in protojson.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
-	// FlavorStatus is the section of the node's flavor, which Info names: the blocks its status
-	// hooks answered, of the display schema status.chalkos.dev/v1. Left out for an image without
-	// a status hook.
+	// FlavorStatus is the section of the node's flavor, which is given in Info. It contains the
+	// blocks from the status hooks, in the display schema status.chalkos.dev/v1. It is left out for
+	// an image without a status hook.
 	FlavorStatus *display.Status `json:"flavorStatus,omitempty"`
-	// FlavorError says why a status hook could not be read; FlavorStatus holds the blocks read
-	// before it.
+	// FlavorError says why a status hook could not be read. FlavorStatus then contains the blocks
+	// read before it.
 	FlavorError string `json:"flavorError,omitempty"`
 }
 
-// json is the node's status as status -o json prints it.
+// json converts the node's status to the output of status -o json.
 func (r *statusRead) json() (statusJSON, error) {
 	s := statusJSON{Node: r.name, Healthy: len(r.problems) == 0, Problems: r.problems}
 	if s.Problems == nil {
@@ -221,26 +225,26 @@ func (r *statusRead) json() (statusJSON, error) {
 	return s, nil
 }
 
-// clusterStatusTimeout bounds the read of each node's status by status without a node, so a node
-// that does not answer is reported as unreachable while the others are.
+// clusterStatusTimeout limits how long status without a node waits for each node. A node that does
+// not answer is then reported as unreachable, and the others are still shown.
 const clusterStatusTimeout = 15 * time.Second
 
-// clusterRead is the status of a cluster's nodes as status without a node reads them: each node's,
-// or why it could not be read, and the line of the cluster's unfinished run, empty without one.
+// clusterRead is the result of status without a node. For each node it has the status or the error
+// from reading it. run is the line about the cluster's unfinished run, or empty if there is none.
 type clusterRead struct {
 	name, flavor string
 	names        []string
 	reads        []*statusRead
 	errs         []error
 	run          string
-	// rotations are the lines of the rotations due and running, read from the secrets file.
+	// rotations are the lines about running and due rotations, taken from the secrets file.
 	rotations []string
 }
 
-// clusterStatus reads the status of every node of the cluster at once and prints one table with
-// a line of each node, with the fencing token it holds, then the cluster's unfinished run, or
-// with -o json each node's status. A node that cannot be read is unreachable and fails none of
-// the others.
+// clusterStatus reads the status of all nodes of the cluster concurrently. It prints a table with a
+// line for each node, including its fencing token, followed by the cluster's unfinished run. With
+// -o json it prints each node's status. A node that cannot be read is shown as unreachable and does
+// not affect the others.
 func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 	c, err := a.readCluster(ctx, f)
 	if err != nil {
@@ -295,7 +299,7 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 	return nil
 }
 
-// readCluster reads the status of every node of the cluster f names at once.
+// readCluster concurrently reads the status of all nodes of the cluster selected by f.
 func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, error) {
 	s, err := a.reach(ctx, f.node, "", true)
 	if err != nil {
@@ -335,10 +339,11 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, erro
 	return c, nil
 }
 
-// rotationLines are the lines status prints of the cluster's rotations from the secrets file: the
-// one running, then each due. A rotation is due from its renewal window on, two thirds into the
-// lifetime of the CA it replaces; the cluster's rotationPolicy says whether the controller rotates
-// it by itself. A client file cannot see the secrets and prints none.
+// rotationLines returns the lines about the cluster's rotations, based on the secrets file: first
+// the running one, then each one that is due. A rotation is due once two thirds of the lifetime of
+// the CA it replaces have passed. A line also says if the cluster's rotationPolicy lets the
+// controller rotate the CA by itself. With a client file there are no such lines, because it does
+// not contain the secrets.
 func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string {
 	var lines []string
 	r := s.Rotation
@@ -360,7 +365,7 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 		return lines
 	}
 	for _, e := range expiries {
-		// A target that rotates already is said to run, above.
+		// The running rotation is already listed above.
 		if !e.Due(now) || r != nil && r.Target == e.Target.Name {
 			continue
 		}
@@ -373,7 +378,8 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 	return lines
 }
 
-// fenceOf is the FENCE column of a node whose status is st: the token it holds, - without one.
+// fenceOf returns the FENCE column for a node with the status st: its fencing token, or - if it has
+// none.
 func fenceOf(st *nodev1.StatusResponse) string {
 	if f := st.GetFence(); f != nil {
 		return engine.RecordFence{Cluster: f.GetCluster(), Generation: f.GetGeneration()}.String()
@@ -381,7 +387,7 @@ func fenceOf(st *nodev1.StatusResponse) string {
 	return "-"
 }
 
-// bootState is the BOOT column of a node whose boot status is b.
+// bootState returns the BOOT column for a node with the boot status b.
 func bootState(b *nodev1.BootStatus) string {
 	switch {
 	case b.GetError() != "":
@@ -392,8 +398,8 @@ func bootState(b *nodev1.BootStatus) string {
 	return "not healthy"
 }
 
-// configState is the CONFIG column of the node: a trial and its deadline, else how its config
-// compares with the cluster files'.
+// configState returns the CONFIG column for the node. This is the deadline of an open trial, or
+// else how the node's config compares with the cluster files.
 func (r *statusRead) configState() string {
 	if tr := r.status.GetTrial(); tr != nil {
 		return "on trial until " + statusview.DeadlineOf(tr)
@@ -411,18 +417,18 @@ func (r *statusRead) configState() string {
 	}
 }
 
-// notComparedEncrypted is the CONFIG column of a node whose config takes Secret values from sops or
-// age sources: status decrypts none, so it cannot compute the version to compare.
+// notComparedEncrypted is the CONFIG column for a node whose config takes Secret values from sops
+// or age sources. status does not decrypt them, so it cannot compute the version to compare with.
 const notComparedEncrypted = "not compared (secrets not read)"
 
-// encryptedSources tells that the cluster files give the node a config that takes Secret values
-// from sops or age sources.
-// configUnreadable is whether the node could not read its own config section, which stays unknown
-// whatever the cluster files' sources are.
+// configUnreadable reports whether the node could not read its own config section. The config's
+// state is then unknown, whatever sources the cluster files use.
 func (r *statusRead) configUnreadable() bool {
 	return slices.ContainsFunc(r.status.GetErrors(), func(e *nodev1.SectionError) bool { return e.GetSection() == "config" })
 }
 
+// encryptedSources reports whether the node's config has values from encrypted files that status does
+// not decrypt.
 func (r *statusRead) encryptedSources() bool {
 	f, ok := r.options.Fleet.(nodeFleet)
 	if !ok {
@@ -432,13 +438,14 @@ func (r *statusRead) encryptedSources() bool {
 	return errors.Is(err, errEncryptedSources)
 }
 
-// nodeFleet compares the node name with the cluster files of c, as statusview asks.
+// nodeFleet compares the node called name with the cluster files of c, for statusview.
 type nodeFleet struct {
 	c    *cluster
 	name string
 }
 
-// PlatformLine is the status line of the platform the node runs on, compared with its config's.
+// PlatformLine returns the status line for the node's platform, compared with the platform of its
+// configured image.
 func (i nodeFleet) PlatformLine(reported string) string {
 	c, name := i.c, i.name
 	if c.Partial() {
@@ -454,23 +461,23 @@ func (i nodeFleet) PlatformLine(reported string) string {
 	return fmt.Sprintf("platform %s (the cluster files')", reported)
 }
 
-// ConfigState says whether the running image's slot of the node the status s describes holds the
-// config chalkctl delivers to it, as runningAdvice advises.
+// ConfigState describes whether the running image's slot contains the config from the cluster
+// files. If it does not, runningAdvice says how to deliver it.
 func (i nodeFleet) ConfigState(s *nodev1.StatusResponse) string {
 	name, img := i.name, i.imageOf(s.Boot)
 	return i.slotState(s.ConfigVersion, "chalkctl config apply --diff "+name, func(want string) string { return runningAdvice(name, want, img, s) })
 }
 
-// StagedConfigState says whether the slot of the image the status s names as staged holds the
-// config chalkctl delivers to the node, as stagedAdvice advises.
+// StagedConfigState describes whether the staged image's slot contains the config from the cluster
+// files. If it does not, stagedAdvice says how to deliver it.
 func (i nodeFleet) StagedConfigState(s *nodev1.StatusResponse) string {
 	name, img := i.name, i.imageOf(s.Boot)
 	return i.slotState(s.StagedConfigVersion, "chalkctl config apply --staged --diff "+name, func(want string) string { return stagedAdvice(name, want, img, s) })
 }
 
-// slotState says whether a slot of the node holds version, the config chalkctl delivers to it, and
-// when it does not, what advice says delivers it, given the cluster files' version. diff is the
-// command that compares the slot's config with the cluster files' when status cannot.
+// slotState describes whether a slot with the config version matches the cluster files. If it does
+// not, it adds the result of advice, which gets the cluster files' version. diff is the command the
+// user can run to compare the configs if status cannot.
 func (i nodeFleet) slotState(version, diff string, advice func(want string) string) string {
 	c, name := i.c, i.name
 	if c.Partial() {
@@ -479,7 +486,7 @@ func (i nodeFleet) slotState(version, diff string, advice func(want string) stri
 	want, err := c.version(name)
 	switch {
 	case errors.Is(err, errEncryptedSources):
-		// status decrypts nothing, so it does not know the config's version.
+		// status does not decrypt anything, so it cannot compute the config's version.
 		return "not compared with the cluster files', which take Secret values from sops or age sources that status does not decrypt; " + diff + " compares them"
 	case err != nil:
 		return "cannot read the config the cluster files give it: " + err.Error()
@@ -489,9 +496,9 @@ func (i nodeFleet) slotState(version, diff string, advice func(want string) stri
 	return "the cluster files'"
 }
 
-// trialAdvice says what holds back every delivery to the node of the status s, as engine.TrialHold
-// tells; "" when nothing does. want is the cluster files' config, whose trial's confirmation
-// writes the staged slot.
+// trialAdvice says what blocks every delivery to the node, based on engine.TrialHold. It returns ""
+// if nothing does. want is the version of the cluster files' config. If that config is on trial,
+// confirming it also writes the staged slot.
 func trialAdvice(name, want string, s *nodev1.StatusResponse) string {
 	tr, unreadable := engine.TrialHold(s)
 	switch {
@@ -505,11 +512,12 @@ func trialAdvice(name, want string, s *nodev1.StatusResponse) string {
 	return "the node takes no delivery until the trial of config " + tr.Version + " ends"
 }
 
-// runningAdvice says what delivers want, the cluster files' config, to the running image's slot.
-// config apply checks the config against the image the node runs, which need not accept the config
-// of another image, so a node that runs another image than the cluster files' gets the config
-// with the cluster files' image. A known-good image boots with the config it last ran, so the
-// config follows its boot.
+// runningAdvice says how to get want, the cluster files' config, into the running image's slot.
+//
+// config apply checks the config against the image the node runs, which may not accept a config
+// made for another image. If the node runs a different image from the one in the cluster files, the
+// config therefore has to come with that image. A known-good image boots with the config it last
+// ran, so the config can only be delivered after that boot.
 func runningAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) string {
 	if a := trialAdvice(name, want, s); a != "" {
 		return a
@@ -525,13 +533,15 @@ func runningAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) 
 	return "chalkctl upgrade " + name + " delivers it with the image " + img.name
 }
 
-// stagedAdvice says what delivers want, the cluster files' config, to the staged image's slot. A
-// plain config apply writes both slots, except that of a rollback's known-good image, which keeps
-// its config until the boot is found healthy, as the status names it. A trial holds back every
-// delivery but its confirmation. config apply --staged writes the staged slot alone, checked
-// against the cluster files' image; it is the advice when the running image runs want already, or
-// when the staged image is the cluster files' and the running one is not and may refuse want.
-// With neither image the cluster files', the upgrade delivers want.
+// stagedAdvice says how to get want, the cluster files' config, into the staged image's slot:
+//
+//   - The known-good image of a rollback keeps its config until the current boot is found healthy.
+//   - A trial blocks every delivery except its own confirmation.
+//   - If neither slot has the cluster files' image, an upgrade delivers the config with it.
+//   - config apply --staged writes only the staged slot and checks the config against the cluster
+//     files' image. It is used if the running image already has the config. It is also used if only
+//     the staged image is the cluster files', because the running one might refuse the config.
+//   - Otherwise a plain config apply writes both slots.
 func stagedAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) string {
 	b := s.Boot
 	if b.GetStagedKnownGood() {
@@ -549,26 +559,26 @@ func stagedAdvice(name, want string, img imageMatch, s *nodev1.StatusResponse) s
 	return "chalkctl config apply " + name + " delivers it" + img.otherChecks()
 }
 
-// imageMatch is what a node's boot status says of the image the cluster files name for it.
+// imageMatch describes how a node's images compare with the image the cluster files give it.
 type imageMatch struct {
-	// name and rootHash are the image's name in the cluster files and its root hash.
+	// name is the image's name in the cluster files, and rootHash is its root hash.
 	name, rootHash string
-	// runs says whether the node runs the image, and is true when status cannot compare the
-	// images.
+	// runs is set if the node runs the image. It is also set if status cannot compare the images.
 	runs bool
-	// stages says whether the inactive slot holds the image to boot with the config deliveries
-	// write there; knownGood whether it holds it as the known-good image, which keeps the config
-	// it last ran.
+	// stages is set if the image is in the inactive slot and will boot with the config that
+	// deliveries write there. knownGood is set if it is there as the known-good image, which keeps
+	// the config it last ran.
 	stages, knownGood bool
-	// other names another image in the inactive slot that checks each delivery to the running
-	// image the cluster files name, as it takes the config too; "" without one.
+	// other is the name of a different image in the inactive slot while the node runs the cluster
+	// files' image. Deliveries write the config for that image too, so it also has to accept the
+	// config. It is "" if there is none.
 	other string
-	// err says why the cluster files' image directory cannot be read.
+	// err is the error from reading the cluster files' image directory.
 	err error
 }
 
-// otherChecks is what the advice of a config delivery adds for another image in the inactive
-// slot, which no command of chalkctl removes and which may refuse the cluster files' config.
+// otherChecks returns an addition to the advice for a different image in the inactive slot. That
+// image may refuse the cluster files' config, and no chalkctl command removes it.
 func (m imageMatch) otherChecks() string {
 	if m.other == "" {
 		return ""
@@ -576,7 +586,7 @@ func (m imageMatch) otherChecks() string {
 	return " if the image " + m.other + " in the inactive slot, which is not the cluster files', accepts it too"
 }
 
-// imageOf compares the images boot reports with the image the cluster files name for the node.
+// imageOf compares the images in boot with the image the cluster files give the node.
 func (i nodeFleet) imageOf(boot *nodev1.BootStatus) imageMatch {
 	running := boot.GetRunning().GetRootHash()
 	if i.c.Partial() || len(running) == 0 {
@@ -605,9 +615,9 @@ func (i nodeFleet) imageOf(boot *nodev1.BootStatus) imageMatch {
 	return m
 }
 
-// ImageLine is the status line of a node whose store has another root hash than the image the fleet
-// documents name for it, or whose image directory cannot be read; empty when it has that image, or
-// when the node or its config is unknown, which the config line reports.
+// ImageLine returns the status line for a node that runs a different image from the one in the
+// cluster files, or whose image directory cannot be read. It returns "" if the images match, or if
+// the node or its config is unknown. The config line reports the latter.
 func (i nodeFleet) ImageLine(boot *nodev1.BootStatus) string {
 	img := i.imageOf(boot)
 	switch {
@@ -618,9 +628,8 @@ func (i nodeFleet) ImageLine(boot *nodev1.BootStatus) string {
 	}
 	line := fmt.Sprintf("its store's root hash is %x, not that of the image %s the cluster files name, %s", boot.GetRunning().GetRootHash(), img.name, img.rootHash)
 	staged := statusview.BootImageName(boot.GetStaged())
-	// After an upgrade --until stage the image waits for its activation, after --until activate for
-	// the node's next boot. A rollback from a boot not found healthy leaves the known-good image to
-	// boot next.
+	// After upgrade --until stage the image still has to be activated, and after --until activate
+	// it boots next. After a rollback from an unhealthy boot, the known-good image boots next.
 	switch {
 	case img.stages && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED:
 		return fmt.Sprintf("%s; it has %s staged: chalkctl node activate %s makes it boot next", line, staged, i.name)
@@ -632,8 +641,8 @@ func (i nodeFleet) ImageLine(boot *nodev1.BootStatus) string {
 	return fmt.Sprintf("%s; chalkctl upgrade %s installs that image", line, i.name)
 }
 
-// Compare compares the node the status s describes with the cluster files, as status -o json
-// prints it. A slot's config the node could not read is unknown.
+// Compare compares the node with the cluster files for status -o json. A slot's config is unknown
+// if the node could not read it.
 func (i nodeFleet) Compare(s *nodev1.StatusResponse) statusview.Comparison {
 	slotMatch := func(section, version string) string {
 		if slices.ContainsFunc(s.GetErrors(), func(e *nodev1.SectionError) bool { return e.GetSection() == section }) {
@@ -659,7 +668,8 @@ func (i nodeFleet) Compare(s *nodev1.StatusResponse) statusview.Comparison {
 	return c
 }
 
-// configMatch compares version, the config of a slot of the node, with the cluster files'.
+// configMatch compares the config version of a node's slot with the version of the cluster files'
+// config.
 func (i nodeFleet) configMatch(version string) string {
 	if i.c.Partial() {
 		return statusview.Unknown
@@ -671,7 +681,7 @@ func (i nodeFleet) configMatch(version string) string {
 	return match(version == want)
 }
 
-// match is same when same is set, else differs.
+// match returns statusview.Same or statusview.Differs.
 func match(same bool) string {
 	if same {
 		return statusview.Same

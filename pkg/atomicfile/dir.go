@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// CheckNew refuses an output directory that exists, or whose parent directory does not.
+// CheckNew fails if the output directory out exists or its parent does not.
 func CheckNew(out string) error {
 	if _, err := os.Lstat(out); err == nil {
 		return fmt.Errorf("%s exists; the output is a new directory", out)
@@ -28,9 +28,9 @@ func CheckNew(out string) error {
 	return nil
 }
 
-// NewDir writes the new directory out: fill writes a temporary directory next to it, which is
-// renamed to out once fill succeeds and removed on any failure, including out appearing meanwhile.
-// out must not exist and its parent directory must.
+// NewDir creates the directory out in one step. fill writes into a temporary directory next to it,
+// which is renamed to out once fill succeeds. On any failure the temporary directory is removed,
+// also when out has appeared meanwhile. out must not exist, but its parent directory must.
 func NewDir(out string, fill func(tmp string) error) (err error) {
 	if err := CheckNew(out); err != nil {
 		return err
@@ -50,9 +50,9 @@ func NewDir(out string, fill func(tmp string) error) (err error) {
 	return renameNew(tmp, out)
 }
 
-// renameNew renames the directory tmp to out and fails if out exists by now. It renames with
-// RENAME_NOREPLACE, so out cannot appear between the check and the rename; on a file system
-// without RENAME_NOREPLACE it checks out just before renaming.
+// renameNew renames the directory tmp to out and fails if out exists by now. RENAME_NOREPLACE makes
+// the check and the rename one step. On a file system without it, renameNew checks out just before
+// renaming.
 func renameNew(tmp, out string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, tmp, unix.AT_FDCWD, out, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {

@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
 )
 
-// ClusterEndpoints reads the Endpoint documents of the cluster's first node.
+// TestClusterEndpoints proves that the Endpoint documents of the cluster's first node are read.
 func TestClusterEndpoints(t *testing.T) {
 	got, err := bringup.ClusterEndpoints(delivertest.Cluster(t, "n1", "n2"))
 	if err != nil {
@@ -29,8 +29,8 @@ func TestClusterEndpoints(t *testing.T) {
 	}
 }
 
-// CheckEndpoints checks each port of each address: a TLS listener answers, a closed port is
-// refused.
+// TestCheckEndpoints proves that each port of each address is checked. A TLS listener is ok and a
+// closed port is refused.
 func TestCheckEndpoints(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)

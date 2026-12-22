@@ -15,7 +15,7 @@ var secureBootEnv = []string{
 	"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS_ENROLLED", "CHALKLAB_SB_KEYS", "CHALKLAB_IMAGE_DIR",
 }
 
-// TestSecureBootRejectsUnsignedImage checks the firmware refuses an unsigned systemd-boot.
+// TestSecureBootRejectsUnsignedImage checks that the firmware refuses an unsigned systemd-boot.
 func TestSecureBootRejectsUnsignedImage(t *testing.T) {
 	requireEnv(t, secureBootEnv...)
 	dir := vmDir(t)
@@ -29,8 +29,8 @@ func TestSecureBootRejectsUnsignedImage(t *testing.T) {
 	}
 }
 
-// TestVerityRejectsTamperedStore corrupts the store in a correctly signed image and expects
-// dm-verity to stop the boot.
+// TestVerityRejectsTamperedStore corrupts the store of a correctly signed image. dm-verity must
+// stop the boot.
 func TestVerityRejectsTamperedStore(t *testing.T) {
 	requireEnv(t, secureBootEnv...)
 	dir := vmDir(t)

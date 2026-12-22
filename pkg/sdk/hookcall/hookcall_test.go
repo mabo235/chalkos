@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// node answers HookService.Run with answer, keeping the request.
+// node answers HookService.Run with answer and keeps the request.
 type node struct {
 	hookv1connect.UnimplementedHookServiceHandler
 	answer func(*hookv1.RunRequest) (*hookv1.RunResponse, error)

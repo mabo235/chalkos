@@ -1,8 +1,9 @@
-# Test-only: TestUpgrade's module policy step. The test attaches a disk of the serial
-# chalktest-module that holds a kernel module from outside the image, and gives the VM its size in
-# bytes as the credential chalktest.module. chalktest-module-load copies the module to /run and,
-# as host root, tries to load it, then reports on the first serial port whether the kernel refused
-# it and whether IPE's audit record says so.
+# Test-only, for the module policy step of TestUpgrade. The test attaches a disk with the serial
+# chalktest-module that contains a kernel module from outside the image. The credential
+# chalktest.module has the module's size in bytes.
+#
+# chalktest-module-load copies the module to /run and tries to load it as host root. On the first
+# serial port it reports whether the kernel refused it and whether IPE's audit record says so.
 { pkgs, ... }:
 {
   systemd.services.chalktest-module-load = {
@@ -35,8 +36,8 @@
         exit 0
       fi
       echo "insmod: $out"
-      # The kernel logs the denial as an audit record, which reaches the journal after insmod
-      # returns: follow the journal until it shows, for at most a minute.
+      # The kernel logs the denial as an audit record, which may reach the journal after insmod
+      # returns. Follow the journal for up to a minute until it appears.
       if timeout 60 journalctl -b -f -n all -q -o cat _TRANSPORT=audit \
           | grep -m1 -F "path=\"$ko\"" | grep -q 'rule="DEFAULT op=KMODULE action=DENY"'; then
         ipe=1

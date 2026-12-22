@@ -25,8 +25,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// Every supported format has a row in ocitest.FormatImages, which the tests every format must
-// pass iterate; a format added to ociimage.Formats without one fails here.
+// Every supported format has a row in ocitest.FormatImages, which the tests for all formats use.
+// This test fails for a format in ociimage.Formats without one.
 func TestFormatImagesCoverFormats(t *testing.T) {
 	rows := map[ociimage.Format]bool{}
 	for _, fi := range ocitest.FormatImages(t) {
@@ -42,8 +42,8 @@ func TestFormatImagesCoverFormats(t *testing.T) {
 	}
 }
 
-// Exactly one format stores each platform: the format that names it, and the disk format each
-// platform no format names, a flavor's own platform included.
+// Every platform has exactly one format: the one that names it, or else the disk format, including
+// for a flavor's own platform.
 func TestEveryPlatformHasOneFormat(t *testing.T) {
 	want := map[string]ociimage.Format{"metal": ociimage.DiskFormat, "kvm": ociimage.DiskFormat, "a-flavors-own": ociimage.DiskFormat}
 	for _, f := range ociimage.Formats {
@@ -64,7 +64,7 @@ func TestEveryPlatformHasOneFormat(t *testing.T) {
 	}
 }
 
-// Each format owns its images' root manifests and no other format owns them; NewManifests
+// Each format owns the root manifests of its images, and no other format does. NewManifests
 // resolves each image through its format.
 func TestFormatOf(t *testing.T) {
 	images := ocitest.FormatImages(t)
@@ -89,8 +89,8 @@ func TestFormatOf(t *testing.T) {
 	}
 }
 
-// FormatOf refuses a plain image with ErrNotChalkos and a chalkos manifest of no format without
-// it, and both errors name every supported format.
+// FormatOf refuses a plain image with ErrNotChalkos, and a chalkos manifest of no supported format
+// with another error. Both errors list every supported format.
 func TestFormatOfRefuses(t *testing.T) {
 	plain, err := random.Image(16, 1)
 	if err != nil {
@@ -122,8 +122,8 @@ func TestFormatOfRefuses(t *testing.T) {
 	}
 }
 
-// A KubeVirt containerDisk names the image its disk holds by the annotations a container image's
-// runnable manifest carries, but no format: FormatOf takes it for a plain image.
+// A KubeVirt containerDisk has the same annotations for the image on its disk as a container
+// image's runnable manifest, but no format annotation. FormatOf treats it as a plain image.
 func TestFormatOfAContainerDisk(t *testing.T) {
 	disk := ocitest.Plain(t)
 	disk = mutate.Annotations(disk, map[string]string{
@@ -138,7 +138,7 @@ func TestFormatOfAContainerDisk(t *testing.T) {
 	}
 }
 
-// Resolve refuses an image whose header names a platform its format does not store.
+// Resolve refuses an image whose header has a platform of another format.
 func TestResolveRefusesAnotherFormatsPlatform(t *testing.T) {
 	h := ocitest.Header()
 	h.Platform = "container"
@@ -167,8 +167,9 @@ func TestResolveRefusesAnotherFormatsPlatform(t *testing.T) {
 	}
 }
 
-// Read of each format's image, pushed by tag, on registries with and without the referrers API,
-// resolves it through its format: the root's reference, the contract's, the header.
+// Read resolves an image of each format, pushed by tag, through its format. The test checks the
+// root's reference, the contract's reference and the header, on registries with and without the
+// referrers API.
 func TestReadEveryFormat(t *testing.T) {
 	for kind, host := range ocitest.Registries(t) {
 		for _, fi := range ocitest.FormatImages(t) {
@@ -191,8 +192,8 @@ func TestReadEveryFormat(t *testing.T) {
 	}
 }
 
-// Every format's image writes a layout that reads back as the same image of that format, its
-// root first in index.json.
+// The layout of every format's image reads back as the same image in that format, with its root
+// first in index.json.
 func TestLayoutEveryFormat(t *testing.T) {
 	for _, fi := range ocitest.FormatImages(t) {
 		t.Run(fi.Format.Name(), func(t *testing.T) {
@@ -214,8 +215,9 @@ func TestLayoutEveryFormat(t *testing.T) {
 	}
 }
 
-// Push writes each manifest by digest, the root first, and the tag last. A registry without the
-// referrers API gets each referrer's fallback tag right after it; one with it gets none.
+// Push writes each manifest by digest, the root first, and the tag last. On a registry without the
+// referrers API, each referrer's fallback tag follows it directly. With the API there are no
+// fallback tags.
 func TestPushEveryFormat(t *testing.T) {
 	for kind, registryWith := range ocitest.RegistryKinds {
 		for _, fi := range ocitest.FormatImages(t) {
@@ -254,8 +256,8 @@ func TestPushEveryFormat(t *testing.T) {
 	}
 }
 
-// Referred finds each format's image referred in registries with and without the referrers API
-// once every manifest is pushed, and not while the root alone is there unless the format has no
+// Referred returns true once every manifest of the image is pushed, on registries with and without
+// the referrers API. While only the root is there, it returns false, unless the format has no
 // referrers.
 func TestReferredEveryFormat(t *testing.T) {
 	ctx := context.Background()
@@ -280,7 +282,8 @@ func TestReferredEveryFormat(t *testing.T) {
 				if got, err := fi.Image.Referred(ctx, s); err != nil || !got {
 					t.Errorf("Referred with every manifest = %v, %v", got, err)
 				}
-				// A referrer whose layer or manifest is deleted after it was listed is missing.
+				// A referrer whose layer or manifest was deleted after it was listed counts as
+				// missing.
 				descs, _ := fi.Image.Descriptors()
 				for _, img := range fi.Image.Referrers {
 					m, _ := img.Manifest()
@@ -311,7 +314,7 @@ func TestReferredEveryFormat(t *testing.T) {
 }
 
 // ReadLayout refuses a layout whose index.json lists other manifests than the image's format
-// names, in another order or with one more.
+// requires, lists them in another order, or lists one too many.
 func TestReadLayoutRefusesOtherEntries(t *testing.T) {
 	for _, fi := range ocitest.FormatImages(t) {
 		t.Run(fi.Format.Name(), func(t *testing.T) {
@@ -340,8 +343,8 @@ func TestReadLayoutRefusesOtherEntries(t *testing.T) {
 	}
 }
 
-// A manifest may list one layer twice, as an image whose two layers have the same content does:
-// FillLayout writes and checks its blob once and keeps both entries in the manifest.
+// A manifest may list the same layer twice, if two layers of an image have the same content.
+// FillLayout writes and checks the blob once and keeps both entries in the manifest.
 func TestFillLayoutWritesARepeatedLayerOnce(t *testing.T) {
 	plain := ocitest.Plain(t)
 	layers, err := plain.Layers()
@@ -365,7 +368,7 @@ func TestFillLayoutWritesARepeatedLayerOnce(t *testing.T) {
 	}
 }
 
-// indexOf is the index manifest of the layout dir.
+// indexOf returns the index manifest of the layout in dir.
 func indexOf(t *testing.T, dir string) *v1.IndexManifest {
 	t.Helper()
 	idx, err := layout.ImageIndexFromPath(dir)
@@ -379,9 +382,10 @@ func indexOf(t *testing.T, dir string) *v1.IndexManifest {
 	return im
 }
 
-// AppendLayout adds each format's image to a layout of another image: the root's entry with its
-// annotations, then the referrers', each once, and LayoutStore resolves the image there. It adds
-// nothing to a layout that holds the image, and writes a referrer's manifest again once deleted.
+// AppendLayout adds an image of each format to a layout that contains another image. It adds the
+// root's entry with its annotations and then the referrers', each once, and LayoutStore can resolve
+// the image there. If the layout already contains the image it adds nothing. A deleted referrer
+// manifest is written again.
 func TestAppendLayoutEveryFormat(t *testing.T) {
 	ctx := context.Background()
 	for _, fi := range ocitest.FormatImages(t) {
@@ -432,7 +436,7 @@ func TestAppendLayoutEveryFormat(t *testing.T) {
 			if d, _ := ms.Descriptors(); !slices.EqualFunc(d, want, func(a, b v1.Descriptor) bool { return a.Digest == b.Digest }) {
 				t.Errorf("Resolve in the layout = %v, want %v", d, want)
 			}
-			// A manifest, config or layer deleted from the layout is written again.
+			// A manifest, config or layer that was deleted from the layout is written again.
 			var blobs []v1.Hash
 			for _, img := range fi.Image.All() {
 				m, _ := img.Manifest()
@@ -458,8 +462,8 @@ func TestAppendLayoutEveryFormat(t *testing.T) {
 	}
 }
 
-// LayoutStore passes over a contract entry it cannot read when it finds another image's contract,
-// and fails with its error when it finds none.
+// LayoutStore skips a contract entry it cannot read if it finds another contract for the image. If
+// it finds none, it returns the entry's error.
 func TestLayoutStoreReferrersPassOverUnreadable(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -488,7 +492,7 @@ func TestLayoutStoreReferrersPassOverUnreadable(t *testing.T) {
 	}
 }
 
-// hookImage is an image that runs hook once, when a layer's content is first opened.
+// hookImage is an image that runs hook once, when the content of a layer is first opened.
 type hookImage struct {
 	v1.Image
 	hook *sync.Once
@@ -510,8 +514,8 @@ func (l hookLayer) Compressed() (io.ReadCloser, error) {
 	return l.Layer.Compressed()
 }
 
-// Two AppendLayouts into one layout keep both images' entries when one commits its entries
-// while the other writes its blobs.
+// Two concurrent AppendLayouts into one layout keep both images' entries, even if one commits its
+// entries while the other writes its blobs.
 func TestAppendLayoutKeepsAConcurrentAppend(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -536,8 +540,8 @@ func TestAppendLayoutKeepsAConcurrentAppend(t *testing.T) {
 	}
 }
 
-// AppendLayout gives an entry of a referrer's digest without its artifact type, as a copy of the
-// manifest by its own digest writes one, the artifact type, so LayoutStore finds the referrer.
+// A copy of a referrer's manifest by its own digest writes an index entry without the artifact
+// type. AppendLayout adds the type to that entry, so that LayoutStore finds the referrer.
 func TestAppendLayoutGivesAReferrerItsArtifactType(t *testing.T) {
 	ctx := context.Background()
 	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))

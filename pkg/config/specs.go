@@ -5,7 +5,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// API versions of the kinds chalkos declares itself.
+// API versions of the kinds that chalkos itself declares.
 var (
 	CoreAPI     = constants.APIVersion("core")
 	StorageAPI  = constants.APIVersion("storage")
@@ -14,7 +14,7 @@ var (
 	OCIAPI      = constants.APIVersion("oci")
 )
 
-// SecretRef names a key of a Secret document.
+// SecretRef refers to a key of a Secret document.
 type SecretRef struct {
 	Name string `json:"name"`
 	Key  string `json:"key"`

@@ -72,7 +72,7 @@ func TestReleasedImageMetadata(t *testing.T) {
 	}
 }
 
-// A node has no metadata.json, only the schemas directory; chalkd reads the contract this way.
+// A node has no metadata.json. chalkd reads only the schemas directory, as this test does.
 func TestLoadSchemasOnFixture(t *testing.T) {
 	ss, err := LoadSchemas(filepath.Join(fixture, "schemas"))
 	if err != nil {
@@ -91,7 +91,8 @@ func TestLoadSchemasOnFixture(t *testing.T) {
 	}
 }
 
-// KindsInDir names the kinds of the files FileName names, and of no other file or directory.
+// KindsInDir returns the kinds of files named as FileName does, and skips all other files and
+// directories.
 func TestKindsInDir(t *testing.T) {
 	dir := t.TempDir()
 	want := []Kind{{APIVersion: "a.example.org/v1", Kind: "Thing"}, {APIVersion: "b.example.org/v1alpha1", Kind: "Other"}}
@@ -139,8 +140,8 @@ func TestLoadSchemasRejectsMismatchedFileName(t *testing.T) {
 	}
 }
 
-// A kind's x-chalkos-kind declares it withheld; a kind without the field, and a kind the schemas
-// do not declare, are not.
+// A kind is withheld if its x-chalkos-kind says so. A kind without the field is not, and neither is
+// a kind the schemas do not declare.
 func TestLoadSchemasReadsWithheld(t *testing.T) {
 	dir := t.TempDir()
 	writeSchema(t, dir, "a.example.org_v1_Kept.json",
@@ -169,7 +170,7 @@ func TestLoadSchemasReadsWithheld(t *testing.T) {
 	}
 }
 
-// Kind finds a kind the schemas declare by apiVersion and name, and no other.
+// Kind finds only the kinds the schemas declare, by apiVersion and name.
 func TestSchemasKind(t *testing.T) {
 	dir := t.TempDir()
 	writeSchema(t, dir, "a.example.org_v1_Thing.json",
@@ -200,8 +201,8 @@ func TestLoadSchemasRejectsDuplicateKind(t *testing.T) {
 	}
 }
 
-// A mount or an image's build directory may contain characters, such as '%', '#' and '?', that
-// are meaningful in a URL. LoadSchemas must not mistake the directory for one.
+// The path of a schema directory may contain characters with a meaning in URLs, such as '%', '#'
+// and '?'. LoadSchemas must not read it as a URL.
 func TestLoadSchemasFromDirWithURLMetacharacters(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "d #1 100%?")
 	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
@@ -281,8 +282,7 @@ func TestValidateRejects(t *testing.T) {
 	}
 }
 
-// TestReadMetadata reads an image directory's metadata.json alone and refuses a version it does
-// not know.
+// TestReadMetadata reads the metadata.json of an image directory and refuses an unknown version.
 func TestReadMetadata(t *testing.T) {
 	md, err := ReadMetadata(fixture)
 	if err != nil {
@@ -300,8 +300,8 @@ func TestReadMetadata(t *testing.T) {
 	}
 }
 
-// A name another kind's references reserve, refused by the not the kinds module adds to
-// metadata.name, says so instead of 'not' failed.
+// The kinds module adds a "not" on metadata.name for names that references to the kind reserve. The
+// error for such a name must say that it is reserved, not that 'not' failed.
 func TestValidateSaysANameIsReserved(t *testing.T) {
 	doc := `{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",

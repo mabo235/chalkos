@@ -1,5 +1,5 @@
-// Package schematest loads fixture schemas in tests. The fixtures are embedded, so the tests of
-// any module that imports chalkos can use them.
+// Package schematest loads fixture schemas in tests. The fixtures are embedded, so tests of other
+// modules that import chalkos can use them too.
 package schematest
 
 import (
@@ -17,17 +17,18 @@ import (
 //go:embed fixtures
 var fixtures embed.FS
 
-// The fixture schema directories, relative to the package's fixtures directory.
+// The directories of the fixture schemas, relative to the package's fixtures directory.
 const (
-	// Builtin holds the schemas of the built-in kinds.
+	// Builtin has the schemas of the built-in kinds.
 	Builtin = "builtin"
-	// Networkd holds those of networkd's Network and NetDev.
+	// Networkd has the schemas of networkd's Network and NetDev.
 	Networkd = "networkd"
-	// Image holds that of the Demo extension kind, whose token is a secretRef.
+	// Image has the schema of the extension kind Demo, whose token is a secretRef.
 	Image = "image/schemas"
 )
 
-// Path is the path of a copy of rel, a fixture file or directory, in a temporary directory.
+// Path copies rel, a fixture file or directory, to a temporary directory and returns the path of
+// the copy.
 func Path(t testing.TB, rel string) string {
 	t.Helper()
 	src := path.Join("fixtures", filepath.ToSlash(rel))
@@ -58,8 +59,8 @@ func copyFixture(src, dst string) error {
 	return os.WriteFile(dst, data, 0o644)
 }
 
-// Files are the .json files of the fixture directories by name, as an image's schemas/ holds
-// them.
+// Files returns the .json files of the fixture directories by name, like the schemas/ directory of
+// an image.
 func Files(t testing.TB, dirs ...string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}

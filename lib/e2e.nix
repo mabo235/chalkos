@@ -1,6 +1,6 @@
-# e2eCheck, a check that runs end-to-end tests: a Go test program, which boots images in chalklab
-# VMs through pkg/lab/labtest, run in a build with KVM and the variables labtest reads. chalkos's
-# own e2e checks are built with it, and so are a flavor's.
+# e2eCheck runs end-to-end tests as a check. The tests are a Go test program that boots images in
+# chalklab VMs through pkg/lab/labtest. The check runs it in a build with KVM and sets the variables
+# labtest reads. chalkos and its flavors use it for their e2e checks.
 {
   defaultNixpkgs,
   overlay,
@@ -9,15 +9,24 @@ let
   runTests = import ./run-tests.nix;
 in
 {
-  # A check named name that runs the tests of the program that run matches. program is a Go test
-  # program, go test -c's output, as a package with meta.mainProgram. Without it the check builds
-  # package as a test program: with goPackage, a flavor's own buildGoModule package, from its
-  # source, which must hold package, and its vendored modules, so the flavor keeps one vendorHash;
-  # otherwise from the Go module at src with buildGoModule and vendorHash. images names an image
-  # directory by the variable it is given in, secrets is the test secrets file, which labtest.Setup
-  # links at secrets.json in its copy of the fixtures for a Cluster to name, and fixtures is the
-  # directory CHALKLAB_FIXTURES names, which holds the labs and images.json. tools join the
-  # build's PATH and vars its environment.
+  # A check called name that runs the tests matching run.
+  #
+  # The test program comes from one of:
+  #
+  # - program: a compiled Go test program, the output of go test -c, as a package with
+  #   meta.mainProgram.
+  # - goPackage: a flavor's own buildGoModule package. The check compiles package from its source with
+  #   its vendored modules, so the flavor needs only one vendorHash.
+  # - src and vendorHash: the Go module to compile package from.
+  #
+  # The other arguments:
+  #
+  # - images: image directories by the variable that points to each.
+  # - secrets: the test secrets file. labtest.Setup links it as secrets.json into its copy of the
+  #   fixtures, where a Cluster can refer to it.
+  # - fixtures: the directory for CHALKLAB_FIXTURES, with the labs and images.json.
+  # - tools: additional packages for the build's PATH.
+  # - vars: additional environment variables.
   e2eCheck =
     {
       name,
@@ -38,7 +47,7 @@ in
     }:
     let
       inherit (pkgs) lib;
-      # go test -c of package, in place of a Go package's build.
+      # Replaces the build of a Go package by go test -c.
       testProgram = {
         doCheck = false;
         buildPhase = ''
@@ -72,7 +81,7 @@ in
       (
         {
           requiredSystemFeatures = [ "kvm" ];
-          # QEMU, headless; the VMs' TPMs; and their network, a switch and the forwards to it.
+          # Headless QEMU, the VMs' TPMs, and a switch with port forwards for their network.
           nativeBuildInputs = lib.unique (
             [
               pkgs.qemu_test
@@ -94,7 +103,8 @@ in
       )
       ''
         export HOME=$TMPDIR
-        # The secrets file is in the read-only store; the run files go to the build's directory.
+        # The secrets file is in the read-only store, so write the run files to the build's
+        # directory.
         export CHALKOSRUNSDIR=$TMPDIR/runs
         ${runTests "${lib.getExe tests} -test.v -test.run '${run}' -test.timeout ${timeout}"}
         touch $out

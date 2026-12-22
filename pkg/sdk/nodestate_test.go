@@ -21,10 +21,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// The state NodeState writes is an installed node's, as chalkd reads it at its start: its node
-// certificate and CAs load, the slot of its image holds the config, STATE records the storage
-// section and starts with the fence, and the installed marker is there. A second state in the same
-// directory is refused.
+// chalkd can start from the state NodeState writes, as on an installed node. The node certificate
+// and CAs load, the image's slot has the config, STATE has the storage section and the fence, and
+// the installed marker exists. A second state in the same directory is refused.
 func TestNodeState(t *testing.T) {
 	secrets := generateSecrets(t)
 	c, err := sdk.SchemaContract(nil, schematest.Files(t, schematest.Builtin, schematest.Networkd), nil)
@@ -73,7 +72,7 @@ func TestNodeState(t *testing.T) {
 	}
 }
 
-// A container node has no disk to encrypt: NodeState refuses a SystemDisk that encrypts and
+// A container node has no disk to encrypt, so NodeState refuses a SystemDisk with encryption and
 // writes nothing.
 func TestNodeStateRefusesEncryption(t *testing.T) {
 	c, err := sdk.SchemaContract(nil, schematest.Files(t, schematest.Builtin, schematest.Networkd), nil)

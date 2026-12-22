@@ -18,7 +18,7 @@ func TestSignImageSignsOnlyBootLoaderAndUKIs(t *testing.T) {
 	}
 	key, cert, _ := imagetest.Signer(t, dir, "db")
 
-	// 1 MiB of padding stands in for the partition table, followed by a 64 MiB FAT file system.
+	// 1 MiB of padding takes the place of the partition table. A FAT file system of 64 MiB follows.
 	const offset = 1 << 20
 	disk := filepath.Join(dir, "disk.raw")
 	if err := os.WriteFile(disk, nil, 0o644); err != nil {

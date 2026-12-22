@@ -1,5 +1,5 @@
-# The end-to-end tests, which boot the test images in QEMU: each check runs the tests the pattern
-# matches, with the image directories the variables named give and the further variables given.
+# The end-to-end tests, which boot the test images in QEMU. Each check runs the tests that match a
+# pattern. It also sets the variables for its image directories and any further variables.
 {
   pkgs,
   self,
@@ -20,9 +20,9 @@ let
       inherit (testEnv) tools;
       vars = testEnv.vars // vars;
     };
-  # A disk that a previous system left with an LVM volume group on its one partition, as the
-  # installer's target: the group's volume stays inactive, so the install can wipe the disk. The
-  # volume is created without activating it, which needs no device mapper in the build's VM.
+  # A target disk for the installer with an LVM volume group from a previous system on its only
+  # partition. The group's volume must stay inactive, so that the install can wipe the disk. The
+  # volume is created without activating it, because the build's VM has no device mapper.
   lvmDisk = pkgs.vmTools.runInLinuxVM (
     pkgs.runCommand "chalkos-test-lvm-disk"
       {

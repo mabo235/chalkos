@@ -8,13 +8,13 @@ import (
 	"strconv"
 )
 
-// policyFile is the module policy's file in the UKI's first initrd (modulepolicy.PolicyFile).
+// policyFile is the path of the module policy in the UKI's first initrd (modulepolicy.PolicyFile).
 const policyFile = "etc/chalkos/module-policy"
 
-// PolicySlot finds the image's module policy file in the first archive of a UKI's .initrd
-// section, an uncompressed newc cpio the image build puts first, and returns the file offset and
-// size of its data. ok is false for a UKI without one, such as an image built without the
-// module policy.
+// PolicySlot finds the image's module policy in a UKI and returns the file offset and size of its
+// data. The policy is in the first archive of the .initrd section. The image build puts it there as
+// an uncompressed newc cpio. ok is false if the UKI has none, for example because the image was
+// built without the module policy.
 func PolicySlot(r io.ReaderAt) (offset, size int64, ok bool, err error) {
 	f, err := pe.NewFile(r)
 	if err != nil {
@@ -32,7 +32,8 @@ func PolicySlot(r io.ReaderAt) (offset, size int64, ok bool, err error) {
 			return 0, 0, false, err
 		}
 		if string(h[:6]) != "070701" {
-			// The first archive is not a newc cpio, such as a compressed initrd alone.
+			// The first archive is not a newc cpio. This is the case if there is only a compressed
+			// initrd.
 			return 0, 0, false, nil
 		}
 		field := func(i int) (int64, error) {

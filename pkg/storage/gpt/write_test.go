@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// TestWriteTable writes a GPT that sfdisk verifies and reads back as written: types, UUIDs,
-// names, sectors and the read-only attribute.
+// TestWriteTable checks that sfdisk accepts the written GPT and reads back the same types, UUIDs,
+// names, sectors and read-only attribute.
 func TestWriteTable(t *testing.T) {
 	if _, err := exec.LookPath("sfdisk"); err != nil {
 		t.Skip("sfdisk not in PATH")
@@ -63,8 +63,8 @@ func TestWriteTable(t *testing.T) {
 	}
 }
 
-// TestWriteTableRefusesAPartitionOutsideTheDisk refuses a partition before 1 MiB or over the
-// backup table.
+// TestWriteTableRefusesAPartitionOutsideTheDisk checks that a partition that starts before 1 MiB or
+// overlaps the backup table is refused.
 func TestWriteTableRefusesAPartitionOutsideTheDisk(t *testing.T) {
 	size := TableSize(8 << 20)
 	for _, e := range []Entry{

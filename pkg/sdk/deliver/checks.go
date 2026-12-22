@@ -20,10 +20,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// CheckDeclared is the preflight of a delivery to a node of c from the secrets s: it refuses an
-// image ct describes that declares materials s lacks, and returns a warning for each material
-// whose generation parameters changed, as sdkmaterials.CheckDeclared does. image names the image
-// in messages, as ImageLabel names it. Without secrets, as with a client file, it checks nothing.
+// CheckDeclared is a preflight check of a delivery to a node of c. It refuses an image, described
+// by ct, that declares materials missing from the secrets s. It returns a warning for each material
+// whose generation parameters changed, as sdkmaterials.CheckDeclared does. image is the image's
+// name in messages, from ImageLabel. Without secrets, for example with a client file, nothing is
+// checked.
 func CheckDeclared(c *Cluster, s *clustersecrets.Secrets, image string, ct sdk.Contract) (warnings []string, err error) {
 	if s == nil {
 		return nil, nil
@@ -35,15 +36,14 @@ func CheckDeclared(c *Cluster, s *clustersecrets.Secrets, image string, ct sdk.C
 	return sdkmaterials.CheckDeclared(*s, image, d)
 }
 
-// Revoked is a node whose node certificate, as it presents it, was issued before its name's
-// cutoff.
+// Revoked describes a node that presents a node certificate issued before its name's cutoff.
 type Revoked struct {
 	Issued, Cutoff time.Time
 }
 
-// CheckCutoff refuses the node reached over conn while its name has a cutoff in s and the node
-// certificate it presents was issued before it, unless ignore; with ignore it returns the node as
-// revoked. A name without a cutoff passes, and so does every node without secrets, as with a
+// CheckCutoff refuses the node behind conn if the node certificate it presents was issued before
+// the cutoff that s has for its name. With ignore the node is not refused but returned as revoked.
+// A name without a cutoff passes. So does every node when there are no secrets, for example with a
 // client file.
 func CheckCutoff(ctx context.Context, conn *client.Conn, s *clustersecrets.Secrets, node string, ignore bool) (*Revoked, error) {
 	if s == nil {
@@ -69,8 +69,8 @@ func CheckCutoff(ctx context.Context, conn *client.Conn, s *clustersecrets.Secre
 	return &Revoked{Issued: issued, Cutoff: cutoff}, nil
 }
 
-// ImageLabel names an image in the preflight's messages: its name and the first 12 hex digits of
-// its root hash, when it is known.
+// ImageLabel names an image in the preflight's messages. It is the image's name and, if known, the
+// first 12 hex digits of its root hash.
 func ImageLabel(name string, rootHash []byte) string {
 	if len(rootHash) == 0 {
 		return name
@@ -78,9 +78,9 @@ func ImageLabel(name string, rootHash []byte) string {
 	return fmt.Sprintf("%s@%s", name, statusview.ImageName(rootHash, "", ""))
 }
 
-// FailedUnitsWarning names the node's failed units that the trial does not leave out, which keep
-// its health check from passing; "" without any. Status lists units the boot's check leaves out
-// too, so this warns rather than refuses.
+// FailedUnitsWarning warns about failed units that would keep a trial's health check from passing,
+// leaving out those in ignore. It returns "" if there are none. This is only a warning because the
+// node's status also lists units that the boot's check ignores.
 func FailedUnitsWarning(failed, ignore []string) string {
 	var left []string
 	for _, u := range failed {
@@ -94,8 +94,8 @@ func FailedUnitsWarning(failed, ignore []string) string {
 	return "units failed already: " + strings.Join(left, ", ") + "; the trial rolls back at its deadline unless they recover, the image ignores them or --ignore-unit leaves them out"
 }
 
-// FallbackNeeded tells whether the section enrolls the fallback keyslot on a volume besides the
-// existing ones, or on the volume reset recreates.
+// FallbackNeeded reports whether the storage section enrolls the fallback keyslot on a volume that
+// does not exist yet, or on the volume reset recreates.
 func FallbackNeeded(section storage.Section, existing []string, reset string) bool {
 	if section.Fallback == storage.FallbackNone {
 		return false
@@ -108,11 +108,12 @@ func FallbackNeeded(section storage.Section, existing []string, reset string) bo
 	return false
 }
 
-// NodeDeclarations are the declarations the node's materials are cut by: those of the image the
-// cluster files give it, which chalkctl reads itself. The node's own contract, reported, only
-// has to agree with them; a node that reports others runs another image than its pool's. A node
-// whose image chalkctl cannot read gets no materials, and when it declares some, the error names
-// hint as what gives chalkctl the image.
+// NodeDeclarations returns the declarations used to cut the node's materials. They come from the
+// image that the cluster files give the node, which chalkctl reads itself. reported, the node's own
+// contract, only has to agree with them. If it does not, the node runs another image than its
+// pool's. If chalkctl cannot read the image, the node gets no materials. When the node reports
+// declarations in that case, the call fails, and hint tells the user how to give chalkctl the
+// image.
 func NodeDeclarations(c *Cluster, node string, reported sdk.Contract, hint string) (*materials.Declarations, error) {
 	declared, err := reported.Declarations()
 	if err != nil {
@@ -135,8 +136,8 @@ func NodeDeclarations(c *Cluster, node string, reported sdk.Contract, hint strin
 	return d, nil
 }
 
-// RequireSecretsOf refuses secrets of another cluster than c: a nameless c, as without
-// documents, takes the secrets' cluster.
+// RequireSecretsOf refuses secrets that belong to another cluster than c. A cluster without a name,
+// as without documents, accepts any secrets.
 func RequireSecretsOf(c *Cluster, s clustersecrets.Secrets) error {
 	if c == nil || c.Name() == "" {
 		return nil
@@ -144,8 +145,8 @@ func RequireSecretsOf(c *Cluster, s clustersecrets.Secrets) error {
 	return s.CheckCluster(c.Name())
 }
 
-// RetiredListed refuses a cluster whose cluster files list a retired name: a retired name is
-// never issued again, so no command reaches or delivers to a node of that name.
+// RetiredListed refuses a cluster whose cluster files list a retired name. A retired name never
+// gets a certificate again, so no command can reach or deliver to such a node.
 func RetiredListed(c *Cluster, s clustersecrets.Secrets) error {
 	if c.Partial() {
 		return nil
@@ -158,7 +159,7 @@ func RetiredListed(c *Cluster, s clustersecrets.Secrets) error {
 	return nil
 }
 
-// declaredBy names the document of the cluster files that declares the node, as
+// declaredBy names the document in the cluster files that declares the node, for example
 // "MachinePool lab (chalkos.yaml) declares it".
 func declaredBy(c *Cluster, name string) string {
 	if d := c.Fleet().Declaration(name); d != "" {

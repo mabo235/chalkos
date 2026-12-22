@@ -1,5 +1,5 @@
-# The chalkos documentation site, built with Zensical: nix build .#docs builds it, nix run
-# .#docs-serve serves it while it is edited.
+# The chalkos documentation site, built with Zensical. nix build .#docs builds it, and nix run
+# .#docs-serve serves it while you edit.
 [project]
 site_name = "chalkos"
 site_description = "A toolkit that builds API-driven, immutable Linux distributions from NixOS modules, with Secure Boot, a TPM and A/B upgrades"
@@ -8,8 +8,8 @@ repo_url = "https://github.com/chalkos-dev/chalkos"
 repo_name = "chalkos-dev/chalkos"
 docs_dir = "docs"
 site_dir = "site"
-# Files the pages include, which the site does not publish as pages of their own, and the READMEs
-# of the slide decks, which the repository shows. The decks themselves are copied as they are.
+# Files that the site does not publish as pages: those that pages include, and the READMEs of the
+# slide decks, which are for the repository. The decks themselves are copied unchanged.
 exclude_docs = """
 includes/
 slides/**/README.md
@@ -230,6 +230,7 @@ nav = [
         { "compare" = "reference/cli/chalkbuild_compare.md" },
         { "completion" = "reference/cli/chalkbuild_completion.md" },
         { "copy" = "reference/cli/chalkbuild_copy.md" },
+        { "index" = "reference/cli/chalkbuild_index.md" },
         { "inspect" = "reference/cli/chalkbuild_inspect.md" },
         { "oci" = "reference/cli/chalkbuild_oci.md" },
         { "pull" = "reference/cli/chalkbuild_pull.md" },
@@ -304,15 +305,18 @@ nav = [
   ] },
 ]
 
-# chalkos.lib.docs.theme, the theme of every chalkos site, which sets the logo, the palette, the
-# features and the header's switcher between the sites; mkSite and docs-serve place it here.
+# chalkos.lib.docs.theme, the theme of every chalkos site. It sets the logo, the palette, the
+# features and the switcher between the sites in the header. mkSite and docs-serve put it at this
+# path.
 [project.theme]
 custom_dir = "chalkos-theme"
 
-# Zensical's default Markdown extensions, which setting any replaces, and snippets, which append
-# the glossary's terms as abbreviations to every page: nix run .#docgen writes them to
-# docs/includes/abbreviations.md from docs/reference/glossary.md. Snippets also include the sections of
-# the examples' extensions that pages show, without the indentation they have in their file.
+# Zensical's default Markdown extensions must be listed here, because setting any extension replaces
+# them.
+#
+# The snippets extension is added. It appends the glossary's terms as abbreviations to every page.
+# nix run .#docgen writes them to docs/includes/abbreviations.md from docs/reference/glossary.md.
+# Snippets also include sections of the examples' extensions in pages, without their indentation.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}

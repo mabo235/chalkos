@@ -1,5 +1,5 @@
-// Package imagetest builds small chalkos disk images for tests: an ESP holding systemd-boot and a
-// UKI, the store's hash tree and the store, as repart-output.json describes them.
+// Package imagetest builds small chalkos disk images for tests. An image has an ESP with
+// systemd-boot and a UKI, the store's hash tree and the store. A repart-output.json describes them.
 package imagetest
 
 import (
@@ -27,18 +27,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
-// Image describes a test image. Its store repeats Seed, Name and Platform over 300 blocks, so
-// images of different seeds, names or platforms differ in their root hashes.
+// Image describes a test image. Its store has 300 blocks made from Seed, Name and Platform, so
+// images that differ in one of these have different root hashes.
 type Image struct {
 	Name, Platform, Seed string
-	// BlockSize is the store's dm-verity block size; zero is 512.
+	// BlockSize is the block size of the store's dm-verity. The default is 512.
 	BlockSize int
-	// Edit changes the UKI's os-release, which names the image chalkos with an empty
-	// IMAGE_VERSION, its name, its platform and three boot tries.
+	// Edit changes the UKI's os-release. By default this has the image ID chalkos, an empty
+	// IMAGE_VERSION, the image's name and platform, and three boot tries.
 	Edit func(osRelease map[string]string)
 }
 
-// NeedTools skips the test unless every tool is in PATH.
+// NeedTools skips the test unless all the tools are on PATH.
 func NeedTools(t testing.TB, tools ...string) {
 	t.Helper()
 	for _, tool := range tools {
@@ -48,8 +48,8 @@ func NeedTools(t testing.TB, tools ...string) {
 	}
 }
 
-// Write writes the image's chalkos.raw and repart-output.json into dir, made when missing, and
-// returns the root hash of its store. The ESP starts the raw image, at offset 0.
+// Write writes the image's chalkos.raw and repart-output.json into dir, which it creates if needed.
+// It returns the root hash of the image's store. The ESP is at offset 0 of the raw image.
 func Write(t testing.TB, dir string, img Image) []byte {
 	t.Helper()
 	blockSize := img.BlockSize
@@ -96,8 +96,8 @@ func Write(t testing.TB, dir string, img Image) []byte {
 	return root
 }
 
-// ReadESP returns the file name, such as /EFI/Linux/chalkos_1.efi, of the ESP at offset in the
-// raw disk image.
+// ReadESP returns the content of the file name, such as /EFI/Linux/chalkos_1.efi, on the ESP at
+// offset in the raw disk image.
 func ReadESP(t testing.TB, raw string, offset int64, name string) []byte {
 	t.Helper()
 	esp, err := fatfs.Open(raw, offset, false)
@@ -112,7 +112,8 @@ func ReadESP(t testing.TB, raw string, offset int64, name string) []byte {
 	return data
 }
 
-// WriteESP writes data to the file name of the ESP at offset in the raw disk image, replacing it.
+// WriteESP writes data to the file name on the ESP at offset in the raw disk image. It replaces an
+// existing file.
 func WriteESP(t testing.TB, raw string, offset int64, name string, data []byte) {
 	t.Helper()
 	esp, err := fatfs.Open(raw, offset, true)
@@ -128,7 +129,7 @@ func WriteESP(t testing.TB, raw string, offset int64, name string, data []byte) 
 }
 
 // Signer writes a Secure Boot db key, name.key, and its self-signed certificate, name.crt, into
-// dir and returns their paths and the certificate's DER.
+// dir. It returns their paths and the certificate in DER.
 func Signer(t testing.TB, dir, name string) (key, cert string, der []byte) {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -146,8 +147,8 @@ func Signer(t testing.TB, dir, name string) (key, cert string, der []byte) {
 	return key, cert, der
 }
 
-// Sign signs an EFI binary for Secure Boot with the key and certificate files, as chalkbuild sign
-// does, and returns the signed binary.
+// Sign returns an EFI binary signed for Secure Boot with the key and certificate files, like
+// chalkbuild sign does it.
 func Sign(t testing.TB, binary []byte, key, cert string) []byte {
 	t.Helper()
 	signer, err := secureboot.LoadSigner(key, cert)
@@ -161,8 +162,8 @@ func Sign(t testing.TB, binary []byte, key, cert string) []byte {
 	return signed
 }
 
-// WriteDir writes a whole image directory into dir, the image's Write and its WriteContract, and
-// returns the root hash of its store.
+// WriteDir writes a complete image directory into dir, with Write and WriteContract, and returns
+// the root hash of the image's store.
 func WriteDir(t testing.TB, dir string, img Image) []byte {
 	t.Helper()
 	root := Write(t, dir, img)
@@ -170,10 +171,10 @@ func WriteDir(t testing.TB, dir string, img Image) []byte {
 	return root
 }
 
-// WriteContract writes the contract files of an image directory into dir: metadata.json of the
-// image's name and platform and the root hash, built from the revision abc123 and the tag v1,
-// which its annotations name too, one schema, one repart definition and the facts of a flavor
-// named test.
+// WriteContract writes the contract files of an image directory into dir: a schema, a repart
+// definition, the facts of a flavor named test, and metadata.json. The metadata has the image's
+// name and platform and the root hash. It also has the revision abc123 and the tag v1, which its
+// annotations repeat.
 func WriteContract(t testing.TB, dir string, img Image, root []byte) {
 	t.Helper()
 	md := fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "revision": "abc123", "tag": "v1", "name": %q, "platform": %q, "rootHash": %q, "kinds": [],
@@ -184,10 +185,10 @@ func WriteContract(t testing.TB, dir string, img Image, root []byte) {
 	write(t, filepath.Join(dir, "facts", "test.json"), []byte(`{"answer": 42}`))
 }
 
-// WriteDefinitions writes the repart definitions of a whole system region into dir's repart.d, in
-// place of WriteContract's one, as an install and a pull read them: an ESP of 4 MiB, two store
-// slots of x86-64 whose hash tree partitions take 64 KiB and whose store partitions are sized to
-// their content, and STATE.
+// WriteDefinitions replaces the repart definition from WriteContract with those of a complete
+// system region, for tests of an install or a pull. They are in dir's repart.d: an ESP of 4 MiB,
+// two store slots for x86-64, and STATE. In each slot, the hash tree partition has 64 KiB and the
+// store partition has the size of its content.
 func WriteDefinitions(t testing.TB, dir string) {
 	t.Helper()
 	defs := filepath.Join(dir, "repart.d")
@@ -206,7 +207,7 @@ func WriteDefinitions(t testing.TB, dir string) {
 	}
 }
 
-// write writes a file, making its directory.
+// write writes a file and creates its directory.
 func write(t testing.TB, path string, data []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

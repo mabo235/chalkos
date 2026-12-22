@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// nodeCertificateDir writes an installed node's chalkd directory with a certificate for n1.
+// nodeCertificateDir creates an installed node's chalkd directory with a certificate for n1.
 func nodeCertificateDir(t *testing.T, c creds) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
@@ -73,7 +73,7 @@ func TestNodeCertificateSwitches(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(dir, installstate.NodeCertificateFile)); info.Mode().Perm() != 0o600 {
 		t.Errorf("node.pem mode %v", info.Mode())
 	}
-	// A restarted chalkd serves what was written.
+	// A restarted chalkd serves the stored certificate.
 	again, err := LoadNodeCertificate(dir)
 	if err != nil || again.Fingerprint() != n.Fingerprint() {
 		t.Errorf("after a restart: %v", err)
@@ -81,7 +81,7 @@ func TestNodeCertificateSwitches(t *testing.T) {
 }
 
 func TestNodeCertificateRefusesReplacements(t *testing.T) {
-	// CAs from two years ago, so they issued an expired certificate then.
+	// The CAs are two years old, so they could issue a certificate that has expired by now.
 	now := time.Now()
 	past := now.Add(-2 * pki.LeafValidity)
 	c := newCredsAt(t, past)
@@ -130,8 +130,8 @@ func TestLoadNodeCertificateKeepsAnExpiredOne(t *testing.T) {
 	}
 }
 
-// A renewed chain arrives as PEM from another node; whatever its bytes, Replace must store a file
-// the next start loads, or refuse it.
+// A renewed chain comes as PEM from another node. Whatever its bytes are, Replace must either
+// refuse it or store a file that the next start can load.
 func TestNodeCertificateReplacementStaysLoadable(t *testing.T) {
 	c := newCreds(t)
 	other := newCreds(t)

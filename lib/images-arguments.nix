@@ -1,11 +1,11 @@
-# The arguments of chalkos.lib.mkImage, mkInstaller and mkImages, checked as module options, so a
-# misspelled or mistyped argument fails with the option's name and the mkImages reference
-# documents each one. shared holds the settings all three take; image, installer and images add
-# each function's own.
+# The arguments of chalkos.lib.mkImage, mkInstaller and mkImages as module options. A misspelled or
+# mistyped argument therefore fails with the option's name, and the mkImages reference is generated
+# from them. shared has the settings of all three functions; image, installer and images add those
+# of one function.
 let
   # A name becomes CHALKOS_IMAGE or CHALKOS_PLATFORM in the image's os-release.
   namePattern = "[a-z0-9][a-z0-9-]*";
-  # The options of one image, mkImage's and those of each of mkImages's images.
+  # The options of a single image, used by mkImage and for each image of mkImages.
   imageOptions =
     lib:
     let
@@ -110,14 +110,14 @@ in
       };
     };
 
-  # mkImage's own arguments.
+  # Only for mkImage.
   image =
     { lib, ... }:
     {
       options = imageOptions lib;
     };
 
-  # mkInstaller's own argument.
+  # Only for mkInstaller.
   installer =
     { lib, ... }:
     {
@@ -128,7 +128,7 @@ in
       };
     };
 
-  # mkImages's own arguments.
+  # Only for mkImages.
   images =
     { lib, ... }:
     let

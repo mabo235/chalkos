@@ -10,9 +10,9 @@ import (
 	"cel.dev/cel-go/common/types/traits"
 )
 
-// adapter converts documents and facts into CEL values whose maps iterate in key order, so a
-// message listing documents names them in the same order each time. sort() would order them too,
-// but its cost cannot be estimated for a list of dyn.
+// adapter converts documents and facts into CEL values. Their maps iterate in key order, so that a
+// message lists documents in the same order each time. Rules cannot use sort() for this, because
+// its cost cannot be estimated for a list of dyn.
 type adapter struct{}
 
 func (adapter) NativeToValue(v any) ref.Val {
@@ -25,8 +25,8 @@ func (adapter) NativeToValue(v any) ref.Val {
 	return types.DefaultTypeAdapter.NativeToValue(v)
 }
 
-// sortedMap is a map whose keys, strings, iterate in order. It is not Foldable, so comprehensions
-// over two variables iterate it through Iterator too.
+// sortedMap is a map with string keys that iterates in key order. It must not be Foldable, so that
+// comprehensions over two variables use Iterator too.
 type sortedMap struct{ traits.Mapper }
 
 func (m sortedMap) Iterator() traits.Iterator {

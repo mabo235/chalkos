@@ -40,9 +40,9 @@ type revocationLab struct {
 	revoker *revoker
 }
 
-// revokeLab is a chalktest cluster of three coordinators and two other nodes, of which w5 does
-// not answer. Its CAs were made two hours ago, so a node can hold a certificate older than a
-// cutoff set now. Its images' descriptor has a revoke phase.
+// revokeLab is a chalktest cluster with three coordinators and two other nodes. The node w5 does
+// not answer. The CAs are two hours old, so a node can have a certificate from before a cutoff set
+// now. The images' descriptor has a revoke phase.
 func revokeLab(t *testing.T) *revocationLab {
 	t.Helper()
 	l := newRotationLabWith(t, newTestAppAt(t, time.Now().Add(-2*time.Hour)), []testNode{
@@ -55,8 +55,8 @@ func revokeLab(t *testing.T) *revocationLab {
 	return &revocationLab{rotationLab: l, revoker: &revoker{l: l}}
 }
 
-// revokePhase is a chalktest descriptor whose revoke phase has the first coordinator that answers
-// refuse each retired name, and whose remove phase drains the node on another coordinator.
+// revokePhase is a chalktest descriptor with two phases. In the revoke phase, the first coordinator
+// that answers refuses each retired name. The remove phase drains the node on another coordinator.
 const revokePhase = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
 	"roles": {"coordinator": "node.name.startsWith('cp')"},
 	"phases": {
@@ -67,7 +67,7 @@ type revokeArgs struct {
 	Node string `json:"node"`
 }
 
-// writeRevokePhase gives the lab's images revokePhase and its hooks, which write.
+// writeRevokePhase gives the lab's images revokePhase and its write hooks.
 func writeRevokePhase(t *testing.T, l *rotationLab) {
 	t.Helper()
 	write := func(name string) hook.Handler {
@@ -81,8 +81,8 @@ func writeRevokePhase(t *testing.T, l *rotationLab) {
 	l.Flavor, l.Writes = secretstest.Flavor, map[string]bool{"revoke": true, "drain": true}
 }
 
-// warningChalktest is chalkctl's plugin of the chalktest flavor, which warns of a cutoff as a
-// flavor whose cluster accepts credentials a cutoff can't refuse.
+// warningChalktest is chalkctl's plugin for the chalktest flavor. It warns about a cutoff, like a
+// flavor whose cluster accepts credentials that a cutoff cannot refuse.
 type warningChalktest struct{ chalktest }
 
 var _ flavor.CutoffWarning = warningChalktest{}
@@ -91,10 +91,10 @@ func (warningChalktest) CutoffWarning(_, name string, _ time.Time, _ *materials.
 	return name + "'s client certificates issued before the cutoff stay valid in the cluster"
 }
 
-// revoker is the cluster's side of the revoke phase: the calls its nodes answered.
+// revoker gives access to the revoke hook calls that the lab's nodes answered.
 type revoker struct{ l *rotationLab }
 
-// refusedNames are the names a coordinator was asked to refuse, and answered OK for.
+// refusedNames returns the names that a coordinator was asked to refuse and confirmed with OK.
 func (r *revoker) refusedNames() []string {
 	var names []string
 	for _, e := range r.l.TakeEvents() {
@@ -105,7 +105,7 @@ func (r *revoker) refusedNames() []string {
 	return names
 }
 
-// setErr has every coordinator fail the revoke hook from now on; nil has them answer OK.
+// setErr makes every coordinator fail the revoke hook with err. With nil they answer OK again.
 func (r *revoker) setErr(err error) {
 	for _, name := range []string{"cp1", "cp2", "cp3"} {
 		n := r.l.Nodes[name]
@@ -118,7 +118,7 @@ func (r *revoker) setErr(err error) {
 	}
 }
 
-// refuseTrust makes the node refuse UpdateTrust with err; nil takes it again.
+// refuseTrust makes the node refuse UpdateTrust with err. With nil it accepts it again.
 func (l *rotationLab) refuseTrust(name string, err error) {
 	n := l.Nodes[name]
 	n.Mu.Lock()
@@ -126,8 +126,8 @@ func (l *rotationLab) refuseTrust(name string, err error) {
 	n.TrustErr = err
 }
 
-// reissue gives the node a node certificate issued at at, as one it got before a cutoff; at is
-// no earlier than the lab's CAs.
+// reissue gives the node a certificate issued at the time at, such as one from before a cutoff. at
+// must not be earlier than the lab's CAs.
 func (l *rotationLab) reissue(name string, at time.Time) {
 	l.t.Helper()
 	cert, err := pki.IssueNode(l.secrets().NodeIssuer.Current.CertKey(), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, at)
@@ -142,9 +142,9 @@ func (l *rotationLab) reissue(name string, at time.Time) {
 	}
 }
 
-// node revoke sets a cutoff for every node of the fleet: it takes the cluster's run lock, writes
-// the list with a new version and trust generation, pushes it to every node that answers, says
-// which connections the nodes closed, and passes on the flavor's warning.
+// node revoke sets a cutoff that all nodes of the fleet get. It takes the cluster's run lock,
+// writes the list with a new version and trust generation, and pushes it to every node that
+// answers. It prints which connections the nodes closed, and the flavor's warning.
 func TestNodeRevoke(t *testing.T) {
 	l := revokeLab(t)
 	l.Closed = map[string][]string{"cp1": {"cp2 (1 connection)"}, "cp3": {"cp2 (1 connection)"}}
@@ -176,7 +176,7 @@ func TestNodeRevoke(t *testing.T) {
 	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec == nil || rec.Fence.Generation != 1 {
 		t.Errorf("the record: %+v, %v", rec, err)
 	}
-	// A cutoff needs nothing from the flavor.
+	// A cutoff does not involve the flavor's nodes.
 	if refused := l.revoker.refusedNames(); len(refused) != 0 {
 		t.Errorf("a cutoff retired %v", refused)
 	}
@@ -187,8 +187,8 @@ func TestNodeRevoke(t *testing.T) {
 	}
 }
 
-// node revoke waits, naming the holder, for a command that holds a cluster's run lock, as a
-// rotation of the cluster does, and revokes once it is released.
+// If another command, such as a rotation, has the cluster's run lock, node revoke prints the holder
+// and waits. It revokes once the lock is free.
 func TestNodeRevokeWaitsForARun(t *testing.T) {
 	l := revokeLab(t)
 	held, err := engine.OpenFileStore(filepath.Join(l.ta.dir, "runs"), "lab", "chalkctl rotate lab/cas (pid 7)")
@@ -216,8 +216,8 @@ func TestNodeRevokeWaitsForARun(t *testing.T) {
 	}
 }
 
-// node revoke --retire retires the name, has the flavor's coordinator refuse it, and asks for
-// the name to leave the cluster files.
+// node revoke --retire retires the name and makes the flavor's coordinator refuse it. It asks the
+// user to remove the name from the cluster files.
 func TestNodeRevokeRetire(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
@@ -244,8 +244,9 @@ func TestNodeRevokeRetire(t *testing.T) {
 	}
 }
 
-// A node its own Machine document declares is named by that document: node revoke --retire asks
-// for the document to go, and the next command refuses the retired name it declares.
+// A node may be declared by its own Machine document. node revoke --retire then asks the user to
+// delete that document. The next command refuses to run while the document still declares the
+// retired name.
 func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 	l := revokeLab(t)
 	data, err := os.ReadFile(l.ta.fleetFile)
@@ -272,8 +273,8 @@ func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 	}
 }
 
-// A name no cluster file lists, as an old client certificate's, is revoked as well, with no
-// flavor part and no warning.
+// A name that is not in the cluster files, such as that of an old client certificate, can be
+// revoked too. This involves no flavor and gives no warning.
 func TestNodeRevokeUnlistedName(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "alice"); err != nil {
@@ -287,7 +288,7 @@ func TestNodeRevokeUnlistedName(t *testing.T) {
 	}
 }
 
-// node unrevoke drops the cutoff and pushes the list; a retired name is refused.
+// node unrevoke removes the cutoff and pushes the list. It refuses a retired name.
 func TestNodeUnrevoke(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "cp2"); err != nil {
@@ -308,8 +309,8 @@ func TestNodeUnrevoke(t *testing.T) {
 	}
 }
 
-// A node that answers but refuses the pushed lists fails the command: it may go on refusing what
-// the lists now allow.
+// If a node answers but refuses the pushed lists, the command fails, because the node may still
+// refuse what the lists now allow.
 func TestNodeUnrevokeRefusedPush(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "cp2"); err != nil {
@@ -325,8 +326,9 @@ func TestNodeUnrevokeRefusedPush(t *testing.T) {
 	}
 }
 
-// Running a retirement again once a node that refused its push takes bundles again gives that node
-// the current lists, which the command's fence finds it lacks, though the file changes no more.
+// A node may refuse the push of a retirement and later accept bundles again. Running the retirement
+// again then gives it the current lists, even though the secrets file does not change. The
+// command's fence finds that the node lacks them.
 func TestNodeRevokeRetireAgainDeliversARefusedPush(t *testing.T) {
 	l := revokeLab(t)
 	l.refuseTrust("cp1", connect.NewError(connect.CodeInvalidArgument, "the lists do not verify"))
@@ -348,8 +350,8 @@ func TestNodeRevokeRetireAgainDeliversARefusedPush(t *testing.T) {
 	}
 }
 
-// Retiring a retired name again and pruning nothing change nothing, so they run from a secrets
-// file chalkctl can't write.
+// Retiring a retired name again changes nothing, and neither does pruning when there is nothing to
+// prune. Both therefore work with a secrets file that chalkctl cannot write.
 func TestNodeRevokeUnchangedWithAReadOnlySecretsFile(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
@@ -376,8 +378,8 @@ func TestNodeUnrevokeRetired(t *testing.T) {
 	}
 }
 
-// node prune-revoked drops the cutoffs whose certificates have all expired, and nothing while a
-// cluster has a pending revocation, saying which.
+// node prune-revoked drops the cutoffs whose certificates have all expired. While a cluster has a
+// pending revocation it drops nothing and says which revocation is pending.
 func TestNodePruneRevocations(t *testing.T) {
 	l := revokeLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -390,8 +392,8 @@ func TestNodePruneRevocations(t *testing.T) {
 	if err := l.run("node", "prune-revoked"); err != nil {
 		t.Fatal(err)
 	}
-	// The cutoffs were set behind the nodes' backs, so the command's fence gives them the lists
-	// first.
+	// The nodes do not know the cutoffs yet, because the test wrote them straight to the secrets
+	// file. The command's fence delivers the lists first.
 	if got := l.ta.stdout.String(); !strings.HasPrefix(got, "cp1, cp2, cp3 and w1 get trust generation 3, which they lacked\nrevocations v4: pruned old, whose certificates have all expired\n") {
 		t.Errorf("stdout = %q", got)
 	}
@@ -408,9 +410,9 @@ func TestNodePruneRevocations(t *testing.T) {
 	}
 }
 
-// A flavor part that fails leaves the revocation pending in the cluster's part of the secrets
-// file; prune-revoked drops nothing while it is, and the cluster's next command runs it again
-// first and clears it.
+// If the flavor's part of a revocation fails, the revocation stays pending in the secrets file.
+// prune-revoked drops nothing while it is pending. The cluster's next command runs it again first
+// and clears it.
 func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	l := revokeLab(t)
 	l.revoker.setErr(errors.New("the cluster does not answer"))
@@ -431,8 +433,8 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	if err := l.run("node", "prune-revoked"); err == nil || !strings.Contains(err.Error(), "revocations are pending (cluster lab: w1)") {
 		t.Errorf("prune-revoked = %v, want a refusal naming w1", err)
 	}
-	// The operator removes w1 from the cluster files; the cluster's next command, a rotation,
-	// runs the revocation again first.
+	// The operator removes w1 from the cluster files. The next command, here a rotation, first runs
+	// the revocation again.
 	dropNode(t, l.rotationLab, "w1")
 	l.revoker.setErr(nil)
 	w5 := l.Nodes["w5"]
@@ -468,13 +470,13 @@ func dropNode(t *testing.T, l *rotationLab, name string) {
 	delete(l.Addrs, name)
 }
 
-// node renew refuses a node whose certificate was issued before its cutoff; with
-// --ignore-revoked it renews it, and the cutoff moves past the new certificate, so it stays
-// revoked, and every node gets the moved cutoff.
+// node renew refuses a node whose certificate was issued before its cutoff. With --ignore-revoked
+// it renews the certificate and moves the cutoff past the new one, so the node stays revoked. Every
+// node gets the moved cutoff.
 func TestIgnoreRevokedMovesTheCutoff(t *testing.T) {
 	l := revokeLab(t)
 	l.reissue("cp2", time.Now().Add(-time.Hour))
-	// Revoked a minute ago, so the cutoff lies behind and a certificate may be issued at once.
+	// The cutoff is a minute in the past, so a certificate can be issued at once.
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
 		_, err := s.Revoke("cp2", "", time.Now().Add(-time.Minute))
 		return err
@@ -499,8 +501,9 @@ func TestIgnoreRevokedMovesTheCutoff(t *testing.T) {
 	}
 }
 
-// With --ignore-revoked the other nodes hold the moved cutoff before the revoked node gets its
-// new certificate, and a node that answers but refuses the cutoff stops the renewal before it.
+// With --ignore-revoked, the other nodes get the moved cutoff before the revoked node gets its new
+// certificate. If a node answers but refuses the cutoff, the renewal stops before the certificate
+// is issued.
 func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
 	revoked := func() *revocationLab {
 		l := revokeLab(t)
@@ -534,15 +537,16 @@ func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
 	}
 }
 
-// A cluster whose cluster files list a retired name gets nothing until it leaves them, and
-// status shows the node as retired.
+// A cluster whose files still list a retired name gets nothing until the name is removed. status
+// shows the node as retired.
 func TestRetiredNodeRefused(t *testing.T) {
 	l := revokeLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
 		_, err := s.Retire("w1")
 		return err
 	})
-	// The pool's file is named as the cluster files were loaded, an absolute path here.
+	// The error shows the pool's file with the path the cluster files were loaded from, here an
+	// absolute one.
 	const want = "w1 is retired, but MachinePool pool-w-metal ("
 	for _, args := range [][]string{{"node", "renew", "w1"}, {"node", "renew", "cp1"}, {"config", "apply", "w1", "--staged"}, {"node", "reboot", "w1"}} {
 		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the cluster files") {
@@ -558,9 +562,9 @@ func TestRetiredNodeRefused(t *testing.T) {
 	}
 }
 
-// node revoke, node unrevoke, node remove and node prune-revoked are core commands that take the
-// secrets file and act on one cluster, which --cluster names; UpdateTrust, which they push the
-// lists with, takes the admin role.
+// node revoke, node unrevoke, node remove and node prune-revoked are core commands. They take the
+// secrets file and act on one cluster, which --cluster selects. They push the lists with
+// UpdateTrust, which needs the admin role.
 func TestRevokeCommandsMeta(t *testing.T) {
 	all := commands(t)
 	for _, name := range []string{"node revoke", "node unrevoke", "node remove", "node prune-revoked"} {
@@ -586,8 +590,8 @@ func TestRevokeCommandsMeta(t *testing.T) {
 	}
 }
 
-// A revocation runs on one cluster with its own secrets file: another cluster's is refused before
-// anything changes.
+// A revocation needs the secrets file of the cluster it runs on. Another cluster's file is refused
+// before anything changes.
 func TestRevokeRefusesAnotherClustersSecrets(t *testing.T) {
 	l := splitLab(t, 1)
 	before := l.ta.readSecrets(t)
@@ -612,7 +616,8 @@ func TestRevokeRefusesAnotherClustersSecrets(t *testing.T) {
 	}
 }
 
-// A secrets file from standard input is refused: the changed lists could not be written back.
+// A secrets file from standard input is refused, because the changed lists could not be written
+// back.
 func TestRevokeRefusesSecretsFromStdin(t *testing.T) {
 	l := revokeLab(t)
 	err := l.run("node", "revoke", "cp2", "--secrets", "-")
@@ -621,8 +626,8 @@ func TestRevokeRefusesSecretsFromStdin(t *testing.T) {
 	}
 }
 
-// encryptedToProtectedKey age-encrypts the lab's secrets to a legacy SSH key whose passphrase is
-// hunter2, written as the identity file it returns.
+// encryptedToProtectedKey age-encrypts the lab's secrets to a legacy SSH key with the passphrase
+// hunter2. It returns the encrypted secrets and the path of the identity file.
 func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -646,7 +651,7 @@ func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The file records its recipient, as one chalkctl encrypted does.
+	// The file records its recipient, like a file that chalkctl encrypted.
 	s := ta.secrets
 	s.Recipients = []string{authorized}
 	encrypted, err := s.Encrypt(recipient)
@@ -656,9 +661,9 @@ func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	return encrypted, identity
 }
 
-// rotate reads an age-encrypted secrets file from standard input, decrypting it once, and writes
-// the changed secrets with --out, encrypted to the recipients --recipient gives in place of the
-// legacy one inside.
+// rotate can read an age-encrypted secrets file from standard input, which it decrypts only once.
+// It writes the changed secrets to --out, encrypted to the recipients from --recipient instead of
+// the legacy one recorded in the file.
 func TestRotateEncryptedSecretsFromStdin(t *testing.T) {
 	l := newRotationLab(t)
 	encrypted, identity := encryptedToProtectedKey(t, l.ta)
@@ -679,8 +684,8 @@ func TestRotateEncryptedSecretsFromStdin(t *testing.T) {
 	}
 }
 
-// node remove runs the remove phase about the node and then retires its name; a remove phase that
-// fails retires nothing, and --keep-name keeps the name.
+// node remove runs the remove phase for the node and then retires its name. If the remove phase
+// fails, nothing is retired. With --keep-name the name is not retired.
 func TestNodeRemove(t *testing.T) {
 	l := revokeLab(t)
 	for _, name := range []string{"cp1", "cp2", "cp3"} {

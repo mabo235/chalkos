@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
-// FromJSON is the document a JSON object holds, its numbers kept as json.Number so no digit is
-// rounded away.
+// FromJSON returns the document for a JSON object. Numbers stay json.Number, so no digit is rounded
+// away.
 func FromJSON(data []byte) (Document, error) {
 	var obj map[string]any
 	if err := jsonfile.DecodeExact(data, &obj); err != nil {
@@ -23,11 +23,11 @@ func FromJSON(data []byte) (Document, error) {
 	return FromObject(obj), nil
 }
 
-// Restore puts the secret values of delivered back into hashed, a check's redacted output of
-// delivered with defaults filled; no schema fills defaults into those values. An embedded Secret
-// object keeps its apiVersion and kind as delivered. It refuses output that is not delivered plus
-// defaults, such as a check that filled defaults into hashed values or added a Secret object with
-// values.
+// Restore puts the secret values from delivered back into hashed, which is a check's redacted
+// output for delivered with defaults filled in. An embedded Secret object must have the same
+// apiVersion and kind as delivered. Restore refuses output that is more than delivered plus
+// defaults, for example if the check changed hashed values or added a Secret object with values.
+// Schemas never fill in defaults for these values.
 func Restore(hashed, delivered []Document) ([]Document, error) {
 	values := make(map[ID]Document, len(delivered))
 	for _, d := range delivered {
@@ -51,8 +51,8 @@ func Restore(hashed, delivered []Document) ([]Document, error) {
 		case d.IsSecret():
 			out[i].Object = restoreSecret(h.Object, d.Object)
 		default:
-			// A document without secret values is compared too: its hashed form is itself only
-			// while the check added no Secret object with values to it.
+			// Compare documents without secret values too: the check must not have added a Secret
+			// object with values to them.
 			obj, ok := restoreEmbedded(h.Object, d.Object)
 			if !ok {
 				return nil, mismatch
@@ -77,7 +77,7 @@ func Restore(hashed, delivered []Document) ([]Document, error) {
 	return out, nil
 }
 
-// restoreSecret returns h, a check's hashed form of the Secret d, with the spec.data of d.
+// restoreSecret returns h, a check's hashed form of the Secret d, with spec.data from d.
 func restoreSecret(h, d map[string]any) map[string]any {
 	obj := maps.Clone(h)
 	spec, _ := h["spec"].(map[string]any)
@@ -95,9 +95,9 @@ func restoreSecret(h, d map[string]any) map[string]any {
 	return obj
 }
 
-// restoreEmbedded returns a copy of h, a check's hashed form of d, with the data and stringData
-// of each Secret object d embeds taken from d. It returns false where h's shape on the way to
-// such an object, or the object's apiVersion or kind, differs from d.
+// restoreEmbedded returns a copy of h, a check's hashed form of d, in which the data and stringData
+// of each embedded Secret object come from d. It returns false if the path to such an object, or
+// its apiVersion or kind, differs between h and d.
 func restoreEmbedded(h, d any) (any, bool) {
 	switch d := d.(type) {
 	case map[string]any:

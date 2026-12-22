@@ -2,7 +2,7 @@ package engine
 
 import "testing"
 
-// planWaves' table: the waves of an upgrade, a reboot and a delivery, ordered or not, with and
+// TestPlanWaves covers the waves of an upgrade, a reboot and a delivery, ordered or not, with and
 // without a descriptor's waves.
 func TestPlanWaves(t *testing.T) {
 	rest := []string{"cp1", "cp2", "w1", "w2", "w3"}
@@ -30,7 +30,7 @@ func TestPlanWaves(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	// The descriptor's waves are not changed.
+	// planWaves must not change the descriptor's waves.
 	w := waveInputs{kind: KindUpgrade, rest: []string{"w1"}, descriptorWaves: described}
 	planWaves(w)
 	if !equalWaves(described, [][]string{{"db-1"}, {"db-2", "db-3"}}) {

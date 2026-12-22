@@ -1,12 +1,15 @@
-# The images a release publishes. release-eval evaluates each of them and holds them to the
-# repositories, tags and annotations of a release, without building any. Each image's
-# release-image-<name> check, with its name's dots as dashes, builds the image and its OCI image
-# layout, whose manifest carries the annotations its metadata.json names, and its SBOM, which it
-# validates. A KVM image's check also builds its containerDisk and checks its layout, its layer and
-# that its annotations name the image's root hash. release-container runs the same check on a
-# container image, which chalkos does not release, so the check of a flavor's container release
-# image has run before. sbom builds and validates the SBOMs of the KVM test image, which the image
-# checks build too, and of chalkctl and chalkbuild, so a broken SBOM fails before a release.
+# The images that a release publishes.
+#
+# - release-eval evaluates each image without building it and checks its repository, tag and
+#   annotations.
+# - release-image-<name>, with dots in the name as dashes, builds an image, its OCI layout and its
+#   SBOM. It checks that the manifest has the annotations from metadata.json and validates the SBOM.
+#   For a KVM image it also builds the containerDisk and checks its layout, its layer and the root
+#   hash in its annotations.
+# - release-container runs the same check on a container image. chalkos releases none, but flavors
+#   use the check for theirs.
+# - sbom builds and validates the SBOMs of the KVM test image, which the image checks build anyway,
+#   and of chalkctl and chalkbuild. A broken SBOM therefore fails before a release.
 {
   pkgs,
   self,
@@ -19,10 +22,9 @@ let
   inherit (pkgs) lib;
   inherit (pkgs.stdenv.hostPlatform) system;
   images = self.releaseImages.${system};
-  # The check of a release image: its OCI layout, read through its format by chalkbuild inspect,
-  # whose root manifest carries the image's annotations, those its metadata.json names, and, in
-  # the container format, the image's name and root hash; its SBOM; and a KVM image's
-  # containerDisk.
+  # The check of a release image. chalkbuild inspect reads its OCI layout. The root manifest must
+  # have the annotations from metadata.json and, in the container format, the image's name and root
+  # hash. The check also covers the SBOM and a KVM image's containerDisk.
   releaseImageCheck =
     name: image:
     pkgs.runCommand "chalkos-release-image-${name}"
@@ -40,7 +42,7 @@ let
         blob() { echo "$l/blobs/sha256/''${1#sha256:}"; }
         format=$(chalkbuild inspect --json $l | jq -r .format)
         m=$(blob "$(jq -r '.manifests[0].digest' $l/index.json)")
-        # The image's own annotations, without those a format adds.
+        # The image's own annotations, without those that a format adds.
         own='.annotations | with_entries(select(.key | startswith("dev.chalkos.image.") | not))'
         jq -e --argjson want "$expected" "$own == \$want" $m
         jq -e --slurpfile md $directory/metadata.json "$own == (\$md[0].annotations // {})" $m
@@ -51,9 +53,10 @@ let
         ${sbom.validate}
         validate-spdx ${image.sbom}
 
-        # A KVM image's containerDisk: a valid layout of one manifest whose blobs match their
-        # digests, with one layer holding disk/chalkos.qcow2 alone, owned by 107:107 and as large as
-        # the system region, and the image's annotations, its name and the root hash of its header.
+        # A KVM image's containerDisk must be a valid layout with one manifest whose blobs match
+        # their digests. Its only layer has only disk/chalkos.qcow2, owned by 107:107 and as large
+        # as the system region. It has the image's annotations, its name and the root hash from its
+        # header.
         if [ -n "$disk" ]; then
           rootHash=$(jq -r .rootHash "$(blob "$(jq -r .config.digest $m)")")
           l=$disk
@@ -75,10 +78,11 @@ let
             echo "the containerDisk's layer holds, by owner and name: $entries"
             exit 1
           }
-          # The qcow2's header: its magic, and its virtual size at offset 24, which is the system
-          # region's size, as chalkos.disk sizes it and as the built image lays out ESP and slot A,
-          # with room for slot B and STATE behind them.
-          # tar stops on the broken pipe once head has the header.
+          # The qcow2 header has the magic, and the virtual size at offset 24. That must be the size
+          # of the system region from chalkos.disk: the ESP and slot A of the built image, plus room
+          # for slot B and STATE.
+          #
+          # tar stops with a broken pipe once head has read the header.
           (tar -xOf "$(blob "$layer")" disk/chalkos.qcow2 || true) | head -c 32 >header
           [ "$(od -An -N4 -tx1 header | tr -d ' \n')" = 514649fb ] || {
             echo "the containerDisk's disk/chalkos.qcow2 is no qcow2 image"

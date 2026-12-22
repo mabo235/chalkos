@@ -23,12 +23,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
-// rolloutQuorumWait is how long a run retries a flavor's gates, such as etcd keeping its quorum
-// before a control plane reboots or gets a new API server; at most a run's --timeout. Tests lower
-// it.
+// rolloutQuorumWait is how long a run retries a flavor's gates, limited by the run's --timeout. An
+// example is waiting for etcd to keep its quorum before a control plane reboots or gets a new API
+// server. Tests lower it.
 var rolloutQuorumWait = time.Minute
 
-// printer prints lines to w, one at a time, from any goroutine of a run.
+// printer prints lines to w. It is safe to use from several goroutines of a run.
 type printer struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -40,8 +40,8 @@ func (p *printer) say(format string, args ...any) {
 	fmt.Fprintf(p.w, format+"\n", args...)
 }
 
-// engine is an orchestration engine of the nodes s reaches, with chalkctl's flavors, timings and
-// output: progress through out, warnings on standard error.
+// engine returns an orchestration engine for the nodes that s reaches, with chalkctl's flavors and
+// timings. Progress goes to out and warnings to standard error.
 func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Engine {
 	generation, secrets := s.creds.trustGeneration()
 	return &engine.Engine{
@@ -66,12 +66,12 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 	}
 }
 
-// catchUpTrust is the trust bundle a command gives the nodes s reaches that report an older trust
-// generation than the secrets file's, as runsetup.Setup.CatchUpTrust gives it.
+// catchUpTrust returns the trust bundle for nodes that report an older trust generation than the
+// secrets file.
 func (s nodeSet) catchUpTrust() *nodev1.TrustBundle { return s.setup().CatchUpTrust() }
 
-// renewer issues node certificates from the node issuer of the cluster s reaches, for a run to
-// renew those in their renewal window; nil where runsetup.Setup.Renews says a run renews none.
+// renewer returns what a run uses to renew node certificates in their renewal window, from the
+// cluster's node issuer. It is nil when the run renews none, see runsetup.Setup.Renews.
 func (s nodeSet) renewer() engine.Renewer {
 	if !s.setup().Renews() {
 		return nil
@@ -79,11 +79,11 @@ func (s nodeSet) renewer() engine.Renewer {
 	return nodeRenewer{s: s}
 }
 
-// nodeRenewer issues node certificates from the node issuer of its cluster, as runsetup.Renewer.
+// nodeRenewer issues node certificates from the cluster's node issuer through runsetup.Renewer.
 type nodeRenewer struct {
 	s nodeSet
-	// ignoreRevoked skips a revoked node's renewal, as a run with --ignore-revoked reaches it,
-	// where the run otherwise fails the node.
+	// ignoreRevoked skips the renewal of a revoked node, for a run with --ignore-revoked. Without
+	// it, the run fails that node.
 	ignoreRevoked bool
 }
 
@@ -91,9 +91,9 @@ func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, *x
 	return runsetup.Renewer{Setup: r.s.setup(), IgnoreRevoked: r.ignoreRevoked}.Renew(ctx, node)
 }
 
-// setup is the run setup of the cluster s reaches, printing what it finds: progress on standard
-// output, notes and warnings on standard error. The pending revocations that succeed leave the
-// secrets file sf names.
+// setup returns the run setup of the cluster that s reaches. It prints progress to standard output,
+// and notes and warnings to standard error. When a pending revocation succeeds, it is removed from
+// the secrets file of sf.
 func (a *app) setup(s nodeSet, sf flavor.SecretsFlags) *runsetup.Setup {
 	st := s.setup()
 	st.Executor = a.executor
@@ -108,9 +108,9 @@ func (a *app) setup(s nodeSet, sf flavor.SecretsFlags) *runsetup.Setup {
 	return st
 }
 
-// openRun takes the run lock of the cluster s reaches for a run of the command what, as
-// "node reboot". The caller closes the store once the run ended. A cluster whose cluster files
-// list a retired name runs nothing.
+// openRun takes the run lock of the cluster that s reaches. what is the command for the lock's
+// holder, such as "node reboot". The caller must close the store after the run. It fails if the
+// cluster files list a retired node name.
 func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileStore, error) {
 	if s.creds != nil && s.creds.secrets != nil {
 		if err := deliver.RetiredListed(s.cluster.Cluster, *s.creds.secrets); err != nil {
@@ -120,11 +120,13 @@ func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileS
 	return a.openRuns(f, runsName(s.cluster), fmt.Sprintf("chalkctl %s (pid %d)", what, os.Getpid()))
 }
 
-// startRun starts e's run of rec, whose record store keeps, under a new fence over every node of
-// the cluster s reaches, and says what taking the fence found, as runsetup.Setup.Started does. A
-// new run names the unfinished run it replaces; with resume, the run continues the unfinished run
-// its request names. The returned context carries the token. The cluster's pending revocations
-// run once the run holds its token, and those that succeed leave the secrets file sf names.
+// startRun starts the run rec of the engine e under a new fence over every node of the cluster that
+// s reaches. store keeps the run's record. A new run prints which unfinished run it replaces; with
+// resume, the unfinished run rec is continued.
+//
+// Once the run has its token, startRun prints what taking the fence found and runs the cluster's
+// pending revocations. Revocations that succeed are removed from the secrets file of sf. The
+// returned context carries the token.
 func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, sf flavor.SecretsFlags, store *engine.FileStore, what string, resume bool) (context.Context, error) {
 	e.Store = store
 	var (
@@ -142,23 +144,24 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	if err != nil {
 		return ctx, err
 	}
-	// The holder only names the run in another command's refusal.
+	// The holder is only used in messages of other commands that find the lock taken, so an error
+	// does not matter.
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
 	a.setup(s, sf).Started(ctx, taken, e.TrustGeneration)
 	return ctx, nil
 }
 
-// commandLine is the command chalkctl runs, for a run's record.
+// commandLine returns the command line of this process, for a run's record.
 func commandLine() string { return "chalkctl " + strings.Join(os.Args[1:], " ") }
 
-// optionFlags are the flags of the flavors' engine options of a command: what gives their values,
-// by flavor, and their names.
+// optionFlags are a command's flags for the flavors' engine options: functions that return their
+// values by flavor, and the flags' names.
 type optionFlags struct {
 	values map[string]func() map[string]string
 	names  []string
 }
 
-// get is the values of the flavors' engine options, by flavor.
+// get returns the values of the flavors' engine options, by flavor.
 func (o optionFlags) get() engine.Options {
 	opts := engine.Options{}
 	for name, get := range o.values {
@@ -167,8 +170,8 @@ func (o optionFlags) get() engine.Options {
 	return opts
 }
 
-// registerOptions registers on fs the flags of the flavors' engine options of a command, as
-// register registers them, such as flavor.Options.UpgradeOptions.
+// registerOptions registers a command's flags for the flavors' engine options on fs. register is
+// the method that adds one flavor's flags, such as flavor.Options.UpgradeOptions.
 func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *pflag.FlagSet) func() map[string]string) optionFlags {
 	before := map[string]bool{}
 	fs.VisitAll(func(f *pflag.Flag) { before[f.Name] = true })
@@ -186,8 +189,8 @@ func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *
 	return o
 }
 
-// runFlags are the flags of a run's orchestration: --allow-disruption, --set, --allow-degraded
-// and --max-pause.
+// runFlags are the flags that control a run's orchestration: --allow-disruption, --set,
+// --allow-degraded and --max-pause.
 type runFlags struct {
 	allowDisruption bool
 	set             []string
@@ -195,7 +198,7 @@ type runFlags struct {
 	maxPause        time.Duration
 }
 
-// disruptive adds to a run's refusal for a disruptive gate how to allow the disruption.
+// disruptive adds a hint about --allow-disruption when a run was refused by a disruptive gate.
 func disruptive(err error) error {
 	if _, ok := errors.AsType[*engine.DisruptionError](err); ok {
 		return fmt.Errorf("%w; pass --allow-disruption to go ahead", err)
@@ -203,8 +206,8 @@ func disruptive(err error) error {
 	return err
 }
 
-// runFlagNames are the flags of runFlags, which --resume refuses: it takes their values from the
-// run's record.
+// runFlagNames are the names of the flags in runFlags. --resume refuses them, because it takes
+// their values from the run's record.
 var runFlagNames = []string{"allow-disruption", "set", "allow-degraded", "max-pause"}
 
 func (r *runFlags) register(fs *pflag.FlagSet) {
@@ -214,12 +217,13 @@ func (r *runFlags) register(fs *pflag.FlagSet) {
 	fs.DurationVar(&r.maxPause, "max-pause", engine.DefaultMaxPause, "how long the run may pause for its cluster's health before it stops, paused, for --resume to continue")
 }
 
-// given reports whether a flag of runFlags was given, as changed tells.
+// given reports whether any flag of runFlags was given. changed reports that for a single flag.
 func (r runFlags) given(changed func(string) bool) bool {
 	return slices.ContainsFunc(runFlagNames, changed)
 }
 
-// values are the --set values by flavor and flag; one that is no FLAVOR.FLAG=VALUE is refused.
+// values returns the --set values by flavor and flag. A value that does not have the form
+// FLAVOR.FLAG=VALUE is an error.
 func (r runFlags) values() (engine.Options, error) {
 	var set engine.Options
 	for _, v := range r.set {
@@ -239,7 +243,7 @@ func (r runFlags) values() (engine.Options, error) {
 	return set, nil
 }
 
-// apply puts the flags into req, or with resumed the values the run recorded.
+// apply copies the flags to req. If resumed is set, it copies the values recorded in that run.
 func (r runFlags) apply(req *engine.Request, resumed *engine.Record) error {
 	if resumed != nil {
 		req.AllowDisruption, req.Set, req.AllowDegraded = resumed.Inputs.AllowDisruption, resumed.Inputs.Set, resumed.Inputs.AllowDegraded

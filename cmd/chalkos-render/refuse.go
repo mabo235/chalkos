@@ -6,12 +6,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
-// printRefusal prints r to w, standard output, as a report of refusals, with the runes
-// refusals.Unprintable reports, line breaks among them, as spaces. The message may quote any value
-// of the documents, which hold no secret's value: a renderer reads a secretRef's reference alone,
-// and chalkd hashes what else could carry one. A refusal outside the format, which a template's
-// refuse can make, is printed nowhere: main prints it on standard error, as any error, and the
-// output fails.
+// printRefusal prints r to w, standard output, as a report of refusals. Line breaks and the other
+// runes that refusals.Unprintable reports become spaces.
+//
+// The message may quote any value of the documents. That is safe, because they contain no secret
+// values: a renderer only sees the reference of a secretRef, and chalkd hashes everything else that
+// could contain one.
+//
+// A template's refuse can make an invalid refusal. It is not printed here. main prints it on
+// standard error like any error, and the output fails.
 func printRefusal(w io.Writer, r *refusals.Error) {
 	x := r.Refusal
 	x.Message = refusals.Printable(x.Message)

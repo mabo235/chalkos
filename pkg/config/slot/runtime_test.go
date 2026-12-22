@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// demoSchemas declare the Demo kind, whose token is a secretRef.
+// demoSchemas returns schemas with the Demo kind, whose token is a secretRef.
 func demoSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	s, err := schema.LoadSchemas("../../../pkg/schema/schematest/fixtures/image/schemas")
@@ -58,7 +58,7 @@ func TestWriteRuntime(t *testing.T) {
 		t.Errorf("idle's credentials = %v, %v; want an empty directory", entries, err)
 	}
 
-	// The Demo no longer references the Secret: its value leaves the unit's directory.
+	// The Demo no longer references the Secret, so the value is removed from the unit's directory.
 	unreferenced := strings.Replace(set, "token: {secretRef: {name: demo, key: token}}", "token: null", 1)
 	if err := WriteRuntime(run, parse(t, unreferenced), demoSchemas(t), units); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestWriteRuntimeRefusesAUnitName(t *testing.T) {
 	}
 }
 
-// withheldSchemas are demoSchemas with Bundle, a kind the image withholds from its services.
+// withheldSchemas returns demoSchemas plus Bundle, a kind the image withholds from its services.
 func withheldSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	dir := t.TempDir()
@@ -104,8 +104,8 @@ func withheldSchemas(t *testing.T) *schema.Schemas {
 	return s
 }
 
-// The documents of a withheld kind stay in the stored set, which root alone reads: they are
-// chalkd's to read, so no file below /run holds them, and one an earlier write left is removed.
+// The documents of a withheld kind are only in the stored set, which only root can read, for
+// chalkd. WriteRuntime writes none of them below /run and removes one left by an earlier write.
 func TestWriteRuntimeLeavesOutWithheldKinds(t *testing.T) {
 	run := t.TempDir()
 	units := map[string][]string{"demo": {"Demo"}}
@@ -148,8 +148,8 @@ spec: {objects: [{apiVersion: v1, kind: Secret, metadata: {name: s}, data: {k: d
 	}
 }
 
-// TestCredentialSecrets reads a secretRef's value from the file systemd loads it as, and nothing
-// without the file or the directory.
+// TestCredentialSecrets reads a secretRef's value from the file that systemd loads. It returns
+// nothing if the file or the directory is missing.
 func TestCredentialSecrets(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "secret_hub.token"), []byte("s3cret"), 0o600); err != nil {
@@ -167,8 +167,8 @@ func TestCredentialSecrets(t *testing.T) {
 	}
 }
 
-// TestCredentialSecretsStaysInTheDirectory gives no value for a reference that would name a file
-// outside the directory.
+// TestCredentialSecretsStaysInTheDirectory checks that a reference to a file outside the directory
+// has no value.
 func TestCredentialSecretsStaysInTheDirectory(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "credentials")
@@ -183,8 +183,9 @@ func TestCredentialSecretsStaysInTheDirectory(t *testing.T) {
 	}
 }
 
-// A unit granted a withheld kind gets its documents whole as files of runDir/documents/<unit>,
-// readable by root alone, which it loads as credentials; other units get no such directory.
+// A unit that is granted a withheld kind gets the complete documents as files in
+// runDir/documents/<unit>, readable only by root, and loads them as credentials. Other units get no
+// such directory.
 func TestWriteRuntimeGivesWithheldDocumentsToGrantedUnits(t *testing.T) {
 	run := t.TempDir()
 	units := map[string][]string{"demo": {"Demo"}, "bundler": {"Bundle"}}
@@ -207,7 +208,7 @@ spec: {objects: [{apiVersion: v1, kind: Secret, metadata: {name: s}, data: {k: d
 	if _, err := os.Stat(filepath.Join(run, "documents", "demo")); !os.IsNotExist(err) {
 		t.Errorf("a unit of no withheld kind got documents: %v", err)
 	}
-	// The Bundle removed, the unit's directory stays, empty.
+	// After the Bundle is removed, the unit's directory stays but is empty.
 	if err := WriteRuntime(run, parse(t, set), withheldSchemas(t), units); err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ func baseSection() Section {
 	}
 }
 
-// with returns the base section with one volume replaced; a nil change removes it.
+// with returns the base section with one volume changed. If change is nil, the volume is removed.
 func with(name string, change func(*Volume)) Section {
 	s := baseSection()
 	v, ok := s.Volumes[name]
@@ -52,7 +52,7 @@ func TestChanges(t *testing.T) {
 		{"mount point", with("data", func(v *Volume) { v.MountPoint = "/srv/data" }), []Change{{"data", "mounted at /srv/data instead of /var/lib/data"}}},
 		{"larger and mounted elsewhere", with("data", func(v *Volume) { v.Size = "2G"; v.MountPoint = "" }), []Change{{"data", "larger: 2G instead of 1G; mounted at null instead of /var/lib/data"}}},
 		{"exec", with("data", func(v *Volume) { v.Exec = true }), []Change{{"data", "mounted exec instead of noexec"}}},
-		// The changes the node does not make are the rules' to refuse.
+		// The node does not make these changes. The rules refuse them.
 		{"smaller size", with("data", func(v *Volume) { v.Size = "512M" }), nil},
 		{"another format", with("data", func(v *Volume) { v.Format = "ext4" }), nil},
 		{"removed volume", with("data", nil), nil},

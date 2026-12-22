@@ -14,8 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// deliverUntil runs a delivery of config v2 to the names with the store, as far as until, on
-// trial for a minute, and returns the record it left.
+// deliverUntil runs a delivery of config v2 to the given nodes with the store, as far as until,
+// with a trial of a minute. It returns the record that the run left.
 func (l *lab) deliverUntil(t *testing.T, store Store, until Until, names ...string) *Record {
 	t.Helper()
 	var out lines
@@ -56,8 +56,9 @@ func (l *lab) resume(store Store, out *lines, rec *Record, req Request) (Taken, 
 	return taken, e.Run(ctx)
 }
 
-// A resume confirms a trial the run left open once the delivered gates pass, delivers nothing
-// again, keeps the run's ID and records the resume under a new fence.
+// TestResumeConfirmsAnOpenTrial proves that a resume confirms a trial that the run left open, once
+// the delivered gates pass. It does not deliver again, keeps the run's ID and records the resume
+// under a new fence.
 func TestResumeConfirmsAnOpenTrial(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
@@ -82,7 +83,8 @@ func TestResumeConfirmsAnOpenTrial(t *testing.T) {
 	}
 }
 
-// A trial the node rolled back by itself is recorded so, and the node gets its delivery again.
+// TestResumeRedeliversATrialTheNodeRolledBack proves that a trial that the node rolled back by
+// itself is recorded, and that the node gets its delivery again.
 func TestResumeRedeliversATrialTheNodeRolledBack(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
@@ -100,8 +102,9 @@ func TestResumeRedeliversATrialTheNodeRolledBack(t *testing.T) {
 	}
 }
 
-// A resume of a delivery that left the first node's trial open confirms it, though the plan of
-// several nodes refuses a trial other than the run's, and goes on to the next node.
+// TestResumeContinuesADeliveryOfSeveralNodes covers a delivery that left the first node's trial
+// open. The resume confirms it and continues with the next node, even though a plan of several
+// nodes refuses any trial other than the run's.
 func TestResumeContinuesADeliveryOfSeveralNodes(t *testing.T) {
 	l := newLab(t, "n1", "n2")
 	store := &MemoryStore{}
@@ -117,7 +120,8 @@ func TestResumeContinuesADeliveryOfSeveralNodes(t *testing.T) {
 	}
 }
 
-// A resume keeps the run's pinned choices, which its hooks try first.
+// TestResumeKeepsPinnedChoices proves that a resume keeps the run's pinned choices, and that its
+// hooks try them first.
 func TestResumeKeepsPinnedChoices(t *testing.T) {
 	l := newLab(t, "cp1", "cp2", "w1")
 	store := &MemoryStore{}
@@ -125,8 +129,7 @@ func TestResumeKeepsPinnedChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The run held w1 once, and the resume releases it without holding it again: its release is
-	// of that hold.
+	// The run held w1 once. The resume releases that hold and does not hold the node again.
 	if got := rec.Plan[0].Nodes["w1"].Holds; got != 1 {
 		t.Fatalf("w1 recorded %d holds, want 1", got)
 	}
@@ -144,7 +147,8 @@ func TestResumeKeepsPinnedChoices(t *testing.T) {
 	}
 }
 
-// A resume refuses inputs that differ from those the run recorded, before it sends anything.
+// TestResumeRefusesChangedInputs proves that a resume refuses inputs that differ from the recorded
+// ones, before it sends anything.
 func TestResumeRefusesChangedInputs(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	store := &MemoryStore{}
@@ -168,21 +172,21 @@ func TestResumeRefusesChangedInputs(t *testing.T) {
 	if l.nodes["w1"].called("Fence") != fences {
 		t.Errorf("w1 got %v", l.nodes["w1"].calls)
 	}
-	// Images are told apart by their whole root hash, not by the 12 digits messages name them by.
+	// Images are compared by their whole root hash, not by the 12 digits shown in messages.
 	req.Images = map[string]Image{"w1": testImage{"next", append(slices.Repeat([]byte{2}, 6), slices.Repeat([]byte{3}, 26)...)}}
 	_, err = l.resume(store, &lines{}, rec, req)
 	if want := "w1 gets next " + strings.Repeat("02", 6) + " now, and run " + rec.ID + " recorded next " + strings.Repeat("02", 6) + "; rerun without --resume to plan afresh"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)
 	}
-	// An upgrade of every node takes on a node the cluster files added since.
+	// An upgrade of every node now includes a node that was added to the cluster files.
 	_, err = l.resume(store, &lines{}, rec, l.upgradeRequest(UntilStage, "w1", "w2"))
 	if want := "the run now changes w2, which run " + rec.ID + " did not plan; rerun without --resume to plan afresh"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 
-// A resume refuses descriptor flags set otherwise than the run recorded, as an SDK caller that
-// gives none.
+// TestResumeRefusesOtherFlags proves that a resume refuses descriptor flags that differ from the
+// recorded ones, for example from an SDK caller that sets none.
 func TestResumeRefusesOtherFlags(t *testing.T) {
 	old := &Record{ID: "lab-1", Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}
 	want := "the flags set are none now, and run lab-1 recorded acmedb.skipVacuum=true; rerun without --resume to plan afresh"
@@ -192,16 +196,17 @@ func TestResumeRefusesOtherFlags(t *testing.T) {
 	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"skipVacuum": "true"}}}}); err != nil {
 		t.Errorf("the same flags: %v", err)
 	}
-	// Flags compare by value, not as they are said: these two say the same.
+	// Flags are compared by value and not by their text in messages, which is the same for these
+	// two.
 	old.Inputs.Set = Options{"acmedb": {"a": "x, acmedb.b=y"}}
 	if err := sameInputs(old, &Record{Inputs: Inputs{Set: Options{"acmedb": {"a": "x", "b": "y"}}}}); err == nil {
 		t.Error("other flags that read the same were taken as the same")
 	}
 }
 
-// A resume of a reboot that failed after the node rebooted, in the wait for its boot or in its
-// release, reboots it no second time and holds it no second time: it waits for its boot and
-// releases it.
+// TestResumeOfARebootDoesNotRebootAgain covers a reboot that failed after the node rebooted, in the
+// wait for its boot or in its release. The resume waits for the boot and releases the node, without
+// a second hold or reboot.
 func TestResumeOfARebootDoesNotRebootAgain(t *testing.T) {
 	for _, failing := range []string{"ensure-booted", "release"} {
 		l := newLab(t, "cp1", "w1")
@@ -239,8 +244,9 @@ func TestResumeOfARebootDoesNotRebootAgain(t *testing.T) {
 	}
 }
 
-// A resume of an upgrade whose node answered its reboot but did not go down yet waits for the
-// node's boot rather than rebooting it again, and releases it.
+// TestResumeOfAnUpgradeWaitsForTheRebootItSent covers an upgrade whose node answered its reboot but
+// has not gone down yet. The resume waits for the boot, releases the node and does not reboot it
+// again.
 func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	store := &MemoryStore{}
@@ -256,7 +262,7 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	if nr := rec.Plan[0].Nodes["w1"]; nr.Step != "ensure-booted" || !nr.Held {
 		t.Fatalf("w1 after the failed wait %+v", nr)
 	}
-	// The node goes down for the reboot it was sent only once the resume waits for it.
+	// The node goes down for its reboot only once the resume waits for it.
 	const waiting = "w1: was sent its reboot before the run was resumed; waiting for it to boot next"
 	booted := false
 	n.mu.Lock()
@@ -281,13 +287,14 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	}
 }
 
-// A resume of a delivery that stopped after it sent the config on trial, before it recorded the
-// trial, adopts the trial the node runs: it confirms it and delivers nothing again.
+// TestResumeAdoptsTheTrialItDelivered covers a delivery that stopped after it sent the config on
+// trial but before it recorded the trial. The resume finds the trial on the node, confirms it and
+// does not deliver again.
 func TestResumeAdoptsTheTrialItDelivered(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
 	rec := l.deliverUntil(t, store, UntilDeliver, "n1")
-	// As if the run's process ended while ApplyConfig was answered.
+	// This is the record if the run's process ended while ApplyConfig was being answered.
 	nr := rec.Plan[0].Nodes["n1"]
 	nr.State, nr.Step, nr.Trial, nr.Expect = Delivering, "ensure-delivered", nil, &Expect{Version: "v2"}
 	rec.State = Running
@@ -339,15 +346,15 @@ func TestResumeAfterPermanentDelivery(t *testing.T) {
 	}
 }
 
-// A resume of a delivery that had started rolling a trial back finishes the rollback rather than
-// confirm the trial, or records the node rolled back when it is; the trial's failure stands, and
-// the run ends RolledBack.
+// TestResumeFinishesATrialsRollback covers a delivery that had started to roll a trial back. The
+// resume finishes the rollback, or records it if the node has already done so. The trial's failure
+// remains, and the run ends as RolledBack.
 func TestResumeFinishesATrialsRollback(t *testing.T) {
 	for _, rolledBack := range []bool{false, true} {
 		l := newLab(t, "n1")
 		store := &MemoryStore{}
 		rec := l.deliverUntil(t, store, UntilDeliver, "n1")
-		// As if the run's process ended while RollbackConfig was answered.
+		// This is the record if the run's process ended while RollbackConfig was being answered.
 		nr := rec.Plan[0].Nodes["n1"]
 		nr.State, nr.Step, nr.Expect = Trial, "rollback-trial", &Expect{Version: "v1"}
 		rec.State = Running
@@ -375,7 +382,7 @@ func TestResumeFinishesATrialsRollback(t *testing.T) {
 }
 
 // upgradeWithConfig runs an upgrade of w1 that delivers config v2 with its image, or withholds
-// config, and returns the record it left, as if the run failed after.
+// config. It returns the record as if the run had failed afterwards.
 func (l *lab) upgradeWithConfig(t *testing.T, store Store, withhold bool) *Record {
 	t.Helper()
 	e := l.engineOf(&lines{})
@@ -401,8 +408,9 @@ func (l *lab) upgradeWithConfig(t *testing.T, store Store, withhold bool) *Recor
 	return got
 }
 
-// A resume of an upgrade that withheld config withholds it too, though the credentials now
-// deliver it; one of an upgrade that delivered config refuses to withhold it.
+// TestResumeKeepsWhetherConfigIsDelivered proves that a resume of an upgrade that withheld config
+// also withholds it, even if the credentials now allow it. A resume of an upgrade that delivered
+// config refuses to withhold it.
 func TestResumeKeepsWhetherConfigIsDelivered(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	store := &MemoryStore{}
@@ -446,7 +454,8 @@ type v3FrontEnd struct{ testFrontEnd }
 
 func (v3FrontEnd) Version(context.Context, *client.Conn, string) (string, error) { return "v3", nil }
 
-// A delivery to one node records the version it delivers, so a resume refuses another.
+// TestResumeRefusesAnotherConfigForOneNode proves that a delivery to one node records its version,
+// so that a resume refuses another one.
 func TestResumeRefusesAnotherConfigForOneNode(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
@@ -470,8 +479,8 @@ func TestResumeRefusesAnotherConfigForOneNode(t *testing.T) {
 	}
 }
 
-// A resume that fails before it settled a trial the run left open keeps the trial in the record,
-// so the next resume settles it.
+// TestAFailedResumeKeepsTheOpenTrial proves that a resume that fails before it settled an open
+// trial keeps the trial in the record, so that the next resume settles it.
 func TestAFailedResumeKeepsTheOpenTrial(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
@@ -508,8 +517,8 @@ func TestAFailedResumeKeepsTheOpenTrial(t *testing.T) {
 	}
 }
 
-// A resume that adopts the trial the run delivered records it before it confirms it, so a resume
-// after a failed confirmation still finds it.
+// TestResumeRecordsTheTrialItAdopts proves that a resume records a trial that it found on the node
+// before it confirms it. A resume after a failed confirmation then still finds the trial.
 func TestResumeRecordsTheTrialItAdopts(t *testing.T) {
 	l := newLab(t, "n1")
 	store := &MemoryStore{}
@@ -525,7 +534,7 @@ func TestResumeRecordsTheTrialItAdopts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The confirmation is sent, the node does not keep the config yet, and the run is stopped.
+	// The run is stopped after the confirmation was sent but before the node keeps the config.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	n := l.nodes["n1"]
@@ -553,8 +562,8 @@ func TestResumeRecordsTheTrialItAdopts(t *testing.T) {
 	}
 }
 
-// A resume refuses a plan that leaves out a node the run did not finish, and takes one that leaves
-// out a node it finished.
+// TestResumeRefusesToLeaveOutAnUnfinishedNode proves that a resume refuses a plan without a node
+// that the run did not finish. It accepts a plan without a finished node.
 func TestResumeRefusesToLeaveOutAnUnfinishedNode(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	store := &MemoryStore{}
@@ -576,8 +585,8 @@ func TestResumeRefusesToLeaveOutAnUnfinishedNode(t *testing.T) {
 	}
 }
 
-// A resume of a reboot whose node the run recorded done, as when its process ended before it
-// recorded the run's end, reboots it no second time.
+// TestResumeOfAFinishedRebootDoesNotRebootAgain covers a reboot whose node is recorded as done but
+// whose process ended before it recorded the run's end. The resume does not reboot the node again.
 func TestResumeOfAFinishedRebootDoesNotRebootAgain(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	store := &MemoryStore{}
@@ -600,9 +609,9 @@ func TestResumeOfAFinishedRebootDoesNotRebootAgain(t *testing.T) {
 	}
 }
 
-// A resume of a reboot whose node gave no boot ID before it, and answered the reboot, sends no
-// second reboot: it waits for the boot, which it cannot tell from the boot before, until its
-// timeout.
+// TestResumeOfARebootWithoutABootIDDoesNotRebootAgain covers a node that reported no boot ID before
+// its reboot but answered it. The resume does not send a second reboot. It cannot tell the new boot
+// from the previous one, so it waits until its timeout.
 func TestResumeOfARebootWithoutABootIDDoesNotRebootAgain(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
 	n := l.nodes["w1"]

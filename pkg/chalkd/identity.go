@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// delivered is an identity as it arrives, with what chalkd reads from it.
+// delivered is a delivered identity with the parts chalkd reads from it.
 type delivered struct {
 	data    []byte
 	section storage.Section

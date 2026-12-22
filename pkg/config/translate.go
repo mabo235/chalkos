@@ -10,12 +10,12 @@ import (
 
 // Target is the image a set is translated for.
 type Target struct {
-	// Platform is the image's, as its os-release names it.
+	// Platform is the image's platform, from its os-release.
 	Platform string
 }
 
-// Translate checks docs as the set of the node called name and translates them into its identity on
-// the image t describes. chalkctl and chalkd both call it, so they accept the same configs.
+// Translate checks docs as the config of the node called name and translates them into its identity
+// on the image t describes. chalkctl and chalkd both use it, so they accept the same configs.
 func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) (*Set, identity.Identity, error) {
 	if err := t.refuseUnsupported(docs); err != nil {
 		return nil, identity.Identity{}, err
@@ -31,8 +31,8 @@ func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) 
 	return set, id, nil
 }
 
-// refuseUnsupported refuses what the target's platform cannot apply: on the container platform,
-// Link documents, which udev applies to devices, and a container runs no udev.
+// refuseUnsupported refuses what the target's platform cannot apply. On the container platform
+// these are Link documents: udev applies them to devices, and a container does not run udev.
 func (t Target) refuseUnsupported(docs []Document) error {
 	if t.Platform != constants.ContainerPlatform {
 		return nil
@@ -57,9 +57,9 @@ func checkSet(docs []Document, schemas *schema.Schemas, requireSystemDisk bool) 
 	return set, nil
 }
 
-// Identity translates the set into the identity of the node called name on an image of the
-// platform: its hostname, storage and network. name is the node's name, which its
-// certificate carries; the hostname defaults to it and the storage seeds derive from it.
+// Identity translates the set into the identity of a node on an image for the given platform: its
+// hostname, storage and network. name is the node's name, as in its certificate. It is the default
+// hostname, and the storage seeds are derived from it.
 func (s *Set) Identity(name, platform string) (identity.Identity, error) {
 	if name == "" {
 		return identity.Identity{}, fmt.Errorf("the node has no name to translate its config for")

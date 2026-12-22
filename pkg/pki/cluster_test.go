@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// A cluster CA is a ten-year root that may sign two CAs below it, the node issuer and the cross
-// certificate of its successor above it, and names its
-// cluster and month, which ClusterCACluster reads back.
+// A cluster CA is a ten-year root. It allows two CAs below it: the node issuer, and above that the
+// cross certificate of its successor. ClusterCACluster reads the cluster from its subject.
 func TestNewClusterCA(t *testing.T) {
 	ca, err := NewClusterCA("prod", now)
 	if err != nil {
@@ -35,7 +34,7 @@ func TestNewClusterCA(t *testing.T) {
 	if got := ClusterCACluster(cert); got != "prod" {
 		t.Errorf("ClusterCACluster = %q, want prod", got)
 	}
-	// The node issuer under it verifies as it does under a cluster CA.
+	// A node issuer issued by it verifies.
 	nodeIssuer, err := NewNodeIssuer(ca, "prod", now)
 	if err != nil {
 		t.Fatal(err)
@@ -66,9 +65,9 @@ func TestClusterCAClusterOfOtherSubjects(t *testing.T) {
 	}
 }
 
-// A node whose node issuer the new cluster CA signed, serving the cross certificate after its
-// chain, verifies for a client that trusts the old cluster CA alone and for one that trusts the
-// new one alone.
+// The new cluster CA signed the node's issuer, and the node sends the cross certificate after its
+// chain. It verifies for a client that trusts only the old cluster CA, and for one that trusts only
+// the new one.
 func TestCrossSign(t *testing.T) {
 	old, err := NewClusterCA("prod", now)
 	if err != nil {
@@ -122,8 +121,8 @@ func TestCrossSign(t *testing.T) {
 	}
 }
 
-// A cluster CA that allows one CA below it, as one made before cross-signing, cannot verify a
-// node through a cross certificate, so it signs none.
+// Cluster CAs made before cross-signing existed allow only one CA below them. They could not verify
+// a node through a cross certificate, so they must not sign one.
 func TestCrossSignRefusesAShortPathLength(t *testing.T) {
 	old, err := newRootCA("chalkos cluster CA prod 2026-10", 1, now)
 	if err != nil {
@@ -139,9 +138,9 @@ func TestCrossSignRefusesAShortPathLength(t *testing.T) {
 	}
 }
 
-// A material CA of path length one is cross-signed for one CA below it, and a client that trusts
-// the old CA alone verifies a leaf of the new one through the cross certificate; a CA of path
-// length zero cannot be.
+// A material CA of path length one can sign a cross certificate for one CA below it. A client that
+// trusts only the old CA then verifies a leaf of the new one. A CA of path length zero cannot be
+// cross-signed.
 func TestCrossSignAMaterialCA(t *testing.T) {
 	old := must(NewCAFor("k", nil, 1, 365*24*time.Hour, now))
 	next := must(NewCAFor("k", nil, 1, 365*24*time.Hour, now))

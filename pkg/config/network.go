@@ -7,7 +7,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 )
 
-// oneOrMany is v as a list: a section or a value of networkd's documents is one, or a list of them.
+// oneOrMany returns v as a list. In networkd's documents a section or value can be a single one or
+// a list.
 func oneOrMany(v any) []any {
 	if list, ok := v.([]any); ok {
 		return list
@@ -15,10 +16,12 @@ func oneOrMany(v any) []any {
 	return []any{v}
 }
 
-// NetworkMap is what Go reads of the node's network: each Network document's [Network] Address=
-// values, the only addresses that count as static, so a node's default addresses and certificate
-// names stay what they were; and the MAC addresses its [Match] names, joined by spaces as
-// networkd writes them.
+// NetworkMap returns the parts of the node's network that Go code reads. For each Network document
+// these are:
+//
+//   - the Address= values of [Network]. Only these count as static addresses, which keeps a node's
+//     default addresses and certificate names stable.
+//   - the MAC addresses in [Match], joined by spaces as networkd writes them.
 func NetworkMap(docs []Document) map[string]any {
 	networks := map[string]any{}
 	for _, d := range docs {
@@ -50,15 +53,15 @@ func joinValues(v any) any {
 	return strings.Join(parts, " ")
 }
 
-// StaticAddresses returns the addresses Set.Identity counts as the node's static ones, in network
-// name order and without prefix lengths, read from the documents alone, so a client finds a node
-// before it has the schemas of the node's image.
+// StaticAddresses returns the addresses that Set.Identity counts as the node's static ones, in
+// network name order and without prefix lengths. It needs only the documents, so a client can find
+// a node before it has the schemas of the node's image.
 func StaticAddresses(docs []Document) []string {
 	return identity.Identity{Network: NetworkMap(docs)}.StaticAddresses()
 }
 
-// Hostname returns the Host document's spec.hostname, read from the documents alone: empty
-// without a Host or for a null one, which take the node's name.
+// Hostname returns spec.hostname from the Host document. It needs only the documents. The result is
+// empty if there is no Host or its hostname is null; the node's name is used then.
 func Hostname(docs []Document) string {
 	var hostname string
 	for _, d := range docs {

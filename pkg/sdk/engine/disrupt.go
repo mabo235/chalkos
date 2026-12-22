@@ -11,17 +11,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// disruptNode holds the node with its policy's beforeReboot phase, hands it over through
-// Request.HandOver and, once that returned, waits for a healthy boot of the image it ran, in any
-// boot, passes its ready gates and releases it. A node the resumed run handed over is handed over
-// again, which waits for the same interruption, and is not held again.
+// disruptNode runs a disruption of the node. It holds the node with the policy's beforeReboot phase
+// and hands it over with Request.HandOver. When that returns, it waits until the node is healthy
+// with the image it ran before, in the same or a new boot. Then it passes the ready gates and
+// releases the node.
+//
+// If a resumed run already handed the node over, disruptNode does not hold it again. It calls
+// HandOver again, which waits for the same interruption.
 func (e *Engine) disruptNode(ctx context.Context, n *node) error {
 	if old := e.req.Resume; old != nil {
 		switch nr := resumedNode(old, n.name); {
 		case nr == nil:
 		case nr.State == Done:
-			// The reason of a withdrawal is recorded before the release, so it outlasts an end the
-			// resumed run did not save.
+			// The reason for a withdrawal is recorded before the release. It is therefore still
+			// known if the interrupted run did not save its end.
 			if old.Reason == ReasonNotHandedOver {
 				e.mu.Lock()
 				e.rec.Reason = old.Reason
@@ -39,25 +42,25 @@ func (e *Engine) disruptNode(ctx context.Context, n *node) error {
 			return e.handBack(ctx, n, t)
 		}
 	}
-	// Until HandOver is called nothing interrupts the node, so a failure releases it.
+	// Nothing interrupts the node before HandOver is called, so a failure until then releases it.
 	st, err := e.holdBeforeReboot(ctx, n, true, atBeforeHandOver)
 	if err != nil {
 		return err
 	}
-	// The image the node runs under the hold is the one it must come back with.
+	// The node must come back with the image it runs now, under the hold.
 	running := st.GetBoot().GetRunning()
 	t := bootTarget{image: statusview.BootImageName(running), root: running.GetRootHash()}
-	// Recorded before HandOver, as ensure-rebooted is before Reboot: from here on the node may be
-	// interrupted, and a stop keeps it held.
+	// Record this before HandOver, as ensure-rebooted is recorded before Reboot. From here on the
+	// node may be interrupted, so a stop keeps it held.
 	if err := e.dispatch(ctx, n, HandedOver, "hand-over", &Expect{RootHash: hex.EncodeToString(t.root)}); err != nil {
 		return e.notSent(ctx, n, err)
 	}
 	return e.handBack(ctx, n, t)
 }
 
-// notSent releases the node after err, which ended the run once it recorded the hand-over and
-// before it called HandOver. Its record goes back to the hold, without the hand-over's image, so a
-// resume holds it again before it hands it over.
+// notSent releases the node when the run ended with err after recording the hand-over but before
+// calling HandOver. The record goes back to the hold, without the hand-over's image. A resume then
+// holds the node again before it hands it over.
 func (e *Engine) notSent(ctx context.Context, n *node, err error) error {
 	e.mu.Lock()
 	if r := e.nodeRecord(n.name); r != nil {
@@ -67,12 +70,13 @@ func (e *Engine) notSent(ctx context.Context, n *node, err error) error {
 	return e.compensate(ctx, n, compensate(e.failure(ctx, n, atBeforeHandOver)), err)
 }
 
-// handedOver reports whether the run recorded the node handed over: its hand-over records the image
-// the node must come back with, which its release keeps.
+// handedOver reports whether the run recorded that it handed the node over. Such a record has the
+// image the node must come back with, and releasing the node keeps it.
 func handedOver(nr *NodeRecord) bool { return nr.Expect != nil && nr.Expect.RootHash != "" }
 
-// handedOverTarget is the boot to wait for of a node the resumed run handed over, as its record nr
-// says: the image it ran then, by its name as the plan read it when it still runs it.
+// handedOverTarget returns the boot to wait for when the resumed run already handed the node over.
+// It is the image recorded in nr. If the node still runs that image, it gets the name that the plan
+// read.
 func (e *Engine) handedOverTarget(n *node, nr *NodeRecord) (bootTarget, error) {
 	root, err := hex.DecodeString(nr.Expect.RootHash)
 	if err != nil {
@@ -85,16 +89,16 @@ func (e *Engine) handedOverTarget(n *node, nr *NodeRecord) (bootTarget, error) {
 	return bootTarget{image: statusview.BootImageName(image), root: root}, nil
 }
 
-// handBack hands the held node over and, once HandOver returned, waits for t's image in any boot
-// and releases the node. ErrNotHandedOver releases it at once. An error of HandOver, and a stop
-// from then on until the node is found ready, keep it held: the infrastructure may have
-// interrupted it.
+// handBack calls HandOver for the held node, then waits for t's image in the same or a new boot,
+// and releases the node. ErrNotHandedOver releases the node immediately. Any other error of
+// HandOver keeps the node held, because the infrastructure may have interrupted it. So does a stop
+// before the node is found ready.
 func (e *Engine) handBack(ctx context.Context, n *node, t bootTarget) error {
 	e.say("%s: handed over", n.name)
 	n.handedOver = true
 	switch err := e.req.HandOver(ctx, n.name); {
 	case errors.Is(err, ErrNotHandedOver):
-		// The release saves the reason with the record.
+		// Releasing the node saves the record, including this reason.
 		e.mu.Lock()
 		e.rec.Reason = ReasonNotHandedOver
 		e.mu.Unlock()
@@ -109,7 +113,7 @@ func (e *Engine) handBack(ctx context.Context, n *node, t bootTarget) error {
 	if err := e.mark(ctx, n, HandedOver, "ensure-returned"); err != nil {
 		return n.stillHeld(err)
 	}
-	// Without a boot before, booted takes the boot the node kept as well as a new one. The node
-	// is released as after a reboot, also when no hold action held it.
+	// t has no previous boot, so booted accepts both the same boot and a new one. The node is
+	// released as after a reboot, even if no hold action held it.
 	return e.release(ctx, n, t, true)
 }

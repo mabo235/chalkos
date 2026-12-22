@@ -11,9 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
-// PublicValues give the value that issues and those trusted, as an output can hold them: the
-// next value joins both once every node accepts it, the switch changes neither, and the finish
-// drops the old one from the trusted.
+// PublicValues returns the issuing value and the trusted values for an operation's output. The next
+// value appears in both once every node accepts it. The switch then changes nothing, and the finish
+// removes the old value from the trusted ones.
 func TestPublicValuesFollowIssuerOf(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
@@ -62,7 +62,7 @@ func TestPublicValuesFollowIssuerOf(t *testing.T) {
 	}
 	check("finish", "ca", next, next)
 
-	// A signing key's are public keys; another type has none.
+	// For a signing key the values are public keys. Other types have none.
 	if v, _, err := s.PublicValues("tokenKey"); err != nil || !strings.HasPrefix(v.PublicKey, "-----BEGIN PUBLIC KEY-----") {
 		t.Errorf("tokenKey: %+v, %v", v, err)
 	}

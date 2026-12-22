@@ -11,10 +11,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
-// checkLayout reports how the disk's partitions differ from those the layout and the node's system
-// disk volumes make: first the layout's partitions, of their types and order, with their labels
-// and sizes where the definitions set them, then nothing but volumes of the system disk, which
-// installing creates once STATE is open.
+// checkLayout returns an error if the disk's partitions differ from those expected from the layout
+// and the node's system disk volumes. The layout's partitions must come first, with their types and
+// order, and with the labels and sizes that the definitions set. After them there may only be
+// volumes of the system disk, which the install creates once STATE is open.
 func checkLayout(l repartdef.Layout, t partitionTable, section storage.Section) error {
 	if len(t.Partitions) < len(l) {
 		return fmt.Errorf("it carries %s, fewer partitions than the image's %d", describeAll(t.Partitions), len(l))
@@ -44,7 +44,7 @@ func checkLayout(l repartdef.Layout, t partitionTable, section storage.Section) 
 	return nil
 }
 
-// describeAll names the partitions found on a disk.
+// describeAll describes the partitions found on a disk.
 func describeAll(parts []gpt.Partition) string {
 	if len(parts) == 0 {
 		return "no partitions"
@@ -56,7 +56,8 @@ func describeAll(parts []gpt.Partition) string {
 	return strings.Join(all, ", ")
 }
 
-// fitsLayout refuses an image whose store or hash tree is larger than the definitions make slot A.
+// fitsLayout returns an error if the image's store or hash tree is larger than slot A in the
+// definitions.
 func fitsLayout(l repartdef.Layout, h upgrade.Header) error {
 	var verity, data *repartdef.Partition
 	for n, d := range l {

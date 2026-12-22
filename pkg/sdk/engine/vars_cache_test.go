@@ -8,9 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// The roles and the cluster's variables are made once per read of the nodes and are the ones made
-// afresh; a constraint's cluster with the nodes' after does not change them, and a read of the
-// nodes drops them.
+// TestClusterVarsOncePerRead proves that the roles and the cluster's variables are made once per
+// read of the nodes and equal newly made ones. The after that a constraint's cluster adds to the
+// nodes does not change them. Another read of the nodes drops them.
 func TestClusterVarsOncePerRead(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"constraints": [{"name": "same-image", "rule": "cluster.nodes.all(n, n.after.image == cluster.nodes[0].after.image)", "message": "'the nodes would run different images'"}]`)
@@ -56,7 +56,7 @@ func TestClusterVarsOncePerRead(t *testing.T) {
 			t.Errorf("stageConstraints changed the cached cluster: %v", again)
 		}
 
-		// The leader moves to db-3: a read of the nodes gives the new roles.
+		// The leader moves to db-3. The next read of the nodes gives the new roles.
 		unlock := c.Lock()
 		c.Nodes["db-2"].Facts = map[string]any{"member": true, "leader": false}
 		c.Nodes["db-3"].Facts = map[string]any{"member": true, "leader": true}
@@ -86,8 +86,8 @@ func TestClusterVarsOncePerRead(t *testing.T) {
 	})
 }
 
-// A read of the nodes asks a node for its image's contract only when it runs another image than
-// at the read before, and keeps what the contract gave.
+// TestObserveAsksContractOfANewImage proves that a read asks a node for its image's contract only
+// if it runs another image than at the previous read. Otherwise it keeps what the contract said.
 func TestObserveAsksContractOfANewImage(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, "")
@@ -138,7 +138,7 @@ func TestObserveAsksContractOfANewImage(t *testing.T) {
 			t.Errorf("db-1's image facts after it runs another image: %v", now.Image)
 		}
 
-		// An observation given without a contract does not stand for the image's.
+		// An observation without a contract must not be used as the image's contract.
 		e.see("db-2", Observation{Info: now.Info, Status: now.Status})
 		if prev, _ := e.seenAs("db-2"); sameImage(prev, now) {
 			t.Error("an observation without a contract counts as one of the same image")

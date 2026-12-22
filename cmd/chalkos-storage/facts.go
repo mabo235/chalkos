@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// runFacts prints a fact of the storage kinds' rules for the input chalkd writes to a command
-// fact. It runs in chalkd's sandbox on the booted node, where STATE is at /state, read-only.
+// runFacts prints a fact for the rules of the storage kinds. chalkd runs it as a command fact with
+// the input on stdin, in its sandbox on the booted node. STATE is mounted read-only at /state.
 func runFacts(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) != 1 {
 		return errors.New("facts takes the fact to print: " + node.FactDisks + " or " + node.FactFallback)

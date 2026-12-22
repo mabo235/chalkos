@@ -13,15 +13,15 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// locationPrefix starts a location.
+// locationPrefix is the scheme a location starts with.
 const locationPrefix = "kubernetes://"
 
-// Location is a namespace of a Kubernetes cluster as chalkctl names it,
-// kubernetes://<context>/<namespace>; an empty Context is the kubeconfig's current one.
+// Location is a namespace in a Kubernetes cluster, written kubernetes://<context>/<namespace>. An
+// empty Context means the kubeconfig's current one.
 type Location struct{ Context, Namespace string }
 
-// ParseLocation reads a location. The namespace is what follows the last "/", as context names
-// may hold "/", ":" and "@"; the string is not parsed as a URL.
+// ParseLocation parses a location. The namespace is everything after the last "/", because context
+// names may contain "/", ":" and "@". For the same reason the string is not parsed as a URL.
 func ParseLocation(s string) (Location, error) {
 	rest, ok := strings.CutPrefix(s, locationPrefix)
 	i := strings.LastIndex(rest, "/")
@@ -35,10 +35,10 @@ func ParseLocation(s string) (Location, error) {
 	return l, nil
 }
 
-// String is the location as ParseLocation reads it.
+// String returns the location in the form ParseLocation accepts.
 func (l Location) String() string { return locationPrefix + l.Context + "/" + l.Namespace }
 
-// Describe names the location in messages, as "namespace chalkos of context admin@lab".
+// Describe returns the location for messages, such as "namespace chalkos of context admin@lab".
 func (l Location) Describe() string {
 	if l.Context == "" {
 		return "namespace " + l.Namespace + " of the current context"
@@ -46,18 +46,18 @@ func (l Location) Describe() string {
 	return "namespace " + l.Namespace + " of context " + l.Context
 }
 
-// Scheme is a scheme of the kinds chalkctl reads and writes: Secrets and the fleet.chalkos.dev
-// kinds.
+// Scheme returns a scheme with the kinds chalkctl reads and writes: Secrets and the
+// fleet.chalkos.dev kinds.
 func Scheme() *runtime.Scheme {
 	s := runtime.NewScheme()
-	// Both only register types: they cannot fail.
+	// Both only register types, so they cannot fail.
 	_ = corev1.AddToScheme(s)
 	_ = v1.AddToScheme(s)
 	return s
 }
 
-// Client is a client of the location's Kubernetes cluster, of the kubeconfig $KUBECONFIG names,
-// else ~/.kube/config, and its context.
+// Client returns a client for the location's Kubernetes cluster and context. It uses the kubeconfig
+// from $KUBECONFIG, or else ~/.kube/config.
 func (l Location) Client() (client.Client, error) {
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
 		clientcmd.NewDefaultClientConfigLoadingRules(), &clientcmd.ConfigOverrides{CurrentContext: l.Context},

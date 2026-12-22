@@ -1,13 +1,13 @@
 # Converts kind declarations into JSON Schema, draft 2020-12, the schema dialect of OpenAPI 3.1.
-# Each option type maps to one schema; a type without a mapping fails the evaluation and names the
-# option, so an image never ships a schema that accepts more or less than its options declare.
+# Each option type maps to one schema. A type without a mapping fails the evaluation and names the
+# option, so a schema never accepts more or less than the options declare.
 { lib }:
 let
   types = import ./types.nix { inherit lib; };
   api = import ./api.nix;
 
-  # A value JSON carries as it is: literal expressions, paths, packages and functions only make
-  # sense to Nix.
+  # Whether a value can be written as JSON. Literal expressions, paths, packages and functions only
+  # make sense to Nix.
   isPlain =
     v:
     if lib.isFunction v || lib.isPath v || lib.isDerivation v then
@@ -19,7 +19,7 @@ let
     else
       true;
 
-  # The integer types of lib.types.ints, by the name the type carries.
+  # The integer types of lib.types.ints by their type name.
   intRanges = {
     unsignedInt8 = {
       minimum = 0;
@@ -49,7 +49,7 @@ let
     positiveInt.minimum = 1;
   };
 
-  # ints.between keeps its bounds only in its description.
+  # ints.between has its bounds only in its description, so parse them from there.
   betweenRange =
     at: description:
     let
@@ -85,7 +85,8 @@ let
     };
     required = [ "secretRef" ];
     additionalProperties = false;
-    # A key reference. Secret is a core kind of every image, so its apiVersion is known here.
+    # A reference to a key of a Secret. Every image has the core kind Secret, so its apiVersion is
+    # known here.
     "x-chalkos-ref" = {
       apiVersion = api.apiVersions.core;
       kind = "Secret";
@@ -93,8 +94,8 @@ let
     };
   };
 
-  # An endpointRef: the name of an Endpoint and, optionally, one of its ports. Endpoint is a core
-  # kind of every image, so its apiVersion is known here.
+  # An endpointRef: the name of an Endpoint and, optionally, one of its ports. Every image has the
+  # core kind Endpoint, so its apiVersion is known here.
   endpointRefSchema = {
     type = "object";
     properties = {
@@ -102,7 +103,7 @@ let
         type = "string";
         minLength = 1;
       };
-      # Optional, and null as the option's default writes it.
+      # Optional. null is allowed because the option's default is null.
       port.anyOf = [
         {
           type = "string";
@@ -120,11 +121,13 @@ let
     };
   };
 
-  # ctx is { kind; state; inItem; inNullable; inOptional; }: the kind's name and state, whether
-  # the type is that of a list's items or a map's values, where no field may be fixed, whether it
-  # is below a nullable group, which a config may set to null, and whether it is below an option
-  # with a default, which a config may leave out, so that only the fields with defaults of their
-  # own are filled in.
+  # The schema of the type t at the option path `at`. ctx describes where the type is:
+  #
+  # - kind and state: the kind's name and state.
+  # - inItem: inside a list's items or a map's values, where no field may be fixed.
+  # - inNullable: below a nullable group, which a config may set to null.
+  # - inOptional: below an option with a default. A config may leave that option out, and then only
+  #   fields with their own defaults are filled in.
   typeSchema =
     ctx: at: t:
     let
@@ -138,7 +141,7 @@ let
       {
         type = "string";
         pattern = "^(?:${types.documentName})$";
-        # resolveRefs adds the target's apiVersion, which only the image's kinds tell.
+        # resolveRefs adds the target's apiVersion, because it depends on the image's kinds.
         "x-chalkos-ref" = {
           inherit (t.chalkosRef) kind;
         }
@@ -225,9 +228,9 @@ let
     else if lib.hasPrefix "strMatching " n then
       {
         type = "string";
-        # builtins.match matches the whole string, a JSON Schema pattern any part of it. Nix
-        # patterns are POSIX ERE and JSON Schema patterns ECMA-262: classes such as [[:alpha:]]
-        # differ between the two, so patterns should stick to their common subset.
+        # builtins.match matches the whole string, but a JSON Schema pattern matches any part of it,
+        # so add anchors. Nix patterns are POSIX ERE and JSON Schema patterns ECMA-262. Classes such
+        # as [[:alpha:]] differ between the two, so patterns should only use their common subset.
         pattern = "^(?:${t.functor.payload.pattern})$";
       }
     else if n == "bool" then
@@ -254,11 +257,10 @@ let
         type = "array";
         items = typeSchema (ctx // { inItem = true; }) "${at}.*" t.nestedTypes.elemType;
       }
-      # nonEmptyListOf keeps the name "listOf": it is addCheck'd onto it rather than a type of its
-      # own, and marks itself only in its description. Other addCheck'd types (nonEmptyStr among
-      # them) keep their base type's name too, but add no constraint this converter does not
-      # already give their base type, so the type table above covers named types and this is the
-      # one check worth lifting into JSON Schema.
+      # nonEmptyListOf has the type name "listOf", because it only adds a check to listOf. Its
+      # description is the only sign of it. Other types made with addCheck, such as nonEmptyStr,
+      # also keep the name of their base type, but the schema of that base type already has their
+      # constraint.
       // lib.optionalAttrs (lib.hasPrefix "non-empty " t.description) { minItems = 1; }
     else if n == "attrsOf" || n == "lazyAttrsOf" then
       {
@@ -274,16 +276,15 @@ let
         submodule and the types of chalkosLib.types.
       '';
 
-  # attrsOf and lazyAttrsOf read a submodule's options by instantiating it once, before any
-  # attribute name is known; a default or example computed from the submodule's `name` argument
-  # then holds the module system's placeholder for it instead of a real value, and must not reach
-  # the schema.
+  # attrsOf and lazyAttrsOf read a submodule's options before any attribute name is known. A default
+  # or example computed from the submodule's `name` argument then has the module system's
+  # placeholder instead of a real value. It must not reach the schema.
   leaksNamePlaceholder = v: lib.hasInfix "‹name›" (builtins.toJSON v);
 
-  # Why the rule r at `at`, such as chalkos.kinds.Rack.spec.location.rules[0], is none chalkd can
-  # read, or null. Kind rules come typed by chalkos.kinds; a field's come raw from
-  # chalkosLib.mkOption, so a misspelt attribute is caught here, with the option path, rather than
-  # by chalkos-rules in the image's build log.
+  # Why chalkd could not read the rule r, or null. `at` is its option path, such as
+  # chalkos.kinds.Rack.spec.location.rules[0]. chalkos.kinds already checks the types of kind rules,
+  # but a field's rules come unchecked from chalkosLib.mkOption. Checking them here reports a
+  # misspelt attribute with its option path, instead of in the image's build log by chalkos-rules.
   ruleRefusal =
     at: r:
     let
@@ -318,15 +319,15 @@ let
       "${at}.takes: ${builtins.toJSON takes} is none of refuse, reset and reinstall"
     else if reason != null && builtins.match api.reason reason == null then
       "${at}.reason: ${builtins.toJSON reason} is no reason: ${api.reasonForm}"
-    # chalkos.dev holds the node's own reasons: a rule's refusal with INSTALLED_AND_REBOOTS would
-    # read as an install the node accepted.
+    # Reasons in chalkos.dev are reserved for the node itself. A rule that refused with
+    # INSTALLED_AND_REBOOTS, for example, would look like an install the node accepted.
     else if reason != null && lib.hasPrefix "${api.groups.core}/" reason then
       "${at}.reason: ${builtins.toJSON reason} is in ${api.groups.core}, the domain of the node's own reasons: write NAME, in the API group of the rule's kind, or domain/NAME in a domain of your own"
     else
       null;
 
-  # A rule as the schema carries it: as declared, without the attributes left null and with takes
-  # defaulted, so Go reads one shape whether a field or a kind declares it.
+  # A rule as it appears in the schema: attributes that are null are left out, and takes has its
+  # default. Go therefore reads the same shape for the rules of a field and of a kind.
   ruleSchema =
     at: r:
     let
@@ -337,14 +338,14 @@ let
     else
       lib.filterAttrs (_: v: v != null) ({ takes = "refuse"; } // r);
 
-  # The rules at `at`, such as chalkos.kinds.Rack.rules, as the schema carries them.
+  # Rules as they appear in the schema. `at` is their option path, such as chalkos.kinds.Rack.rules.
   rulesSchema = at: lib.imap0 (i: ruleSchema "${at}[${toString i}]");
 
-  # The normalisers a key's values compare through, which chalkd implements: ip and cidr as the
-  # rules' ip() and cidr() compare, host as registry hosts compare, lower in lower case.
+  # The normalisers for comparing the values of a key. chalkd implements them: ip and cidr compare
+  # like the rules' ip() and cidr(), host like registry hosts, and lower in lower case.
   inherit (api) normalisers;
 
-  # The schema s without its null branch, as nullOr writes it.
+  # The schema s without the null branch that nullOr adds.
   nonNull =
     s:
     let
@@ -354,7 +355,7 @@ let
   isSecretRef = s: (s."x-chalkos-ref".key or false) == true;
   isEndpointRef = s: (s."x-chalkos-ref".port or false) == true;
   isObject = s: (s.type or null) == "object" && s ? properties;
-  # A value a key compares: neither a list nor an object, and no secretRef.
+  # Whether a key can compare the value: it is not a list, an object or a secretRef.
   isScalar =
     s:
     let
@@ -365,22 +366,24 @@ let
       "array"
       "object"
     ]);
-  # The branches a value of the schema s may take, its anyOf flattened, other than null.
+  # The branches of the schema s, with nested anyOf flattened and null left out.
   valueBranches =
     s:
     lib.filter (b: b != { type = "null"; }) (
       if s ? anyOf then lib.concatMap valueBranches s.anyOf else [ s ]
     );
   isStringBranch = b: (b.type or null) == "string" || (b ? enum && lib.all lib.isString b.enum);
-  # Whether some or all of the field's values are strings, the values normalisers read.
+  # Whether at least some of the field's values are strings. Normalisers only read strings.
   takesStrings = s: lib.any isStringBranch (valueBranches s);
   takesOnlyStrings = s: lib.all isStringBranch (valueBranches s);
 
-  # The declarations of the value `of`, a field or a kind's spec, whose schema is s, from the
-  # unique declared at `at`: each with its scope, across, filled in, its by fields as { field;
-  # as; }, and the attributes left null dropped, so Go reads one shape. A declaration that chalkd
-  # could not check, or would check against values the field never holds, is instead the refusal
-  # that names where it is declared.
+  # The uniqueness declarations of a field or of a kind's spec. `of` describes the value for
+  # messages, s is its schema, and unique is the declaration at the option path `at`.
+  #
+  # In the result every declaration has its scope across, its by fields have the form { field; as;
+  # }, and null attributes are left out, so that Go reads one shape. If chalkd could not check a
+  # declaration, or would compare values the field never has, the result has a refusal instead. It
+  # names the place of the declaration.
   uniqueDeclarations =
     at: of: s: unique:
     let
@@ -497,13 +500,12 @@ let
     else
       [ "${at} is true, a declaration or a list of declarations" ];
 
-  # The first refusal among a unique's declarations, or null when chalkd can check them all.
+  # The first refusal among the declarations, or null if chalkd can check all of them.
   uniqueRefusal =
     at: of: s: unique:
     lib.findFirst lib.isString null (uniqueDeclarations at of s unique);
 
-  # The x-chalkos-unique of a unique's declarations, failing the evaluation with their first
-  # refusal.
+  # The x-chalkos-unique of the declarations. Throws their first refusal.
   uniqueSchema =
     at: of: s: unique:
     let
@@ -511,12 +513,15 @@ let
     in
     if refusal != null then throw refusal else uniqueDeclarations at of s unique;
 
-  # Why a field's fixed f at `at`, as chalkosLib.mkOption puts it under x-chalkos-fixed, is none
-  # chalkd can keep, or null: f is "node", "cluster" or both in a list; fixed = "node" needs the
-  # kind's state, ctx.state; and a field of a list's items or a map's values has no value of its
-  # own to keep. The rule of fixed = "node" runs only where the delivered config holds the field,
-  # so it needs a field that every valid config holds once its defaults are filled in: none below
-  # a nullable group, and none that ctx.optional says a config may leave out.
+  # Why chalkd cannot keep the field's fixed value f, or null. chalkosLib.mkOption stores f under
+  # x-chalkos-fixed; `at` is its option path.
+  #
+  # - f must be "node", "cluster" or a list of both.
+  # - A field inside a list's items or a map's values has no value of its own to keep.
+  # - "node" needs the kind's state, ctx.state.
+  # - The rule of "node" only runs if the delivered config has the field. Every valid config must
+  #   therefore have it once defaults are filled in. So it cannot be below a nullable group, and
+  #   ctx.optional must not be set, which means that a config may leave the field out.
   fixedRefusal =
     ctx: at: f:
     let
@@ -544,11 +549,12 @@ let
     else
       null;
 
-  # The rule that fixed = "node" gives the field at `at`, whose schema is s: it keeps the field's
-  # value once the node holds the state of the field's kind, ctx.state. Its message names the
-  # field by its path below the spec, with the old and new values of a string or a list of
-  # strings, and ends with the state's remedy; the static message stands for other types, and
-  # when the messageExpression fails on a null value.
+  # The rule that fixed = "node" adds to the field at `at`, whose schema is s. It keeps the field's
+  # value once the node has the state of the kind, ctx.state.
+  #
+  # The message has the field's path below the spec and ends with the state's remedy. For a string
+  # or a list of strings it also has the old and new values. The static message is for other types,
+  # and for when messageExpression fails on a null value.
   fixedNodeRule =
     ctx: at: s:
     let
@@ -582,17 +588,18 @@ let
   optionSchema =
     ctx: at: opt:
     let
-      # The default the schema carries; one it cannot carry, such as a function, it leaves out.
+      # Whether the schema has the default. It leaves out one that JSON cannot represent, such as a
+      # function.
       schemaDefault = opt ? default && isPlain opt.default && !leaksNamePlaceholder opt.default;
-      # A config that leaves out an option with a default leaves out the fields below it, but for
-      # those whose own defaults fill them in.
+      # If a config leaves out an option with a default, the fields below it are missing too, except
+      # those filled in from their own defaults.
       below = ctx // {
         inOptional = ctx.inOptional || opt ? default;
       };
       s = typeSchema below at (opt.type or (throw "${at} declares no type"));
       fixed = opt."x-chalkos-fixed" or [ ];
-      # A config may leave the field out when the schema gives it no default and it has one in
-      # the module system, which keeps it from being required, or an option above it has one.
+      # A config may leave the field out if the schema has no default for it, but the module system
+      # does and so does not require it. The same applies if an option above it has a default.
       optional = !schemaDefault && (opt ? default || ctx.inOptional);
       refusal = fixedRefusal (ctx // { inherit optional; }) "${at}.fixed" fixed;
       scopes =
@@ -602,7 +609,7 @@ let
           throw refusal
         else
           lib.toList fixed;
-      # A field's change rules, which chalkosLib.mkOption puts under x-chalkos-rules, and the
+      # The field's change rules, which chalkosLib.mkOption stores under x-chalkos-rules, and the
       # rule of fixed = "node".
       rules =
         (opt."x-chalkos-rules" or [ ]) ++ lib.optional (lib.elem "node" scopes) (fixedNodeRule ctx at s);
@@ -611,7 +618,7 @@ let
     // lib.optionalAttrs (opt ? "x-chalkos-unique") {
       "x-chalkos-unique" = uniqueSchema "${at}.unique" at s opt."x-chalkos-unique";
     }
-    # The most items of a list, which chalkosLib.mkOption puts under x-chalkos-maxItems.
+    # The most items a list may have, which chalkosLib.mkOption stores under x-chalkos-maxItems.
     // lib.optionalAttrs (opt ? "x-chalkos-maxItems") {
       maxItems =
         let
@@ -634,11 +641,12 @@ let
     // lib.optionalAttrs (rules != [ ]) {
       "x-chalkos-rules" = rulesSchema "${at}.rules" rules;
     }
-    # A field that every node of a cluster holds alike.
+    # The field must be the same on every node of a cluster.
     // lib.optionalAttrs (lib.elem "cluster" scopes) { "x-chalkos-fixed" = "cluster"; };
 
-  # Why v at `at`, which is no option declaration, is no group of them either, or null: a type,
-  # such as lib.types.int, is an attribute set too, and a common slip for an option of that type.
+  # Why v, which is not an option declaration, is not a group of declarations either, or null. A
+  # type such as lib.types.int is an attribute set too, and is easily written by mistake in place of
+  # an option of that type.
   groupRefusal =
     at: v:
     if (v._type or null) == "option-type" then
@@ -648,7 +656,7 @@ let
     else
       null;
 
-  # An option without a default must be given; a group must be given when one of its options must.
+  # An option without a default is required. A group is required if one of its options is.
   isRequired =
     at: v:
     if lib.isOption v then
@@ -658,8 +666,8 @@ let
     else
       lib.any (name: isRequired "${at}.${name}" v.${name}) (lib.attrNames v);
 
-  # An attribute set of option declarations, nested as in a module's options, is an object that
-  # accepts its options alone.
+  # A group of option declarations, nested as in a module's options, becomes an object that accepts
+  # no other fields.
   groupSchema =
     ctx: at: tree:
     if groupRefusal at tree != null then
@@ -687,9 +695,8 @@ rec {
     fixedRefusal
     ;
 
-  # The schema of a whole document of a kind, around the schema of its spec. The kind's rules
-  # over its documents go into x-chalkos-kind, where a kind without rules has none, and its
-  # description, the sentence that says what its documents are for, is the schema's.
+  # The schema of a whole document of a kind, around the schema of its spec. x-chalkos-kind has the
+  # rules over the kind's documents, if there are any. The schema's description is that of the kind.
   envelope =
     {
       kind,
@@ -739,12 +746,14 @@ rec {
     }
     // lib.optionalAttrs (description != null) { inherit description; };
 
-  # The schema of a kind whose spec is declared with options. The kind's unique, tuples of its
-  # spec's fields that no two documents share, marks the spec, as a field's marks the field, and
-  # so do its specRules, the rules of each document's spec, as a field's rules mark the field: the
-  # rules engine binds self to the spec of one document at a time. Its state, { fact; description;
-  # remedy; } or null, is what the fields marked fixed = "node" keep their
-  # value from, and the remedy ends the messages of their rules.
+  # The schema of a kind whose spec is declared with options.
+  #
+  # - unique: tuples of spec fields that no two documents may share. They are stored on the spec, like
+  #   a field's declarations on the field.
+  # - specRules: rules for the spec of each document, also stored on the spec. The rules engine binds
+  #   self to the spec of one document at a time.
+  # - state: { fact; description; remedy; } or null. Once the node has this state, fields with
+  #   fixed = "node" keep their value. The messages of their rules end with the remedy.
   kindSchema =
     {
       kind,
@@ -768,8 +777,8 @@ rec {
         inOptional = false;
       } "${at}.spec" spec;
     in
-    # The units would read an embedded Secret in the world-readable config; a withheld kind's
-    # documents reach only the units granted it, as credentials.
+    # An embedded object may be a Secret, and the config that units read is world-readable. The
+    # documents of a withheld kind only reach the units granted it, as credentials.
     if !withheld && embedsObjects specSchema then
       throw "${at}: its spec embeds objects, which may hold Secrets, so the kind sets withheld = true"
     else
@@ -802,7 +811,7 @@ rec {
     }:
     "${group}_${version}_${kind}.json";
 
-  # Whether a schema, a JSON value, holds an embedded object anywhere below it.
+  # Whether a schema, as a JSON value, has an embedded object anywhere below it.
   embedsObjects =
     v:
     if lib.isAttrs v then
@@ -812,7 +821,7 @@ rec {
     else
       false;
 
-  # The references of a schema, a JSON value: every x-chalkos-ref below it, in no particular order.
+  # Every x-chalkos-ref in a schema, a JSON value, in no particular order.
   refsOf =
     v:
     if lib.isAttrs v then
@@ -823,11 +832,13 @@ rec {
     else
       [ ];
 
-  # The schemas of chalkos.kinds, by file name, as the image ships them: each reference with the
-  # apiVersion of the kind it names, and each kind's metadata.name refusing the names that
-  # references to it reserve. A reference to a kind chalkos.kinds lacks fails the evaluation and
-  # names the kind that holds it; networkd's kinds are no targets, as their schemas come from
-  # systemd's tables.
+  # The schemas of chalkos.kinds by file name, as the image ships them. Each reference gets the
+  # apiVersion of its target kind. The metadata.name of each kind refuses the names that references
+  # to it reserve.
+  #
+  # A reference to a kind that chalkos.kinds does not have fails the evaluation and names the kind
+  # that contains it. networkd's kinds cannot be targets, because their schemas come from systemd's
+  # tables.
   resolveRefs =
     schemas:
     let

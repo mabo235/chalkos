@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 )
 
-// NewCommand returns chalkd's command tree of its own commands cmds. A flavor's commands are its
-// own binary's, which its units run.
+// NewCommand returns chalkd's root command with the subcommands cmds. A flavor's commands are in
+// the flavor's own binary, which its units run.
 func NewCommand(cmds ...*cobra.Command) *cobra.Command {
 	root := cli.Root(&cobra.Command{
 		Use:   "chalkd",
@@ -21,9 +21,9 @@ func NewCommand(cmds ...*cobra.Command) *cobra.Command {
 	return root
 }
 
-// Execute runs chalkd's command tree root, prints its error and returns the exit status: 0 after
-// success, 2 and the command's usage after a usage error, 1 after another error, whose joined
-// errors are printed one per line.
+// Execute runs the command tree root and prints its error, with joined errors one per line. It
+// returns exit status 0 on success, 2 after a usage error, for which it also prints the usage, and
+// 1 after any other error.
 func Execute(root *cobra.Command) int {
 	return cli.Execute(context.Background(), root, cli.Options{SplitJoined: true})
 }

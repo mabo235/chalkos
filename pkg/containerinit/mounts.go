@@ -8,30 +8,32 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// mount is one of container-init's mounts: of a source at a target with flags.
+// mount is one of container-init's mounts.
 type mount struct {
 	source, target string
 	flags          uintptr
 }
 
-// hardened are the flags container-init's remounts keep: the kernel refuses a remount in a user
-// namespace that drops those the runtime set.
+// hardened are flags that container-init's remounts must keep. In a user namespace, the kernel
+// refuses a remount that drops flags set by the runtime.
 const hardened = unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC
 
-// mounts are container-init's mounts, in order. Every remount is a bind remount, which changes
-// the container's mount alone: a remount without MS_BIND changes the superblock, which the host's
-// cgroup2, and on the host's network namespace its sysfs, share.
-//   - A writable /sys tells networkd that udev runs, and it would wait for udev forever. A cgroup
-//     the runtime mounts read-only is the container's own: systemd needs it writable.
-//   - A privileged container's /proc/sys is the host's, and a global sysctl a unit writes, such as
-//     systemd's kernel.core_pattern, changes the host: /proc/sys is read-only but for net, the
-//     container's network namespace's. net's bind comes second, or the bind of /proc/sys hides it.
-//     The host's SysRq trigger, interrupts, buses and file systems in /proc are read-only too, as
-//     Docker leaves them in an unprivileged container.
-//   - Programs run from the store alone, as on a node: STATE and VAR, which the runtime mounts
-//     exec, are noexec.
-//   - The node's machine ID on STATE is /etc/machine-id, read-only as the image's root.
-//   - systemd needs / shared for the mounts of its units.
+// mounts are container-init's mounts, in order. Every remount is a bind remount, which only changes
+// the container's own mount. A remount without MS_BIND would change the superblock, which the host
+// shares for cgroup2, and for sysfs if the container uses the host's network namespace.
+//   - /sys must be read-only. A writable /sys tells networkd that udev runs, and networkd would wait
+//     for udev forever.
+//   - A cgroup that the runtime mounts read-only is the container's own. systemd needs it writable.
+//   - In a privileged container, /proc/sys is the host's. A unit that writes a global sysctl, such as
+//     systemd's kernel.core_pattern, would change the host. /proc/sys is therefore read-only except
+//     for net, which belongs to the container's network namespace. net must be bound second, or the
+//     bind of /proc/sys would hide it.
+//   - The host's SysRq trigger, interrupts, buses and file systems in /proc are read-only, as in an
+//     unprivileged Docker container.
+//   - Programs may only run from the store, as on a node. The runtime mounts STATE and VAR with exec,
+//     so they are remounted noexec.
+//   - /etc/machine-id is the node's machine ID on STATE. It is read-only like the image's root.
+//   - / must be shared, because systemd needs this for the mounts of its units.
 var mounts = slices.Concat(
 	[]mount{
 		{"", "/sys", unix.MS_BIND | unix.MS_REMOUNT | unix.MS_RDONLY | hardened},
@@ -52,7 +54,7 @@ var mounts = slices.Concat(
 	},
 )
 
-// bind binds path onto itself and remounts the bind with flags.
+// bind returns the mounts that bind path onto itself and remount the bind with flags.
 func bind(path string, flags uintptr) []mount {
 	return []mount{{path, path, unix.MS_BIND}, {"", path, unix.MS_BIND | unix.MS_REMOUNT | hardened | flags}}
 }

@@ -1,52 +1,50 @@
-// Renovate's configuration: the Mend Renovate App opens a pull request per group each Monday
+// Renovate's configuration. The Mend Renovate App opens a pull request per group each Monday
 // morning. docs/contribute/dependencies.md describes the groups, the automerge rules and the
-// workflows that finish Renovate's pull requests: renovate-fixup.yml sets the Go modules' vendor
-// hash after Renovate's commit, and update-nixpkgs.yml updates flake.lock, which Renovate leaves
-// alone.
+// workflows that complement Renovate. renovate-fixup.yml sets the vendor hash of the Go modules
+// after Renovate's commit. update-nixpkgs.yml updates flake.lock, which Renovate does not touch.
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
-  // Go modules, the actions of the workflows, and the Hestia version beside its action, which the
-  // custom manager below finds. Neither the nix manager nor any other runs.
+  // Go modules, the actions of the workflows, and the Hestia version next to its action, which the
+  // custom manager below finds. All other managers, including nix, are disabled.
   enabledManagers: ['gomod', 'github-actions', 'custom.regex'],
   timezone: 'Europe/Berlin',
   schedule: ['before 6am on monday'],
   prHourlyLimit: 0,
   labels: ['dependencies'],
   semanticCommits: 'enabled',
-  // deps is release-please's patch-releasing type: an update of what chalkos ships (Go modules)
-  // releases. CI's own dependencies stay ci(deps), which do not.
+  // release-please makes a patch release for the type deps, which is for updates of what chalkos
+  // ships (Go modules). Updates of CI's own dependencies are ci(deps), which make no release.
   semanticCommitType: 'deps',
   semanticCommitScope: null,
-  // Branch protection does not require branches to be up to date with main, so Renovate rebases
-  // a branch only when it conflicts with main, such as on the vendor hash or go.sum after another
-  // update merged, rather than after every merge.
+  // Branch protection does not require branches to be up to date with main. Renovate therefore only
+  // rebases a branch on a conflict with main, for example in the vendor hash or go.sum after
+  // another update was merged.
   rebaseWhen: 'conflicted',
-  // The commits of renovate-fixup.yml, made as the release App's bot, leave a branch Renovate's
-  // own, so Renovate still rebases it.
+  // renovate-fixup.yml commits as the release App's bot. Ignoring this author lets Renovate still
+  // treat the branch as its own and rebase it.
   gitIgnoredAuthors: ['365722850+chalkos-releaser[bot]@users.noreply.github.com'],
-  // After a Go module's major update, Renovate rewrites the import paths of the code to the new
-  // major's.
+  // After a major update of a Go module, Renovate changes the import paths in the code.
   postUpdateOptions: ['gomodTidy', 'gomodUpdateImportPaths'],
-  // An update that fixes a known vulnerability, from the repository's Dependabot alerts or the
-  // OSV database, comes at any time in a pull request of its own, outside the groups below,
-  // labelled security, without waiting for the release age.
+  // An update that fixes a known vulnerability, from the repository's Dependabot alerts or the OSV
+  // database, comes at any time and does not wait for the release age. It gets a separate pull
+  // request with the label security, outside the groups below.
   vulnerabilityAlerts: {
     addLabels: ['security'],
     schedule: ['at any time'],
     minimumReleaseAge: null,
   },
   osvVulnerabilityAlerts: true,
-  // Automerge enables GitHub's auto-merge, which waits for the checks branch protection requires.
-  // Where GitHub's auto-merge is unavailable, Renovate merges once every check of the branch has
-  // passed, never without checks.
+  // Automerge enables GitHub's auto-merge, which waits for the checks that branch protection
+  // requires. If auto-merge is not available, Renovate merges once every check of the branch has
+  // passed, and never without checks.
   automergeType: 'pr',
   platformAutomerge: true,
   automergeStrategy: 'squash',
   ignoreTests: false,
   customManagers: [
     {
-      // Hestia's version input, which names the release of the action's own tag.
+      // Hestia's version input, which must be the release of the action's tag.
       customType: 'regex',
       description: "Hestia's version beside its action",
       managerFilePatterns: ['/^\\.github/actions/nix/action\\.yml$/'],
@@ -59,20 +57,20 @@
   ],
   packageRules: [
     {
-      // deps, over config:recommended's fix and chore.
+      // Overrides fix and chore from config:recommended.
       matchPackageNames: ['*'],
       semanticCommitType: 'deps',
     },
     {
-      // A Go module's release waits seven days before Renovate proposes it, like an action's.
+      // Renovate waits seven days before it proposes a Go module's release, like for an action's.
       matchManagers: ['gomod'],
       minimumReleaseAge: '7 days',
     },
     {
-      // Actions' patch and minor releases and digests in one pull request, merged once CI
-      // passes; a major release gets a pull request of its own, merged by hand. A release waits
-      // seven days before Renovate proposes it, time for a compromised one to be found and
-      // pulled.
+      // Patch and minor releases and digests of actions share one pull request, which is merged
+      // once CI passes. A major release gets a separate pull request, which is merged by hand.
+      // Renovate waits seven days before it proposes a release, so that a compromised one can be
+      // found and pulled.
       matchManagers: ['github-actions'],
       semanticCommitType: 'ci',
       semanticCommitScope: 'deps',
@@ -92,13 +90,14 @@
       automerge: true,
     },
     {
-      // The actions of the release workflow's jobs that hold id-token: write, which can sign as
-      // the release workflow, and of the jobs that hold the release GitHub App's private key or a
-      // token made from it, which can write to chalkos and the repositories that follow it: those
-      // of the nix composite, cosign's installer, the attest actions, the App token action,
-      // release-please and the first-party actions beside them. An action added to such a job
-      // joins this list. Their updates get a pull request of their own, which a maintainer merges
-      // after reading the diff.
+      // The actions of the jobs with sensitive access. These are the release workflow's jobs with
+      // id-token: write, which can sign as the release workflow, and the jobs with the release
+      // GitHub App's private key or a token made from it, which can write to chalkos and the
+      // repositories that follow it.
+      // The list has the actions of the nix composite, cosign's installer, the attest actions, the
+      // App token action, release-please and the first-party actions in the same jobs. Add every
+      // action that such a job starts to use. Their updates get a separate pull request, which a
+      // maintainer merges after reading the diff.
       matchManagers: ['github-actions', 'custom.regex'],
       matchDepNames: [
         'cachix/install-nix-action',
@@ -125,8 +124,8 @@
       groupSlug: 'go-x',
     },
     {
-      // Every other Go module's patch and minor releases and pseudo-versions together; a major
-      // release gets a pull request of its own.
+      // Patch and minor releases and pseudo-versions of all other Go modules share one pull
+      // request. A major release gets a separate one.
       matchManagers: ['gomod'],
       matchDepTypes: ['require', 'indirect'],
       matchPackageNames: ['!golang.org/x/**'],
@@ -135,7 +134,7 @@
       groupSlug: 'go-deps',
     },
     {
-      // The go directive and the toolchain line: go-overlay builds the Go release go.mod names.
+      // The go directive and the toolchain line. go-overlay provides the Go release in go.mod.
       matchManagers: ['gomod'],
       matchDepTypes: ['golang', 'toolchain'],
       groupName: 'Go',
@@ -144,9 +143,9 @@
       addLabels: ['e2e'],
     },
     {
-      // A Go patch release fixes security issues of the standard library, which govulncheck
-      // fails on once their advisories are out. It comes at any time without waiting for the
-      // release age; a minor release keeps both.
+      // A Go patch release fixes security issues of the standard library, and govulncheck fails
+      // once their advisories are published. It therefore comes at any time and does not wait for
+      // the release age. A minor release follows the schedule and the release age.
       matchManagers: ['gomod'],
       matchDepTypes: ['golang', 'toolchain'],
       matchUpdateTypes: ['patch'],
@@ -154,15 +153,15 @@
       minimumReleaseAge: null,
     },
     {
-      // A Go module's major release usually changes its API, which the code must be ported to by
-      // hand, so it waits on the Dependency Dashboard. Approving it opens a pull request with the
-      // import paths rewritten, to port the code on.
+      // A major release of a Go module usually changes its API, and the code must be ported by
+      // hand. It therefore waits on the Dependency Dashboard. Approving it opens a pull request
+      // with the import paths rewritten, as a start for the port.
       matchManagers: ['gomod'],
       matchUpdateTypes: ['major'],
       dependencyDashboardApproval: true,
     },
     {
-      // Nothing but actions merges by itself.
+      // Only actions are merged automatically.
       matchManagers: ['gomod', 'custom.regex'],
       matchDepNames: ['!Mic92/hestia'],
       automerge: false,

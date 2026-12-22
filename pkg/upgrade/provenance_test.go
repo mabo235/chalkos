@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// TestImagesRecord keeps each image's provenance by its root hash: written as images.json, pruned
-// to the stores the ESP's UKIs boot, kept for a build that names none, and empty when the file is
-// missing or cannot be read.
+// TestImagesRecord checks that each image's provenance is kept by its root hash. The record is
+// written as images.json and reduced to the stores that the ESP's UKIs boot. A build without
+// provenance keeps the existing one. The record is empty if the file is missing or cannot be read.
 func TestImagesRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ImagesRecord)
 	if im := ReadImages(path); im == nil || len(im) != 0 {
@@ -39,13 +39,13 @@ func TestImagesRecord(t *testing.T) {
 		t.Errorf("read %v", read)
 	}
 
-	// An upgrade to c, after which the ESP's UKIs boot b and c: a is forgotten.
+	// After an upgrade to c, the ESP's UKIs boot b and c, so a is removed.
 	im = read.Record(c, Provenance{Tag: "v3"}, [][]byte{b, c})
 	want := Images{hex.EncodeToString(b): {Revision: "r2"}, hex.EncodeToString(c): {Tag: "v3"}}
 	if !reflect.DeepEqual(im, want) {
 		t.Errorf("after the upgrade %v, want %v", im, want)
 	}
-	// A build that names no provenance keeps what the record knew of its store.
+	// A build without provenance keeps what the record had for its store.
 	if got := im.Record(b, Provenance{}, [][]byte{b, c}); !reflect.DeepEqual(got, want) {
 		t.Errorf("after a build without provenance %v, want %v", got, want)
 	}
@@ -61,7 +61,8 @@ func TestImagesRecord(t *testing.T) {
 	}
 }
 
-// TestImagesKeep forgets every image but those kept, as after an upgrade that installed none.
+// TestImagesKeep checks that every image is removed except those to keep, as after an upgrade that
+// installed no new one.
 func TestImagesKeep(t *testing.T) {
 	a, b := bytes.Repeat([]byte{0xaa}, 32), bytes.Repeat([]byte{0xbb}, 32)
 	im := Images{hex.EncodeToString(a): {Tag: "v1"}, hex.EncodeToString(b): {Tag: "v2"}}

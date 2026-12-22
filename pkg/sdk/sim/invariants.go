@@ -19,43 +19,46 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// The built-in invariants, which a scenario's Disable turns off by name.
+// The built-in invariants. A scenario can turn them off by name in Disable.
 const (
-	// Progress holds when a run that is neither ended nor Paused changes something at least once
-	// per Stall: its record, a node, or a line of a new kind in its trail. A run that breaks it is
-	// stopped.
+	// Progress requires that a run changes something at least once per Stall, unless it has ended
+	// or is Paused. A change is a new state of its record, a change on a node, or a new kind of
+	// line in its trail. A run that breaks this is stopped.
 	Progress = "progress"
-	// Terminates holds when every run ends, or stops Paused, within Horizon of its start. A run
-	// that breaks it is stopped.
+	// Terminates requires that every run ends or stops as Paused within Horizon of its start. A run
+	// that breaks this is stopped.
 	Terminates = "terminates"
-	// Deadlock holds when the simulation never blocks with nothing left to wake it.
+	// Deadlock requires that the simulation never blocks with nothing left to wake it.
 	Deadlock = "deadlock"
-	// MaxUnavailable holds when the nodes a run has taken at once, from its hold's first action
-	// until it is up again (Holding, Activating or Rebooting), are of one wave. A node that is up
-	// and only waits for its release does not count: a resume walks the steps of the nodes it
-	// finished again, releasing them once more, which the nodes answer from their replays.
+	// MaxUnavailable requires that all nodes a run has taken at the same time belong to one wave. A
+	// node is taken from the first action of its hold until it is up again (Holding, Activating or
+	// Rebooting).
+	//
+	// A node that is up and only waits for its release does not count. A resume releases the nodes
+	// it finished once more, and the nodes answer that from their recorded results.
 	MaxUnavailable = "maxUnavailable"
-	// DeadExecutors holds when no request reaches a node from an executor after its crash.
+	// DeadExecutors requires that no request from an executor reaches a node after the executor's
+	// crash.
 	DeadExecutors = "deadExecutors"
-	// NoOrphanHolds holds when, once every run ended, each node with an activated image that did
-	// not boot, an open config trial, or that the model's HoldState holds, is named in a run's
-	// record: in its nodes, not Done, or in what it left Open.
+	// NoOrphanHolds is checked once every run ended. It concerns nodes with an activated image that
+	// did not boot, with an open config trial, or held according to the model's HoldState. Each
+	// must be listed in a run's record, either in its nodes as started but not Done, or in what the
+	// run left Open.
 	NoOrphanHolds = "noOrphanHolds"
-	// Fences holds when the side effects each node accepts carry fences of generations that
-	// never go down: no executor's side effect is accepted after the node accepted a newer
-	// fence.
+	// Fences requires that the fence generations of the side effects a node accepts never decrease.
+	// After a newer fence, no side effect with an older one may be accepted.
 	Fences = "fences"
 )
 
 var builtins = []string{Progress, Terminates, Deadlock, MaxUnavailable, DeadExecutors, NoOrphanHolds, Fences}
 
-// The defaults of a scenario's Stall and Horizon.
+// Defaults for a scenario's Stall and Horizon.
 const (
 	DefaultStall   = time.Hour
 	DefaultHorizon = 48 * time.Hour
 )
 
-// broke reports a built-in invariant's break, unless the scenario disabled it.
+// broke reports that a built-in invariant broke, unless the scenario disables it.
 func (rt *runtime) broke(name, format string, args ...any) {
 	if _, off := rt.sc.Disable[name]; off {
 		return
@@ -63,17 +66,18 @@ func (rt *runtime) broke(name, format string, args ...any) {
 	rt.problem("invariant %s: %s", name, fmt.Sprintf(format, args...))
 }
 
-// runWatch is what the progress watchdog knows of a run.
+// runWatch is what the progress watchdog tracks about a run.
 type runWatch struct {
 	mu    sync.Mutex
 	last  time.Time
 	state engine.RunState
-	// kinds are the kinds of lines the run said, digits replaced.
+	// kinds are the kinds of lines in the trail so far. Lines that differ only in digits are of one
+	// kind.
 	kinds map[string]bool
 	line  string
 }
 
-// touch notes a change of the run.
+// touch records that the run changed something.
 func (w *runWatch) touch() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -82,7 +86,7 @@ func (w *runWatch) touch() {
 
 var digits = regexp.MustCompile(`[0-9]+`)
 
-// said notes a line of the run's trail, a change when its kind is new.
+// said records a line of the run's trail. A line of a new kind counts as a change.
 func (w *runWatch) said(line string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -93,8 +97,8 @@ func (w *runWatch) said(line string) {
 	}
 }
 
-// watchRun checks that run r, started at start, changes something every Stall and ends within
-// Horizon; it stops a run that does neither by cancelling it, and ends with done.
+// watchRun checks that run r changes something every Stall, and ends within Horizon of start. It
+// cancels a run that breaks either. It returns when done is closed.
 func (rt *runtime) watchRun(r Run, w *runWatch, start time.Time, cancel context.CancelFunc, done <-chan struct{}) {
 	stall, horizon := orDefault(rt.sc.Stall, DefaultStall), orDefault(rt.sc.Horizon, DefaultHorizon)
 	for {
@@ -112,7 +116,7 @@ func (rt *runtime) watchRun(r Run, w *runWatch, start time.Time, cancel context.
 		w.mu.Lock()
 		last, state, line := w.last, w.state, w.line
 		if state == engine.Paused {
-			// A pause waits for health; it is no stall.
+			// A paused run waits for health, which is not a stall.
 			w.last = now
 		}
 		w.mu.Unlock()
@@ -127,7 +131,7 @@ func (rt *runtime) watchRun(r Run, w *runWatch, start time.Time, cancel context.
 				cancel()
 				return
 			}
-			// Disabled, the watchdog looks again a stall later.
+			// Progress is disabled, so look again after another Stall.
 			w.touch()
 		}
 	}
@@ -140,8 +144,8 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// same reports whether two records are alike but for when they were saved and their trail's
-// summary, which change with every line.
+// same reports whether two records are equal. It ignores the time of the save and the summary of
+// the trail, which change with every line.
 func same(a, b *engine.Record) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -155,7 +159,7 @@ func same(a, b *engine.Record) bool {
 	return bytes.Equal(strip(a), strip(b))
 }
 
-// taken checks MaxUnavailable over a saved record: the nodes the run has taken are of one wave.
+// taken checks MaxUnavailable for a saved record.
 func (rt *runtime) taken(run string, rec *engine.Record) {
 	for _, st := range rec.Plan {
 		waves := map[int]bool{}
@@ -184,7 +188,7 @@ func sortedKeys(m map[int]bool) []int {
 	return ks
 }
 
-// fenced checks Fences over an event of cluster, whose lock is held.
+// fenced checks Fences for an event of cluster. The caller must hold the cluster's lock.
 func (rt *runtime) fenced(cluster string, e simnode.Event) {
 	if e.Fence == 0 {
 		return
@@ -199,7 +203,7 @@ func (rt *runtime) fenced(cluster string, e simnode.Event) {
 	}
 }
 
-// dead checks DeadExecutors over an event of cluster, whose lock is held.
+// dead checks DeadExecutors for an event of cluster. The caller must hold the cluster's lock.
 func (rt *runtime) dead(cluster string, e simnode.Event) {
 	rt.mu.Lock()
 	key := [2]string{cluster, e.Executor}
@@ -215,7 +219,7 @@ func (rt *runtime) dead(cluster string, e simnode.Event) {
 	}
 }
 
-// orphans checks NoOrphanHolds once every run ended.
+// orphans checks NoOrphanHolds. Call it once every run ended.
 func (rt *runtime) orphans() {
 	rt.mu.Lock()
 	records := map[string][]*engine.Record{}
@@ -253,7 +257,8 @@ func (rt *runtime) orphans() {
 	}
 }
 
-// named reports whether one of the records names node: in its nodes, not Done, or in Open.
+// named reports whether one of the records lists node, either in its nodes as started but not
+// Done, or in Open.
 func named(records []*engine.Record, node string) bool {
 	for _, rec := range records {
 		for _, st := range rec.Plan {
@@ -268,8 +273,8 @@ func named(records []*engine.Record, node string) bool {
 	return false
 }
 
-// bubble runs f in a synctest bubble of t and gives a deadlock of the bubble as an error, with
-// the stacks of the bubble's goroutines that run the engine or the simulation.
+// bubble runs f in a synctest bubble of t. If the bubble deadlocks, it returns an error with the
+// stacks of the goroutines that run the engine or the simulation.
 func bubble(t *testing.T, f func(t *testing.T)) (err error) {
 	defer func() {
 		p := recover()
@@ -286,8 +291,8 @@ func bubble(t *testing.T, f func(t *testing.T)) (err error) {
 	return nil
 }
 
-// stacks are the goroutines' stacks that have a frame of the engine, the simulation or the
-// simulated nodes, each cut to those frames.
+// stacks returns the stacks of the goroutines that have a frame of the engine or the simulated
+// nodes, reduced to those frames.
 func stacks() string {
 	buf := make([]byte, 1<<20)
 	buf = buf[:goruntime.Stack(buf, true)]

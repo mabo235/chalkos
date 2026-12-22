@@ -1,4 +1,4 @@
-# A TimeSync without servers, as for a node that takes those DHCP announces alone.
+# A TimeSync without servers, for a node that only uses the servers DHCP announces.
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: time}

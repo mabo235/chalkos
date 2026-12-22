@@ -11,11 +11,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// auditCmd is the start of the command that reads the boot's audit records of IPE.
+// auditCmd is the start of the command that reads the boot's IPE audit records.
 const auditCmd = "journalctl --boot --no-pager --output=json"
 
-// writeIPE lays out securityfs with the image's policy active and enforced, and the record of
-// its load.
+// writeIPE creates a securityfs with the image's policy active and enforced, and the record of
+// loading it.
 func writeIPE(t *testing.T, s *Server, enforce string) {
 	t.Helper()
 	sec := s.Paths.SecurityFS
@@ -28,7 +28,7 @@ func writeIPE(t *testing.T, s *Server, enforce string) {
 	write(t, s.Paths.ModulePolicy, `{"state":"loaded","version":"0.5.0","digest":"fa2c8cc4f28176bbeed4b736df569a34c79cd3723e9ec42f9674b4d46ac6b8b8"}`)
 }
 
-// modulePolicyOf is the module policy's state as Info reports it.
+// modulePolicyOf returns the module policy's state from Info.
 func modulePolicyOf(t *testing.T, s *Server) *nodev1.ModulePolicyStatus {
 	t.Helper()
 	resp, err := s.Info(context.Background(), &nodev1.InfoRequest{})
@@ -59,7 +59,7 @@ func TestInfoModulePolicy(t *testing.T) {
 	if st := modulePolicyOf(t, s); st.State != nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED || !strings.Contains(st.Detail, "switched to permissive") {
 		t.Errorf("switched off and on: %+v", st)
 	}
-	// The record of a load the kernel refused, with Secure Boot on.
+	// The kernel refused to load the policy, with Secure Boot on.
 	write(t, s.Paths.ModulePolicy, `{"state":"failed","error":"the kernel refused the module policy: required key not available"}`)
 	if st := modulePolicyOf(t, s); st.State != nodev1.ModulePolicyState_MODULE_POLICY_STATE_FAILED || !strings.Contains(st.Detail, "required key") {
 		t.Errorf("refused: %+v", st)
@@ -77,7 +77,7 @@ func TestInfoModulePolicyWithoutSecureBoot(t *testing.T) {
 	}
 }
 
-// An image without IPE reports the policy as off; securityfs that cannot be read as failed.
+// An image without IPE reports the policy as off. An unreadable securityfs is reported as failed.
 func TestInfoModulePolicyOffOrUnreadable(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	if st := modulePolicyOf(t, s); st.State != nodev1.ModulePolicyState_MODULE_POLICY_STATE_FAILED || st.Detail == "" {

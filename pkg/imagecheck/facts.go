@@ -19,19 +19,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
-// maxFactRequest bounds a fact's request: its input holds the config twice, the next and the old,
-// with their defaults, each delivered within chalkd's 4 MiB of a message.
+// maxFactRequest limits a request for a fact. Its input has the config twice, the next and the old
+// one, with their defaults. Each was delivered within chalkd's message limit of 4 MiB.
 const maxFactRequest = 32 << 20
 
-// ServeFacts serves f to a checker on l, in the background, until the returned function stops it.
-// A fact that cannot be loaded answers with its error, which the checker's rule reports as it
-// reports any fact it cannot load. It asks f for one fact at a time.
+// ServeFacts serves f to a checker on l in the background until the returned function is called. If
+// a fact cannot be loaded, the answer is its error, and the checker's rule reports it like any fact
+// that cannot be loaded. Calls to f are made one at a time.
 func ServeFacts(l net.Listener, f Facts) (stop func()) {
 	mux := http.NewServeMux()
 	server := connect.NewServer()
 	checkv1connect.RegisterFactsServiceHandler(server, &factsHandler{f: f})
-	// The checker compresses no request; refusing compression keeps the cost of decompressing one
-	// up to the limit off chalkd.
+	// The checker does not compress requests. Refuse compressed ones, so that chalkd never has to
+	// decompress a request up to the limit.
 	connecthttp.Mount(mux, server, connecthttp.WithReadMaxBytes(maxFactRequest), connecthttp.WithCompressors())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	done := make(chan struct{})
@@ -45,8 +45,8 @@ func ServeFacts(l net.Listener, f Facts) (stop func()) {
 	}
 }
 
-// factsHandler serves facts one at a time: a checker may ask on several connections at once, and
-// the facts chalkd loads are not for concurrent use.
+// factsHandler serves one fact at a time. A checker may use several connections at once, but the
+// facts that chalkd loads are not safe for concurrent use.
 type factsHandler struct {
 	mu sync.Mutex
 	f  Facts
@@ -74,13 +74,13 @@ func (h *factsHandler) Fact(_ context.Context, req *checkv1.FactRequest) (*check
 	return &checkv1.FactResponse{Value: string(data)}, nil
 }
 
-// RemoteFacts asks the facts of a check over the socket chalkd serves them on.
+// RemoteFacts gets the facts of a check from the socket on which chalkd serves them.
 type RemoteFacts struct {
 	ctx    context.Context
 	client checkv1connect.FactsServiceClient
 }
 
-// DialFacts is the facts chalkd serves on the Unix socket at path.
+// DialFacts returns the facts that chalkd serves on the Unix socket at path.
 func DialFacts(ctx context.Context, path string) *RemoteFacts {
 	hc := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -88,13 +88,13 @@ func DialFacts(ctx context.Context, path string) *RemoteFacts {
 			return d.DialContext(ctx, "unix", path)
 		},
 	}}
-	// A fact may be as large as chalkd makes it: connect would otherwise refuse one over 4 MiB.
+	// Facts have no size limit. connect would otherwise refuse one over 4 MiB.
 	transport := connecthttp.NewTransport(hc, "http://facts", connecthttp.WithReadMaxBytes(0))
 	return &RemoteFacts{ctx: ctx, client: checkv1connect.NewFactsServiceClient(connect.NewClient(transport))}
 }
 
-// For is the facts of a check of next against old, both with their defaults, which command facts
-// read as rules see them. It asks chalkd for each fact once.
+// For returns the facts for a check of next against old. Both include their defaults, and command
+// facts read them in the form that rules see. Each fact is requested from chalkd once.
 func (r *RemoteFacts) For(next, old config.Redacted) rules.Facts {
 	return &remoteInput{r: r, input: rules.FactInput(next, old), loaded: map[string]loaded{}}
 }
@@ -110,8 +110,9 @@ type loaded struct {
 	err   error
 }
 
-// Fact asks chalkd for the fact name, the first time a rule reads it. chalkd's error reads as the
-// error of a fact loaded in place: the message alone, without connect's code.
+// Fact requests the fact name from chalkd when a rule first reads it. An error from chalkd has only
+// the message, without connect's code, so that it looks like the error of a fact that was loaded
+// locally.
 func (ri *remoteInput) Fact(name string) (any, error) {
 	if l, ok := ri.loaded[name]; ok {
 		return l.value, l.err

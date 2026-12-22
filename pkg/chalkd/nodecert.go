@@ -23,45 +23,50 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// NodeCertificate is the certificate an installed node's chalkd serves and presents to renew it,
-// with what the node trusts: its cluster's CAs, the cluster and its node issuers. Both are replaced
-// while chalkd runs: connections made afterwards get the new ones.
+// NodeCertificate has an installed node's certificate and its trust: the cluster, its CAs and its
+// node issuers. chalkd serves the certificate, and presents it when renewing it. Both can be
+// replaced while chalkd runs, and new connections then use the new ones.
 type NodeCertificate struct {
-	// path holds the chain and the key in one file, so a replacement switches both at once;
-	// caPath holds the cluster CAs, and trustPath the cluster and its node issuers.
+	// path has the chain and the key in one file, so a replacement switches both at once. caPath
+	// has the cluster CAs, and trustPath the cluster and its node issuers.
 	path, caPath, trustPath string
 
-	// mu serialises replacements; current and trust are read without it.
+	// mu serialises replacements. current and trust are read without it.
 	mu      sync.Mutex
 	current atomic.Pointer[pki.NodeCredential]
 	trust   atomic.Pointer[trust]
-	// write replaces atomicfile.WriteFile for the trust's files in tests; nil uses it.
+	// write replaces atomicfile.WriteFile for the trust's files in tests. It is nil otherwise.
 	write func(path string, data []byte, perm fs.FileMode) error
-	// changed, when set, is called once the certificate or the trust changed, with certificate
-	// set for a new certificate, after the change is in use.
+	// changed is called, if set, when a new certificate or trust is in use. certificate is true for
+	// a new certificate.
 	changed atomic.Pointer[func(certificate bool)]
 }
 
-// OnChange has f called once the certificate or the trust changed, with certificate set for a
-// new certificate, outside the store's lock.
+// OnChange sets f to be called after the certificate or the trust changed. certificate is true for
+// a new certificate. f runs without n's lock.
 func (n *NodeCertificate) OnChange(f func(certificate bool)) { n.changed.Store(&f) }
 
-// notify calls the function OnChange gave, if any.
+// notify calls the function set with OnChange, if there is one.
 func (n *NodeCertificate) notify(certificate bool) {
 	if f := n.changed.Load(); f != nil {
 		(*f)(certificate)
 	}
 }
 
-// PublicTrust is trust.json's content for the node's trust, as nodetrust reads it.
+// PublicTrust returns the node's trust as the content of trust.json, which nodetrust reads.
 func (n *NodeCertificate) PublicTrust() trustlists.File { return installstate.Trust(n.Trust()) }
 
-// trust is what the node trusts: its cluster's CAs, the one that issues first, as a pool too; the
-// cluster it belongs to; its node issuers, the one that issues first, whose certificates alone
-// make a peer a node of the cluster; the highest trust generation the node has seen, and the
-// newest revocation list and retired names; and, during a rotation of the cluster CA, the new
-// cluster CA cross-signed by the old one, which the node serves after its chain. A node installed
-// without a cluster trusts no node issuer.
+// trust is what the node trusts:
+//   - the cluster it belongs to, and the cluster's CAs, also as a pool; the first CA is the one
+//     that issues
+//   - the cluster's node issuers, the issuing one first; only their certificates make a peer a node
+//     of the cluster
+//   - the highest trust generation the node has seen, and the newest revocation list and retired
+//     names
+//   - during a rotation of the cluster CA, the new CA cross-signed by the old one, which the node
+//     serves after its chain
+//
+// A node installed without a cluster trusts no node issuer.
 type trust struct {
 	bundle      string
 	pool        *x509.CertPool
@@ -82,9 +87,10 @@ func newTrust(bundle string) (*trust, error) {
 	return &trust{bundle: bundle, pool: pool}, nil
 }
 
-// trustOf checks a trust bundle: cluster CAs that are roots naming its cluster, node issuers that
-// the cluster CAs issued and that name the cluster, lists that one of the cluster CAs signed, and
-// cross certificates each of a cluster CA signed by another.
+// trustOf checks a trust bundle. The cluster CAs must be roots with the name of the bundle's
+// cluster. The node issuers must have that name too and be issued by the cluster CAs. The lists
+// must be signed by one of the cluster CAs. Each cross certificate must be a cluster CA signed by
+// another one.
 func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 	t, err := newTrust(pki.Bundle(string(b.GetClusterCa())))
 	if err != nil {
@@ -129,8 +135,8 @@ func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 	return t, nil
 }
 
-// crossOf checks the cross certificates of a trust bundle, PEM, each a cluster CA of clusterCAs
-// signed by another of them, and returns them in DER.
+// crossOf checks the PEM cross certificates of a trust bundle and returns them in DER. Each must be
+// one of clusterCAs signed by another of them.
 func crossOf(pem []byte, clusterCAs []*x509.Certificate) ([][]byte, error) {
 	if len(pem) == 0 {
 		return nil, nil
@@ -154,7 +160,7 @@ func crossOf(pem []byte, clusterCAs []*x509.Certificate) ([][]byte, error) {
 	return ders, nil
 }
 
-// proto is the trust as a TrustBundle.
+// proto converts the trust to a TrustBundle.
 func (t *trust) proto() *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{
 		ClusterCa: []byte(t.bundle), Cluster: t.cluster, NodeIssuer: []byte(t.nodeIssuer),
@@ -162,9 +168,9 @@ func (t *trust) proto() *nodev1.TrustBundle {
 	}
 }
 
-// issues reports whether one of the node issuers signed cert. Node issuers are told apart by their
-// keys: the cluster CA's rotation signs a node issuer anew, with its key, and certificates it
-// issued before stay the cluster's.
+// issues reports whether issuer is one of the cluster's node issuers. It compares keys. A rotation
+// of the cluster CA signs a node issuer again with the same key, and the certificates issued before
+// stay valid for the cluster.
 func (t *trust) issues(issuer *x509.Certificate) bool {
 	for _, ca := range t.nodeIssuers {
 		if bytes.Equal(ca.RawSubjectPublicKeyInfo, issuer.RawSubjectPublicKeyInfo) {
@@ -174,7 +180,7 @@ func (t *trust) issues(issuer *x509.Certificate) bool {
 	return false
 }
 
-// trustBundleOf is the trust bundle of trust.json and the cluster CAs of ca.crt.
+// trustBundleOf returns the trust bundle made of trust.json and the cluster CAs of ca.crt.
 func trustBundleOf(f trustlists.File, clusterCA []byte) *nodev1.TrustBundle {
 	fromFile := func(l *trustlists.SignedList) *nodev1.SignedList {
 		if l == nil {
@@ -189,8 +195,8 @@ func trustBundleOf(f trustlists.File, clusterCA []byte) *nodev1.TrustBundle {
 	}
 }
 
-// ClusterCAPool returns the bundle of cluster CAs as a pool after checking that it holds only
-// self-signed root CAs, none of them a node issuer.
+// ClusterCAPool returns the bundle's cluster CAs as a pool. It refuses a bundle with anything other
+// than self-signed root CAs, or with a node issuer.
 func ClusterCAPool(bundle string) (*x509.CertPool, error) {
 	if _, err := pki.ValidateClusterCABundle(bundle); err != nil {
 		return nil, fmt.Errorf("the cluster CA: %w", err)
@@ -198,9 +204,9 @@ func ClusterCAPool(bundle string) (*x509.CertPool, error) {
 	return pki.BundlePool(bundle)
 }
 
-// LoadNodeCertificate reads the node certificate an installed node keeps in dir, STATE's chalkd
-// directory. Its dates are not checked: a node whose certificate expired still serves it, so
-// chalkctl node renew can reach it.
+// LoadNodeCertificate reads an installed node's certificate from dir, the chalkd directory on
+// STATE. It does not check the dates. A node still serves an expired certificate, so chalkctl node
+// renew can reach it.
 func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	clusterCA, err := os.ReadFile(filepath.Join(dir, installstate.CAFile))
 	if err != nil {
@@ -223,9 +229,10 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 		}
 		b := trustBundleOf(f, clusterCA)
 		if t, err = trustOf(b); err != nil && len(b.CrossSigned) > 0 {
-			// trust.json is written before ca.crt: a node stopped between the two writes of a
-			// cluster CA rotation's accept holds the cross certificate of a cluster CA ca.crt does
-			// not hold yet. It starts without it; the next delivery of the trust brings it back.
+			// trust.json is written before ca.crt. A node that stopped between the two writes, at
+			// the accept step of a cluster CA's rotation, has a cross certificate for a CA that is
+			// not in ca.crt yet. The node starts without the cross certificate, and the next
+			// delivery of the trust brings it back.
 			b.CrossSigned = nil
 			if t, err = trustOf(b); err == nil {
 				log.Printf("starting without the cross certificate of %s, which no cluster CA of %s signs; a delivery of the node's trust brings it", installstate.TrustFile, installstate.CAFile)
@@ -236,7 +243,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 		}
 	}
 	n.trust.Store(t)
-	// A crash in the middle of a replacement leaves its temporary file, which holds a key.
+	// A crash during a replacement leaves its temporary file behind, which contains a key.
 	stale, _ := filepath.Glob(filepath.Join(dir, "."+installstate.NodeCertificateFile+".*"))
 	for _, path := range stale {
 		if err := os.Remove(path); err != nil {
@@ -247,7 +254,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the node certificate: %w", err)
 	}
-	// The file holds the chain and the key; each parser takes its own blocks.
+	// The file has both the chain and the key. Each parser reads only its own blocks.
 	cred, err := pki.VerifyNode(string(data), string(data), t.bundle, time.Time{})
 	if err != nil {
 		return nil, fmt.Errorf("load the node certificate: %w", err)
@@ -261,37 +268,37 @@ func (n *NodeCertificate) Current() *pki.NodeCredential {
 	return n.current.Load()
 }
 
-// ClusterCA returns the PEM certificates of the cluster CAs the node trusts, the one that issues
-// first.
+// ClusterCA returns the PEM certificates of the cluster CAs the node trusts. The first one is the
+// one that issues.
 func (n *NodeCertificate) ClusterCA() string {
 	return n.trust.Load().bundle
 }
 
-// Cluster is the cluster the node belongs to; empty for a node that trusts no node issuer.
+// Cluster returns the cluster the node belongs to, or "" if the node trusts no node issuer.
 func (n *NodeCertificate) Cluster() string {
 	return n.trust.Load().cluster
 }
 
-// NodeIssuers returns the node issuers of the node's cluster, whose certificates make a peer a node
-// of it.
+// NodeIssuers returns the node issuers of the node's cluster. A peer with a certificate from one of
+// them is a node of the cluster.
 func (n *NodeCertificate) NodeIssuers() []*x509.Certificate {
 	return n.trust.Load().nodeIssuers
 }
 
-// Trust returns what the node trusts as a TrustBundle.
+// Trust returns the node's trust as a TrustBundle.
 func (n *NodeCertificate) Trust() *nodev1.TrustBundle {
 	return n.trust.Load().proto()
 }
 
-// ClientCAs returns the cluster CAs as the pool chalkd verifies clients by.
+// ClientCAs returns the pool of cluster CAs that chalkd verifies clients against.
 func (n *NodeCertificate) ClientCAs() *x509.CertPool {
 	return n.trust.Load().pool
 }
 
-// CheckNodePeer refuses a node peer whose certificate is not from the node's own cluster's node
-// issuer. Each cluster has its own cluster CA, so a node of another cluster fails the chain check
-// first; this check is the second guard. chain is the verified chain, the peer's certificate
-// first.
+// CheckNodePeer refuses a node peer whose certificate is not from a node issuer of the node's own
+// cluster. Each cluster has its own cluster CA, so a node of another cluster already fails the
+// chain check. This is a second line of defence. chain is the verified chain, starting with the
+// peer's certificate.
 func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 	t := n.trust.Load()
 	if t.cluster == "" {
@@ -303,15 +310,19 @@ func (n *NodeCertificate) CheckNodePeer(chain []*x509.Certificate) error {
 	return nil
 }
 
-// ReplaceTrust makes the node trust the bundle from now on. It refuses a bundle that would lock
-// the node out or move it: one whose cluster CAs do not verify its own certificate or any of keep,
-// such as the caller's client certificate; one that names another cluster than the node's; or one
-// none of whose node issuers issued the node's certificate; or one with a list no cluster CA of it
-// signed. Of each list and of the trust generation the node keeps the newer of what it holds and
-// what came; a bundle whose cluster CAs do not verify a list the node keeps is refused as well,
-// and so is one with a list of the held one's version but other contents, from a diverged secrets
-// file. The node's cluster, node issuers and lists and then the cluster CAs are written to STATE
-// before they are used, so a restart keeps them.
+// ReplaceTrust makes the node trust the bundle. It refuses a bundle that would lock the node out or
+// move it to another cluster:
+//   - The cluster CAs do not verify the node's certificate, or one of keep, such as the caller's
+//     client certificate.
+//   - The bundle is for another cluster.
+//   - None of the node issuers issued the node's certificate.
+//   - No cluster CA in the bundle signed one of its lists, or a newer list that the node keeps.
+//   - A list has the same version as the node's but other contents, so it comes from a diverged
+//     secrets file.
+//
+// For each list and the trust generation, the node keeps the newer of its own and the bundle's. The
+// trust is written to STATE before it is used, so it survives a restart. The cluster, node issuers
+// and lists are written first, then the cluster CAs.
 func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
 	changed, err := n.replaceTrust(b, keep...)
 	if changed {
@@ -320,7 +331,7 @@ func (n *NodeCertificate) ReplaceTrust(b *nodev1.TrustBundle, keep ...*x509.Cert
 	return err
 }
 
-// replaceTrust is ReplaceTrust, and reports whether the trust changed.
+// replaceTrust does the work of ReplaceTrust and reports whether the trust changed.
 func (n *NodeCertificate) replaceTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) (bool, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -336,10 +347,11 @@ func (n *NodeCertificate) replaceTrust(b *nodev1.TrustBundle, keep ...*x509.Cert
 	if held, err := installstate.TrustJSON(old.proto()); err == nil && t.bundle == old.bundle && bytes.Equal(file, held) {
 		return false, nil
 	}
-	// trust.json goes first: a node that stops between the two writes loads the new node issuers
-	// with the old cluster CAs, which issued them in every phase of a rotation, as the cluster CA's
-	// finish keeps the new cluster CA among the old ones. The other order would pair a node issuer
-	// of the old cluster CA with the new one alone, which chalkd refuses to start with.
+	// Write trust.json first. A node that stops between the two writes then loads the new node
+	// issuers with the old cluster CAs. That works in every phase of a rotation, because the old
+	// CAs issued them: when a cluster CA's rotation finishes, the old set already contains the new
+	// CA. In the other order, the node could have a node issuer of the old cluster CA with only the
+	// new CA, and chalkd refuses to start with that.
 	if err := n.writeFile(n.trustPath, file, 0o644); err != nil {
 		return false, fmt.Errorf("record the node's trust: %w", err)
 	}
@@ -350,7 +362,7 @@ func (n *NodeCertificate) replaceTrust(b *nodev1.TrustBundle, keep ...*x509.Cert
 	return true, nil
 }
 
-// writeFile writes a file of STATE atomically; tests make it fail.
+// writeFile writes a file on STATE atomically. Tests can make it fail.
 func (n *NodeCertificate) writeFile(path string, data []byte, perm fs.FileMode) error {
 	if n.write != nil {
 		return n.write(path, data, perm)
@@ -358,7 +370,7 @@ func (n *NodeCertificate) writeFile(path string, data []byte, perm fs.FileMode) 
 	return atomicfile.WriteFile(path, data, perm)
 }
 
-// CheckTrust checks a bundle as ReplaceTrust does, without trusting it.
+// CheckTrust makes the checks of ReplaceTrust without changing the node's trust.
 func (n *NodeCertificate) CheckTrust(b *nodev1.TrustBundle, keep ...*x509.Certificate) error {
 	if _, err := n.verifyTrust(b, keep...); err != nil {
 		return refusedTrust{err}
@@ -366,7 +378,8 @@ func (n *NodeCertificate) CheckTrust(b *nodev1.TrustBundle, keep ...*x509.Certif
 	return nil
 }
 
-// refusedTrust is a trust bundle that verifyTrust refused, as opposed to a failure to record it.
+// refusedTrust means that verifyTrust refused a bundle. A failure to record the trust is a
+// different error.
 type refusedTrust struct{ error }
 
 func (r refusedTrust) Unwrap() error { return r.error }
@@ -382,17 +395,18 @@ func (n *NodeCertificate) verifyTrust(b *nodev1.TrustBundle, keep ...*x509.Certi
 	if err != nil {
 		return nil, err
 	}
-	// The node keeps the newest of what it holds and what came: a bundle cut from an older
-	// secrets file takes back no revocation, nor one cut from a diverged copy at the same version.
+	// The node keeps the newer of its own lists and the bundle's. A bundle from an older secrets
+	// file therefore cannot take back a revocation. One from a diverged file with the same version
+	// is refused.
 	held := n.trust.Load()
 	came := t.lists
 	if t.lists, err = t.lists.newer(held.lists); err != nil {
 		return nil, err
 	}
 	t.generation = max(t.generation, held.generation)
-	// A list kept over the bundle's must verify under the bundle's cluster CAs too, as a cluster
-	// CA's finish drops the one that signed it: trust.json holds them together, and a node loads it
-	// only when they verify.
+	// If the node keeps its own newer list, the bundle's cluster CAs must verify it too. The end of
+	// a cluster CA's rotation drops the CA that signed the old list. trust.json stores both
+	// together, and a node can only load it if they match.
 	if t.revocations != came.revocations || t.retired != came.retired {
 		if _, err := trustOf(t.proto()); err != nil {
 			return nil, fmt.Errorf("the node keeps newer lists than the bundle's: %w", err)
@@ -415,12 +429,12 @@ func (n *NodeCertificate) verifyTrust(b *nodev1.TrustBundle, keep ...*x509.Certi
 	return t, nil
 }
 
-// issuer is the node issuer certificate that follows the node's certificate in its chain.
+// issuer returns the node issuer's certificate, which follows the node's in its chain.
 func (n *NodeCertificate) issuer() *x509.Certificate {
 	chain := n.Current().TLS.Certificate
 	issuer, err := x509.ParseCertificate(chain[1])
 	if err != nil {
-		// VerifyNode parsed it when the certificate was loaded or replaced.
+		// Cannot happen: VerifyNode parsed it when the certificate was loaded or replaced.
 		panic(err)
 	}
 	return issuer
@@ -431,9 +445,9 @@ func (n *NodeCertificate) Fingerprint() string {
 	return pki.Fingerprint(n.Current().Leaf.Raw)
 }
 
-// GetCertificate serves the current certificate with its chain, followed by the cross
-// certificates the node trusts during a rotation of the cluster CA: a client that trusts the old
-// cluster CA alone verifies a node certificate of the new one through them.
+// GetCertificate serves the current certificate with its chain. During a rotation of the cluster CA
+// it adds the cross certificates. A client that trusts only the old cluster CA can then verify a
+// node certificate of the new one.
 func (n *NodeCertificate) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	cert := n.Current().TLS
 	if cross := n.trust.Load().cross; len(cross) > 0 {
@@ -447,17 +461,17 @@ func (n *NodeCertificate) GetClientCertificate(*tls.CertificateRequestInfo) (*tl
 	return &n.Current().TLS, nil
 }
 
-// Replace switches to a new certificate, after checking that it chains through a node issuer to a
-// cluster CA, is valid now and names the node the current one names: a node never serves another
-// node's certificate. It is written to STATE before it is served, so a restart keeps it.
+// Replace switches to a new certificate. It must chain through a node issuer to a cluster CA and be
+// valid now. It must also have the same name as the current one, so a node never serves another
+// node's certificate. It is written to STATE before it is served, so it survives a restart.
 func (n *NodeCertificate) Replace(chain, key string, now time.Time) error {
 	_, err := n.ReplaceFrom(nil, chain, key, now)
 	return err
 }
 
-// ReplaceFrom is Replace for a certificate obtained while from was current. It changes nothing
-// and reports false once from was replaced in the meantime, as by a certificate chalkctl
-// delivered, which is newer than what was asked for. A nil from replaces whatever is current.
+// ReplaceFrom is Replace for a certificate that was requested while from was current. If from was
+// replaced in the meantime, for example by chalkctl, the delivered certificate is the newer one.
+// ReplaceFrom then changes nothing and returns false. A nil from replaces any current certificate.
 func (n *NodeCertificate) ReplaceFrom(from *x509.Certificate, chain, key string, now time.Time) (bool, error) {
 	replaced, err := n.replaceFrom(from, chain, key, now)
 	if replaced {
@@ -487,7 +501,7 @@ func (n *NodeCertificate) replaceFrom(from *x509.Certificate, chain, key string,
 	return true, nil
 }
 
-// Check checks a new certificate as Replace does, without switching to it.
+// Check makes the checks of Replace without switching to the certificate.
 func (n *NodeCertificate) Check(chain, key string, now time.Time) error {
 	_, err := n.check(chain, key, now)
 	return err
@@ -501,10 +515,9 @@ func (n *NodeCertificate) check(chain, key string, now time.Time) (pki.NodeCrede
 	if name, want := cred.Leaf.Subject.CommonName, n.Current().Leaf.Subject.CommonName; name != want {
 		return pki.NodeCredential{}, fmt.Errorf("the new node certificate is for %q, not for this node, %q", name, want)
 	}
-	// A node issuer of the node's own cluster, which a cluster CA it trusts signed, issues its
-	// certificates: one of another cluster's would leave it a node its peers refuse. It need not be
-	// one the node trusts node peers of yet, as a node that missed a rotation of the node issuer
-	// until its finish takes a certificate of the new one before it trusts that one alone.
+	// The issuer must be a node issuer of the node's own cluster, or its peers would refuse the
+	// node. It need not be in the node's trust yet. A node that missed most of a node issuer's
+	// rotation gets a certificate of the new issuer first, and only then the trust in that issuer.
 	if t := n.trust.Load(); t.cluster != "" {
 		issuer, err := x509.ParseCertificate(cred.TLS.Certificate[1])
 		if err != nil || pki.NodeIssuerCluster(issuer) != t.cluster {
@@ -514,10 +527,10 @@ func (n *NodeCertificate) check(chain, key string, now time.Time) (pki.NodeCrede
 	return cred, nil
 }
 
-// errNoCertificate is returned by a static certificate source without a certificate.
+// errNoCertificate is returned by StaticCertificate's function when it has no certificate.
 var errNoCertificate = errors.New("chalkd has no certificate to serve")
 
-// StaticCertificate serves one certificate, as chalkd does in maintenance mode.
+// StaticCertificate returns a certificate source that always serves cert, for maintenance mode.
 func StaticCertificate(cert *tls.Certificate) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if cert == nil {

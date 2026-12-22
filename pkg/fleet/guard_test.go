@@ -40,7 +40,7 @@ func TestStripGuard(t *testing.T) {
 	}
 }
 
-// A guarded cluster file loads, and its parse errors keep the file's line numbers.
+// A cluster file with a guard loads, and its parse errors keep the file's line numbers.
 func TestLoadStripsTheGuard(t *testing.T) {
 	dir := smallest(t)
 	write(t, dir, "chalkos.yaml", Guard+"\n---\n"+smallestCluster)
@@ -49,7 +49,7 @@ func TestLoadStripsTheGuard(t *testing.T) {
 	}
 	write(t, dir, "chalkos.yaml", Guard+"\n---\nkind: [\n")
 	_, err := Load(context.Background(), filepath.Join(dir, "chalkos.yaml"), Options{})
-	// The parser reports the end of the flow sequence, line 4 of the file with its guard.
+	// The parser reports the end of the flow sequence, which is line 4 when the guard is counted.
 	if err == nil || !strings.Contains(err.Error(), "L4.") {
 		t.Fatalf("err %v, want one at line 4", err)
 	}
@@ -60,7 +60,7 @@ func TestLoadStripsTheGuard(t *testing.T) {
 	}
 }
 
-// A config file that files names refuses the guard: it marks cluster files.
+// A config file listed in files must not have a guard, because the guard marks cluster files.
 func TestConfigFileRefusesTheGuard(t *testing.T) {
 	dir := smallest(t)
 	write(t, dir, "cluster/c.yaml", Guard+"\n---\n"+host)

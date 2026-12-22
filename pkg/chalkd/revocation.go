@@ -12,14 +12,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// lists are the revocation list and the retired names a node holds, as signed and decoded.
+// lists are a node's revocation list and retired names, both signed and decoded.
 type lists struct {
 	revocations, retired *nodev1.SignedList
 	trustlists.Lists
 }
 
-// listsOf verifies both lists of a bundle against its cluster CAs and decodes them. A bundle
-// without a list holds none of it.
+// listsOf verifies both lists of a bundle against its cluster CAs and decodes them. A list may be
+// missing from the bundle.
 func listsOf(b *nodev1.TrustBundle, clusterCAs []*x509.Certificate) (lists, error) {
 	l := lists{revocations: b.GetRevocations(), retired: b.GetRetired()}
 	t := installstate.Trust(b)
@@ -28,10 +28,12 @@ func listsOf(b *nodev1.TrustBundle, clusterCAs []*x509.Certificate) (lists, erro
 	return l, err
 }
 
-// newer keeps, of each list, the one of a higher version, l's on a tie: a cluster CA's switch signs
-// the lists anew without a new version. A tie whose lists differ, rather than their signatures, is
-// refused: the bundle comes from a copy of the secrets file that went on apart from the one the
-// node's list came from, and taking it would take back what the node's list says.
+// newer returns the higher version of each list. On a tie it takes l's, because the switch of a
+// cluster CA signs the lists again without a new version.
+//
+// If two lists with the same version differ in more than their signatures, newer refuses them. The
+// bundle then comes from a diverged copy of the secrets file, and accepting it could undo a
+// revocation the node already has.
 func (l lists) newer(held lists) (lists, error) {
 	if err := diverged("revocations", l.revocations, held.revocations); err != nil {
 		return lists{}, err
@@ -48,7 +50,7 @@ func (l lists) newer(held lists) (lists, error) {
 	return l, nil
 }
 
-// diverged refuses a list that came of the version of the one held but with other contents.
+// diverged refuses a list that has the same version as the node's but other contents.
 func diverged(kind string, came, held *nodev1.SignedList) error {
 	if came.GetVersion() != held.GetVersion() || bytes.Equal(came.GetList(), held.GetList()) {
 		return nil
@@ -57,15 +59,15 @@ func diverged(kind string, came, held *nodev1.SignedList) error {
 		kind, came.GetVersion())
 }
 
-// CheckRevoked refuses a peer certificate the node's lists refuse: a retired name, or one issued
-// (pki.IssuedAt) before its name's cutoff. Nodes and cluster CA clients are both checked by subject
-// common name.
+// CheckRevoked refuses a peer certificate that the node's lists reject. That is one with a retired
+// name, or one issued (see pki.IssuedAt) before the cutoff for its name. The name is the subject
+// common name, for nodes as well as clients of the cluster CA.
 func (n *NodeCertificate) CheckRevoked(cert *x509.Certificate) error {
 	return n.trust.Load().Refuses(cert)
 }
 
-// Issuable refuses a name the node's lists say no certificate is issued for now: a retired name,
-// or one whose cutoff lies after now, which a certificate issued before it would not pass.
+// Issuable refuses a name that must not get a certificate now. That is a retired name, or one whose
+// cutoff is after now, because a certificate issued before the cutoff would be refused.
 func (n *NodeCertificate) Issuable(name string, now time.Time) error {
 	l := n.trust.Load().lists
 	if l.IsRetired(name) {
@@ -77,8 +79,8 @@ func (n *NodeCertificate) Issuable(name string, now time.Time) error {
 	return nil
 }
 
-// TrustState is what the node trusts and refuses, as Status reports it; nil for a node that knows
-// no cluster.
+// TrustState returns what the node trusts and refuses, for Status. It is nil if the node knows no
+// cluster.
 func (n *NodeCertificate) TrustState() *nodev1.TrustState {
 	t := n.trust.Load()
 	if t.cluster == "" {

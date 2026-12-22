@@ -12,8 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// TestCheckDeclaredWithoutSecrets checks that a delivery without secrets checks no declared
-// material, and that an image whose secrets.json does not parse is refused with secrets.
+// TestCheckDeclaredWithoutSecrets proves that no declared material is checked without secrets. With
+// secrets, an image whose secrets.json does not parse is refused.
 func TestCheckDeclaredWithoutSecrets(t *testing.T) {
 	c := delivertest.Cluster(t, "n1")
 	if w, err := deliver.CheckDeclared(c, nil, "test-metal", sdk.Contract{Secrets: []byte{}}); w != nil || err != nil {
@@ -25,7 +25,8 @@ func TestCheckDeclaredWithoutSecrets(t *testing.T) {
 	}
 }
 
-// TestImageLabel names an image by its name and the first 12 hex digits of its root hash.
+// TestImageLabel proves that the label is the image's name and the first 12 hex digits of its root
+// hash.
 func TestImageLabel(t *testing.T) {
 	if got := deliver.ImageLabel("test-metal", nil); got != "test-metal" {
 		t.Errorf("ImageLabel without a root hash = %q", got)
@@ -35,14 +36,16 @@ func TestImageLabel(t *testing.T) {
 	}
 }
 
-// TestCheckCutoffWithoutSecrets passes every node: no secrets, no cutoffs.
+// TestCheckCutoffWithoutSecrets proves that every node passes without secrets, which hold the
+// cutoffs.
 func TestCheckCutoffWithoutSecrets(t *testing.T) {
 	if r, err := deliver.CheckCutoff(t.Context(), nil, nil, "n1", false); r != nil || err != nil {
 		t.Errorf("CheckCutoff = %v, %v", r, err)
 	}
 }
 
-// TestFailedUnitsWarning names the failed units a trial does not leave out.
+// TestFailedUnitsWarning proves that the warning lists the failed units that a trial does not
+// ignore.
 func TestFailedUnitsWarning(t *testing.T) {
 	if got := deliver.FailedUnitsWarning([]string{"a.service"}, []string{"a.service"}); got != "" {
 		t.Errorf("FailedUnitsWarning = %q", got)
@@ -52,7 +55,8 @@ func TestFailedUnitsWarning(t *testing.T) {
 	}
 }
 
-// TestFallbackNeeded enrolls the fallback on a new TPM2 volume or the one a reset recreates.
+// TestFallbackNeeded proves that the fallback is enrolled on a new TPM2 volume and on one that a
+// reset recreates.
 func TestFallbackNeeded(t *testing.T) {
 	s := storage.Section{Fallback: storage.FallbackRecoveryKey, Volumes: map[string]storage.Volume{"data": {Encryption: storage.EncryptionTPM2}}}
 	if !deliver.FallbackNeeded(s, nil, "") || deliver.FallbackNeeded(s, []string{"data"}, "") || !deliver.FallbackNeeded(s, []string{"data"}, "data") {
@@ -60,8 +64,8 @@ func TestFallbackNeeded(t *testing.T) {
 	}
 }
 
-// TestRequireSecretsOf refuses secrets of another cluster than the named one, and takes any for a
-// nameless cluster.
+// TestRequireSecretsOf proves that secrets of another cluster are refused, and that a cluster
+// without a name accepts any.
 func TestRequireSecretsOf(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	if err := deliver.RequireSecretsOf(deliver.NewCluster(nil, nil, nil), s); err != nil {
@@ -76,8 +80,8 @@ func TestRequireSecretsOf(t *testing.T) {
 	}
 }
 
-// TestRetiredListed refuses a cluster whose cluster files list a retired name, naming the
-// document that declares it, and checks nothing of a partial cluster.
+// TestRetiredListed proves that a cluster whose cluster files list a retired name is refused, and
+// that the error names the document declaring it. A partial cluster is not checked.
 func TestRetiredListed(t *testing.T) {
 	c := delivertest.Cluster(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())

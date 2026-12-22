@@ -1,6 +1,6 @@
-# Validators: programs of the image's store that check a node's documents for what no schema or
-# change rule sees, which chalkd runs before a delivery changes anything and refuses it with what
-# they report.
+# Validators: programs from the image's store that check a node's documents for problems that
+# schemas and change rules cannot find. chalkd runs them before a delivery changes anything, and
+# refuses the delivery if they report problems.
 {
   chalkosLib,
   config,
@@ -17,9 +17,9 @@ let
     argv
     ;
 
-  # The argv of a validator's program: that of a command, or chalkos-render's run of a jq program
-  # of chalkosLib.validate.jq, which prints what the program makes of the documents and takes the
-  # "validate <name>" chalkd adds. null for anything else.
+  # The argv of a validator's program, which is a command or a jq program of chalkosLib.validate.jq.
+  # chalkos-render runs the latter: it prints the result and accepts the "validate <name>" that
+  # chalkd appends. null for anything else.
   programArgv =
     p:
     if lib.isString p || lib.isList p then
@@ -58,8 +58,8 @@ let
   };
 
   validators = config.chalkos.validators;
-  # What is wrong with a validator; its name is an argument of its program and names it in
-  # refusals, so it is a plain name.
+  # Problems with a validator. Its name is an argument of its program and appears in refusals, so it
+  # must be a plain name.
   validatorProblems =
     name: v:
     let
@@ -72,7 +72,7 @@ let
     ++
       lib.optional (programArgv v.program == null)
         "${where}.program: a validator's program is a command, a list of a program and its arguments or chalkosLib.validate.jq, not ${attrsetText v.program}";
-  # A validator as chalkd reads it.
+  # A validator in the format chalkd reads.
   validatorJSON = _: v: {
     inherit (v) inputs;
     program = programArgv v.program;

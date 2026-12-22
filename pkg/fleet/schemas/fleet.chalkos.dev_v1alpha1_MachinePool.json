@@ -39,6 +39,11 @@
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
           "description": "The image the pool's nodes run, of its Cluster's images."
         },
+        "architecture": {
+          "enum": ["x86-64", "arm64"],
+          "default": "x86-64",
+          "description": "The architecture of the pool's machines that do not set their own."
+        },
         "configs": {
           "$ref": "#/$defs/configs",
           "description": "MachineConfigs of the cluster files that every node of the pool gets after its cluster's config, before the pool's files and its own config."
@@ -93,6 +98,10 @@
         "locked": {
           "type": "boolean",
           "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it."
+        },
+        "architecture": {
+          "enum": ["x86-64", "arm64"],
+          "description": "The machine's architecture. When omitted, its pool's applies. When the image's oci reference names an index of several architectures, it selects the image the machine gets."
         }
       }
     }

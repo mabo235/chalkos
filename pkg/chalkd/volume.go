@@ -24,20 +24,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
-// machineChange is what a config slot's storage section adds to the machine's: storage.json, the
-// storage as applied, and the changes the section makes to it.
+// machineChange compares a config slot's storage section with the machine's storage. It has the
+// storage recorded in storage.json, the slot's section and the changes between them.
 type machineChange struct {
 	recorded, section storage.Section
 	changes           []storage.Change
 }
 
-// machineChanges compares a slot's storage section with the machine's, for every slot write of any
-// image: the machine has one storage, which a slot's config may grow but not undo. A slot that
-// lacks a volume another image's config added is compared only when written again; until then
-// its image mounts the volume too, as every boot sets up what storage.json records and none
-// removes a volume. The caller holds s.mu.
+// machineChanges compares a slot's storage section with the machine's. It is used for every slot
+// write of any image. All images share the machine's storage, and a slot's config may add to it but
+// not undo it.
+//
+// A slot may lack a volume that another image's config added. That is only noticed when the slot is
+// written again. Until then its image mounts the volume too, because every boot sets up what
+// storage.json records and no boot removes a volume. The caller holds s.mu.
 func (s *Server) machineChanges(section storage.Section) (machineChange, error) {
-	// A container's disks are its host's: STATE keeps the section node state wrote.
+	// A container uses its host's disks, so there is nothing to change. STATE keeps the section
+	// written by node state.
 	if s.Container {
 		return machineChange{recorded: section, section: section}, nil
 	}
@@ -48,9 +51,9 @@ func (s *Server) machineChanges(section storage.Section) (machineChange, error) 
 	return machineChange{recorded: recorded, section: section, changes: storage.Changes(recorded, section)}, nil
 }
 
-// applyMachine makes the additive changes a slot's section makes to the machine's storage, which
-// records them in storage.json; secret is the fallback secret new encrypted volumes are enrolled
-// with, which the rules checked. The caller holds s.mu.
+// applyMachine makes the additive changes in mc to the machine's storage and records them in
+// storage.json. secret is the fallback secret for new encrypted volumes, which the rules have
+// already checked. The caller holds s.mu.
 func (s *Server) applyMachine(ctx context.Context, mc machineChange, secret string) error {
 	if len(mc.changes) == 0 {
 		return nil
@@ -58,8 +61,8 @@ func (s *Server) applyMachine(ctx context.Context, mc machineChange, secret stri
 	return s.applyStorage(ctx, mc.recorded, mc.section, secret, mc.changes)
 }
 
-// applyStorage applies additive changes, as node.Storage.Change describes, once it checked that
-// the fallback secret new encrypted volumes are enrolled with was sent.
+// applyStorage makes additive changes with node.Storage.Change. It first checks that the request
+// has a fallback secret if a new encrypted volume needs one.
 func (s *Server) applyStorage(ctx context.Context, recorded, section storage.Section, secret string, changes []storage.Change) error {
 	if err := checkFallback(recorded, section, secret); err != nil {
 		return err
@@ -69,17 +72,17 @@ func (s *Server) applyStorage(ctx context.Context, recorded, section storage.Sec
 	return storageFailed(s.storage().Change(ctx, recorded, section, secret, changes))
 }
 
-// storageTimeout bounds a change of the node's storage once its request no longer does.
+// storageTimeout limits a storage change, which no longer ends with its request.
 const storageTimeout = 30 * time.Minute
 
-// storageContext detaches ctx for steps that change disks: a client that goes away must not kill
-// wipefs, sfdisk, mkfs or systemd-cryptenroll halfway, which could leave a partition table half
-// written or a volume wiped and still pinned.
+// storageContext detaches ctx from the request for steps that change disks. If the client
+// disconnects, wipefs, sfdisk, mkfs or systemd-cryptenroll must not be killed halfway. That could
+// leave a partly written partition table, or a wiped volume that is still pinned.
 func storageContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), storageTimeout)
 }
 
-// storageChanges are the changes as the API answers them.
+// storageChanges converts the changes to their API form.
 func storageChanges(changes []storage.Change) []*nodev1.StorageChange {
 	var out []*nodev1.StorageChange
 	for _, c := range changes {
@@ -88,8 +91,8 @@ func storageChanges(changes []storage.Change) []*nodev1.StorageChange {
 	return out
 }
 
-// storageFailed gives an error of a change to the node's storage its code: a failure of the node
-// itself is internal, and anything else refuses the request.
+// storageFailed sets the code of an error from a storage change. A failure of the node itself is
+// internal. Anything else is a failed precondition.
 func storageFailed(err error) error {
 	switch {
 	case err == nil:
@@ -101,9 +104,9 @@ func storageFailed(err error) error {
 	}
 }
 
-// checkFallback refuses before anything changes when a volume the section adds to recorded is
-// encrypted and the fallback secret it would be enrolled with is missing. Its refusal carries the
-// reason storage.chalkos.dev/NO_FALLBACK_SECRET and the configRefused metadata.
+// checkFallback refuses, before anything changes, if section adds an encrypted volume that needs
+// the fallback secret and the secret is missing. The error has the reason
+// storage.chalkos.dev/NO_FALLBACK_SECRET and the configRefused metadata.
 func checkFallback(recorded, section storage.Section, secret string) error {
 	if secret != "" {
 		return nil
@@ -114,8 +117,8 @@ func checkFallback(recorded, section storage.Section, secret string) error {
 	return nil
 }
 
-// enrolled returns the first volume the section adds to recorded that gets the fallback
-// keyslot, or "" when there is none.
+// enrolled returns the first volume that section adds to recorded and that gets the fallback
+// keyslot, or "" if there is none.
 func enrolled(recorded, section storage.Section) string {
 	if section.Fallback == storage.FallbackNone {
 		return ""
@@ -131,8 +134,8 @@ func enrolled(recorded, section storage.Section) string {
 func (s *Server) ResetVolume(ctx context.Context, m *nodev1.ResetVolumeRequest) (*nodev1.ResetVolumeResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A reset writes storage.json and the pins, which an upgrade reads, and a trial's rollback
-	// restores the node as it was before the trial, which a reset would change under it.
+	// An upgrade reads storage.json and the pins, which a reset writes. A trial's rollback must
+	// find the node as it was before the trial, which a reset would change.
 	if !s.upgrading.TryLock() {
 		return nil, rpc.Errorf(connect.CodeAborted, "an upgrade, an image rollback or the rollback at a trial's deadline is running; reset the volume once it ended")
 	}
@@ -166,11 +169,13 @@ func (s *Server) ResetVolume(ctx context.Context, m *nodev1.ResetVolumeRequest) 
 	return &nodev1.ResetVolumeResponse{}, nil
 }
 
-// resetVolume wipes the volume name and creates it again as next, the config translated for the
-// node called node on the running image, defines it; the caller holds s.mu. The image's storage
-// rules decide what a reset carries out: once deleted, the volume is created again like a new one,
-// so they are checked against the recorded section without it, which they must then accept
-// whole. They check the disk the volume lives on and the fallback secret it is enrolled with too.
+// resetVolume wipes the volume name and creates it again as defined in next. next is the config
+// translated for the running image on the node called node. The caller holds s.mu.
+//
+// The image's storage rules decide which changes a reset can carry out. After the wipe, the volume
+// is created like a new one. The rules therefore compare the config with the recorded section
+// without this volume, and must accept all of it. They also check the volume's disk and the
+// fallback secret.
 func (s *Server) resetVolume(ctx context.Context, node, name string, next slot.Stored, fallback string) error {
 	d, err := s.parseIdentity(string(next.Identity))
 	if err != nil {
@@ -215,8 +220,8 @@ func (s *Server) resetVolume(ctx context.Context, node, name string, next slot.S
 		}
 		return err
 	}
-	// A reset recreates its volume alone: a change to another volume goes with a delivery, which
-	// writes the config slot.
+	// A reset only recreates its own volume. Changes to other volumes need a delivery, which writes
+	// the config slot.
 	changes := storage.Changes(without, d.section)
 	for _, c := range changes {
 		if c.Volume != name {
@@ -239,11 +244,13 @@ func (s *Server) resetVolume(ctx context.Context, node, name string, next slot.S
 	return nil
 }
 
-// elsewhere adds to err, a refusal of config whose storage section is section, the images whose
-// config slots name a volume that section leaves out. It names them only for a volume the machine
-// records and the running image's config never named: the config of one of those images added
-// it, with an upgrade or config apply --staged, and naming the volume keeps it. The slot being
-// written, writing, is left out: its config is the one being replaced. The caller holds s.mu.
+// elsewhere adds a hint to err, the refusal of a config with the storage section section. The hint
+// lists other images whose config slots have a volume that section lacks.
+//
+// It only covers volumes that the machine records but the running image's config never had. One of
+// the listed images' configs added such a volume, through an upgrade or config apply --staged.
+// Adding the volume to the refused config keeps it. The slot being written, writing, is not listed,
+// because its config is about to be replaced. The caller holds s.mu.
 func (s *Server) elsewhere(err error, section storage.Section, writing []byte) error {
 	recorded, _, rerr := s.recorded()
 	if rerr != nil {
@@ -272,8 +279,8 @@ func (s *Server) elsewhere(err error, section storage.Section, writing []byte) e
 	return fmt.Errorf("%w; %s", err, strings.Join(notes, "; "))
 }
 
-// slotsNaming lists, by the start of their root hashes, the images other than the running one and
-// writing whose config slots name the volume.
+// slotsNaming lists the images whose config slots have the volume, by the first bytes of their root
+// hashes. It leaves out the running image and writing.
 func (s *Server) slotsNaming(name string, writing []byte) []string {
 	runningHash, err := uki.RunningHash(s.Paths.Cmdline)
 	if err != nil {

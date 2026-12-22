@@ -22,8 +22,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// TestStatusWithABrokenConfig reports the rest of the status when chalkctl cannot read the node's
-// config from the cluster files.
+// TestStatusWithABrokenConfig checks that status still prints everything else if chalkctl cannot
+// read the node's config from the cluster files.
 func TestStatusWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -38,8 +38,9 @@ func TestStatusWithABrokenConfig(t *testing.T) {
 	}
 }
 
-// adviceStatus is the status of a node that runs config, with an image active in the inactive
-// slot, known-good or not, and a trial of trial from previous when trial is set.
+// adviceStatus returns the status of a node that runs config and has an active image in the
+// inactive slot. If trial is set, the status has a trial of that config, with previous as the
+// config before it.
 func adviceStatus(config string, knownGood bool, trial, previous string) *nodev1.StatusResponse {
 	s := &nodev1.StatusResponse{ConfigVersion: config, Boot: &nodev1.BootStatus{
 		Entry: "chalkos_4+1-2.efi", Staged: &nodev1.BootImage{RootHash: []byte{3}}, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE, StagedKnownGood: knownGood,
@@ -50,7 +51,7 @@ func adviceStatus(config string, knownGood bool, trial, previous string) *nodev1
 	return s
 }
 
-// trialUnreadable is the status of a node whose trial record cannot be read.
+// trialUnreadable returns the status of a node whose trial record cannot be read.
 func trialUnreadable(config string) *nodev1.StatusResponse {
 	s := adviceStatus(config, false, "", "")
 	s.TrialError = "parse chalkd/trial: unexpected end of JSON input"
@@ -62,8 +63,8 @@ const (
 	upgradeAdvice    = "chalkctl upgrade w1 delivers it with the image new"
 )
 
-// TestStagedAdvice names the delivery that gives the staged slot the cluster files' config, and
-// no delivery the running image or another staged image may refuse unsaid.
+// TestStagedAdvice checks which command is recommended to get the cluster files' config into the
+// staged slot. If another image might refuse the config, the advice must say so.
 func TestStagedAdvice(t *testing.T) {
 	runs := imageMatch{name: "new", runs: true}
 	runsOther := imageMatch{name: "new", runs: true, other: "030303030303"}
@@ -98,9 +99,10 @@ func TestStagedAdvice(t *testing.T) {
 	}
 }
 
-// TestRunningAdvice names config apply for the running slot only when the node runs the
-// cluster files' image, which config apply checks the config against; otherwise the config comes
-// with that image. A trial that holds deliveries back is named first.
+// TestRunningAdvice checks which command is recommended for the running slot. config apply is
+// recommended only if the node runs the cluster files' image, because it checks the config against
+// the running image. Otherwise the config comes with the cluster files' image. A trial that blocks
+// deliveries is reported first.
 func TestRunningAdvice(t *testing.T) {
 	for name, tc := range map[string]struct {
 		img  imageMatch
@@ -124,8 +126,8 @@ func TestRunningAdvice(t *testing.T) {
 	}
 }
 
-// TestStatusDecryptsNoSecretSource: status runs neither sops nor age for the Secret sources of
-// the node's config, and says which command compares that config in place of comparing it.
+// TestStatusDecryptsNoSecretSource checks that status runs neither sops nor age for the Secret
+// sources in the node's config. Instead of comparing that config, it prints the command that does.
 func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -161,15 +163,16 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	}
 }
 
-// encryptedSecret is a Secret whose keys come from a sops and an age source next to n1's file.
+// encryptedSecret is a Secret with one key from a sops source and one from an age source, both next
+// to n1's file.
 const encryptedSecret = `apiVersion: chalkos.dev/v1alpha1
 kind: Secret
 metadata: {name: bgp}
 spec: {sources: {password: 'sops://./fabric.enc.yaml#/bgp/password', other: 'age://./vault.yaml.age#/bgp/other'}}
 `
 
-// noSOPS puts a sops on PATH that records each run in the file it returns, and the sops file
-// encryptedSecret names next to n1's file.
+// noSOPS puts a fake sops on PATH and creates the sops file that encryptedSecret refers to. The
+// fake records each run in the file whose path noSOPS returns.
 func noSOPS(t *testing.T, ta *testApp) string {
 	t.Helper()
 	calls := filepath.Join(ta.dir, "sops-calls")
@@ -182,8 +185,8 @@ func noSOPS(t *testing.T, ta *testApp) string {
 	return calls
 }
 
-// A section the node could not read counts as a problem in the summary line and in -o json, which
-// carries the node's section error, and the rest of the status prints as before.
+// If the node could not read a section, that counts as a problem in the summary line and in -o
+// json. The JSON also contains the section's error. The rest of the status is printed as usual.
 func TestStatusWithASectionError(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -205,7 +208,7 @@ func TestStatusWithASectionError(t *testing.T) {
 	}
 }
 
-// A flavor whose status hook could not be read keeps its error in -o json, with the blocks read
+// If a flavor's status hook could not be read, -o json contains the error and the blocks read
 // before it.
 func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 	r := &statusRead{name: "n1", status: &nodev1.StatusResponse{}, info: &nodev1.InfoResponse{}, options: statusview.Options{
@@ -220,7 +223,8 @@ func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 	}
 }
 
-// A config the node could not read compares as unknown with the cluster files', not as differing.
+// If the node could not read its config, the comparison with the cluster files is unknown, not
+// different.
 func TestCompareUnreadConfig(t *testing.T) {
 	c, err := (&app{}).loadAt(t.Context(), writeFleet(t, t.TempDir()))
 	if err != nil {
@@ -240,8 +244,9 @@ func TestCompareUnreadConfig(t *testing.T) {
 	}
 }
 
-// TestClusterStatusOfOneOfTwoClusters prints the nodes of the cluster --cluster names, then its
-// unfinished run with the --cluster that resumes it; without --cluster it is refused.
+// TestClusterStatusOfOneOfTwoClusters checks that status prints the nodes of the cluster from
+// --cluster and then its unfinished run, with the --cluster needed to resume it. Without --cluster
+// the command is refused.
 func TestClusterStatusOfOneOfTwoClusters(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -273,8 +278,8 @@ func TestClusterStatusOfOneOfTwoClusters(t *testing.T) {
 	}
 }
 
-// TestClusterConfigsConcurrently reads the configs and images of a cluster's nodes at the same
-// time, as status does for each node; go test -race reports the caches racing.
+// TestClusterConfigsConcurrently reads the configs and images of a cluster's nodes concurrently,
+// like status does. Data races in the caches are found by go test -race.
 func TestClusterConfigsConcurrently(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFleet(t, dir)
@@ -283,7 +288,7 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 		nodes += "    " + n + ": {address: 10.0.0.11, files: [nodes/n1.yaml]}\n"
 	}
 	writeFile(t, path, nodes)
-	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
+	// clusterOf does not read the configs, so the goroutines below are the first to do so.
 	a := &app{}
 	docs, err := a.loadDocuments(context.Background(), ctlflavor.ClusterFlags{File: path})
 	if err != nil {
@@ -305,8 +310,8 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 	wg.Wait()
 }
 
-// status reports, from the secrets file, the rotations that run and those due from their renewal
-// window on, each with the command that rotates it, and the cluster's rotationPolicy.
+// status reports the running rotations and those in their renewal window, based on the secrets
+// file. Each due rotation has the command that runs it and the cluster's rotationPolicy.
 func TestStatusReportsDueRotations(t *testing.T) {
 	ta := newTestApp(t)
 	c, err := (&app{}).loadAt(context.Background(), ta.fleetFile)
@@ -322,7 +327,7 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Without a rotationPolicy the cluster rotates under the controller.
+	// Without a rotationPolicy, the controller rotates the cluster's CAs automatically.
 	want := fmt.Sprintf("rotation due: %s/node-issuer expires %s (renewal window since %s); rotationPolicy auto applies under the controller; run chalkctl rotate %s/node-issuer",
 		c.name, nodeIssuer[1].NotAfter.UTC().Format(time.DateOnly), nodeIssuer[1].RenewAt.UTC().Format(time.DateOnly), c.name)
 	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: lab/ca expires ") {
@@ -335,7 +340,7 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	if lines := rotationLines(s, c, time.Now()); !slices.Equal(lines, []string{"rotation running: " + c.name + "/node-issuer, phase accept"}) {
 		t.Errorf("lines %q, want the node issuer's rotation running", lines)
 	}
-	// A due target that rotates already is said to run, not to be due.
+	// A target that is already being rotated is listed as running, not as due.
 	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: lab/ca") {
 		t.Errorf("lines %q, want the node issuer's rotation running and the cluster CA's due", lines)
 	}

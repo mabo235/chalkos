@@ -82,7 +82,28 @@ const inspectExample = `  chalkbuild inspect oci/lab-container
     cosign sign --yes "ghcr.io/example/lab-container@$digest"
   done`
 
-// registryText is how push and pull reach a registry, which their long descriptions share.
+const indexLong = `Joins images of several architectures into one OCI image index and pushes it under a tag. Each
+node and docker pull then get the image for their architecture from that one reference. chalkbuild
+pull gets the x86-64 image on every machine, unless --arch arm64 is given. The command prints the
+index's reference by digest, which cluster files can name as an image's oci source.
+
+Push each image first, by chalkbuild push, to the repository of the index. The images keep their
+digests, signatures, contracts and SBOMs. They must be the same image built from the same revision,
+one for each architecture; the command refuses anything else. The order in which you name them does
+not change the index's digest.
+
+Older versions of chalkctl and chalkbuild refuse an index. Upgrade them before you move a tag they
+use to one. The chalkos controller does not support an index yet: keep the tags it uses on a single
+image. Nodes need no upgrade: they are always given the digest of one image.
+
+` + registryText
+
+const indexExample = `  chalkbuild push oci/node-metal-x86-64 ghcr.io/example/node-metal:v1.5.0-x86-64
+  chalkbuild push oci/node-metal-arm64 ghcr.io/example/node-metal:v1.5.0-arm64
+  chalkbuild index ghcr.io/example/node-metal:v1.5.0 \
+    ghcr.io/example/node-metal:v1.5.0-x86-64 ghcr.io/example/node-metal:v1.5.0-arm64`
+
+// registryText explains how the commands reach a registry. Their long descriptions include it.
 const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
 docker's config, or with its credential helpers. It reaches a
@@ -125,6 +146,8 @@ const pullLong = `Pulls the chalkos image a reference names, by tag or by digest
 directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
 and every fetch after it names the digest.
 
+When the reference names an index of several architectures, --arch selects the image to pull.
+
 Without --layout, the directory becomes an image directory as nix build makes it: the raw disk
 image, repart-output.json and the contract's files, metadata.json, schemas, repart.d and the
 optional files at its root. The cluster files' directory source, install, upgrade, chalklab and
@@ -145,7 +168,10 @@ image already is left as it is, and one that holds anything else is refused.
 
 ` + registryText
 
-const pullExample = `  # Pull an image for the cluster files' directory source at a site without a registry.
+const pullExample = `  # Pull the arm64 image of an index.
+  chalkbuild pull --arch arm64 ghcr.io/example/node-metal:v1.2.0 images/node-metal-arm64
+
+  # Pull an image for the cluster files' directory source at a site without a registry.
   chalkbuild pull ghcr.io/example/node-metal:v1.2.0 images/node-metal
 
   # Carry an image's layout into an air gap, and push it to the site's registry there.
@@ -187,8 +213,7 @@ each manifest by digest, the root first, and the tag last, as chalkbuild push do
 directory each referrer gets an index.json entry of its artifact type and no name, where --from
 finds it; containerd's image import skips such an entry, unless ctr images import --digests
 imports it as an image of its own. A chalkos image that does not resolve, such as a runnable
-image without its contract, fails its copy, and so does an index that holds a chalkos image,
-which copy copies by its own digest. Any other image, a KubeVirt containerDisk included, is
+image without its contract, fails its copy. An index of chalkos images goes with all of them. Any other image, a KubeVirt containerDisk included, is
 copied as it is. copy copies no cosign signatures; cosign copy copies those.
 
 copy prints a line for each reference and destination: copied, with a chalkos image's format and

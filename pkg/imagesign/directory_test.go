@@ -25,16 +25,15 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// verified is signedBy's verdict on a file of the disk image's ESP, which imagetest puts at
-// offset 0.
+// verified returns the result of signedBy for a file on the disk image's ESP. imagetest puts the
+// ESP at offset 0.
 func verified(t *testing.T, disk, file, cert string) error {
 	t.Helper()
 	return signedBy(t, imagetest.ReadESP(t, disk, 0, file), cert)
 }
 
-// signedBy is the verdict on whether the key of the certificate file cert signed the EFI binary,
-// as firmware with the certificate in db would give it. When sbverify is on PATH, its verdict must
-// be the same.
+// signedBy checks an EFI binary like firmware that has the certificate file cert in db. It returns
+// nil if the certificate's key signed the binary. If sbverify is on PATH, it must agree.
 func signedBy(t *testing.T, binary []byte, cert string) error {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "binary.efi")
@@ -52,9 +51,9 @@ func signedBy(t *testing.T, binary []byte, cert string) error {
 	return err
 }
 
-// TestSignDirectory signs a copy of an image directory whose entries link into another directory,
-// as a build's links into the Nix store, with the installer's ISO next to its raw image. The copy
-// holds no links, and the image directory stays as it is.
+// TestSignDirectory signs an image directory whose entries are links into another directory, like
+// those of a build into the Nix store. It has the installer's ISO next to the raw image. The copy
+// must have no links, and the original must not change.
 func TestSignDirectory(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")
@@ -73,15 +72,15 @@ func TestSignDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The test's ISO is a copy of the raw image, described as the raw image is.
+	// The test's ISO is a copy of the raw image, with the same description.
 	partitions, err := os.ReadFile(filepath.Join(in, "repart-output.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(in, "installer.iso"), string(raw))
 	write(t, filepath.Join(in, "installer.iso.json"), string(partitions))
-	// A store's files are read-only, which proves filecopy.Sparse's chmod is needed: without it,
-	// signing a disk image copied this way would fail to open it for writing.
+	// Files in a store are read-only. This proves that the chmod in filecopy.Sparse is needed,
+	// because otherwise the copy could not be opened for writing.
 	for _, name := range []string{"chalkos.raw", "installer.iso"} {
 		if err := os.Chmod(filepath.Join(in, name), 0o444); err != nil {
 			t.Fatal(err)
@@ -119,8 +118,8 @@ func TestSignDirectory(t *testing.T) {
 	}
 }
 
-// TestSignDirectoryRefuses leaves an output directory that exists as it is, and removes the copy
-// again when signing fails, here with the certificate of another key.
+// TestSignDirectoryRefuses checks that an existing output directory is not changed, and that the
+// copy is removed if signing fails, here because the certificate belongs to another key.
 func TestSignDirectoryRefuses(t *testing.T) {
 	dir := t.TempDir()
 	key, _, _ := imagetest.Signer(t, dir, "db")
@@ -155,8 +154,8 @@ func TestSignDirectoryRefuses(t *testing.T) {
 	}
 }
 
-// TestSignDirectoryBracketInPath signs an image directory whose path holds characters that are
-// wildcards to filepath.Glob, which diskImages must not use to find a directory's disk images.
+// TestSignDirectoryBracketInPath signs an image directory whose path has characters that are
+// wildcards for filepath.Glob. diskImages must not use Glob to find the disk images.
 func TestSignDirectoryBracketInPath(t *testing.T) {
 	dir := t.TempDir()
 	key, cert, _ := imagetest.Signer(t, dir, "db")

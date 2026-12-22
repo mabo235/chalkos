@@ -1,5 +1,7 @@
-// Package secureboot checks EFI binaries as UEFI Secure Boot does: it reads the firmware's
-// signature databases, db and dbx, and verifies Authenticode signatures against them.
+// Package secureboot checks EFI binaries as UEFI Secure Boot does. It reads the firmware's
+// signature databases db and dbx and verifies Authenticode signatures against them. It also makes
+// Secure Boot keys, signs images and updates of the firmware's variables, and reads the drivers in
+// the firmware's event log.
 package secureboot
 
 import (
@@ -16,20 +18,20 @@ import (
 	"slices"
 )
 
-// Database is a Secure Boot signature database, db or dbx: certificates, digests of images, and
-// digests of certificates' TBSCertificate, by which dbx revokes certificates.
+// Database is a Secure Boot signature database, db or dbx. It has certificates, digests of images
+// and digests of the TBSCertificate of certificates. dbx uses the last kind to revoke certificates.
 type Database struct {
 	Certificates []*x509.Certificate
 	// SHA256, SHA384 and SHA512 are Authenticode digests of images.
 	SHA256, SHA384, SHA512 [][]byte
 	// TBSSHA256, TBSSHA384 and TBSSHA512 are digests of certificates' TBSCertificate.
 	TBSSHA256, TBSSHA384, TBSSHA512 [][]byte
-	// Unreadable are the GUIDs of the entry types the database holds that are none of these.
+	// Unreadable has the GUIDs of all other entry types in the database.
 	Unreadable []string
 }
 
-// EFI_CERT_X509_GUID, EFI_CERT_SHA{256,384,512}_GUID and EFI_CERT_X509_SHA{256,384,512}_GUID, as
-// they are stored.
+// EFI_CERT_X509_GUID, EFI_CERT_SHA{256,384,512}_GUID and EFI_CERT_X509_SHA{256,384,512}_GUID in
+// their stored form.
 var (
 	certX509       = guid(0xa5c059a1, 0x94e4, 0x4aa7, [8]byte{0x87, 0xb5, 0xab, 0x15, 0x5c, 0x2b, 0xf0, 0x72})
 	certSHA256     = guid(0xc1c41626, 0x504c, 0x4092, [8]byte{0xac, 0xa9, 0x41, 0xf9, 0x36, 0x93, 0x43, 0x28})
@@ -40,10 +42,11 @@ var (
 	certX509SHA512 = guid(0x446dbf63, 0x2502, 0x4cda, [8]byte{0xbc, 0xfa, 0x24, 0x65, 0xd2, 0xb0, 0xfe, 0x9d})
 )
 
-// sigListHeaderSize is the size of an EFI_SIGNATURE_LIST's header: its type and three sizes.
+// sigListHeaderSize is the size of the header of an EFI_SIGNATURE_LIST, which has the type and
+// three sizes.
 const sigListHeaderSize = 28
 
-// guid encodes an EFI GUID: its first three fields little-endian.
+// guid returns the stored form of an EFI GUID, in which the first three fields are little-endian.
 func guid(a uint32, b, c uint16, d [8]byte) [16]byte {
 	var g [16]byte
 	binary.LittleEndian.PutUint32(g[0:], a)
@@ -53,19 +56,19 @@ func guid(a uint32, b, c uint16, d [8]byte) [16]byte {
 	return g
 }
 
-// GUIDString formats a stored EFI GUID as it is written.
+// GUIDString returns the text form of a stored EFI GUID.
 func GUIDString(g [16]byte) string {
 	return fmt.Sprintf("%08x-%04x-%04x-%x-%x", binary.LittleEndian.Uint32(g[0:]), binary.LittleEndian.Uint16(g[4:]), binary.LittleEndian.Uint16(g[6:]), g[8:10], g[10:])
 }
 
-// ParseDatabase reads the EFI signature lists of a db or dbx variable's value. Entries of types
-// other than X.509 certificates and SHA-256, SHA-384 and SHA-512 digests of images and
-// certificates are not read; their types are kept in Unreadable.
+// ParseDatabase reads the EFI signature lists in the value of db or dbx. It reads X.509
+// certificates, and SHA-256, SHA-384 and SHA-512 digests of images and certificates. The types of
+// all other entries are listed in Unreadable.
 func ParseDatabase(b []byte) (Database, error) {
 	var db Database
-	// digest reads an entry of a digest of the size, which the time of a revocation may follow.
-	// Firmware revokes only signatures timestamped after that time; timestamps are not checked
-	// here, so every signature is.
+	// digest reads an entry with a digest of the given size. For a revocation, a time follows the
+	// digest. Firmware revokes only signatures timestamped after that time. Timestamps are not
+	// checked here, so every signature counts as revoked.
 	digest := func(into *[][]byte, data []byte, size int, revocation bool, what string) error {
 		want := size
 		if revocation {
@@ -130,21 +133,22 @@ func ParseDatabase(b []byte) (Database, error) {
 	return db, nil
 }
 
-// GlobalVariable and ImageSecurityDatabase are the vendors of the EFI variables, as they are
-// stored: the global one of SecureBoot, SetupMode, PK and KEK, and that of db and dbx.
+// GlobalVariable and ImageSecurityDatabase are the vendor GUIDs of the EFI variables in their
+// stored form. The first is for SecureBoot, SetupMode, PK and KEK, the second for db and dbx.
 var (
 	GlobalVariable        = guid(0x8be4df61, 0x93ca, 0x11d2, [8]byte{0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c})
 	ImageSecurityDatabase = guid(0xd719b2cb, 0x3d3a, 0x4596, [8]byte{0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f})
 )
 
-// GlobalVendor and SecurityVendor are GlobalVariable and ImageSecurityDatabase as efivarfs names
-// them.
+// GlobalVendor and SecurityVendor are the text forms of GlobalVariable and ImageSecurityDatabase,
+// as efivarfs uses them in file names.
 var (
 	GlobalVendor   = GUIDString(GlobalVariable)
 	SecurityVendor = GUIDString(ImageSecurityDatabase)
 )
 
-// ReadVariable reads the value of an EFI variable from efivarfs at efivars; nil when it is not set.
+// ReadVariable reads the value of an EFI variable from efivarfs at efivars. It returns nil if the
+// variable is not set.
 func ReadVariable(efivars, name, vendor string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(efivars, name+"-"+vendor))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -160,8 +164,8 @@ func ReadVariable(efivars, name, vendor string) ([]byte, error) {
 	return data[4:], nil
 }
 
-// Databases reads db and dbx from efivarfs at efivars when Secure Boot is enforced, and returns
-// enforced false when it is not: disabled, or in setup mode.
+// Databases reads db and dbx from efivarfs at efivars if Secure Boot is enforced. If it is disabled
+// or in setup mode, enforced is false.
 func Databases(efivars string) (db, dbx Database, enforced bool, err error) {
 	read := func(name, vendor string) ([]byte, error) { return ReadVariable(efivars, name, vendor) }
 	enabled, err := read("SecureBoot", GlobalVendor)

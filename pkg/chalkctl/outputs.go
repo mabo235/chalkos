@@ -19,10 +19,10 @@ import (
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
-// outputsRecord is what chalkctl run wrote to files of a cluster's operations whose outputs
-// derive from its materials, as runs/<cluster>.outputs.json beside its run record: each run's
-// files, arguments and the material versions it read, so a rotation can say which are stale and
-// how to refresh them. It is read and written under the cluster's run lock.
+// outputsRecord lists the files that chalkctl run wrote for operations whose outputs derive from a
+// cluster's materials. It has the files, arguments and material versions of each run. With it, a
+// rotation can say which files are outdated and how to refresh them. It is stored beside the run
+// record as runs/<cluster>.outputs.json, and read and written under the cluster's run lock.
 type outputsRecord struct {
 	Cluster string        `json:"cluster"`
 	Outputs []outputEntry `json:"outputs"`
@@ -30,7 +30,7 @@ type outputsRecord struct {
 	path string
 }
 
-// outputEntry is one run's outputs. Files are absolute paths by output name.
+// outputEntry is the output of one run. Files maps output names to absolute paths.
 type outputEntry struct {
 	Operation string                      `json:"operation"`
 	Args      map[string]any              `json:"args,omitempty"`
@@ -40,8 +40,8 @@ type outputEntry struct {
 	Expires   time.Time                   `json:"expires,omitzero"`
 }
 
-// readOutputs reads the cluster's outputs record in the run directory dir; an empty one where
-// there is none.
+// readOutputs reads the cluster's outputs record in the run directory dir. If there is none, it
+// returns an empty record.
 func readOutputs(dir, cluster string) (*outputsRecord, error) {
 	path := filepath.Join(dir, cluster+".outputs.json")
 	rec := &outputsRecord{Cluster: cluster}
@@ -59,7 +59,7 @@ func readOutputs(dir, cluster string) (*outputsRecord, error) {
 	return rec, nil
 }
 
-// put records e, replacing the entry of the same operation that wrote the same files.
+// put adds e. It replaces an entry of the same operation with the same files.
 func (rec *outputsRecord) put(e outputEntry) {
 	rec.Outputs = slices.DeleteFunc(rec.Outputs, func(o outputEntry) bool {
 		return o.Operation == e.Operation && maps.Equal(o.Files, e.Files)
@@ -67,7 +67,7 @@ func (rec *outputsRecord) put(e outputEntry) {
 	rec.Outputs = append(rec.Outputs, e)
 }
 
-// forget drops the entries that wrote path, and returns them.
+// forget removes the entries that wrote path and returns them.
 func (rec *outputsRecord) forget(path string) []outputEntry {
 	var gone []outputEntry
 	rec.Outputs = slices.DeleteFunc(rec.Outputs, func(o outputEntry) bool {
@@ -80,8 +80,8 @@ func (rec *outputsRecord) forget(path string) []outputEntry {
 	return gone
 }
 
-// dropGone drops the entries none of whose files exist, saying so for each; it reports whether it
-// dropped any.
+// dropGone removes the entries whose files are all gone and prints a line for each. It reports
+// whether it removed any.
 func (rec *outputsRecord) dropGone(say func(format string, args ...any)) bool {
 	n := len(rec.Outputs)
 	rec.Outputs = slices.DeleteFunc(rec.Outputs, func(o outputEntry) bool {
@@ -96,8 +96,8 @@ func (rec *outputsRecord) dropGone(say func(format string, args ...any)) bool {
 	return len(rec.Outputs) != n
 }
 
-// save writes the record atomically, readable by its owner alone: it names files that hold
-// credentials.
+// save writes the record atomically. Only the owner can read it, because it shows which files
+// contain credentials.
 func (rec *outputsRecord) save() error {
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -106,14 +106,14 @@ func (rec *outputsRecord) save() error {
 	return atomicfile.WriteFile(rec.path, append(data, '\n'), 0o600)
 }
 
-// id names the entry for the operator: its first file by output name.
+// id returns how the entry is shown to the operator: its first file, sorted by output name.
 func (e outputEntry) id() string {
 	return e.Files[slices.Sorted(maps.Keys(e.Files))[0]]
 }
 
-// refresh is the command that runs the entry's operation again into the same files: chalkctl run
-// <flavor> <operation> with its cluster, its arguments, one flag per file, --overwrite, and
-// secrets, the --secrets of the command that prints it, when given.
+// refresh returns the chalkctl run command that writes the entry's files again. It has the entry's
+// cluster, arguments and files, and --overwrite. secrets is the --secrets of the running command,
+// which is repeated if it was given.
 func (e outputEntry) refresh(cluster, secrets string) string {
 	flavorName, op, _ := strings.Cut(e.Operation, "/")
 	words := []string{"chalkctl", "run", flavorName, op, "--cluster", shellWord(cluster)}
@@ -130,7 +130,7 @@ func (e outputEntry) refresh(cluster, secrets string) string {
 				words = append(words, flag, shellWord(fmt.Sprint(item)))
 			}
 		case float64:
-			// JSON decodes an integer argument as a float64.
+			// Integer arguments are float64 after JSON decoding.
 			words = append(words, fmt.Sprintf("%s=%d", flag, int64(v)))
 		case int64:
 			words = append(words, fmt.Sprintf("%s=%d", flag, v))
@@ -148,8 +148,8 @@ func (e outputEntry) refresh(cluster, secrets string) string {
 	return strings.Join(words, " ")
 }
 
-// recordOutputs is the record as the rotation driver's Outputs: secrets is the --secrets of the
-// command, which the refresh commands repeat.
+// recordOutputs implements Outputs of the rotation driver on the record. secrets is the command's
+// --secrets, which the refresh commands repeat.
 type recordOutputs struct {
 	rec     *outputsRecord
 	secrets string

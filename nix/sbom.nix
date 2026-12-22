@@ -1,30 +1,31 @@
 # The software bills of materials (SBOMs) of what a release publishes.
 #
-# image: an image's SBOM, SPDX 2.3 JSON, lists each package of what the image ships, its system's
-# runtime closure and its kernel, which the UKI carries, with its version, its licence, its source
-# and its purl, from nixpkgs's metadata. bombon reads the components and the metadata of the
-# derivations it finds by walking the system's derivation; this file converts its CycloneDX to
-# SPDX. bombon finds a derivation only through derivation-valued attributes, so a package that a
-# unit or a script names in a string, such as a service's ExecStart, is found by name instead: a
-# string's context names the derivation, and the package of that name in the image's nixpkgs, or
-# in its chalkos scope, is taken when its derivation is the same. Those packages only add metadata:
-# the SBOM keeps the components of the closure, whose store paths with neither version nor package,
-# such as generated configuration files, it leaves out.
+# image: an image's SBOM, SPDX 2.3 JSON. It lists the packages in the runtime closure of the image's
+# system, and the kernel, which is in the UKI. Each has its version, licence, source and purl from
+# nixpkgs's metadata.
 #
-# program: a Go program's SBOM, CycloneDX JSON, lists the modules linked into its binary, from the
-# build information Go embeds, with their licences, which cyclonedx-gomod reads from the modules'
-# source in the shared module download, offline.
+# bombon reads the components, and walks the system's derivation for their metadata. This file
+# converts its CycloneDX to SPDX. bombon only finds derivations in derivation-valued attributes, so
+# it misses a package that only a string of a unit or script mentions, such as a service's
+# ExecStart. This file finds those by name: the string's context has the derivation, and the package
+# of that name in the image's nixpkgs or its chalkos scope is used if its derivation is the same.
+# These packages only add metadata, and the components are still those of the closure. Store paths
+# with neither a version nor a package, such as generated configuration files, are left out.
 #
-# The flake's lib exports this file as sbom { pkgs }, which its own uses and other repositories
-# call in place of importing it.
+# program: a Go program's SBOM, CycloneDX JSON. It lists the modules linked into the binary, from
+# the build information that Go embeds. cyclonedx-gomod reads their licences offline from the
+# modules' source in the shared module download.
+#
+# The flake's lib exports this file as sbom { pkgs }, for chalkos itself and for other repositories.
 { pkgs, bombon }:
 let
   inherit (pkgs) lib;
 
-  # A store path's name, without its hash and its .drv.
+  # The name of a store path without its hash and .drv.
   storeName = path: lib.removeSuffix ".drv" (lib.substring 33 (-1) (baseNameOf path));
 
-  # The derivations a string's context names that are packages of the package sets given, by name.
+  # The derivations in the string's context that are packages of the given package sets, found by
+  # name.
   packagesOf =
     sets: string:
     lib.concatMap (
@@ -47,7 +48,7 @@ let
       lib.take 1 candidates
     ) (lib.filter (lib.hasSuffix ".drv") (lib.attrNames (builtins.getContext string)));
 
-  # Every string in a value of an option, such as a service's script or its serviceConfig.
+  # All strings in the value of an option, such as a service's script or its serviceConfig.
   stringsOf =
     value:
     if lib.isString value then
@@ -59,7 +60,7 @@ let
     else
       [ ];
 
-  # The CycloneDX of bombon as SPDX 2.3: the image, which the document describes, contains each
+  # Converts bombon's CycloneDX to SPDX 2.3. The document describes the image, which contains each
   # component of the closure that has a version.
   toSPDX = ./sbom-spdx.jq;
 in
@@ -70,8 +71,8 @@ in
       name,
       tag,
       nixos,
-      # The time of the SBOM, in RFC 3339, the commit's for a release, so a rebuild writes the
-      # same file.
+      # The creation time in RFC 3339. It is a fixed value, or the commit's time for a release, so
+      # that a rebuild writes the same file.
       created ? "1970-01-01T00:00:00Z",
     }:
     let
@@ -89,7 +90,7 @@ in
         in
         if r.success then r.value else [ ];
       services = lib.attrValues config.systemd.services;
-      # The packages besides toplevel whose metadata bombon reads.
+      # The packages, in addition to toplevel, whose metadata bombon reads.
       packages = lib.unique (
         lib.filter lib.isDerivation (
           config.environment.systemPackages
@@ -125,7 +126,7 @@ in
         )
       );
       cdx = bombon.buildBom toplevel {
-        # One derivation that names them all, which bombon walks once.
+        # A single derivation that references all of them, so that bombon only walks once.
         extraPaths = [
           (pkgs.runCommand "${name}-packages" { inherit packages; } "printf '%s\\n' $packages >$out")
         ];
@@ -152,12 +153,16 @@ in
           -f ${toSPDX} >"$out"
       '';
 
-  # Shell that validates SBOMs, for the checks: validate-spdx <file> holds an image's SBOM to SPDX
-  # 2.3, to the licence list, and to a package of every component with a version, at least
-  # three quarters of them with a licence, and among them the kernel under GPL-2.0-only;
-  # validate-cyclonedx <file> holds a program's SBOM to CycloneDX with a licence for every
-  # module. pyspdxtools checks the document without its licences, as its licence list is older
-  # than nixpkgs's; jq checks them against the list nixpkgs carries.
+  # Shell functions that validate SBOMs, for the checks:
+  #
+  # - validate-spdx <file> checks an image's SBOM against SPDX 2.3 and the licence list. Every package
+  #   must have a version, at least three quarters must have a licence, and the kernel must be there
+  #   with GPL-2.0-only.
+  # - validate-cyclonedx <file> checks that a program's SBOM is CycloneDX with a licence for every
+  #   module.
+  #
+  # pyspdxtools checks the document without its licences, because its licence list is older than
+  # nixpkgs's. jq checks the licences against the list in nixpkgs.
   validate = ''
     validate-spdx() {
       local file=$1 coverage
@@ -208,11 +213,10 @@ in
         pkgs.cyclonedx-gomod
         pkgs.jq
       ];
-      # The module download is the module proxy that buildGoModule's configurePhase sets, so
-      # licence detection downloads the modules from it, offline. The binary's own module, which
-      # it does not download, takes the package's licence. The serial number, which consumers such
-      # as actions/attest require, is a UUID derived from the binary's hash, so the SBOM stays
-      # reproducible.
+      # buildGoModule's configurePhase sets the module download as the module proxy, so
+      # cyclonedx-gomod can read the licences offline. The binary's own module is not in the
+      # download and gets the package's licence. Consumers such as actions/attest require a serial
+      # number. It is a UUID derived from the binary's hash, which keeps the SBOM reproducible.
       buildPhase = ''
         runHook preBuild
         cyclonedx-gomod bin -json -licenses -assert-licenses -noserial -notimestamp \

@@ -16,20 +16,20 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// The kinds of runs that do not go through the engine: KindRotate rotates the material or group
-// of its Target with the rotation driver, as chalkctl rotate does; KindBringUp brings its cluster
-// up from nothing through the descriptor's bootstrap and join, as chalkctl config apply does.
+// The kinds of runs that do not use the engine. KindRotate rotates the material or group in Target
+// with the rotation driver, as chalkctl rotate does. KindBringUp brings its cluster up from nothing
+// through the descriptor's bootstrap and join, as chalkctl config apply does.
 const (
 	KindRotate  = "rotate"
 	KindBringUp = "bring-up"
 )
 
-// maxRotationSteps bounds a rotation's steps, so one that never ends ends its trail.
+// maxRotationSteps limits the steps of a rotation, so that one that never finishes still ends.
 const maxRotationSteps = 200
 
-// rotationLab is a cluster of rotationtest's nodes, in process, for a rotation or a bring-up: its secrets
-// are generated from the bundle's secrets.json at the start, and the scenario's answers on a node
-// script its hooks. Triggers, models and faults do not reach it.
+// rotationLab is an in-process cluster of rotationtest nodes, for a rotation or a bring-up. Its
+// secrets are generated at the start from the bundle's secrets.json. The scenario's answers script
+// the hooks. Triggers, models and faults have no effect on it.
 type rotationLab struct {
 	b     *orchestration.Bundle
 	decl  *materials.Declarations
@@ -38,8 +38,8 @@ type rotationLab struct {
 	nodes []rotation.Node
 }
 
-// newLab is the rotationLab of cluster c: each node's facts are what its facts hook answers, its
-// hookFacts what the hooks they name answer, and its documents its config.
+// newLab returns the rotationLab for cluster c. A node's facts are the answer of its facts hook,
+// and its hookFacts the answers of the hooks listed there. Its documents come from its config.
 func (sc Scenario) newLab(t *testing.T, w *world, c Cluster) (*rotationLab, error) {
 	t.Helper()
 	b, err := orchestration.Load(w.under.orch, w.under.hooks)
@@ -104,9 +104,9 @@ func (sc Scenario) newLab(t *testing.T, w *world, c Cluster) (*rotationLab, erro
 	return &rotationLab{b: b, decl: decl, sec: sec, c: rc, nodes: nodes}, nil
 }
 
-// rotate runs the rotation of r's target on cluster c, and gives the trail: each line the driver
-// says, each guard the finish waits for, and how the rotation ended. It waits each wait in the
-// bubble's time; a guard that never passes ends it after maxRotationSteps.
+// rotate runs the rotation of r's target on cluster c and returns the trail. The trail has the
+// driver's lines, the guards that the finish waits for, and how the rotation ended. All waits use
+// the bubble's time. If a guard never passes, the rotation ends after maxRotationSteps.
 func (sc Scenario) rotate(t *testing.T, w *world, c Cluster, r Run) (string, error) {
 	t.Helper()
 	l, err := sc.newLab(t, w, c)
@@ -138,7 +138,7 @@ func (sc Scenario) rotate(t *testing.T, w *world, c Cluster, r Run) (string, err
 	return trail(), nil
 }
 
-// entryOf is the node entry of c that gives node name, of its own or of its group.
+// entryOf returns the entry in c.Nodes that declares the node name, by itself or through a group.
 func (c Cluster) entryOf(name string) Node {
 	names, _ := c.names()
 	at := slices.Index(names, name)
@@ -155,7 +155,8 @@ func (c Cluster) entryOf(name string) Node {
 	return Node{}
 }
 
-// secretsStore keeps a lab's secrets in memory: one driver runs, so its version is constant.
+// secretsStore keeps a lab's secrets in memory. There is only one driver, so the version never
+// changes.
 type secretsStore struct{ s *clustersecrets.Secrets }
 
 func (s secretsStore) Load(context.Context) (clustersecrets.Secrets, string, error) {

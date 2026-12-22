@@ -21,7 +21,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
-// refusedConfig is the node's refusal of its next delivery, as the lab's refuseConfig names it.
+// refusedConfig returns the error the node refuses its next delivery with, as set by the lab's
+// refuseConfig.
 func (l *upgradeLab) refusedConfig(name string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -54,7 +55,7 @@ func (n *upgradeFake) RollbackConfig(ctx context.Context, req *nodev1.RollbackCo
 	return &nodev1.RollbackConfigResponse{}, nil
 }
 
-// rollTo has the lab's cluster file name the release in its Endpoint release.
+// rollTo writes the release into the Endpoint release of the lab's cluster file.
 func (l *upgradeLab) rollTo(t *testing.T, release string) {
 	t.Helper()
 	path := filepath.Join(filepath.Dir(l.fleetFile), "cluster.yaml")
@@ -66,18 +67,19 @@ func (l *upgradeLab) rollTo(t *testing.T, release string) {
 	writeFile(t, path, text)
 }
 
-// releaseHost is the host of the Endpoint release in a config's text.
+// releaseHost matches the host of the Endpoint release in a config's text.
 var releaseHost = regexp.MustCompile(`release-[0-9]+-[0-9]+-[0-9]+\.test`)
 
-// useRelease has the lab's cluster file name the release in its Endpoint release, and the lab's
-// flavored nodes run a config of the cluster file alone.
+// useRelease writes the release into the Endpoint release of the lab's cluster file. It also makes
+// the lab's flavored nodes run a config made from only that file.
 func (l *upgradeLab) useRelease(t *testing.T, release string) {
 	t.Helper()
 	writeFile(t, filepath.Join(l.ta.dir, "cluster.yaml"), testClusterYAML+"---\n"+releaseYAML(release))
 	l.runRelease(release)
 }
 
-// release is the release the config the node runs names in its Endpoint release; "" for none.
+// release returns the release in the Endpoint release of the node's running config, or "" if there
+// is none.
 func (n *upgradeFake) release() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -85,10 +87,9 @@ func (n *upgradeFake) release() string {
 	return releaseIn(docs)
 }
 
-// newRolloutLab is a lab of three coordinators and w1 whose cluster files name an image
-// directory for each image name, which config apply checks the config against, and whose cluster
-// file names the release 1.37.1 in its Endpoint release. Its flavored nodes run a config of the
-// lab's cluster file alone.
+// newRolloutLab returns a lab of three coordinators and w1. Its cluster files have an image
+// directory for each image name, which config apply checks the config against. The Endpoint release
+// is 1.37.1, and the flavored nodes run a config made from only the lab's cluster file.
 func newRolloutLab(t *testing.T) *upgradeLab {
 	t.Helper()
 	l := newUpgradeLabOf(t, 3, []string{"w1"}, "cp-metal", "w-metal")
@@ -101,8 +102,8 @@ func newRolloutLab(t *testing.T) *upgradeLab {
 	return l
 }
 
-// runRelease has the nodes named, or else every flavored node of the lab, run a config of the
-// lab's cluster file alone, with the release named.
+// runRelease makes the given nodes run a config with the release, made from only the lab's cluster
+// file. Without names it does so for every flavored node of the lab.
 func (l *upgradeLab) runRelease(release string, names ...string) {
 	if len(names) == 0 {
 		for name, n := range l.nodes {
@@ -137,7 +138,7 @@ func (l *upgradeLab) confirmConfigOf(name string) error {
 	return l.run("config", "confirm", name)
 }
 
-// deliveries are the events of deliveries, confirmations and rollbacks.
+// deliveries returns only the events of deliveries, confirmations and rollbacks.
 func deliveries(events []string) []string {
 	var got []string
 	for _, e := range events {
@@ -149,8 +150,8 @@ func deliveries(events []string) []string {
 	return got
 }
 
-// A config that keeps the release goes to the nodes in the order given, without trials; a run again
-// leaves the nodes that run it alone.
+// A config that keeps the release goes to the nodes in the given order, without trials. A second
+// run skips the nodes that already run it.
 func TestApplyConfigToSeveralNodes(t *testing.T) {
 	l := newRolloutLab(t)
 	if err := l.applyConfigTo([]string{"w1", "cp1"}); err != nil {
@@ -185,8 +186,8 @@ func TestApplyConfigRefusesAnUnknownNode(t *testing.T) {
 	}
 }
 
-// A config that keeps the release asks no node's flavor anything, so it reaches nodes whose flavor
-// does not answer, as a delivery that mends them does.
+// A config that keeps the release does not query any node's flavor. It therefore reaches nodes
+// whose flavor does not answer, which allows a delivery that repairs them.
 func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
 	l := newRolloutLab(t)
 	l.flavorFails = map[string]bool{"cp1": true, "cp2": true, "w1": true}
@@ -202,8 +203,9 @@ func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
 	}
 }
 
-// A config that changes the release goes to the coordinators first, one at a time, each on trial
-// and confirmed once its flavor finds it ready; then the other nodes, without a trial.
+// A config that changes the release goes to the coordinators first, one at a time. Each gets it on
+// trial, and the trial is confirmed once the flavor finds the node ready. The other nodes follow
+// without a trial.
 func TestApplyConfigRollsOutARelease(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -233,9 +235,9 @@ func TestApplyConfigRollsOutARelease(t *testing.T) {
 	}
 }
 
-// The first coordinator its flavor does not find ready stops the run: its config is rolled back,
-// the nodes after it get nothing, chalkctl prints who runs which release, and the run
-// again continues with it.
+// The run stops at the first coordinator that its flavor does not find ready. That node's config is
+// rolled back and the nodes after it get nothing. chalkctl prints which node runs which release. A
+// second run continues with that coordinator.
 func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
@@ -268,8 +270,7 @@ func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 	}
 }
 
-// A node that refuses its config stops the run with its refusal; nothing reaches the nodes after
-// it.
+// If a node refuses its config, the run stops with that refusal and the nodes after it get nothing.
 func TestApplyConfigRolloutStopsAtARefusal(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -288,8 +289,8 @@ func TestApplyConfigRolloutStopsAtARefusal(t *testing.T) {
 	}
 }
 
-// --until deliver leaves the first trial open, which config confirm confirms; the same
-// command again goes on with the next node.
+// --until deliver leaves the first trial open, and config confirm confirms it. Running the same
+// command again continues with the next node.
 func TestApplyConfigUntilDeliver(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -323,8 +324,8 @@ func TestApplyConfigUntilDeliver(t *testing.T) {
 	}
 }
 
-// config confirm waits for the node's flavor before it confirms, and rolls the trial back at once
-// when they do not find the node serving with the config.
+// config confirm waits for the node's flavor before it confirms. If the flavor does not find the
+// node serving with the config, the trial is rolled back at once.
 func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
@@ -342,8 +343,8 @@ func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 	}
 }
 
-// A trial whose node does not answer for a while after the delivery, as a config that restarts
-// its network leaves it, is confirmed once the node answers again within the trial.
+// A node may not answer for a while after the delivery, for example when the config restarts its
+// network. The trial is confirmed if the node answers again before the trial ends.
 func TestApplyConfigTrialWaitsForTheNodeToAnswer(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
@@ -357,10 +358,9 @@ func TestApplyConfigTrialWaitsForTheNodeToAnswer(t *testing.T) {
 	}
 }
 
-// A flavor whose check does not answer holds a trial no longer than its deadline: the trial is
-// rolled back then. The check hangs until the trial's deadline cuts it off, so config apply returns
-// only through that deadline; one that waited past it would hang the test until go test's timeout,
-// which names it, rather than fail it against a clock of its own.
+// If a flavor's check does not answer, the trial is rolled back at its deadline. The check hangs
+// until that deadline ends it, so config apply can only return through the deadline. If it waited
+// longer, the test would hang until go test's own timeout, which reports the test by name.
 func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	defer func(m time.Duration) { minTrial = m }(minTrial)
 	minTrial = 0
@@ -374,7 +374,7 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A delivery that changes the release goes without --materials.
+// A delivery that changes the release cannot be combined with --materials.
 func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
@@ -387,9 +387,10 @@ func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 	}
 }
 
-// A node that lacks its materials gets none on the trial of a delivery that changes the API
-// server, and --materials goes with no such delivery: the refusal says to deliver the materials
-// from cluster files that keep the version, which then succeeds, as the rollout after it does.
+// A delivery that changes the API server's version goes on trial, and materials cannot be delivered
+// on a trial. A node that lacks its materials is therefore refused, with or without --materials.
+// The refusal says to deliver the materials first, from cluster files that keep the version. That
+// delivery succeeds, and so does the rollout after it.
 func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l := newRolloutLab(t)
 	declared, err := json.Marshal(secretstest.Declarations())
@@ -405,7 +406,7 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 		}
 	}
 	l.useFleet(t, images)
-	// The cluster files written anew name the release again.
+	// useFleet wrote new cluster files, so they need the release again.
 	l.useRelease(t, "1.37.1")
 	l.rollTo(t, "1.37.2")
 	err = l.applyConfigTo([]string{"cp1"})
@@ -431,9 +432,9 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	}
 }
 
-// A flavored image that declares no materials still ships its secrets.json: a node installed
-// with it, which holds no materials yet, holds all its cluster shares with it, so a delivery that
-// changes the versions the cluster orders its nodes by goes on trial without --materials first.
+// A flavored image that declares no materials still ships its secrets.json. A node installed with
+// it has no materials, but it also lacks none. A delivery that changes the versions the cluster
+// orders its nodes by therefore goes on trial without a --materials delivery first.
 func TestApplyConfigRolloutWithoutMaterials(t *testing.T) {
 	l := newRolloutLab(t)
 	declared, err := json.Marshal(&materials.Declarations{APIVersion: materials.APIVersion, Flavor: secretstest.Flavor})
@@ -459,10 +460,11 @@ func TestApplyConfigRolloutWithoutMaterials(t *testing.T) {
 	}
 }
 
-// --address gives one node's address bare, several nodes' as NODE=ADDR.
+// --address takes a bare address for one node, and NODE=ADDR for several.
 func TestApplyConfigAddresses(t *testing.T) {
 	l := newRolloutLab(t)
-	// The other nodes' addresses spare the run's fence waiting for the cluster files'.
+	// With the other nodes' addresses given, the run's fence does not wait for the addresses in the
+	// cluster files.
 	others := l.otherAddresses("cp1", "w1")
 	run := func(args ...string) error {
 		l.ta.stdout.Reset()
@@ -482,8 +484,8 @@ func TestApplyConfigAddresses(t *testing.T) {
 	}
 }
 
-// An upgrade whose config would change the release a node runs is refused before any node is sent
-// anything; once config apply delivered the config, the upgrade goes ahead.
+// An upgrade is refused before any node is contacted if its config would change the release a node
+// runs. Once config apply has delivered the config, the upgrade works.
 func TestUpgradeRefusesAConfigThatChangesTheRelease(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useRelease(t, "1.37.1")
@@ -505,12 +507,12 @@ func TestUpgradeRefusesAConfigThatChangesTheRelease(t *testing.T) {
 	}
 }
 
-// An upgrade of a node outside the flavored cluster reaches none of the cluster's nodes, so a
-// coordinator that does not answer does not stop it; nor does it stop config apply to that node,
-// whose config names the cluster's release too.
+// Upgrading a node outside the flavored cluster contacts none of the cluster's nodes, so a
+// coordinator that does not answer cannot stop it. The same is true for config apply to that node,
+// even though its config has the cluster's release.
 func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	l := newRolloutLab(t)
-	// n1's plain image is of a cluster without a flavor.
+	// n1 runs a plain image and belongs to a cluster without a flavor.
 	l.splitN1(t)
 	l.nodes["cp1"].rebooting = true
 	if err := l.runOn("edge", "upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "n1", "--until", "activate"); err != nil {

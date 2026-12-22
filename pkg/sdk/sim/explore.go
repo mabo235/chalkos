@@ -16,62 +16,65 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simrand"
 )
 
-// ExploreSpec makes a scenario an exploration: each seed injects faults at the rates of Faults,
-// each decision keyed by the seed and a stable name of its point, so the order of goroutines does
-// not change it. An exploration checks invariants, not expectations.
+// ExploreSpec turns a scenario into an exploration. For each seed, faults are injected at the rates
+// in Faults. Each decision depends only on the seed and a stable name for its point, so the order
+// of goroutines does not change it. An exploration checks invariants, but no expectations.
 type ExploreSpec struct {
-	// Seeds are the seeds a check runs, as "1-64".
+	// Seeds are the seeds to run, such as "1-64".
 	Seeds string `yaml:"seeds,omitempty" json:"seeds,omitempty"`
-	// Schedules runs each seed that many times and compares the histories: different histories
-	// of one outcome are reported as schedule-sensitive, different outcomes fail.
+	// Schedules is how often each seed runs, to compare the histories. Different outcomes are a
+	// failure. Different histories with the same outcome are only reported as schedule-sensitive.
 	Schedules int `yaml:"schedules,omitempty" json:"schedules,omitempty"`
-	// Horizon replaces the scenario's.
+	// Horizon replaces the scenario's Horizon.
 	Horizon time.Duration `yaml:"horizon,omitempty" json:"horizon,omitempty"`
 	Faults  FaultRates    `yaml:"faults,omitempty" json:"faults,omitzero"`
-	// Only, when set, are the decisions that may fire, by key, as a shrunk failure keeps them.
+	// Only, when set, lists the keys of the decisions that may fire. Shrinking a failure sets it.
 	Only []string `yaml:"only,omitempty" json:"only,omitempty"`
-	// CrashAt every adds a crash sweep: a run per side effect of a clean run and per save of a
-	// node's step, its executor crashing right after the node took it or the store kept it, and
-	// resumed after each wait of ResumeAfter.
+	// CrashAt "every" adds a crash sweep (see CrashSweep). It crashes the executor after each side
+	// effect of a clean run and after each saved step of a node, once per run. It resumes after
+	// each wait in ResumeAfter.
 	CrashAt     string          `yaml:"crashAt,omitempty" json:"crashAt,omitempty"`
 	ResumeAfter []time.Duration `yaml:"resumeAfter,omitempty" json:"resumeAfter,omitempty"`
 }
 
-// FaultRates are the probabilities of the faults an exploration injects.
+// FaultRates are the probabilities of the faults that an exploration injects.
 type FaultRates struct {
-	// Down takes a node down for Lasting, per node and virtual minute.
+	// Down is drawn per node and virtual minute. It takes the node down for Lasting.
 	Down Rate `yaml:"down,omitempty" json:"down,omitzero"`
-	// BootFails, FallsBack and BootHangs are per reboot.
+	// BootFails, FallsBack and BootHangs are drawn per reboot.
 	BootFails float64 `yaml:"bootFails,omitempty" json:"bootFails,omitempty"`
 	FallsBack float64 `yaml:"fallsBack,omitempty" json:"fallsBack,omitempty"`
 	BootHangs float64 `yaml:"bootHangs,omitempty" json:"bootHangs,omitempty"`
-	// LoseAnswers is per side effect: the node took it, its answer is lost.
+	// LoseAnswers is drawn per side effect. The node takes the call, but its answer is lost.
 	LoseAnswers float64 `yaml:"loseAnswers,omitempty" json:"loseAnswers,omitempty"`
-	// HookRetry, HookDenied, HookFailed and HookHang are per hook call a scenario does not script.
+	// HookRetry, HookDenied, HookFailed and HookHang are drawn per hook call that the scenario does
+	// not script.
 	HookRetry  float64 `yaml:"hookRetry,omitempty" json:"hookRetry,omitempty"`
 	HookDenied float64 `yaml:"hookDenied,omitempty" json:"hookDenied,omitempty"`
 	HookFailed float64 `yaml:"hookFailed,omitempty" json:"hookFailed,omitempty"`
 	HookHang   float64 `yaml:"hookHang,omitempty" json:"hookHang,omitempty"`
-	// HealthFlap degrades every cluster health hook for Lasting, per virtual minute.
+	// HealthFlap is drawn per virtual minute. It makes every cluster health hook degraded for
+	// Lasting.
 	HealthFlap Rate `yaml:"healthFlap,omitempty" json:"healthFlap,omitzero"`
-	// Crash crashes the executor of a side effect, per side effect, and resumes its run after
+	// Crash is drawn per side effect. It crashes the executor, and the run is resumed after
 	// ResumeAfter.
 	Crash CrashRate `yaml:"crash,omitempty" json:"crash,omitzero"`
 }
 
-// Rate is a probability and how long what it injects lasts, drawn from the range.
+// Rate is the probability of a fault and the range of how long it lasts.
 type Rate struct {
 	Rate    float64         `yaml:"rate" json:"rate"`
 	Lasting []time.Duration `yaml:"lasting,omitempty" json:"lasting,omitempty"`
 }
 
-// CrashRate is a probability of a crash and the range of the wait for its resume.
+// CrashRate is the probability of a crash and the range of the wait before the resume.
 type CrashRate struct {
 	Rate        float64         `yaml:"rate" json:"rate"`
 	ResumeAfter []time.Duration `yaml:"resumeAfter,omitempty" json:"resumeAfter,omitempty"`
 }
 
-// span is a range of two durations as simrand draws it; one gives both ends, none zero.
+// span converts one or two durations to a range for simrand. A single one is both the minimum and
+// the maximum. An empty list is the zero range.
 func span(d []time.Duration) simrand.Range {
 	switch len(d) {
 	case 0:
@@ -82,7 +85,7 @@ func span(d []time.Duration) simrand.Range {
 	return simrand.Range{Min: d[0], Max: d[1]}
 }
 
-// Seeds are the seeds from to to.
+// Seeds returns the seeds from from to to, inclusive.
 func Seeds(from, to uint64) []uint64 {
 	var s []uint64
 	for i := from; i <= to; i++ {
@@ -91,7 +94,7 @@ func Seeds(from, to uint64) []uint64 {
 	return s
 }
 
-// ParseSeeds reads "1-64", "7" or "1,5,9-12".
+// ParseSeeds parses "1-64", "7" or "1,5,9-12".
 func ParseSeeds(text string) ([]uint64, error) {
 	var seeds []uint64
 	for part := range strings.SplitSeq(text, ",") {
@@ -139,24 +142,25 @@ func (x *ExploreSpec) check(e *errs) {
 	}
 }
 
-// exploring is a simulation's exploration: its seed, its rates, and the faults that fired.
+// exploring is the state of an exploration in one simulation.
 type exploring struct {
 	seed  uint64
 	rates FaultRates
-	// counts count the decision points of a kind, which key the next; fired are the faults that
-	// fired, as "down db-5 at +17m for 4m12s"; crashes counts the crashes.
+	// counts has the number of decisions so far for each point, which numbers the next one. fired
+	// describes the faults that fired, such as "down db-5 for 4m12s at +17m". crashes is the number
+	// of crashes.
 	counts  map[string]int
 	fired   []string
 	keys    []string
 	crashes int
-	// only, when set, are the decisions that may fire, by key: a shrink's.
+	// only, when set, has the keys of the decisions that may fire. Shrinking uses it.
 	only map[string]bool
-	// flapUntil is the end of a health flap.
+	// flapUntil is when the current health flap ends.
 	flapUntil time.Time
 }
 
-// decide draws whether the decision of key, the nth of its point, happens at rate. rt.mu is
-// held.
+// decide draws the next decision for the point and reports whether it fires at this rate. It also
+// returns the decision's key. The caller must hold rt.mu.
 func (x *exploring) decide(point string, rate float64) (string, bool) {
 	if rate <= 0 {
 		return "", false
@@ -166,16 +170,16 @@ func (x *exploring) decide(point string, rate float64) (string, bool) {
 	return key, simrand.Decide(x.seed, key) < rate && x.allowed(key)
 }
 
-// allowed reports whether the decision of key may fire.
+// allowed reports whether the decision with this key may fire.
 func (x *exploring) allowed(key string) bool { return x.only == nil || x.only[key] }
 
-// fire notes a fault that fired, by its decision's key. rt.mu is held.
+// fire records a fault that fired, with the key of its decision. The caller must hold rt.mu.
 func (x *exploring) fire(key, format string, args ...any) {
 	x.keys = append(x.keys, key)
 	x.fired = append(x.fired, fmt.Sprintf(format, args...)+fmt.Sprintf(" at +%v", time.Since(epoch)))
 }
 
-// injected is the answer an exploration injects into a hook call, if any.
+// injected returns the answer that an exploration injects into a hook call, if any.
 func (rt *runtime) injected(call simnode.Call) (string, bool) {
 	x := rt.explore
 	if x == nil {
@@ -204,11 +208,11 @@ func (rt *runtime) injected(call simnode.Call) (string, bool) {
 	return "", false
 }
 
-// sideEffects are the changes of a node that an executor makes.
+// sideEffects are the changes to a node that come from an executor.
 var sideEffects = []simnode.Kind{simnode.KindStage, simnode.KindActivate, simnode.KindDeactivate, simnode.KindReboot, simnode.KindApply, simnode.KindConfirm, simnode.KindRollbackConfig}
 
-// inject draws the faults of an event of cluster, whose lock is held: a reboot's boot faults,
-// and a side effect's lost answer and crash.
+// inject draws the faults for an event of cluster. A reboot can get boot faults. A side effect can
+// lose its answer or crash its executor. The caller must hold the cluster's lock.
 func (rt *runtime) inject(cluster string, e simnode.Event) {
 	x := rt.explore
 	if x == nil || e.Node == "" {
@@ -217,7 +221,8 @@ func (rt *runtime) inject(cluster string, e simnode.Event) {
 	n := rt.clusters[cluster].Nodes[e.Node]
 	rt.mu.Lock()
 	if e.Kind == simnode.KindReboot {
-		// The boot of the reboot comes after its event: the faults set now hold for it alone.
+		// The node boots only after this event, so the faults set here apply to this boot. The next
+		// reboot sets them again.
 		for _, f := range []struct {
 			name string
 			rate float64
@@ -265,8 +270,8 @@ func (rt *runtime) inject(cluster string, e simnode.Event) {
 	}
 }
 
-// tick draws, each virtual minute until the simulation ends, the faults of the minute: a node
-// down, and a flap of cluster health.
+// tick draws the faults of each virtual minute until the simulation ends: nodes that go down, and
+// flaps of cluster health.
 func (rt *runtime) tick() *sync.WaitGroup {
 	var wg sync.WaitGroup
 	x := rt.explore
@@ -319,8 +324,8 @@ func (rt *runtime) tick() *sync.WaitGroup {
 	return &wg
 }
 
-// outcome is what an exploration compares between schedules of a seed: the runs' end states
-// and the problems.
+// outcome returns what must be equal for all schedules of a seed: the end states of the runs, and
+// the problems.
 func outcome(sc Scenario, r *Result, problems []string) string {
 	var b strings.Builder
 	for _, run := range r.runs {
@@ -336,8 +341,9 @@ func outcome(sc Scenario, r *Result, problems []string) string {
 	return b.String()
 }
 
-// history is the history the schedules of a seed compare: every event but requests and the saves
-// of nodes' steps, whose order across a wave's nodes the schedule picks, with its time.
+// history returns the events, with their times, that are compared between the schedules of a seed.
+// Requests and saved steps of nodes are left out, because their order within a wave depends on the
+// schedule.
 func history(r *Result) string {
 	var b strings.Builder
 	for _, c := range r.clusters {
@@ -350,12 +356,14 @@ func history(r *Result) string {
 	return b.String()
 }
 
-// Explore runs the exploration of the scenario: a parallel subtest "seed-N" for each seed, its
-// Explore spec's when none are given. Each subtest fails with the invariants that broke and the
-// faults that fired. With Schedules, each seed runs that many times: different histories of one
-// outcome are logged as schedule-sensitive, different outcomes fail. Once every seed ran, a
-// sometimes invariant of the model that held in no seed fails t. The scenario's expectations and
-// golden are not checked.
+// Explore runs the scenario as an exploration, with a parallel subtest "seed-N" for each seed.
+// Without seeds, it uses those in the scenario's Explore spec. A subtest fails if an invariant
+// broke, and reports the faults that fired.
+//
+// With Schedules, each seed runs that many times. Different outcomes fail. Different histories with
+// the same outcome are logged as schedule-sensitive. At the end, t fails for each sometimes
+// invariant of the model that was never true in any seed. The scenario's expectations and golden
+// file are not checked.
 func Explore(t *testing.T, sc Scenario, seeds ...uint64) {
 	t.Helper()
 	spec := sc.Explore
@@ -418,8 +426,9 @@ func Explore(t *testing.T, sc Scenario, seeds ...uint64) {
 	}
 }
 
-// shrinkReport shrinks a failing seed and writes the shrunk scenario to
-// testdata/failures/<name>-<seed>.yaml, and says what it kept and where it is.
+// shrinkReport shrinks a failing seed and writes the smaller scenario to
+// testdata/failures/<name>-<seed>.yaml. It returns a text that says which faults are left and where
+// the file is.
 func shrinkReport(t *testing.T, sc Scenario, seed uint64) string {
 	shrunk, problems, ok := Shrink(t, sc, seed)
 	if !ok {
@@ -433,7 +442,7 @@ func shrinkReport(t *testing.T, sc Scenario, seed uint64) string {
 	return fmt.Sprintf("  shrunk to %d faults: %s\n  its problems: %s\n  %s", len(shrunk.Explore.Only), strings.Join(shrunk.Explore.Only, ", "), strings.Join(problems, "; "), where)
 }
 
-// golden2 is a diff of two outcomes.
+// golden2 returns a diff of two outcomes.
 func golden2(a, b string) string {
 	return "-" + strings.ReplaceAll(strings.TrimSpace(a), "\n", "\n-") + "\n+" + strings.ReplaceAll(strings.TrimSpace(b), "\n", "\n+")
 }

@@ -7,15 +7,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
-// ErrConflict is the error of a Store's Save when the stored secrets changed since the Load that
-// returned the version. The Step that gets it saved nothing; the next Step loads again.
+// ErrConflict is returned by a Store's Save if the stored secrets changed since the Load that
+// returned the version. The Step then saved nothing, and the next Step loads again.
 var ErrConflict = errors.New("the stored secrets changed since they were loaded")
 
-// Transition is what a save changes in the rotation the secrets record.
+// Transition says what a save changes in the recorded rotation.
 type Transition string
 
 const (
-	// TransitionNone changes no phase, as a record of a late switch.
+	// TransitionNone does not change the phase. The record of a late switch uses it.
 	TransitionNone Transition = ""
 	// TransitionBegin starts a rotation in its accept phase.
 	TransitionBegin Transition = "begin"
@@ -25,23 +25,24 @@ const (
 	TransitionSwitch  Transition = "switch"
 	TransitionRefresh Transition = "refresh"
 	TransitionFinish  Transition = "finish"
-	// TransitionEnd forgets a rotation whose finish every node confirmed.
+	// TransitionEnd removes a rotation once every node confirmed its finish.
 	TransitionEnd Transition = "end"
 )
 
-// Store keeps a cluster's secrets with a version that moves on with every save, such as a
-// secrets file that one process holds locked, or a Kubernetes Secret and its resourceVersion.
-// A Step calls Save only after its own Load, so a store may carry what it loaded with the secrets,
-// such as a caller's own record, into that Save; it may Load again in between, before it
-// delivers, to check the version did not move on. One Driver at a time steps a Store, as the
-// Driver says: the version fences a writer's Save, not what it delivered before.
+// Store keeps a cluster's secrets with a version that changes on every save. Examples are a secrets
+// file that one process holds locked, or a Kubernetes Secret with its resourceVersion.
+//
+// A Step calls Save only after its own Load, so a store may pass data of its own from Load to Save.
+// The Step may Load again in between, to check the version before a delivery. Only one Driver may
+// step a Store at a time (see Driver), because the version protects a Save but not the deliveries
+// made before it.
 type Store interface {
-	// Load returns the secrets as stored and their version, which Save compares. The secrets
-	// share nothing with what the store holds, so the caller may change them.
+	// Load returns the stored secrets and their version, which Save compares. The secrets must not
+	// share memory with the store, so that the caller may change them.
 	Load(ctx context.Context) (s clustersecrets.Secrets, version string, err error)
-	// Save stores s unless the stored version moved on from version, and returns an error that
-	// wraps ErrConflict then. t says what s changes in the rotation, so a store can write a record
-	// of its own in the same update, such as a Cluster API provider's record of the running
-	// rotation at TransitionBegin and of its outcome at TransitionEnd.
+	// Save stores s if the stored version is still version. Otherwise it returns an error that
+	// wraps ErrConflict. t says what s changes in the rotation, so that a store can write a record
+	// of its own in the same update. A Cluster API provider can record the running rotation at
+	// TransitionBegin and its outcome at TransitionEnd, for example.
 	Save(ctx context.Context, s clustersecrets.Secrets, version string, t Transition) error
 }

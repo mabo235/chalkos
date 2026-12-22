@@ -18,11 +18,11 @@ var modulePolicyStates = map[modulepolicy.Verdict]nodev1.ModulePolicyState{
 	modulepolicy.VerdictOff:         nodev1.ModulePolicyState_MODULE_POLICY_STATE_OFF,
 }
 
-// modulePolicyStatus reads the module policy's state: securityfs, the initrd's record, Secure
-// Boot and the boot's audit records of IPE. What it cannot read makes the state failed, with the
-// reason.
+// modulePolicyStatus returns the state of the module policy. It reads securityfs, the initrd's
+// record, Secure Boot and the boot's IPE audit records. If something cannot be read, the state is
+// failed, with the reason.
 func (s *Server) modulePolicyStatus(ctx context.Context) *nodev1.ModulePolicyStatus {
-	// A container's modules are its host kernel's to load.
+	// In a container, the host's kernel loads the modules.
 	if s.Container {
 		return &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE}
 	}
@@ -32,8 +32,8 @@ func (s *Server) modulePolicyStatus(ctx context.Context) *nodev1.ModulePolicySta
 	}
 	o.SecureBoot = s.secureBoot() == nodev1.SecureBoot_SECURE_BOOT_ENABLED
 	if o.IPE && o.Record != nil && o.Record.State == modulepolicy.StateLoaded {
-		// journalctl ANDs different fields and ORs the values of one: the audit records of type
-		// MAC_STATUS (1404) or IPE_CONFIG_CHANGE (1421).
+		// journalctl combines different fields with AND and values of the same field with OR. This
+		// selects the audit records of type MAC_STATUS (1404) or IPE_CONFIG_CHANGE (1421).
 		out, err := s.Run.Exec(ctx, tool.Cmd{Name: "journalctl", Args: []string{
 			"--boot", "--no-pager", "--output=json", "--output-fields=_AUDIT_TYPE,MESSAGE",
 			"_TRANSPORT=audit", "_AUDIT_TYPE=1404", "_AUDIT_TYPE=1421",

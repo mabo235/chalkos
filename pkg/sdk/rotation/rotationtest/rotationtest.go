@@ -1,8 +1,9 @@
-// Package rotationtest serves fake chalkd nodes that answer a rotation as chalkd does: they trust
-// and serve what they are delivered and report it in their status, and answer the hooks of a
-// flavor's descriptor from scripts. A Spec's Flavor, when it has one, adds another flavor's own API
-// and its own part of the status. rotationtest names no flavor; it serves the tests of the
-// rotation driver and of chalkctl rotate, and orchestration tests of rotations.
+// Package rotationtest serves fake chalkd nodes for tests of rotations. The nodes trust and serve
+// what is delivered to them, report it in their status, and answer a flavor's hooks from scripts.
+// The tests of the rotation driver, of chalkctl rotate and of orchestration use it.
+//
+// Spec.Flavor can add another flavor's own API and its part of the status. The package itself does
+// not depend on any particular flavor.
 package rotationtest
 
 import (
@@ -39,16 +40,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// Spec is a node of a Cluster: its name, and optionally the Flavor another package built for it.
-// nil is a node without one.
+// Spec describes a node of a Cluster. Flavor may be a fake that another package built for the node,
+// or nil.
 type Spec struct {
 	Name   string
 	Flavor Flavor
 }
 
-// Cluster is fake nodes that trust and serve what a rotation delivers them and report it in
-// their status. Its fields steer what the nodes answer; a test that changes one while a rotation
-// runs holds Mu.
+// Cluster is a set of fake nodes that trust and serve what a rotation delivers and report it in
+// their status. Its fields control what the nodes answer. A test that changes a field while a
+// rotation runs must hold Mu.
 type Cluster struct {
 	T     *testing.T
 	Nodes map[string]*Node
@@ -56,14 +57,15 @@ type Cluster struct {
 	Addrs map[string]string
 
 	Mu sync.Mutex
-	// Failing, when set, makes a node refuse every call as unavailable while it returns true.
+	// Failing, when set, makes a node refuse calls as unavailable while it returns true for the
+	// node.
 	Failing func(node string) bool
-	// Closed are, by node, the connections it says it closed on UpdateTrust, as chalkd names
-	// them: "cp2 (2 connections)".
+	// Closed lists, by node, the connections that the node says it closed on UpdateTrust. The
+	// format is chalkd's: "cp2 (2 connections)".
 	Closed map[string][]string
-	// Flavor is the flavor the nodes' hooks are of, which a DENIED reason without a domain is of;
-	// Writes are the hooks that write, whose final answers a node keeps by run and step and gives
-	// again to a call of the same step, as chalkd does.
+	// Flavor is the flavor of the nodes' hooks. A DENIED reason without a domain gets this one.
+	// Writes are the hooks that write. As in chalkd, a node keeps the final answer of a write by
+	// run and step, and gives it again when the same step is called again.
 	Flavor string
 	Writes map[string]bool
 
@@ -74,23 +76,23 @@ type Cluster struct {
 	}
 }
 
-// Record appends event to the events TakeEvents returns.
+// Record adds event to the events that TakeEvents returns.
 func (c *Cluster) Record(event string) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	c.events = append(c.events, event)
 }
 
-// HoldFor makes the nodes report what for the next polls, as Held reports it.
+// HoldFor makes Held return true for what on the node for the next polls.
 func (c *Cluster) HoldFor(what, node string, polls int) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	c.hold.what, c.hold.node, c.hold.polls = what, node, polls
 }
 
-// Held reports whether the node is to report what now, counting the poll; the last one records
-// that the hold cleared. A Flavor calls it for its own holds, such as a member that is not yet
-// healthy.
+// Held reports whether the node should still report what, and counts the poll. The last poll
+// records an event that the hold cleared. A Flavor can use it for its own states, such as a member
+// that is not yet healthy.
 func (c *Cluster) Held(what, node string) bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
@@ -113,12 +115,12 @@ func (c *Cluster) TakeEvents() []string {
 	return events
 }
 
-// Flavor is another flavor's fake for a Node, given to a Spec. The node's RPCs ask it for what it
-// adds, as chalkd asks its flavors.
+// Flavor is another flavor's fake for a Node, set in a Spec. The node's RPCs call it for the
+// flavor's part, as chalkd calls its flavors.
 type Flavor interface {
-	// FlavorName is the flavor Info names.
+	// FlavorName is the flavor that Info reports.
 	FlavorName() string
-	// Register registers the flavor's own API beside the node API, as a chalkd flavor does.
+	// Register adds the flavor's own API next to the node API, as a flavor in chalkd does.
 	Register(server *connect.Server)
 	// ApplyFlavor applies the node's materials (ApplyConfigRequest.materials).
 	ApplyFlavor(ms *nodev1.Materials) error
@@ -131,33 +133,34 @@ type Node struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	c    *Cluster
 	Name string
-	// Cluster is the node's cluster in the secrets.
+	// Cluster is the name of the node's cluster in the secrets.
 	Cluster string
 	Cert    *chalkd.NodeCertificate
-	// Materials are the materials the node was delivered last, which its status reports as
-	// chalkd does; Mu guards them.
+	// Materials are the materials of the last delivery. The status reports them as chalkd does. Mu
+	// guards them.
 	Materials *nodev1.Materials
-	// Pending are the units the node reports as granted materials they do not run with. A
-	// delivery of materials restarts them, which leaves those of Stuck pending, as units that fail
-	// to start. Mu guards both.
+	// Pending are the units that the node reports as not yet running with their granted materials.
+	// A delivery of materials restarts them. Those in Stuck stay pending, like units that fail to
+	// start. Mu guards both.
 	Pending, Stuck []string
 
 	Mu   sync.Mutex
 	Down bool
-	// fence is the token the node accepted last; nil before any. delivered is the token the last
-	// ApplyConfig carried, "" without one. Mu guards both.
+	// fence is the token the node accepted last, nil before the first. delivered is the token of
+	// the last ApplyConfig, or "" if it had none. Mu guards both.
 	fence     *nodev1.Fence
 	delivered string
 
-	// Flavor is another flavor's fake for this node, nil without one.
+	// Flavor is another flavor's fake for this node, or nil.
 	Flavor Flavor
-	// TrustErr is the error UpdateTrust refuses with when set, as a node that answers but does not
-	// take the bundle; Mu guards it.
+	// TrustErr, when set, makes UpdateTrust fail with this error, like a node that answers but
+	// refuses the bundle. Mu guards it.
 	TrustErr error
-	// Script scripts each hook's answers on the node, in order, in simnode.ParseAnswer's form;
-	// the last one repeats, and a hook without a script answers OK. Mu guards it.
+	// Script lists the answers of each hook on the node, in order, in the format of
+	// simnode.ParseAnswer. The last answer repeats. A hook without a script answers OK. Mu guards
+	// it.
 	Script map[string][]string
-	// HookFacts are the facts a hook answers OK with on the node, by hook; Mu guards them.
+	// HookFacts are the facts of a hook's OK answer on the node, by hook. Mu guards them.
 	HookFacts map[string]map[string]any
 
 	answered map[string]int
@@ -165,8 +168,9 @@ type Node struct {
 	mux      http.Handler
 }
 
-// Run answers a hook from the node's script and records "hook <hook> on <node>[ for <target>][
-// with <args as JSON>]: <answer>", or "...: replayed" for a write's kept answer.
+// Run answers a hook from the node's script. It records the event "hook <hook> on <node>[ for
+// <target>][ with <args as JSON>]: <answer>". For the kept answer of a write, the event ends in ":
+// replayed".
 func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -209,8 +213,9 @@ func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRespon
 	return resp, nil
 }
 
-// Call runs fn on an in-process connection to the node n, without TLS, as Driver.Call does: a
-// Driver whose Call it is runs in a synctest bubble. A node that is Down refuses every call.
+// Call runs fn on an in-process connection to the node n, without TLS. It has the signature of
+// Driver.Call. A Driver that uses it can run in a synctest bubble. A node that is Down refuses
+// every call.
 func (c *Cluster) Call(_ context.Context, _ clustersecrets.Secrets, n rotation.Node, fn func(conn *client.Conn) error) error {
 	node, ok := c.Nodes[n.Name]
 	if !ok {
@@ -219,8 +224,8 @@ func (c *Cluster) Call(_ context.Context, _ clustersecrets.Secrets, n rotation.N
 	return fn(client.InProcess(node.mux))
 }
 
-// Refuse reports the error of a call the node refuses as unavailable: while Down, or while the
-// Cluster's Failing says so. A Flavor calls it before answering a call of its own.
+// Refuse returns the error of a call that the node refuses as unavailable, because it is Down or
+// the Cluster's Failing says so. A Flavor calls it before it answers a call of its own.
 func (n *Node) Refuse() error {
 	n.Mu.Lock()
 	down := n.Down
@@ -231,7 +236,8 @@ func (n *Node) Refuse() error {
 	return nil
 }
 
-// Info names the node, for sdk.DialInstalled, and the node's Flavor, if it has one.
+// Info reports the node's name, which sdk.DialInstalled checks, and the node's Flavor if it has
+// one.
 func (n *Node) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -316,7 +322,7 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	return st, nil
 }
 
-// Fence accepts every token, as a node that no other executor fenced, and holds it for Status to
+// Fence accepts every token, like a node that no other executor fenced, and keeps it for Status to
 // report.
 func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.FenceResponse, error) {
 	if err := n.Refuse(); err != nil {
@@ -333,15 +339,16 @@ func (n *Node) Fence(ctx context.Context, _ *nodev1.FenceRequest) (*nodev1.Fence
 	return &nodev1.FenceResponse{Fence: n.fence}, nil
 }
 
-// DeliveredFence is the fencing token the node's last ApplyConfig carried, "" without one.
+// DeliveredFence returns the fencing token of the node's last ApplyConfig, or "" if it had none.
 func (n *Node) DeliveredFence() string {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	return n.delivered
 }
 
-// UpdateTrust takes the trust bundle as chalkd does, keeping the newer lists and the higher
-// generation, and answers with what the node holds and the Cluster's Closed of the node.
+// UpdateTrust applies the trust bundle as chalkd does: it keeps the newer lists and the higher
+// generation. It answers with what the node then holds, and with the Cluster's Closed entry for the
+// node.
 func (n *Node) UpdateTrust(_ context.Context, req *nodev1.UpdateTrustRequest) (*nodev1.UpdateTrustResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -361,13 +368,13 @@ func (n *Node) UpdateTrust(_ context.Context, req *nodev1.UpdateTrustRequest) (*
 	return &nodev1.UpdateTrustResponse{State: n.Cert.TrustState(), Closed: closed}, nil
 }
 
-// ServesNodeIssuer reports whether the node serves a certificate of the node issuer of the
+// ServesNodeIssuer reports whether the node serves a certificate of the node issuer with this
 // fingerprint.
 func (n *Node) ServesNodeIssuer(nodeIssuer string) bool {
 	return pki.Fingerprint(n.Cert.Current().TLS.Certificate[1]) == nodeIssuer
 }
 
-// Fingerprint is the SHA-256 fingerprint of the PEM certificate.
+// Fingerprint returns the SHA-256 fingerprint of the PEM certificate.
 func Fingerprint(t *testing.T, certificate string) string {
 	t.Helper()
 	cert, err := pki.ParseCertificate([]byte(certificate))
@@ -377,16 +384,15 @@ func Fingerprint(t *testing.T, certificate string) string {
 	return pki.Fingerprint(cert.Raw)
 }
 
-// New serves the nodes with certificates of the node issuer of the secrets' cluster, trusting its
-// cluster CA and that cluster, and registers each one's Flavor, when its
-// Spec gives it one.
+// New serves the nodes with certificates from the node issuer in s. The nodes trust the cluster CA
+// in s and belong to its cluster. New also registers the Flavor of each Spec that has one.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
 	return newCluster(t, s, nodes, true)
 }
 
-// NewInProcess is New's nodes, served in this process alone, for a Driver whose Call is the
-// Cluster's: a test that runs in a synctest bubble listens on no socket. Addrs is empty.
+// NewInProcess is like New, but serves the nodes without sockets. The Driver must use the Cluster's
+// Call. Tests that run in a synctest bubble need this. Addrs is empty.
 func NewInProcess(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
 	return newCluster(t, s, nodes, false)
@@ -446,8 +452,8 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// RotationNodes are the nodes of names as a rotation's caller passes them, in the order given,
-// at their addresses and without documents.
+// RotationNodes returns the named nodes in the form a rotation's caller passes them, in the given
+// order. They have their addresses but no documents.
 func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
 	nodes := make([]rotation.Node, len(names))
 	for i, name := range names {

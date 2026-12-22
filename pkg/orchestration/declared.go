@@ -5,9 +5,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// DeclaredNode is a node as an operation or a rotation reads it, known by its desired documents
-// alone: those as its running and desired config, no image facts and an empty status of the
-// flavor.
+// DeclaredNode returns a node, as an operation or a rotation reads it, of which only the desired
+// documents are known. They serve as both its running and its desired config. The image facts and
+// the flavor's status are empty.
 func DeclaredNode(flavor, name string, docs []config.Document) map[string]any {
 	cfg := map[string]any{"version": "", "documents": DocumentList(docs)}
 	return map[string]any{
@@ -18,15 +18,15 @@ func DeclaredNode(flavor, name string, docs []config.Document) map[string]any {
 	}
 }
 
-// NoMaterials is node.materials of a node that holds none, or whose status was not read.
+// NoMaterials returns node.materials for a node that has no materials or whose status was not read.
 func NoMaterials() map[string]any {
 	return map[string]any{"cluster": "", "storeVersion": int64(0), "materials": map[string]any{}}
 }
 
-// MaterialsOf is node.materials of the materials a node's status reports: their cluster, the
-// store version they were cut from, and each material by name with its type, digest and
-// accepted values, and where its type has them, whether the node holds its key, its validity and
-// its key's name.
+// MaterialsOf returns node.materials for the materials in a node's status. It has their cluster,
+// the store version they were made from, and each material by name. A material has its type, digest
+// and accepted values. Depending on the type, it also says whether the node has the key, and has
+// the validity and the key's name.
 func MaterialsOf(st *nodev1.MaterialsStatus) map[string]any {
 	if st == nil {
 		return NoMaterials()
@@ -51,7 +51,7 @@ func MaterialsOf(st *nodev1.MaterialsStatus) map[string]any {
 	return map[string]any{"cluster": st.GetCluster(), "storeVersion": int64(st.GetStoreVersion()), "materials": ms}
 }
 
-// DocumentList are documents as a descriptor reads them, their Secrets redacted.
+// DocumentList returns documents in the form a descriptor reads, with their Secrets redacted.
 func DocumentList(docs []config.Document) []any {
 	out := []any{}
 	for _, d := range config.Redact(docs).Documents() {
@@ -64,7 +64,7 @@ func DocumentList(docs []config.Document) []any {
 	return out
 }
 
-// FlagDefaults are the descriptor's flags at their defaults.
+// FlagDefaults returns the default values of the descriptor's flags.
 func FlagDefaults(d *Descriptor) map[string]any {
 	flags := map[string]any{}
 	for name, f := range d.Flags {
@@ -73,8 +73,8 @@ func FlagDefaults(d *Descriptor) map[string]any {
 	return flags
 }
 
-// DeclaredRoles are the roles of a node DeclaredNode gives, with the flags at their defaults: a
-// role whose expression cannot be evaluated without facts is not the node's.
+// DeclaredRoles returns the roles of a node made by DeclaredNode, with the flags at their defaults.
+// If a role's expression cannot be evaluated without facts, the node does not have that role.
 func (c *Compiled) DeclaredRoles(node map[string]any) map[string]any {
 	d := c.Bundle.Descriptor
 	role := map[string]any{}

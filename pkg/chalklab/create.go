@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
@@ -32,19 +33,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// platform is the platform of the images a lab runs.
+// platform is the only image platform that a lab can run.
 const platform = "kvm"
 
-// Files of a lab's state directory besides those pkg/lab keeps: the lab's cluster files, and the
-// client file of a lab of one cluster. A lab of several clusters keeps a client file per cluster,
-// chalkctl-<cluster>.json, as clientPath names them.
+// Files in a lab's state directory, besides those of pkg/lab: the lab's cluster files, and the
+// client file of a lab of one cluster. A lab of several clusters has a client file
+// chalkctl-<cluster>.json per cluster; see clientPath.
 const (
 	fleetFile  = "chalkos.yaml"
 	clientFile = "chalkctl.json"
 )
 
-// labValidity is how long the lab's client file lasts: as long as a lab may run,
-// beyond chalkctl's shorter defaults, since a lab is a test cluster on the workstation that runs it.
+// labValidity is the lifetime of the lab's client file, a year. It is longer than chalkctl's
+// defaults because a lab may run for long and is only a test cluster on the user's workstation.
 const labValidity = "8760h"
 
 type createFlags struct {
@@ -105,7 +106,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := os.Mkdir(l.Dir, 0o700); err != nil {
 		return err
 	}
-	// Until the supervisor runs, nothing of the lab runs, so a failed create leaves nothing behind.
+	// Before the supervisor starts, nothing is running, so a failed create can remove everything.
 	started := false
 	defer func() {
 		if err != nil && !started {
@@ -123,7 +124,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := prepareDisks(ctx, l); err != nil {
 		return err
 	}
-	// The ports are picked last, so they are most likely still free when the VMs start.
+	// Pick the ports last, so that they are most likely still free when the VMs start.
 	if err := assignPorts(l); err != nil {
 		return err
 	}
@@ -158,9 +159,9 @@ func parseGuestForwards(forwards []string) ([]lab.GuestForward, error) {
 	return guestForwards, nil
 }
 
-// newLab reads the lab file at path, or the default one, and its cluster files, and returns the
-// lab they describe with each node's image as its pool names it. It reads images in registries
-// through reg. The lab's state directory must not exist yet.
+// newLab reads the lab file at path, or the default one, and its cluster files. It returns the lab
+// they describe, and each node's image as its pool names it. Images in registries are read through
+// reg. The lab's state directory must not exist yet.
 func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward, reg chalkbuild.Registry) (*lab.Lab, *fleet.Documents, map[string]string, error) {
 	if path == "" {
 		path = defaultLabFile
@@ -191,24 +192,25 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	return l, docs, images, nil
 }
 
-// loadDocuments loads the cluster files the lab file names. Their images in registries are read
-// through reg, as chalkbuild reads them, and never as the Mirror and Registry documents say: those
-// tell the lab's nodes how to pull, and chalklab runs on the operator's machine.
+// loadDocuments loads the lab file's cluster files. It reads images in registries through reg, like
+// chalkbuild. The Mirror and Registry documents do not apply, because they tell the nodes how to
+// pull and chalklab runs on the operator's machine.
 func loadDocuments(ctx context.Context, lf *labFile, reg chalkbuild.Registry) (*fleet.Documents, error) {
 	return fleet.Load(ctx, lf.fleetFile, fleet.Options{Sources: reg.Sources})
 }
 
-// labCluster is a cluster of the lab: its name, the secrets file its Cluster names, which chalkctl
-// installs its nodes and writes its client file with, the client file, the chalkctl context that
-// reaches it, and the names of its nodes in the lab, whose ports the lab assigns later.
+// labCluster is a cluster of the lab. secrets is the secrets file named in its Cluster document,
+// which chalkctl needs to install the nodes and to write the client file. context is the chalkctl
+// context for the cluster. nodes has only the names of the nodes, because their ports are assigned
+// later.
 type labCluster struct {
 	name, secrets, client, context string
 	nodes                          []string
 }
 
-// labClusters are the clusters of the lab's nodes in name order, each with the secrets file its
-// Cluster names in spec.secrets.file, which must exist: chalkctl runs several times per cluster,
-// and every run reads it.
+// labClusters returns the clusters of the lab's nodes in name order. Each must name an existing
+// secrets file in spec.secrets.file, because chalkctl runs several times per cluster and reads it
+// each time.
 func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
 	byName := map[string]*labCluster{}
 	for _, n := range l.Nodes {
@@ -240,8 +242,8 @@ func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
 	return clusters, nil
 }
 
-// clientPath is the client file of a cluster of a lab of n clusters: chalkctl.json in the lab's
-// state directory for a lab of one cluster, else chalkctl-<cluster>.json.
+// clientPath returns the path of a cluster's client file in the lab's state directory. It is
+// chalkctl.json if the lab has only one cluster (n is 1), otherwise chalkctl-<cluster>.json.
 func clientPath(dir, cluster string, n int) string {
 	if n == 1 {
 		return filepath.Join(dir, clientFile)
@@ -249,8 +251,8 @@ func clientPath(dir, cluster string, n int) string {
 	return filepath.Join(dir, "chalkctl-"+cluster+".json")
 }
 
-// contextName is the chalkctl context of a cluster of the lab of that name with n clusters: the
-// lab's name for a lab of one cluster, else <lab>-<cluster>.
+// contextName returns the name of a cluster's chalkctl context. It is the lab's name if the lab has
+// only one cluster (n is 1), otherwise <lab>-<cluster>.
 func contextName(lab, cluster string, n int) string {
 	if n == 1 {
 		return lab
@@ -258,9 +260,9 @@ func contextName(lab, cluster string, n int) string {
 	return lab + "-" + cluster
 }
 
-// checkContexts refuses a lab whose contexts would replace contexts of other cluster files: a
-// context of the same name reaches the lab's clusters only when it reads the lab's cluster files,
-// as one a destroyed lab left behind does.
+// checkContexts fails if the lab's contexts would replace contexts of other cluster files. A
+// context of the same name may be replaced if it reads the lab's cluster files, such as one left
+// behind by a destroyed lab.
 func checkContexts(cfg *contexts.Config, l *lab.Lab, clusters []labCluster) error {
 	docs := filepath.Join(l.Dir, fleetFile)
 	for _, c := range clusters {
@@ -280,9 +282,8 @@ func checkContexts(cfg *contexts.Config, l *lab.Lab, clusters []labCluster) erro
 	return nil
 }
 
-// registerContexts adds a chalkctl context per cluster of the lab, which reads the lab's cluster
-// files and holds the cluster's client file in the lab's state directory, and makes the first
-// cluster's context the current one.
+// registerContexts adds a chalkctl context for each cluster of the lab, with the lab's cluster
+// files and the cluster's client file. The first cluster's context becomes the current one.
 func registerContexts(l *lab.Lab, clusters []labCluster) error {
 	cfg, err := contexts.Load(contexts.Dir())
 	if err != nil {
@@ -301,8 +302,8 @@ func registerContexts(l *lab.Lab, clusters []labCluster) error {
 	return cfg.Save()
 }
 
-// deleteContexts deletes the chalkctl contexts that read the cluster files of the lab in dir and
-// returns their names. The client files they hold are the lab's, which destroy removes with it.
+// deleteContexts deletes the chalkctl contexts that read the cluster files of the lab in dir, and
+// returns their names. It leaves their client files, which destroy removes with the lab.
 func deleteContexts(dir string) ([]string, error) {
 	cfg, err := contexts.Load(contexts.Dir())
 	if err != nil {
@@ -325,9 +326,9 @@ func deleteContexts(dir string) ([]string, error) {
 	return deleted, cfg.Save()
 }
 
-// prepareImages copies each node's image from its image directory, or from the lab's image cache
-// for an image in a registry, into the lab and signs the copy with the lab's db key. images are
-// the nodes' images as their pools name them, and reg reaches their registries.
+// prepareImages copies each node's image into the lab and signs the copy with the lab's db key. The
+// source is the image directory, or the lab's image cache for an image in a registry. images has
+// each node's image as its pool names it. Registries are reached through reg.
 func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]string, reg chalkbuild.Registry) error {
 	if err := os.Mkdir(filepath.Join(l.Dir, "images"), 0o700); err != nil {
 		return err
@@ -349,17 +350,17 @@ func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]s
 	return nil
 }
 
-// imageDir is the directory of a node's image: the directory its pool's image names, or for an
-// image in a registry the lab's image cache, images/sha256-<hex> in its state directory, into which
-// it pulls the image through reg by the digest labNodes resolved unless the cache holds it. named
-// is the image as the cluster files name it, by tag or by digest.
+// imageDir returns the directory of a node's image. For an image in a registry this is
+// images/sha256-<hex> in the lab's state directory. If it is missing there, imageDir pulls it
+// through reg by the digest that labNodes resolved. named is the image as the cluster files name
+// it, by tag or by digest.
 func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string, reg chalkbuild.Registry) (string, error) {
 	if filepath.IsAbs(n.Image) {
 		return n.Image, nil
 	}
 	_, digest, _ := strings.Cut(n.Image, "@")
 	dir := filepath.Join(l.Dir, "images", strings.Replace(digest, ":", "-", 1))
-	p, err := reg.Pull(ctx, n.Image, dir, false)
+	p, err := reg.Pull(ctx, n.Image, arch.Native().Name, dir, false)
 	if err != nil {
 		return "", err
 	}
@@ -371,8 +372,8 @@ func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string
 	return dir, nil
 }
 
-// prepareDisks creates each node's disks: the first an overlay on the node's image, the others
-// empty.
+// prepareDisks creates each node's disks. The first is an overlay on the node's image, the others
+// are empty.
 func prepareDisks(ctx context.Context, l *lab.Lab) error {
 	for _, n := range l.Nodes {
 		if err := os.Mkdir(filepath.Join(l.Dir, n.Name), 0o700); err != nil {
@@ -390,8 +391,8 @@ func prepareDisks(ctx context.Context, l *lab.Lab) error {
 	return nil
 }
 
-// assignPorts picks a free port on 127.0.0.1 for each node's chalkd and for each further port the
-// lab file forwards.
+// assignPorts picks a free port on 127.0.0.1 for each node's chalkd and for each further port that
+// the lab file forwards.
 func assignPorts(l *lab.Lab) error {
 	var err error
 	for i := range l.Nodes {
@@ -408,11 +409,11 @@ func assignPorts(l *lab.Lab) error {
 	return nil
 }
 
-// labNodes returns the VMs of the lab file's nodes in name order, each with its pool's image,
-// which must be a kvm image, and each node's image as the cluster files name it. A VM's
-// image is the image's directory, or its reference in a registry pinned to the digest its tag
-// resolves to, once per reference. The lab file gives a VM its MAC address and machine, else its
-// type's defaults.
+// labNodes returns the VMs of the lab file's nodes in name order, and each node's image as the
+// cluster files name it. A node's image comes from its pool and must be a kvm image. The VM records
+// the image directory, or the registry reference pinned to the digest that its tag resolves to. A
+// tag is resolved once per reference. The MAC address comes from the lab file. Machine settings
+// that the lab file leaves out get defaults.
 func labNodes(docs *fleet.Documents, lf *labFile) ([]lab.Node, map[string]string, error) {
 	images := map[string]string{}
 	macs := map[string]string{}
@@ -447,7 +448,7 @@ func labNodes(docs *fleet.Documents, lf *labFile) ([]lab.Node, map[string]string
 			return nil, nil, fmt.Errorf("%s: the MAC address of %s: %w", lf.path, name, err)
 		}
 		mac := hw.String()
-		// The I/G bit of the first octet marks a group address, which is no valid address of a NIC.
+		// The I/G bit of the first octet marks a group address, which a NIC cannot have.
 		if hw[0]&1 != 0 {
 			return nil, nil, fmt.Errorf("%s: the MAC address %s of %s is a multicast address; a NIC's address has the lowest bit of its first octet clear, such as 52:54:00:…", lf.path, mac, name)
 		}
@@ -480,10 +481,13 @@ func labNodes(docs *fleet.Documents, lf *labFile) ([]lab.Node, map[string]string
 	return nodes, images, nil
 }
 
-// writeLabDocuments writes the cluster files chalkctl reaches the lab with: the lab file's, their
-// paths absolute so they read the same from the lab's state directory, their images in a registry
-// pinned to the digests the lab's nodes booted, and of their nodes those the lab runs, at their
-// forwarded ports. A pool without such nodes is left out, and so is a cluster without pools.
+// writeLabDocuments writes the cluster files that chalkctl uses to reach the lab. They are the lab
+// file's cluster files with these changes:
+//
+//   - paths are absolute, because the new files are in the lab's state directory;
+//   - images in a registry are pinned to the digests that the nodes booted;
+//   - only the lab's nodes are included, at their forwarded ports. Pools without such nodes and
+//     clusters without pools are left out.
 func writeLabDocuments(path string, docs *fleet.Documents, l *lab.Lab) error {
 	running := map[string]lab.Node{}
 	for _, n := range l.Nodes {
@@ -524,8 +528,9 @@ func writeLabDocuments(path string, docs *fleet.Documents, l *lab.Lab) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-// rawAndPartitions finds the raw image in an image directory, or takes the file given, and the
-// partition table describing it: repart-output.json next to a raw image, or an ISO's .json.
+// rawAndPartitions finds a raw image and its partition table. path is an image directory or the raw
+// file. The partition table is the .json file named after an ISO, or repart-output.json next to a
+// raw image.
 func rawAndPartitions(path string) (raw, partitions string, err error) {
 	if raw, err = image.FindRaw(path); err != nil {
 		return "", "", err
@@ -536,8 +541,8 @@ func rawAndPartitions(path string) (raw, partitions string, err error) {
 	return raw, filepath.Join(filepath.Dir(raw), "repart-output.json"), nil
 }
 
-// copyImage copies the raw image of an image directory without materialising its holes, and its
-// partition table to a .json file next to the copy.
+// copyImage copies the raw image of an image directory and keeps it sparse. It copies the partition
+// table to a .json file next to the copy.
 func copyImage(ctx context.Context, src, dst string) error {
 	raw, partitions, err := rawAndPartitions(src)
 	if err != nil {
@@ -566,8 +571,8 @@ func signImage(ctx context.Context, raw, partitions, keys string) error {
 	return imagesign.SignImage(raw, esp.Offset, filepath.Join(keys, "db.key"), filepath.Join(keys, "db.crt"))
 }
 
-// startSupervisor starts the lab's supervisor in a session of its own, so it outlives this
-// command and the terminal, and waits until it runs every VM.
+// startSupervisor starts the lab's supervisor and waits until every VM runs. The supervisor gets
+// its own session, so it outlives this command and the terminal.
 func (a *app) startSupervisor(ctx context.Context, dir string) error {
 	self, err := os.Executable()
 	if err != nil {
@@ -608,13 +613,12 @@ func (a *app) startSupervisor(ctx context.Context, dir string) error {
 	return fmt.Errorf("the supervisor did not start the VMs in 2 minutes; see %s", log.Name())
 }
 
-// maintenanceRE is chalkd's line on the console in maintenance mode.
+// maintenanceRE matches the line that chalkd prints on the console in maintenance mode.
 var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprint ([0-9a-f]{64})`)
 
-// setUp writes an admin client file per cluster, registers a chalkctl context per cluster and
-// installs every node with its cluster's secrets file. Polls use the client file, so an encrypted
-// secrets file is decrypted once per command rather than per poll. A client file lasts
-// labValidity.
+// setUp writes an admin client file and registers a chalkctl context for each cluster, and installs
+// every node with its cluster's secrets file. Polls use the client file, so an encrypted secrets
+// file is decrypted once per command and not once per poll. A client file is valid for labValidity.
 func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) error {
 	docs := filepath.Join(l.Dir, fleetFile)
 	for _, c := range clusters {
@@ -648,16 +652,16 @@ func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) erro
 	return nil
 }
 
-// flags are chalkctl's flags that run a command on the cluster: the lab's cluster files, the
-// cluster and its secrets file.
+// flags returns the chalkctl flags that select the cluster: the lab's cluster files, the cluster's
+// name and its secrets file.
 func (c labCluster) flags(docs string) []string {
 	return []string{"--file", docs, "--cluster", c.name, "--secrets", c.secrets}
 }
 
-// printNext prints the commands that use the lab through the contexts chalklab registered, the
-// first of which is current, and how to upgrade with a signed copy of an image. chalkos.yaml in
-// the working directory beats the current context, so beside one each chalkctl command names its
-// context.
+// printNext prints the commands for using the lab through its contexts, of which the first is
+// current, and for upgrading with a signed copy of an image. A chalkos.yaml in the working
+// directory takes precedence over the current context, so then each chalkctl command includes
+// --context.
 func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
 	current := clusters[0].context
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s\n", l.Name, strings.Join(l.NodeNames(), ", "))
@@ -679,23 +683,24 @@ func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
 	fmt.Fprintf(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  %s\n", upgrade)
 }
 
-// maintenance waits until a node runs in maintenance mode and its chalkd answers with the
-// certificate whose fingerprint the console printed, and returns that fingerprint.
+// maintenance waits until a node is in maintenance mode and its chalkd answers. It returns the
+// certificate fingerprint printed on the console, after checking that chalkd serves that
+// certificate.
 func maintenance(ctx context.Context, l *lab.Lab, n lab.Node) (string, error) {
 	fp, err := maintenanceFingerprint(ctx, l, n)
 	if err != nil {
 		return "", err
 	}
-	// QEMU accepts the forwarded port before chalkd listens behind it.
+	// QEMU accepts connections on the forwarded port before chalkd listens.
 	if err := chalkdAnswers(ctx, "127.0.0.1:"+strconv.Itoa(n.ChalkdPort), fp); err != nil {
 		return "", fmt.Errorf("%s: %w", n.Name, err)
 	}
 	return fp, nil
 }
 
-// maintenanceFingerprint waits for a node's chalkd to come up in maintenance mode, and returns
-// the fingerprint of the certificate it prints on the console. It reads the console log alone, so
-// QMP stays free for others.
+// maintenanceFingerprint waits until a node's chalkd reports maintenance mode on the console, and
+// returns the certificate fingerprint it prints. It only reads the console log, so QMP stays free
+// for others.
 func maintenanceFingerprint(ctx context.Context, l *lab.Lab, n lab.Node) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -716,7 +721,8 @@ func maintenanceFingerprint(ctx context.Context, l *lab.Lab, n lab.Node) (string
 }
 
 // chalkdAnswers waits until chalkd answers at addr with the certificate of the fingerprint. It
-// only reads the certificate, which the fingerprint the console printed verifies.
+// skips the usual TLS verification: it only reads the certificate and compares it with the
+// fingerprint from the console.
 func chalkdAnswers(ctx context.Context, addr, fingerprint string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -738,8 +744,8 @@ func chalkdAnswers(ctx context.Context, addr, fingerprint string) error {
 // kvmDevice is the device the lab's VMs run on.
 var kvmDevice = "/dev/kvm"
 
-// checkKVM fails unless this user may run VMs on KVM: without it QEMU would emulate the CPU, far
-// too slowly for a cluster.
+// checkKVM fails unless this user can run VMs with KVM. Without KVM, QEMU would emulate the CPU,
+// which is far too slow for a cluster.
 func checkKVM() error {
 	f, err := os.OpenFile(kvmDevice, os.O_RDWR, 0)
 	switch {

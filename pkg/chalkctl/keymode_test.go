@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// A client file others may read draws a warning, once per command, and the command runs; one of
-// its owner alone draws none.
+// chalkctl warns once per command about a client file that others can read, and the command still
+// runs. There is no warning if only the owner can read it.
 func TestClientFileModeWarning(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -34,7 +34,7 @@ func TestClientFileModeWarning(t *testing.T) {
 	}
 }
 
-// A plaintext secrets file and an age identity others may read draw the warning too.
+// The same warning appears for a plaintext secrets file and an age identity that others can read.
 func TestSecretsFileModeWarning(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()

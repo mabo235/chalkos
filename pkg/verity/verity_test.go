@@ -15,8 +15,8 @@ import (
 	"testing"
 )
 
-// veritysetup formats a hash device for the data as systemd-repart does and returns the device
-// and the root hash.
+// veritysetup formats a hash device for the data as systemd-repart does. It returns the content of
+// the device and the root hash.
 func veritysetup(t *testing.T, data []byte, blockSize string, salt []byte) ([]byte, []byte) {
 	t.Helper()
 	if _, err := exec.LookPath("veritysetup"); err != nil {
@@ -53,9 +53,9 @@ func randomData(seed uint64, n int) []byte {
 	return b
 }
 
-// TestAgreesWithVeritysetup checks trees of one to three levels and a single data block, of
-// 4 KiB blocks as systemd-repart writes them and of 512-byte blocks as images built before that
-// carry them, against veritysetup.
+// TestAgreesWithVeritysetup compares trees with those of veritysetup, for one to three levels and
+// for a single data block. The blocks have 4 KiB, as systemd-repart writes them, or 512 bytes, as
+// in images built before that.
 func TestAgreesWithVeritysetup(t *testing.T) {
 	salt := randomData(1, 32)
 	for _, tc := range []struct {
@@ -105,8 +105,8 @@ func TestAgreesWithVeritysetup(t *testing.T) {
 	}
 }
 
-// TestVerifyRefusesChanges checks that a changed data block, a changed hash block beyond the
-// superblock, a data device cut short and another root hash are refused.
+// TestVerifyRefusesChanges checks that Verify refuses a changed data block, a changed hash block
+// after the superblock, a data device that is cut short and a different root hash.
 func TestVerifyRefusesChanges(t *testing.T) {
 	data := randomData(7, 3000*512)
 	sb := Superblock{DataBlockSize: 512, HashBlockSize: 512, DataBlocks: 3000, Salt: randomData(8, 32)}
@@ -180,7 +180,7 @@ func TestParseSuperblockRefuses(t *testing.T) {
 	}
 }
 
-// allocated is how many bytes fn allocates.
+// allocated returns how many bytes fn allocates.
 func allocated(fn func()) uint64 {
 	var before, after runtime.MemStats
 	runtime.GC()
@@ -190,9 +190,9 @@ func allocated(fn func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// TestBoundedMemory checks that what a check allocates follows the devices' sizes, not what a
-// superblock claims: a tree of large hash blocks is refused before anything is read, and a small
-// store is checked with buffers its size.
+// TestBoundedMemory checks that the memory for a check depends on the size of the devices and not
+// on what a superblock claims. A tree with large hash blocks is refused before anything is read,
+// and a small store is checked with small buffers.
 func TestBoundedMemory(t *testing.T) {
 	data := randomData(9, 300*512)
 	sb := Superblock{DataBlockSize: 512, HashBlockSize: 512, DataBlocks: 300, Salt: randomData(10, 32)}

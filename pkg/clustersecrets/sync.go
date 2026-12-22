@@ -9,7 +9,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// What Sync, Prune and Missing report of a material.
+// What Sync, Prune and Missing can report about a material.
 const (
 	Generated          = "generated"
 	Orphaned           = "orphaned"
@@ -21,12 +21,12 @@ const (
 	OtherType          = "of another type"
 )
 
-// Change is what Sync or Prune did to one material, or what Missing found, for chalkctl to print.
+// Change is what Sync or Prune did to a material, or what Missing found. chalkctl prints it.
 type Change struct {
 	Material string
 	Type     materials.Type
-	// Description is the type and what the material is generated from, such as "random, 32
-	// bytes", where the declaration is at hand; else the type alone.
+	// Description is the material's type and parameters, such as "random, 32 bytes". It is only the
+	// type if the declaration is not available.
 	Description string
 	// What is "generated", "orphaned", "declared again", "rotate to adopt", "removed",
 	// "declarations not read", "missing" or "of another type".
@@ -34,8 +34,8 @@ type Change struct {
 	Detail string
 }
 
-// Changed reports whether the change changed the file: a rotation to adopt, declarations not read,
-// a missing material and one of another type change nothing.
+// Changed reports whether the file was changed. It is false for a rotation to adopt, for
+// declarations that were not read, and for a material that is missing or of another type.
 func (c Change) Changed() bool {
 	return c.What != RotateToAdopt && c.What != DeclarationsUnread && c.What != Lacking && c.What != OtherType
 }
@@ -45,13 +45,15 @@ func AnyChanged(changes []Change) bool {
 	return slices.ContainsFunc(changes, Change.Changed)
 }
 
-// Sync brings the file in step with the declarations of the cluster's images: it generates every
-// declared material it lacks, marks orphaned those no image declares any more and reports those
-// whose generation parameters changed, which a rotation adopts. It never replaces a value. nil
-// declarations, of images not at hand, change nothing. Declarations of another flavor than the
-// file's, a material whose declared type differs from the file's, and declarations that generate a
-// file Validate refuses, are errors, and Sync then changes nothing. It leaves StoreVersion as it
-// is; the command that writes the file moves it on.
+// Sync updates the materials in the file to match the declarations of the cluster's images. It
+// generates missing materials and marks materials as orphaned that no image declares any more. It
+// also reports materials whose generation parameters changed, which only a rotation can adopt. It
+// never replaces a value.
+//
+// If d is nil, because the images are not available, nothing changes. Sync fails without changing
+// anything if the declarations are for another flavor, if a material has another type in the file,
+// or if the result does not pass Validate. It does not increase StoreVersion; the command that
+// writes the file does.
 func (s *Secrets) Sync(d *materials.Declarations, now time.Time) ([]Change, error) {
 	if d == nil {
 		return []Change{{What: DeclarationsUnread}}, nil
@@ -74,8 +76,8 @@ func (s *Secrets) Sync(d *materials.Declarations, now time.Time) ([]Change, erro
 	return changes, nil
 }
 
-// CheckFlavor refuses a flavor other than the one the file holds the cluster as: a cluster keeps
-// its flavor.
+// CheckFlavor returns an error if flavor differs from the file's. The flavor of a cluster cannot
+// change.
 func (s Secrets) CheckFlavor(flavor string) error {
 	if s.Flavor != flavor {
 		return fmt.Errorf("cluster %s: the secrets file holds it as a cluster of %s and the documents as one of %s; a cluster keeps its flavor", s.Cluster, flavorName(s.Flavor), flavorName(flavor))
@@ -90,7 +92,7 @@ func flavorName(flavor string) string {
 	return "the flavor " + flavor
 }
 
-// sync brings the materials in step with the declarations.
+// sync updates the materials to match the declarations.
 func (s *Secrets) sync(d *materials.Declarations, now time.Time) ([]Change, error) {
 	name := s.Cluster
 	var changes []Change
@@ -134,7 +136,7 @@ func (s *Secrets) sync(d *materials.Declarations, now time.Time) ([]Change, erro
 	return changes, nil
 }
 
-// shortDigest is a digest cut to its first twelve hex digits, as chalkctl prints digests.
+// shortDigest shortens a digest to its first twelve hex digits for printing.
 func shortDigest(digest string) string {
 	if digest == "" {
 		return "none"
@@ -145,8 +147,8 @@ func shortDigest(digest string) string {
 	return digest
 }
 
-// Prune removes the orphaned materials but those the declarations, what the cluster's images
-// declare now, declare again: their mark is stale, so Prune clears it and keeps them.
+// Prune removes the orphaned materials. If d, the current declarations of the cluster's images,
+// declares one of them again, Prune keeps it and only clears its mark.
 func (s *Secrets) Prune(d *materials.Declarations) []Change {
 	s.own()
 	var changes []Change
@@ -168,9 +170,9 @@ func (s *Secrets) Prune(d *materials.Declarations) []Change {
 	return changes
 }
 
-// Missing are the materials the declarations declare and the file lacks, or holds marked
-// orphaned, which a sync clears, in name order. A material the file holds as another type is "of
-// another type", which no sync fixes.
+// Missing returns, in name order, the declared materials that the file lacks or has marked as
+// orphaned. Sync fixes both. It also returns the materials that the file has with another type,
+// which Sync cannot fix.
 func (s Secrets) Missing(d *materials.Declarations) []Change {
 	if d == nil {
 		return nil
@@ -192,8 +194,8 @@ func (s Secrets) Missing(d *materials.Declarations) []Change {
 	return missing
 }
 
-// Adopt lists the materials whose generation parameters differ from the declarations', which a
-// rotation adopts.
+// Adopt lists the materials whose generation parameters differ from the declarations. A rotation
+// adopts the new parameters.
 func (s Secrets) Adopt(d *materials.Declarations) []Change {
 	if d == nil {
 		return nil

@@ -1,6 +1,6 @@
-// Package node applies a node's storage section on the node: it unlocks and mounts STATE,
-// pins disks, creates volumes with systemd-repart, mounts VAR, and generates units for the
-// other volumes. The initrd, the generator and chalkd share it.
+// Package node applies a node's storage section on the node. It unlocks and mounts STATE, pins
+// disks, creates volumes with systemd-repart, mounts VAR and generates units for the other volumes.
+// The initrd, the generator and chalkd use it.
 package node
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Storage holds what the storage setup works on.
+// Storage has the paths and tools that the storage setup works with.
 type Storage struct {
 	Run  tool.Runner
 	Host storage.Host
@@ -29,19 +29,20 @@ type Storage struct {
 	StateDir string
 	// VarDir is where VAR is mounted.
 	VarDir string
-	// BootDisk is the disk holding the system region: udev's link to the disk systemd-boot was
-	// loaded from.
+	// BootDisk is udev's link to the disk from which systemd-boot was loaded. This disk has the
+	// system region.
 	BootDisk string
-	// BootPartitions holds udev's links to the boot disk's partitions, by partition label.
+	// BootPartitions is the directory with udev's links to the boot disk's partitions, by partition
+	// label.
 	BootPartitions string
 	StatusFile     string
-	// ExecPaths maps the directories programs run from, below the noexec VAR or root, to their
-	// mount options. Generate mounts each onto itself with them, or mounts the volume at it with
-	// them.
+	// ExecPaths maps directories that programs run from to their mount options. The directories are
+	// below VAR or the root, which are noexec. Generate mounts each directory onto itself with
+	// these options. If a volume is mounted there, the volume gets the options.
 	ExecPaths map[string]string
 }
 
-// The links udev makes to the boot disk and to its partitions.
+// udev's links to the boot disk and to its partitions.
 const (
 	DefaultBootDisk       = "/dev/disk/chalk-boot-disk"
 	DefaultBootPartitions = "/dev/disk/chalk-boot"
@@ -62,8 +63,8 @@ func Default() *Storage {
 	}
 }
 
-// ErrNotUnsealed is what an Open error matches when the TPM did not unseal the volume and Open was
-// not to prompt for its fallback key.
+// ErrNotUnsealed matches an error of Open if the TPM did not unseal the volume and Open was not
+// allowed to prompt for the fallback key.
 var ErrNotUnsealed = errors.New("the TPM did not unseal the volume")
 
 // notUnsealed is an Open error that matches ErrNotUnsealed and keeps its own message.
@@ -72,37 +73,37 @@ type notUnsealed struct{ error }
 func (e notUnsealed) Is(target error) bool { return target == ErrNotUnsealed }
 func (e notUnsealed) Unwrap() error        { return e.error }
 
-// StorageDir is where STATE records the storage section, definitions and pins.
+// StorageDir returns the directory on STATE with the storage section, definitions and pins.
 func (s *Storage) StorageDir() string { return filepath.Join(s.StateDir, "storage") }
 
-// SectionFile is where STATE records the storage section as applied.
+// SectionFile returns the path on STATE of the storage section as applied.
 func (s *Storage) SectionFile() string { return storage.SectionFile(s.StateDir) }
 
-// PinsFile is where STATE records the disks' pins and the PARTUUIDs of their volumes.
+// PinsFile returns the path on STATE of the pinned disks and the PARTUUIDs of their volumes.
 func (s *Storage) PinsFile() string { return filepath.Join(s.StorageDir(), "disks.json") }
 
-// OpenState unlocks STATE when it is encrypted and mounts it. The fallback is always offered:
-// it is recorded on STATE itself, so it cannot be known yet.
+// OpenState mounts STATE and unlocks it first if it is encrypted. It always offers the prompt for
+// the fallback key, because whether the node has a fallback is recorded on STATE itself.
 func (s *Storage) OpenState(ctx context.Context) error {
 	return s.Open(ctx, "state", filepath.Join(s.BootPartitions, "state"), s.StateDir, OpenOptions{Prompt: true})
 }
 
-// OpenOptions say how Open treats a volume's encryption.
+// OpenOptions are how Open treats a volume's encryption.
 type OpenOptions struct {
-	// Prompt lets systemd-cryptsetup ask for the fallback key when the TPM does not unseal the
-	// volume; without it, only the TPM is tried.
+	// Prompt lets systemd-cryptsetup ask for the fallback key if the TPM does not unseal the
+	// volume. Without it, only the TPM is tried.
 	Prompt bool
-	// Encrypted refuses a device without LUKS, so data meant to be encrypted never lands on a
-	// plain file system.
+	// Encrypted makes Open refuse a device without LUKS, so that data meant to be encrypted is
+	// never written to an unencrypted file system.
 	Encrypted bool
 }
 
-// DataOptions are the mount options of STATE, VAR and volumes: nothing on them runs as a program,
-// takes set-user-ID or set-group-ID effect or opens as a device.
+// DataOptions are the mount options of STATE, VAR and volumes. Programs on them cannot run,
+// set-user-ID and set-group-ID bits have no effect, and device files cannot be opened.
 const DataOptions = "nosuid,nodev,noexec"
 
-// Open unlocks dev as /dev/mapper/<name> if it holds LUKS and mounts the file system at target
-// with DataOptions.
+// Open mounts the file system on dev at target with DataOptions. If dev has LUKS, Open first
+// unlocks it as /dev/mapper/<name>.
 func (s *Storage) Open(ctx context.Context, name, dev, target string, o OpenOptions) error {
 	if _, err := tool.Run(ctx, s.Run, "udevadm", "wait", "--timeout=60", dev); err != nil {
 		return fmt.Errorf("wait for %s: %w", dev, err)
@@ -118,8 +119,8 @@ func (s *Storage) Open(ctx context.Context, name, dev, target string, o OpenOpti
 	if fsType == hostops.ContentLUKS {
 		if err := s.Ops.AttachLUKS(ctx, name, dev, hostops.LUKSOptions{Prompt: o.Prompt}); err != nil {
 			if !o.Prompt && unsealFailed(err) {
-				// Only a reinstall recreates VAR. The installer, which opens STATE without a
-				// prompt, names its own remedy.
+				// Only a reinstall can recreate VAR. The installer opens STATE without a prompt and
+				// adds its own advice to the error.
 				if name == storage.VarVolume {
 					return notUnsealed{fmt.Errorf("the TPM did not unseal %s and the node has no fallback key; the node must be reinstalled: %w", name, err)}
 				}
@@ -141,9 +142,9 @@ func (s *Storage) Open(ctx context.Context, name, dev, target string, o OpenOpti
 	return nil
 }
 
-// checkFileSystem repairs what a crash or power loss left behind before the ext4 file system on
-// dev is mounted; nothing else checks it, as it is mounted outside fstab. e2fsck exits with 1
-// when it corrected errors.
+// checkFileSystem repairs the ext4 file system on dev after a crash or power loss, before it is
+// mounted. Nothing else checks it, because it is not mounted from fstab. e2fsck exits with 1 if it
+// corrected errors.
 func (s *Storage) checkFileSystem(ctx context.Context, name, dev string) error {
 	_, err := tool.Run(ctx, s.Run, "e2fsck", "-p", dev)
 	var te *tool.Error
@@ -157,8 +158,8 @@ func (s *Storage) checkFileSystem(ctx context.Context, name, dev string) error {
 	}
 }
 
-// SetUp applies the recorded storage section: it pins disks, runs repart on each, and mounts
-// VAR. Only problems with VAR stop the boot; other disks are reported in the status file.
+// SetUp applies the recorded storage section. It pins disks, runs repart on each and mounts VAR.
+// Only problems with VAR stop the boot. Problems with other disks are written to the status file.
 func (s *Storage) SetUp(ctx context.Context) error {
 	status := storage.Status{Disks: map[string]storage.DiskStatus{}}
 	err := s.setUpVolumes(ctx, &status)
@@ -195,17 +196,17 @@ func (s *Storage) setUpVolumes(ctx context.Context, status *storage.Status) erro
 		status.Disks[storage.SystemDisk] = storage.DiskStatus{Device: status.Disks[storage.SystemDisk].Device, Error: err.Error()}
 		return err
 	}
-	// repart grows the partition when its size grows; the file system follows here.
+	// repart may have grown the partition, so grow the file system too.
 	if _, err := tool.Run(ctx, s.Run, "systemd-growfs", s.VarDir); err != nil {
 		log.Printf("grow /var: %v", err)
 	}
 	return nil
 }
 
-// Apply writes the section's repart definitions, pins its disks, and creates and grows the
-// volumes on each disk with systemd-repart, recording their PARTUUIDs in the pins it returns.
-// It fails only when the system disk cannot be used; problems with other disks are recorded in
-// status, so their volumes are missing while the rest of the node works.
+// Apply writes the section's repart definitions, pins its disks, and creates and grows the volumes
+// on each disk with systemd-repart. It returns the pins with the PARTUUIDs of the volumes. It fails
+// only if the system disk cannot be used. Problems with other disks are recorded in status. Their
+// volumes are then missing, but the rest of the node works.
 func (s *Storage) Apply(ctx context.Context, section storage.Section, status *storage.Status) (storage.Pins, error) {
 	if err := storage.WriteDefinitions(filepath.Join(s.StorageDir(), "disks"), section); err != nil {
 		return storage.Pins{}, err
@@ -249,9 +250,9 @@ func (s *Storage) Apply(ctx context.Context, section storage.Section, status *st
 	return pins, storage.WritePins(pinsFile, pins)
 }
 
-// locateDisks finds the device of every disk: the boot disk for the system disk, the pinned
-// disk for disks resolved before, and the reference's disk otherwise, which it then pins.
-// It fails only when the boot disk cannot be found or is not the disk VAR was pinned to.
+// locateDisks returns the device of every disk. The system disk is the boot disk. A pinned disk is
+// found by its identity. For any other disk it resolves the reference and pins the result. It fails
+// only if the boot disk cannot be found or is not the disk that VAR was pinned to.
 func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins *storage.Pins, status *storage.Status) (map[string]string, error) {
 	bootDisk, err := s.Host.ResolvePath(s.BootDisk)
 	if err != nil {
@@ -269,7 +270,8 @@ func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins
 		status.Disks[name] = storage.DiskStatus{Error: err.Error()}
 	}
 
-	// A pin the next boot cannot match would stop that boot as if VAR's disk were missing.
+	// Do not pin a disk that the next boot could not recognise. That boot would stop as if VAR's
+	// disk were missing.
 	if !pinned && !bootDisk.Identity.Recognisable() {
 		fail(storage.SystemDisk, unrecognisable(bootDisk))
 	} else {
@@ -283,8 +285,9 @@ func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins
 		devices[storage.SystemDisk] = s.BootDisk
 	}
 
-	// Every pinned disk is claimed before any reference is resolved, so a new reference can
-	// never land on a disk that holds another disk name's volumes, whatever the names' order.
+	// Claim every pinned disk before resolving any reference. Otherwise a new reference could match
+	// a disk that already has the volumes of another disk name, depending on the order of the
+	// names.
 	var unpinned []string
 	for _, name := range section.DiskNames() {
 		if name == storage.SystemDisk {
@@ -302,19 +305,20 @@ func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins
 		if err == nil {
 			err = checkUnclaimed(name, disk, claimed)
 		}
-		// A missing disk still keeps its identity from being pinned to another name.
+		// Claim the identity even if the disk is missing, so that it is not pinned to another name.
 		claimed = append(claimed, claim{name, storage.BlockDisk{Device: disk.Device, Identity: pin.Identity}})
 		if err != nil {
 			fail(name, err)
 			continue
 		}
-		// A pin that matched by port alone may have found another disk in that port, and repart
-		// runs with --empty=allow; so a pinned disk is checked like a new one before it is changed.
+		// If the pin matched only by port, this may be another disk in the same port. repart runs
+		// with --empty=allow and would partition it. A pinned disk is therefore checked like a new
+		// one before it is changed.
 		if err := s.checkUnused(ctx, disk, section.Disks[name]); err != nil {
 			fail(name, fmt.Errorf("pinned disk %s at %s now holds data chalkos did not create; refusing to touch it: %w", name, disk.Device, err))
 			continue
 		}
-		// A pin made before udev reported every identifier gains the missing ones.
+		// Add identifiers that udev did not report when the disk was pinned.
 		if id, changed := pin.Identity.Update(disk.Identity); changed {
 			pin.Identity = id
 			pins.Disks[name] = pin
@@ -325,8 +329,8 @@ func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins
 	if len(unpinned) == 0 {
 		return devices, nil
 	}
-	// Identities come from the udev database, which udev fills in as it processes each disk; a
-	// disk pinned before that would be pinned by a weaker identity than it has.
+	// Identities come from the udev database, which udev fills as it processes each disk. A disk
+	// pinned too early would get a weaker identity than it has.
 	if _, err := tool.Run(ctx, s.Run, "udevadm", "settle", "--timeout=30"); err != nil {
 		for _, name := range unpinned {
 			fail(name, fmt.Errorf("udev has not processed every disk, so the reference is resolved on a later boot: %w", err))
@@ -347,13 +351,13 @@ func (s *Storage) locateDisks(ctx context.Context, section storage.Section, pins
 	return devices, nil
 }
 
-// claim is a physical disk that a disk name holds.
+// claim is a physical disk that belongs to a disk name.
 type claim struct {
 	name string
 	disk storage.BlockDisk
 }
 
-// checkUnclaimed refuses a disk that another disk name already holds.
+// checkUnclaimed refuses a disk that already belongs to another disk name.
 func checkUnclaimed(name string, disk storage.BlockDisk, claimed []claim) error {
 	for _, c := range claimed {
 		if c.name == name {
@@ -370,8 +374,8 @@ func unrecognisable(disk storage.BlockDisk) error {
 	return fmt.Errorf("%s cannot be recognised again: udev reports no WWN, serial or path for it; it is not pinned and is tried again on the next boot", disk)
 }
 
-// resolveNew resolves the reference of a disk that is not pinned yet and checks that the disk
-// may be pinned and partitioned.
+// resolveNew resolves the reference of a disk that is not pinned yet. It checks that the disk may
+// be pinned and partitioned.
 func (s *Storage) resolveNew(ctx context.Context, d storage.Disk, claimed []claim) (storage.BlockDisk, error) {
 	disk, err := s.Host.Resolve(d.Ref)
 	if err != nil {
@@ -389,9 +393,10 @@ func (s *Storage) resolveNew(ctx context.Context, d storage.Disk, claimed []clai
 	return disk, nil
 }
 
-// checkUnused refuses an extra disk unless it is provably unused: blkid finds nothing
-// on it, or it carries a GPT whose partitions all have types of this disk's definitions, which
-// repart takes over. repart would otherwise write a new partition table over foreign data.
+// checkUnused refuses a disk other than the system disk if it may contain foreign data, because
+// repart would write a new partition table over it. The disk is accepted if blkid finds nothing on
+// it. It is also accepted if it has a GPT and the type of every partition is in the disk's
+// definitions, because repart then takes over these partitions.
 func (s *Storage) checkUnused(ctx context.Context, disk storage.BlockDisk, d storage.Disk) error {
 	props, err := hostops.Probe(ctx, s.Run, disk.Device)
 	if err != nil || len(props) == 0 {
@@ -414,10 +419,10 @@ func (s *Storage) checkUnused(ctx context.Context, disk storage.BlockDisk, d sto
 	return nil
 }
 
-// repart creates and grows the disk's partitions and returns the PARTUUID of each volume.
+// repart creates and grows the disk's partitions. It returns the PARTUUID of each volume.
 func (s *Storage) repart(ctx context.Context, name, dev string, d storage.Disk) (map[string]string, error) {
-	// An empty --seed= makes repart fall back to a seed of its own, so the partition UUIDs
-	// would not be the ones the section determines.
+	// With an empty --seed= repart uses its own seed, and the partition UUIDs would not be the ones
+	// that follow from the section.
 	if d.Seed == "" {
 		return nil, fmt.Errorf("the storage section has no seed for disk %s", name)
 	}
@@ -428,7 +433,7 @@ func (s *Storage) repart(ctx context.Context, name, dev string, d storage.Disk) 
 		"--seed=" + d.Seed,
 	}
 	if name != storage.SystemDisk {
-		// The disk was checked to be unused before it was pinned.
+		// checkUnused has accepted this disk.
 		args = append(args, "--empty=allow")
 	}
 	out, err := tool.Run(ctx, s.Run, "systemd-repart", append(args, dev)...)
@@ -438,9 +443,9 @@ func (s *Storage) repart(ctx context.Context, name, dev string, d storage.Disk) 
 	return storage.ParsePartitions(out)
 }
 
-// unsealFailed reports whether systemd-cryptsetup failed because no key was available: the TPM
-// did not unseal one and headless mode forbade asking for another. Other failures, such as an
-// unreadable device, are no reason to reset the volume.
+// unsealFailed reports whether systemd-cryptsetup failed because it had no key. The TPM did not
+// unseal one, and headless mode did not allow a prompt. Other failures, such as an unreadable
+// device, are no reason to reset the volume.
 func unsealFailed(err error) bool {
 	te, ok := errors.AsType[*tool.Error](err)
 	if !ok {

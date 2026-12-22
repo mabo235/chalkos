@@ -1,6 +1,6 @@
-# The certificates and trusted keys of the image's services that a node reports in Status beside
-# its own: chalkd reads the files when Status asks and reports each by the name it is declared
-# under. The image carries /etc/chalkos/status-files.json, which chalkos-rules check reads.
+# The certificates and trusted keys of the image's services that a node reports in Status in
+# addition to its own. chalkd reads the files on each Status call and reports each under its
+# declared name. The list is in /etc/chalkos/status-files.json, which chalkos-rules check reads.
 { config, lib, ... }:
 let
   inherit (lib) mkOption types;

@@ -1,5 +1,5 @@
-# The acmedb upgrade of upgrade.yaml whose executor crashes right after db-3 took its activation,
-# and a resume of it ten minutes later, as section 9 of the design shows it.
+# The acmedb upgrade of upgrade.yaml, but the executor crashes right after db-3 took its activation.
+# The run is resumed ten minutes later.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: crash-resume

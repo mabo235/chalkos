@@ -27,14 +27,14 @@ func newCommand(s store) *cobra.Command {
 		Long:    rootLong,
 		Example: rootExample,
 	})
-	// Nodes have no logins to complete commands in.
+	// Nodes have no logins, so shell completion is useless.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.AddCommand(getCommand(s))
 	return root
 }
 
-// Execute runs chalkcfg's command tree with ctx, prints its error and returns the exit status:
-// 2 and the command's usage after a usage error, 1 after another error.
+// Execute runs chalkcfg's command tree with ctx, prints its error and returns the exit status. A
+// usage error also prints the command's usage and returns 2. Any other error returns 1.
 func Execute(ctx context.Context, root *cobra.Command) int {
 	return cli.Execute(ctx, root, cli.Options{})
 }

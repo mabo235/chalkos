@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 )
 
-// logsNode answers Logs with one line and keeps the requests.
+// logsNode answers Logs with one line and records the requests.
 type logsNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	requests chan *nodev1.LogsRequest
@@ -24,8 +24,8 @@ func (n logsNode) Logs(_ context.Context, req *nodev1.LogsRequest, stream nodev1
 	return stream.Send(&nodev1.LogsResponse{Line: "a line"})
 }
 
-// logs --follow starts with the boot's last 100 entries unless --lines says, and logs alone with the
-// whole boot.
+// Without --lines, logs prints the whole boot, and logs --follow starts with the boot's last 100
+// entries.
 func TestLogsLines(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -53,7 +53,7 @@ func TestLogsLines(t *testing.T) {
 		{[]string{"logs", "n1", "--follow"}, true, 100},
 		{[]string{"logs", "n1", "--follow", "-n", "0"}, true, 0},
 		{[]string{"logs", "n1", "--lines", "20"}, false, 20},
-		// -f is --file, the cluster files, and follows nothing.
+		// -f means --file, the cluster files, and not --follow.
 		{[]string{"logs", "n1", "-f", ta.fleetFile}, false, 0},
 	} {
 		args := ta.args(slices.Clone(tc.args), addr)

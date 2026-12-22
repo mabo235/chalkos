@@ -15,17 +15,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// conns tracks the API server's open connections with their peer certificates, so a newer trust
-// that refuses a peer closes its streams and idle connections, which per-request checks never see
-// again.
+// conns tracks the API server's open connections with their peer certificates. When a new trust
+// refuses a peer, chalkd uses it to close the peer's streams and idle connections. The checks made
+// on each request would not catch those.
 type conns struct {
 	mu sync.Mutex
 	m  map[net.Conn]*x509.Certificate
 }
 
-// state is the http.Server's ConnState: it records a connection once a request arrives on it,
-// when its TLS handshake has given the peer's certificate, and forgets it when it closes or is
-// hijacked.
+// state is the http.Server's ConnState callback. It records a connection when a request arrives,
+// because the peer's certificate is only known after the TLS handshake. It forgets the connection
+// when it is closed or hijacked.
 func (c *conns) state(conn net.Conn, s http.ConnState) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -46,8 +46,9 @@ func (c *conns) state(conn net.Conn, s http.ConnState) {
 	}
 }
 
-// closeRefused closes every tracked connection whose peer check refuses, logs why for each peer,
-// and names the peers with how many connections each lost, as "cp2 (2 connections)".
+// closeRefused closes every tracked connection whose peer check refuses, and logs the reason for
+// each peer. It returns the peers with their number of closed connections, such as "cp2 (2
+// connections)".
 func (c *conns) closeRefused(check func(*x509.Certificate) error) []string {
 	type refused struct {
 		n   int
@@ -68,8 +69,8 @@ func (c *conns) closeRefused(check func(*x509.Certificate) error) []string {
 		delete(c.m, conn)
 	}
 	c.mu.Unlock()
-	// Close takes the connection's locks, which its server goroutine may hold while it calls
-	// state; c.mu is free by now.
+	// Close takes the connection's locks. The connection's server goroutine may hold them while it
+	// calls state, so c.mu must be free here.
 	for _, conn := range closing {
 		conn.Close()
 	}

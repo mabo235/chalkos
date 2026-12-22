@@ -4,11 +4,15 @@
 // 	protoc        (unknown)
 // source: chalkos/check/v1/check.proto
 
-// What chalkd and an image's checker exchange when an image that does not run checks config for
-// itself: chalkd runs the image's `chalkd check` in a sandbox, writes it an Input as
-// protobuf JSON on standard input and reads a Result from its standard output, and serves it the
-// node's facts over a Unix socket through FactsService. The checker never sees a Secret's value:
-// every document carries its secret values hashed, as config.Redact hashes them.
+// The messages chalkd exchanges with an image's checker, to check config for an image the node does
+// not run.
+//
+// chalkd runs the image's `chalkd check` in a sandbox. It writes an Input as protobuf JSON to the
+// checker's standard input and reads a Result from its standard output. It serves the node's facts
+// through FactsService over a Unix socket.
+//
+// The checker never sees a Secret's value: config.Redact replaces the secret values in every
+// document with their hashes.
 
 package checkv1
 
@@ -32,14 +36,14 @@ type Input struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Node     string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
 	Platform string                 `protobuf:"bytes,2,opt,name=platform,proto3" json:"platform,omitempty"`
-	// The documents as delivered, before defaults, each one JSON object. A secret value that is a
-	// string is its hash; one of another JSON type keeps that type, so the image's schema refuses
-	// it as it would refuse the value.
+	// The delivered documents before defaults, each one JSON object. A secret value that is a string
+	// is replaced by its hash. A secret value of another JSON type keeps that type, so the image's
+	// schema refuses it as it would refuse the real value.
 	Delivered []string `protobuf:"bytes,3,rep,name=delivered,proto3" json:"delivered,omitempty"`
-	// The documents of the config the delivered ones replace, as they were delivered, before
-	// defaults, each one JSON object with its secret values hashed; empty when there is none. The
-	// image fills in its own defaults, as for the delivered documents, so its rules compare both
-	// with the meaning the image gives them.
+	// The documents of the config being replaced, as they were delivered, before defaults. Each is
+	// one JSON object with its secret values hashed; empty when there is no such config. The image
+	// fills in its own defaults here too, so its rules compare both configs with the meaning the
+	// image gives them.
 	Old           []string `protobuf:"bytes,4,rep,name=old,proto3" json:"old,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -103,10 +107,10 @@ func (x *Input) GetOld() []string {
 	return nil
 }
 
-// Result is what the image's checker found. A refused config sets refusal; a config that passed
-// sets documents and identity. A config refused by the rules or the outputs sets identity too,
-// whose storage chalkd names in the refusal. error, when set, is the image's own fault: it cannot
-// check config.
+// Result is what the image's checker found. If the config passed, documents and identity are set.
+// If it was refused, refusal is set. A refusal by the rules or the outputs sets identity too,
+// because chalkd names its storage in the refusal. error is set when the image itself is at fault
+// and cannot check config.
 type Result struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Refusal *Refusal               `protobuf:"bytes,1,opt,name=refusal,proto3" json:"refusal,omitempty"`
@@ -192,19 +196,19 @@ type Refusal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The check that refused it: config, rules, validators or outputs.
 	Stage string `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
-	// Why the check refused it: for the stage config, what the image does not accept of the set,
-	// which chalkd puts in its own words; for the others, the refusal as a delivery to the image
-	// would give it.
+	// Why the check refused it. For the stage config, this is what the image does not accept in the
+	// set, and chalkd words the refusal itself. For the other stages, it is the refusal that a
+	// delivery to the image would return.
 	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	// The change rules the config does not meet, each as a refusal names it, for the stage rules.
+	// For the stage rules: the change rules the config does not meet, each worded as in a refusal.
 	Failures []string `protobuf:"bytes,3,rep,name=failures,proto3" json:"failures,omitempty"`
-	// The reason the refusal carries to the client: the reason the failed rule names, or else
-	// CONFIG_REFUSED for a refusal that stands until the config or the image changes; empty for any
+	// The reason the refusal carries to the client. It is the reason the failed rule names, or
+	// CONFIG_REFUSED for a refusal that stands until the config or the image changes. Empty for any
 	// other refusal.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	// The reason's domain, as ReasonDetail.domain: the API group of the kind whose rule names it
-	// without one, chalkos.dev for CONFIG_REFUSED. The refusal carries no metadata: chalkd, which
-	// receives it, gives every refusal with a reason the metadata configRefused "true".
+	// The reason's domain, as in ReasonDetail.domain: chalkos.dev for CONFIG_REFUSED, or the API
+	// group of the rule's kind when the rule names a reason without a domain. The metadata is missing
+	// here because chalkd adds configRefused "true" to every refusal with a reason.
 	Domain        string `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -276,7 +280,7 @@ func (x *Refusal) GetDomain() string {
 }
 
 // FactRequest asks for the fact called name. input is the JSON object a command fact reads on
-// standard input: config and oldConfig as rules see them.
+// standard input: config and oldConfig, as rules see them.
 type FactRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`

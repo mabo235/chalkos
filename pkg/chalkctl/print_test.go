@@ -33,22 +33,22 @@ import (
 	"github.com/chalkos-dev/chalkos/test/fixtures/hooks/fixture"
 )
 
-// cannedNode answers Status and Disks with fixed responses, Info as the node s does, with the
-// flavor it names, and the flavor's status hooks.
+// cannedNode answers Status and Disks with fixed responses. It answers Info like the node s, but
+// with its own flavor, and it answers the flavor's status hooks.
 type cannedNode struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 	hookv1connect.UnimplementedHookServiceHandler
 	s *chalkd.Server
-	// release is the chalkos release Info names; empty keeps the node's.
+	// release is the chalkos release in the answer to Info. If empty, it is the node's own.
 	release string
-	// flavor is the flavor Info names; empty for a plain image, which carries none.
+	// flavor is the flavor in the answer to Info. It is empty for a plain image.
 	flavor string
-	// statusHooks gives the image the fixture's status hooks, which Run answers.
+	// statusHooks adds the fixture's status hooks to the image. Run answers them.
 	statusHooks bool
 }
 
-// Run answers the status hooks: status with the fixture's blocks and a problem, status-admin with
-// the fixture's.
+// Run answers the status hooks. status returns the fixture's blocks and a problem; status-admin
+// returns the fixture's answer.
 func (cannedNode) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	var s display.Status
 	switch req.Hook {
@@ -80,8 +80,9 @@ func (n cannedNode) Info(ctx context.Context, req *nodev1.InfoRequest) (*nodev1.
 		resp.Flavor = n.flavor
 		resp.ModulePolicy = &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED, Version: "0.5.0"}
 		resp.ChalkosVersion = cmp.Or(n.release, resp.ChalkosVersion)
-		// What differs from one test node to the next.
+		// Replace the values that differ between test nodes.
 		resp.Fingerprint, resp.Hostname, resp.BootDisk = strings.Repeat("f", 64), "n1", "/dev/vda"
+		resp.Architecture = "x86-64"
 	}
 	return resp, err
 }
@@ -100,7 +101,7 @@ func (cannedNode) Disks(context.Context, *nodev1.DisksRequest) (*nodev1.DisksRes
 	}}, nil
 }
 
-// cannedStatus is a node's status that reaches each line chalkctl status prints.
+// cannedStatus returns a node status that produces every line chalkctl status can print.
 func cannedStatus() *nodev1.StatusResponse {
 	running := &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0x81, 0xbd}, 16), Generation: 7, Revision: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", Tag: "v1.4.0"}
 	return &nodev1.StatusResponse{
@@ -152,14 +153,14 @@ func cannedNodeAt(t *testing.T, ta *testApp) string {
 	return cannedAt(t, ta, cannedNode{flavor: secretstest.Flavor, statusHooks: true})
 }
 
-// cannedReleaseAt serves n1 with the canned answers, its chalkd of the release, and returns its
-// address.
+// cannedReleaseAt serves n1 with the canned answers and the given release of chalkd. It returns the
+// node's address.
 func cannedReleaseAt(t *testing.T, ta *testApp, release string) string {
 	t.Helper()
 	return cannedAt(t, ta, cannedNode{release: release, flavor: secretstest.Flavor})
 }
 
-// cannedAt serves n1 with the canned answers, its Info as n names it, and returns its address.
+// cannedAt serves n as n1 and returns its address.
 func cannedAt(t *testing.T, ta *testApp, n cannedNode) string {
 	t.Helper()
 	s, _ := installedNode(t, ta, nil)
@@ -193,8 +194,8 @@ func cannedAt(t *testing.T, ta *testApp, n cannedNode) string {
 	return addr
 }
 
-// TestStatusPrints holds what chalkctl status prints of a node, its flavor and the fleet
-// documents' comparisons included.
+// TestStatusPrints checks the whole output of chalkctl status for a node, including its flavor's
+// section and the comparisons with the cluster files.
 func TestStatusPrints(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -204,8 +205,8 @@ func TestStatusPrints(t *testing.T) {
 	golden.Check(t, "testdata/status.golden", ta.stdout.String())
 }
 
-// TestStatusPrintsPlain holds that chalkctl status prints no flavor's section of a node of a plain
-// image, as text and in -o json.
+// TestStatusPrintsPlain proves that chalkctl status shows no flavor section for a node with a plain
+// image, as text and with -o json.
 func TestStatusPrintsPlain(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedAt(t, ta, cannedNode{})
@@ -220,7 +221,7 @@ func TestStatusPrintsPlain(t *testing.T) {
 	golden.Check(t, "testdata/status-plain.json.golden", ta.stdout.String())
 }
 
-// TestDisksPrints holds what chalkctl disks prints of a node's disks.
+// TestDisksPrints checks the output of chalkctl disks for a node.
 func TestDisksPrints(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -230,8 +231,8 @@ func TestDisksPrints(t *testing.T) {
 	golden.Check(t, "testdata/disks.golden", ta.stdout.String())
 }
 
-// TestStatusJSON holds what chalkctl status -o json prints of a node: the summary's problems, the
-// cluster files' comparisons, and the node's and its flavor's answers in protojson.
+// TestStatusJSON checks the output of chalkctl status -o json for a node: the summary's problems,
+// the comparisons with the cluster files, and the answers of the node and its flavor as protojson.
 func TestStatusJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -241,8 +242,8 @@ func TestStatusJSON(t *testing.T) {
 	golden.Check(t, "testdata/status.json.golden", ta.stdout.String())
 }
 
-// TestClusterStatus prints a line of each node of the cluster files, n2 unreachable among them,
-// and with -o json each node's status.
+// TestClusterStatus proves that status prints a line for each node of the cluster files, including
+// the unreachable n2. With -o json it prints each node's status.
 func TestClusterStatus(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -276,7 +277,8 @@ func TestClusterStatus(t *testing.T) {
 	}
 }
 
-// TestDisksJSON holds what chalkctl disks -o json prints: the node's Disks answer in protojson.
+// TestDisksJSON checks the output of chalkctl disks -o json, which is the node's Disks answer as
+// protojson.
 func TestDisksJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -286,8 +288,8 @@ func TestDisksJSON(t *testing.T) {
 	golden.Check(t, "testdata/disks.json.golden", ta.stdout.String())
 }
 
-// A reader sees the section of status.hook alone: chalkctl calls status.admin with the admin role
-// only.
+// A reader sees only the section of status.hook. chalkctl calls status.admin only with the admin
+// role.
 func TestStatusOfAReader(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)

@@ -19,21 +19,23 @@ import (
 )
 
 const (
-	// supervisorFile holds the PID of the lab's supervisor, which keeps it locked while it runs.
+	// supervisorFile has the PID of the lab's supervisor, which locks the file while it runs.
 	supervisorFile = "supervisor.pid"
-	// readyFile exists while every VM of the lab runs.
+	// readyFile exists while every VM of the lab is running.
 	readyFile = "supervisor.ready"
 )
 
-// startSignal asks a supervisor to start the VMs of its lab that do not run.
+// startSignal asks a supervisor to start the VMs of its lab that are not running.
 const startSignal = syscall.SIGUSR1
 
-// Supervise runs the lab in dir until ctx ends: the switch, then each node's VM with its TPM; it
-// marks the lab ready once all run and stops them when it ends or starting fails. A VM that exits
-// leaves the others running, logged to log, and the lab is not ready until StartStopped restarts
-// it. It holds the lab's lock meanwhile, so one supervisor runs a lab.
+// Supervise runs the lab in dir until ctx ends. It starts the switch and then each node's VM with
+// its TPM, and marks the lab as ready once all are running. It stops them when it ends or if a
+// start fails. If a VM exits, this is logged to log and the others keep running, but the lab is not
+// ready until StartStopped restarts the VM. Supervise has the lab's lock while it runs, so a lab
+// only has one supervisor.
 func Supervise(ctx context.Context, dir string, log io.Writer) error {
-	// Before the PID is written, so a start that reads it may signal this process.
+	// This must happen before the PID is written, because a process that reads the PID may send the
+	// signal at once.
 	start := make(chan os.Signal, 1)
 	signal.Notify(start, startSignal)
 	defer signal.Stop(start)
@@ -66,18 +68,18 @@ type supervisor struct {
 	dir string
 	lab *Lab
 	log io.Writer
-	// vms are the VMs that run, by node.
+	// vms are the running VMs by node.
 	vms map[string]*VM
 	// exited receives each VM that exits.
 	exited chan *VM
-	// failed is the error each VM's last start failed with, by node, until one works.
+	// failed has the error of each VM's last start by node. A successful start removes it.
 	failed map[string]string
 }
 
 func (s *supervisor) readyPath() string { return filepath.Join(s.dir, readyFile) }
 
-// lock takes the lab's lock and records this process's PID in it. The lock holds while the
-// returned file is open.
+// lock takes the lab's lock and writes this process's PID to the file. The lock is released when
+// the returned file is closed.
 func (s *supervisor) lock() (*os.File, error) {
 	lock, err := atomicfile.Lock(filepath.Join(s.dir, supervisorFile), 0o600, false)
 	if errors.Is(err, atomicfile.ErrLocked) {
@@ -97,8 +99,8 @@ func (s *supervisor) lock() (*os.File, error) {
 	return lock, nil
 }
 
-// run starts every VM, marks the lab ready, and then reaps the VMs that exit and starts those
-// that stopped when asked, until ctx ends.
+// run starts every VM and marks the lab as ready. Until ctx ends, it then cleans up after VMs that
+// exit, and starts stopped VMs when asked to.
 func (s *supervisor) run(ctx context.Context, start <-chan os.Signal) error {
 	for _, n := range s.lab.Nodes {
 		if err := s.startVM(ctx, n); err != nil {
@@ -122,14 +124,14 @@ func (s *supervisor) run(ctx context.Context, start <-chan os.Signal) error {
 	}
 }
 
-// startVM starts the VM of a node and watches for it to exit until ctx ends.
+// startVM starts a node's VM and watches until it exits or ctx ends.
 func (s *supervisor) startVM(ctx context.Context, n Node) error {
 	vm, err := StartVM(ctx, s.lab.VMConfig(n))
 	if err != nil {
 		return fmt.Errorf("start the VM of %s: %w", n.Name, err)
 	}
-	// The supervisor only keeps the VM running: others read its console and, as QEMU serves one
-	// QMP client at a time, attach to it; it stops the VM with SIGTERM.
+	// The supervisor only keeps the VM running and stops it with SIGTERM. Other processes read its
+	// console and connect to its QMP socket, which serves one client at a time.
 	vm.follower.Close()
 	vm.QMP.Close()
 	vm.QMP = nil
@@ -147,21 +149,22 @@ func (s *supervisor) startVM(ctx context.Context, n Node) error {
 	return nil
 }
 
-// reap lets go of a VM that exited: its TPM stops, and the lab is not ready without it.
+// reap cleans up after a VM that exited. It stops the VM's TPM and marks the lab as not ready.
 func (s *supervisor) reap(vm *VM) {
 	if s.vms[vm.Config.Name] != vm {
 		return
 	}
 	vm.Stop()
 	delete(s.vms, vm.Config.Name)
-	// Logged first, so whoever finds the lab not ready finds the reason in the log.
+	// Log this first, so that the reason is already in the log when someone sees that the lab is
+	// not ready.
 	fmt.Fprintf(s.log, "%s the VM of %s exited; chalklab start starts it again\n", time.Now().Format(time.RFC3339), vm.Config.Name)
 	os.Remove(s.readyPath())
 }
 
-// restartStopped starts the VMs that do not run, and marks the lab ready once they all do.
+// restartStopped starts the VMs that are not running and marks the lab as ready once all are.
 func (s *supervisor) restartStopped(ctx context.Context) error {
-	// A VM may have exited before this process heard of it.
+	// A VM may have exited without this process knowing yet.
 	for _, vm := range s.vms {
 		select {
 		case <-vm.exited:
@@ -174,8 +177,8 @@ func (s *supervisor) restartStopped(ctx context.Context) error {
 			continue
 		}
 		if err := s.startVM(ctx, n); err != nil {
-			// StartStopped asks every second while it waits: a VM that fails alike each time is
-			// logged once.
+			// StartStopped asks every second while it waits. Log a VM that keeps failing with the
+			// same error only once.
 			if s.failed[n.Name] != err.Error() {
 				fmt.Fprintf(s.log, "%s %v\n", time.Now().Format(time.RFC3339), err)
 				s.failed[n.Name] = err.Error()
@@ -191,7 +194,7 @@ func (s *supervisor) restartStopped(ctx context.Context) error {
 	return nil
 }
 
-// stopVMs stops the VMs that run.
+// stopVMs stops the running VMs.
 func (s *supervisor) stopVMs() {
 	var wg sync.WaitGroup
 	for _, vm := range s.vms {
@@ -200,8 +203,8 @@ func (s *supervisor) stopVMs() {
 	wg.Wait()
 }
 
-// StartStopped asks the supervisor that runs the lab in dir to start the VMs of the lab that do
-// not run, and waits until every VM runs. It fails when no supervisor runs the lab, or it ends.
+// StartStopped asks the supervisor of the lab in dir to start the VMs that are not running, and
+// waits until all are. It fails if the lab has no supervisor or if the supervisor ends.
 func StartStopped(ctx context.Context, dir string) error {
 	l, err := ReadLab(dir)
 	if err != nil {
@@ -214,9 +217,9 @@ func StartStopped(ctx context.Context, dir string) error {
 	if !running {
 		return fmt.Errorf("no supervisor runs the lab in %s", dir)
 	}
-	// A VM whose QEMU removed its PID file but has not exited yet looks stopped here, while the
-	// supervisor runs it still and skips it: the supervisor is asked again until every VM runs.
-	// It starts only the VMs that do not run, so asking again starts none twice.
+	// QEMU removes its PID file shortly before it exits. In that time the VM looks stopped here,
+	// but the supervisor still counts it as running and skips it. So ask again until every VM is
+	// running. The supervisor only starts VMs that are not running, so this never starts one twice.
 	var signalled time.Time
 	err = poll.UntilDone(ctx, "", 100*time.Millisecond, func(context.Context) error {
 		if _, running, err := Supervisor(dir); err != nil {
@@ -224,7 +227,8 @@ func StartStopped(ctx context.Context, dir string) error {
 		} else if !running {
 			return poll.Permanent{Err: fmt.Errorf("the supervisor %d ended; see %s", pid, filepath.Join(dir, "supervisor.log"))}
 		}
-		// The lab may be ready still while its supervisor has not yet heard that a VM exited.
+		// The lab may still be marked as ready if the supervisor does not know yet that a VM
+		// exited.
 		if Ready(dir) && allRunning(l) {
 			return nil
 		}
@@ -244,13 +248,13 @@ func StartStopped(ctx context.Context, dir string) error {
 
 func allRunning(l *Lab) bool { return len(l.Stopped()) == 0 }
 
-// Ready reports whether the lab's supervisor runs every VM of the lab.
+// Ready reports whether the lab has a supervisor and all its VMs are running.
 func Ready(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, readyFile))
 	return err == nil
 }
 
-// Supervisor returns the PID of the supervisor that runs the lab in dir, and whether one does.
+// Supervisor returns the PID of the supervisor of the lab in dir, and whether there is one.
 func Supervisor(dir string) (int, bool, error) {
 	f, err := os.Open(filepath.Join(dir, supervisorFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -266,7 +270,7 @@ func Supervisor(dir string) (int, bool, error) {
 	case !errors.Is(err, syscall.EWOULDBLOCK):
 		return 0, false, err
 	}
-	// A supervisor that just took the lock writes its PID right after.
+	// A supervisor writes its PID right after it has taken the lock.
 	var pid int
 	err = poll.Until(context.Background(), "", 5*time.Second, 20*time.Millisecond, func(context.Context) error {
 		data, err := os.ReadFile(f.Name())
@@ -288,9 +292,10 @@ func Supervisor(dir string) (int, bool, error) {
 	return pid, true, nil
 }
 
-// PrepareStart readies a lab that no supervisor runs to start again from its state, as after a
-// host's reboot or a supervisor that was killed: it stops what runs of the lab still. It refuses a
-// lab a supervisor runs; StartStopped starts the VMs of that one that stopped.
+// PrepareStart prepares a lab without a supervisor to start again from its state, for example after
+// the host was rebooted or the supervisor was killed. It stops everything of the lab that is still
+// running. It refuses a lab that has a supervisor. For such a lab, StartStopped starts the stopped
+// VMs.
 func PrepareStart(ctx context.Context, dir string) error {
 	if pid, running, err := Supervisor(dir); err != nil {
 		return err
@@ -300,9 +305,9 @@ func PrepareStart(ctx context.Context, dir string) error {
 	return StopLab(ctx, dir)
 }
 
-// StopLab stops the lab in dir: its supervisor stops the VMs and the switch, and what runs of the
-// lab without a supervisor, as after it was killed, is stopped too. It fails when anything of the
-// lab still runs.
+// StopLab stops the lab in dir. The supervisor stops the VMs and the switch. Anything that runs
+// without a supervisor, for example after it was killed, is stopped too. StopLab fails if something
+// of the lab is still running afterwards.
 func StopLab(ctx context.Context, dir string) error {
 	pid, running, err := Supervisor(dir)
 	if err != nil {
@@ -345,7 +350,7 @@ func StopLab(ctx context.Context, dir string) error {
 			left = append(left, n.Name)
 		}
 	}
-	// The switch another process started, whose sockets are in dir/switch.
+	// A switch that another process started. Its sockets are in dir/switch.
 	sw := filepath.Join(dir, "switch")
 	stopDaemonIn(sw+".pid", sw)
 	if len(left) > 0 {

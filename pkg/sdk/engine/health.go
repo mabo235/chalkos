@@ -18,23 +18,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// DefaultHealthInterval is how often a run looks at its cluster's health when the descriptor
-// gives no interval.
+// DefaultHealthInterval is how often a run checks its cluster's health if the descriptor sets no
+// interval.
 const DefaultHealthInterval = 10 * time.Second
 
-// The reasons of the unhealthy looks the engine finds itself.
+// These are the reasons for unhealthy results that the engine finds itself.
 var (
 	reasonExpectFailed   = reason.Reason{Domain: reason.Core, Name: "EXPECT_FAILED"}.String()
 	reasonNodesUnhealthy = reason.Reason{Domain: reason.Core, Name: "NODES_UNHEALTHY"}.String()
 )
 
-// reasonOf is a denial's reason as domain/REASON.
+// reasonOf returns a denial's reason as domain/REASON.
 func reasonOf(resp *hookv1.RunResponse) string {
 	return resp.Reason.GetDomain() + "/" + resp.Reason.GetReason()
 }
 
-// observed is a hook's answer as an observation: its result without the enum's prefix, a
-// denial's reason and its message.
+// observed converts a hook's answer to an observation. It has the result without the enum prefix,
+// the message and, for a denial, the reason.
 func observed(resp *hookv1.RunResponse) HealthObservation {
 	obs := HealthObservation{Result: strings.TrimPrefix(resp.Result.String(), "RESULT_"), Message: resp.Message}
 	if resp.Result == hookv1.RunResponse_RESULT_DENIED {
@@ -43,7 +43,8 @@ func observed(resp *hookv1.RunResponse) HealthObservation {
 	return obs
 }
 
-// String is the observation as the trail says it, as `DENIED acmedb/LAGGING "behind"`.
+// String returns the observation as shown in the trail, for example `DENIED acmedb/LAGGING
+// "behind"`.
 func (o HealthObservation) String() string {
 	words := []string{o.Result}
 	if o.Reason != "" {
@@ -55,10 +56,16 @@ func (o HealthObservation) String() string {
 	return strings.Join(words, " ")
 }
 
-// health evaluates a descriptor's cluster health: its hooks on the nodes their on picks, an
-// on.anyOf's pinned as any step's choice, their facts merged, the nodes outside the run's current
-// wave counted, and expect over the facts. It looks every interval while the run runs and keeps
-// the last look; a look that an expectDegraded window covers is no degradation.
+// health evaluates the cluster health that a descriptor defines. Each check, called a look, does
+// the following:
+//
+//   - It runs the health hooks on the nodes chosen by their on, and merges their facts. For
+//     on.anyOf, the chosen node is pinned like any step's choice.
+//   - It counts the unhealthy nodes outside the run's current wave.
+//   - It evaluates expect over the facts.
+//
+// It looks at every interval while the run is active and keeps the last result. An unhealthy look
+// that an expectDegraded window covers does not count as a degradation.
 type health struct {
 	e        *Engine
 	p        *descriptorPolicy
@@ -66,34 +73,34 @@ type health struct {
 	settle   time.Duration
 
 	mu sync.Mutex
-	// looked is set once a look was noted, which started at lookedAt; ok is the last look's verdict
-	// and since when health has been so; last the last unhealthy observation, unexpected whether no
-	// window covered it.
+	// looked is set after the first look. lookedAt is when the last look started, ok is its result,
+	// and since is when health last changed to that result. last is the last unhealthy observation,
+	// and unexpected says that no window covered it.
 	looked, ok bool
 	lookedAt   time.Time
 	since      time.Time
 	last       HealthObservation
 	unexpected bool
-	// excusedUntil is the end of the window that covered the last unhealthy look.
+	// excusedUntil is when the window that covered the last unhealthy look ends.
 	excusedUntil time.Time
-	// said is the health the trail said last, as "OK".
+	// said is the health last written to the trail, for example "OK".
 	said    string
 	windows []*window
-	// changed is closed, and replaced, after each look.
+	// changed is closed and replaced after each look.
 	changed chan struct{}
 }
 
-// window is the degradation a phase of a node expects: looks its when holds for, from the phase's
-// start for at most limit, are no degradation.
+// window is the degradation that a phase of a node may cause. From the phase's start and for at
+// most limit, an unhealthy look for which when holds does not count as a degradation.
 type window struct {
 	node, phase, when string
 	limit             time.Duration
 	start             time.Time
-	// said is the message the trail said of the window last.
+	// said is the message last written to the trail for this window.
 	said string
 }
 
-// newHealth is the cluster health of the descriptor; nil when it names no cluster health hooks.
+// newHealth returns the descriptor's cluster health, or nil if it has no cluster health hooks.
 func newHealth(e *Engine, p *descriptorPolicy) *health {
 	h := p.d.Health
 	if h == nil || len(h.Cluster) == 0 {
@@ -105,9 +112,9 @@ func newHealth(e *Engine, p *descriptorPolicy) *health {
 	}
 }
 
-// look evaluates health once: each hook's answer, the nodes outside the current wave, then
-// expect over the hooks' facts. A hook that answers RETRY or DENIED, or that failed, makes health
-// unhealthy with its answer.
+// look evaluates health once. It runs each hook, checks the nodes outside the current wave, and
+// then evaluates expect over the hooks' facts. Health is unhealthy if a hook answers RETRY or
+// DENIED or fails, and the observation is that answer.
 func (h *health) look(ctx context.Context) (bool, HealthObservation, map[string]any) {
 	facts := map[string]any{}
 	for i, s := range h.p.d.Health.Cluster {
@@ -134,9 +141,9 @@ func (h *health) look(ctx context.Context) (bool, HealthObservation, map[string]
 	return true, HealthObservation{Result: "OK"}, facts
 }
 
-// ask calls the i-th health hook s on the node its on.anyOf picks, or on each node of its on.each,
-// and merges the facts of OK answers into facts: lists of one key concatenate, else the first
-// answer's value stays. It reports the first answer that is not OK.
+// ask calls s, the i-th health hook, on one node of on.anyOf or on each node of on.each. It merges
+// the facts of OK answers into facts. Lists with the same key are joined; for other values the
+// first answer wins. ask returns the first answer that is not OK.
 func (h *health) ask(ctx context.Context, i int, s orchestration.Step, facts map[string]any) (HealthObservation, bool) {
 	step := fmt.Sprintf("health/%s/cluster[%d]/%s", h.p.flavor, i, s.Hook)
 	failed := func(err error) (HealthObservation, bool) {
@@ -162,7 +169,7 @@ func (h *health) ask(ctx context.Context, i int, s orchestration.Step, facts map
 		return err
 	}
 	if s.On.AnyOf != "" {
-		// A node not reached is passed over for the next.
+		// If a node cannot be reached, try the next one.
 		_, err = h.e.viaNodes(ctx, step, false, names, func(err error) bool { return !client.FromNode(err) }, call)
 	} else {
 		for _, name := range names {
@@ -171,7 +178,8 @@ func (h *health) ask(ctx context.Context, i int, s orchestration.Step, facts map
 			}
 		}
 	}
-	// The facts of the answers before a failure stay, so an expected degradation can match them.
+	// Keep the facts from the answers before a failure, so that an expected degradation can match
+	// them.
 	for _, resp := range answers {
 		if resp.Result != hookv1.RunResponse_RESULT_OK {
 			return observed(resp), false
@@ -184,8 +192,8 @@ func (h *health) ask(ctx context.Context, i int, s orchestration.Step, facts map
 	return HealthObservation{}, true
 }
 
-// merge adds the facts of an answer to facts: a list under a key facts has a list under too is
-// appended to it; another key facts has keeps its value.
+// merge adds the facts of an answer to facts. If both have a list under the same key, the lists are
+// joined. Any other existing key keeps its value.
 func merge(facts, answer map[string]any) {
 	for _, k := range slices.Sorted(maps.Keys(answer)) {
 		have, ok := facts[k]
@@ -201,8 +209,9 @@ func merge(facts, answer map[string]any) {
 	}
 }
 
-// on are the nodes the health hook s runs on, by name: those of the flavor's cluster its on.anyOf
-// or on.each holds for, and its when, each node its own target.
+// on returns the names of the nodes that the health hook s runs on. These are the nodes of the
+// flavor's cluster for which its on.anyOf or on.each and its when hold. Each node is its own
+// target.
 func (h *health) on(s orchestration.Step) ([]string, error) {
 	var names []string
 	for _, name := range h.p.clusterNodes() {
@@ -230,9 +239,9 @@ func (h *health) on(s orchestration.Step) ([]string, error) {
 	return names, nil
 }
 
-// nodes counts the nodes of the flavor's cluster outside the run's current wave that the engine
-// finds unhealthy itself: unreachable, or whose boot was not found healthy, each asked at once.
-// More than tolerate.maxUnhealthyNodes is unhealthy, naming them.
+// nodes checks the nodes of the flavor's cluster outside the run's current wave, all at once. A
+// node is unhealthy if it cannot be reached or if its boot was not found healthy. If there are more
+// than tolerate.maxUnhealthyNodes, the cluster is unhealthy and the observation lists them.
 func (h *health) nodes(ctx context.Context) (HealthObservation, bool) {
 	current := h.e.current()
 	names := slices.DeleteFunc(h.p.clusterNodes(), func(name string) bool { return slices.Contains(current, name) })
@@ -255,7 +264,7 @@ func (h *health) nodes(ctx context.Context) (HealthObservation, bool) {
 		})
 	}
 	wg.Wait()
-	// A node a wave took meanwhile may be rebooting already.
+	// Ignore a node that a wave has taken in the meantime, because it may already be rebooting.
 	current = h.e.current()
 	for i, name := range names {
 		if slices.Contains(current, name) {
@@ -269,8 +278,8 @@ func (h *health) nodes(ctx context.Context) (HealthObservation, bool) {
 	return HealthObservation{}, true
 }
 
-// expectVars are the variables of health's expect, and with target those of an expectDegraded's
-// when.
+// expectVars returns the variables for health's expect. With target, they are those for the when of
+// an expectDegraded.
 func (h *health) expectVars(facts, target map[string]any) (map[string]any, error) {
 	cluster, err := h.p.clusterVars()
 	if err != nil {
@@ -283,7 +292,7 @@ func (h *health) expectVars(facts, target map[string]any) (map[string]any, error
 	return vars, nil
 }
 
-// current are the nodes of the run's current wave.
+// current returns the nodes of the run's current wave.
 func (e *Engine) current() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -293,10 +302,11 @@ func (e *Engine) current() []string {
 	return slices.Clone(e.rec.Current)
 }
 
-// note keeps the verdict of a look that started at, and says what changed: health that turned OK
-// or another unhealthy answer, or the use of the window that covers it. It says so before it
-// keeps the verdict and wakes the waiters, so the trail has the health line before what a waiter
-// says of it, such as a pause. Looks are noted one at a time: the preflight's, then the run's.
+// note stores the result of a look that started at at, and writes changes to the trail: health that
+// turned OK, a different unhealthy answer, or the use of a window that covers it. It writes to the
+// trail before it stores the result and wakes the waiters. The health line therefore comes before
+// anything a waiter writes about it, such as a pause. Looks are noted one at a time, first the
+// preflight's and then the run's.
 func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[string]any) {
 	var excused time.Time
 	line := ""
@@ -336,15 +346,16 @@ func (h *health) note(at time.Time, ok bool, obs HealthObservation, facts map[st
 	h.changed = make(chan struct{})
 }
 
-// expected is the end of the open window that covers the unhealthy look of now, zero when none
-// does: one within its limit, from its start on, whose when holds over the look's facts with its
-// node as target. line says the window's use when its message changed.
+// expected returns the end of the open window that covers the unhealthy look which started at now,
+// or zero if none does. The look must lie within the window's limit, and the window's when must
+// hold over the look's facts with the window's node as target. line describes the use of the window
+// if its message changed.
 func (h *health) expected(obs HealthObservation, facts map[string]any, now time.Time) (time.Time, string) {
 	h.mu.Lock()
 	windows := slices.Clone(h.windows)
 	h.mu.Unlock()
 	for _, w := range windows {
-		// A look that started before the window opened saw the cluster before the phase.
+		// A look that started before the window opened shows the cluster before the phase.
 		elapsed := now.Sub(w.start)
 		if elapsed < 0 || elapsed > w.limit {
 			continue
@@ -369,7 +380,7 @@ func (h *health) expected(obs HealthObservation, facts map[string]any, now time.
 	return time.Time{}, ""
 }
 
-// open opens the window of the node's phase, unless it is open already.
+// open opens the window for the node's phase, unless it is already open.
 func (h *health) open(node, phase string, ed *orchestration.ExpectDegraded) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -379,15 +390,15 @@ func (h *health) open(node, phase string, ed *orchestration.ExpectDegraded) {
 	h.windows = append(h.windows, &window{node: node, phase: phase, when: ed.When, limit: time.Duration(ed.For), start: time.Now()})
 }
 
-// close closes the windows of the nodes, after the settle that follows them.
+// close closes the windows of the nodes once the cluster has settled after them.
 func (h *health) close(nodes []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.windows = slices.DeleteFunc(h.windows, func(w *window) bool { return slices.Contains(nodes, w.node) })
 }
 
-// run looks every interval until ctx ends. Between waves, as while the run settles or pauses
-// there, it reads the cluster's nodes again first, so the hooks' on sees the roles as they are.
+// run looks at every interval until ctx ends. Between waves, for example during a settle or a
+// pause, it first reads the cluster's nodes again so that the hooks' on uses their current roles.
 func (h *health) run(ctx context.Context) {
 	for {
 		at := time.Now()
@@ -409,12 +420,12 @@ func (h *health) run(ctx context.Context) {
 	}
 }
 
-// await waits, from look to look, until looks after after found health OK continuously for
-// settle since after, or since health turned OK when that is later; or, with pausing, until a look
-// finds a degradation no window covers, which it reports.
+// await waits until health has been OK for the whole settle time. The time counts from after, or
+// from when health turned OK if that is later, and only looks after after count. With pausing,
+// await also returns, with degraded set, once a look finds a degradation that no window covers.
 func (h *health) await(ctx context.Context, after time.Time, pausing bool) (degraded bool, err error) {
 	for {
-		// A wait that ended accepts no look that came with its end.
+		// If the wait has ended, do not accept a look that finished at the same moment.
 		if ctx.Err() != nil {
 			return false, context.Cause(ctx)
 		}
@@ -446,27 +457,27 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
-// awaitSettled waits until looks after after found health OK continuously for settle since then,
-// or ctx ends.
+// awaitSettled waits until health has been OK for the whole settle time, counting only looks after
+// after, or until ctx ends.
 func (h *health) awaitSettled(ctx context.Context, after time.Time) error {
 	_, err := h.await(ctx, after, false)
 	return err
 }
 
-// degraded is the last unhealthy observation no window covers, or no longer covers as the window
-// ended since; false while health is OK.
+// degraded returns the last unhealthy observation and whether it counts as a degradation. It does
+// if no window covers it, or if the window that covered it has ended.
 func (h *health) degraded() (HealthObservation, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.last, h.degradedLocked()
 }
 
-// degradedLocked is degraded's verdict; h.mu is held.
+// degradedLocked is the check behind degraded. The caller holds h.mu.
 func (h *health) degradedLocked() bool {
 	return h.looked && !h.ok && (h.unexpected || time.Now().After(h.excusedUntil))
 }
 
-// shortDuration is d as the trail says it, without zero units at its end: "15m", "2m14s".
+// shortDuration formats d for the trail, without trailing zero units: "15m", "2m14s".
 func shortDuration(d time.Duration) string {
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {

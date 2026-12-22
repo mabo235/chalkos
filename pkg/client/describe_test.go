@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// refusingHandler refuses Reboot for want of a role and implements no other method.
+// refusingHandler refuses Reboot because a role is missing, and implements no other method.
 type refusingHandler struct {
 	nodev1connect.UnimplementedNodeServiceHandler
 }
@@ -26,10 +26,13 @@ func (refusingHandler) Reboot(context.Context, *nodev1.RebootRequest) (*nodev1.R
 	return nil, connect.NewError(connect.CodePermissionDenied, "/chalkos.node.v1.NodeService/Reboot needs the operator role")
 }
 
-// TestDescribe words the errors of calls on one line each: a dial that timed out without connect's
-// code and net/http's request line, with the hint to check chalkd and the address; the node's own
-// refusals with its message and the role the credentials grant or the release hint; a call that
-// ran out of time with its own words. The code stays readable.
+// TestDescribe checks that errors of calls are described on one line and that their code stays
+// readable:
+//
+//   - a dial that timed out has no connect code or request line, but a hint to check chalkd and the
+//     address;
+//   - a refusal has the node's message, with the role of the credentials or the release hint;
+//   - a call that ran out of time keeps its own text.
 func TestDescribe(t *testing.T) {
 	hints := Hints{Credentials: "the client file reader.json", Role: pki.RoleReader, Client: "chalkctl", Release: "0.6.0"}
 	var lines []string
@@ -51,7 +54,7 @@ func TestDescribe(t *testing.T) {
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP("10.255.255.1"), Port: 50000}, Err: os.ErrDeadlineExceeded}
 	}
 	_, err = unreachable.Status(context.Background(), &nodev1.StatusRequest{})
-	// A call whose connection could not be made never left.
+	// The connection could not be made, so the call was never sent.
 	if !NotSent(err) {
 		t.Errorf("the dial's error %v is not unsent", err)
 	}

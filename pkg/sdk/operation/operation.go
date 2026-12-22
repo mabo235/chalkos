@@ -1,6 +1,6 @@
-// Package operation runs a flavor's operations: hook calls on nodes their CEL selects, leaves
-// issued from the cluster's managed CAs, templates rendered, outputs written. It runs as the
-// holder of the secrets file, or of a client file for an operation that issues nothing.
+// Package operation runs a flavor's operations. The steps of an operation call hooks on nodes
+// selected by CEL, issue leaves from the cluster's managed CAs, render templates and write outputs.
+// The caller needs the secrets file, or only a client file for an operation that issues nothing.
 package operation
 
 import (
@@ -25,43 +25,44 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 )
 
-// Request is one run of an operation.
+// Request describes one run of an operation.
 type Request struct {
 	Bundle *orchestration.Bundle
-	// Name is the operation's name; Args its arguments by name, those not given taking their
+	// Name is the operation's name. Args are its arguments by name. Missing ones take their
 	// defaults.
 	Name string
 	Args map[string]any
-	// Cluster is the cluster's name, and Secrets the secrets file an issue step issues from;
-	// the zero value for an operation that issues nothing.
+	// Cluster is the cluster's name. Secrets is the secrets file that issue steps issue from. It
+	// may be the zero value for an operation that issues nothing.
 	Cluster string
 	Secrets clustersecrets.Secrets
-	// Documents are each node's desired documents, by name: a hook step's on selects nodes by the
-	// roles they declare, and config.documents and endpoints are the first node's.
+	// Documents are the desired documents of each node, by node name. The on expression of a hook
+	// step selects nodes by the roles these documents declare. config.documents and endpoints come
+	// from the first node by name.
 	Documents map[string][]config.Document
-	// Dial reaches a node; ctx carries the fence a write hook's call needs.
+	// Dial connects to a node. ctx carries the fence that a call to a write hook needs.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
-	// Sink is where the outputs go; Files writes them as chalkctl run does.
+	// Sink receives the outputs. Files is the sink of chalkctl run.
 	Sink Sink
 	Now  func() time.Time
-	// Log is where the trail's lines go as the steps end.
+	// Log, when set, receives the lines of the trail as they are added.
 	Log io.Writer
 }
 
-// Result is what the run did: its trail, with credentials as digests, and, for a run that
-// succeeded, what its outputs hold.
+// Result describes what a run did. Credentials appear in the trail only as digests. Materials and
+// Expires are set only when the run succeeded.
 type Result struct {
 	Trail []string
-	// Materials are the versions of the operation's DerivesFrom as the run read them; nil for an
-	// operation without it, and for a run that failed.
+	// Materials are the versions of the operation's DerivesFrom materials at the start of the run.
+	// Nil for an operation without DerivesFrom, and for a failed run.
 	Materials []MaterialVersion
-	// Expires is when the first certificate the run issued expires; zero when it issued none or
+	// Expires is the earliest expiry of the certificates the run issued. Zero if it issued none or
 	// failed.
 	Expires time.Time
 }
 
-// Run runs the operation's steps in order and writes their outputs. A hook step that answers
-// RETRY is asked again after its delay until ctx ends; DENIED or a failed hook ends the run.
+// Run runs the operation's steps in order and writes their outputs. When a hook answers RETRY, Run
+// asks again after the delay, until ctx ends. A DENIED answer or a failed hook ends the run.
 func Run(ctx context.Context, r Request) (*Result, error) {
 	op, ok := r.Bundle.Descriptor.Operations[r.Name]
 	if !ok {
@@ -93,7 +94,7 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	}
 	x.vars["config"], x.vars["endpoints"] = x.documentVars()
 	for _, s := range op.Steps {
-		// A step that has not begun when the operation's time is up does nothing.
+		// Once the operation's time is up, no further step starts.
 		if err := ctx.Err(); err != nil {
 			return x.res, fmt.Errorf("%s: %w", s.Key(), err)
 		}
@@ -107,8 +108,8 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 		default:
 			v, err = x.hook(ctx, s)
 		}
-		// A run whose time is up after the step writes no output, but prints its text as a
-		// failed step's.
+		// If the time ran out during the step, the output is not written. Its text is still
+		// printed, as for a failed step.
 		if err == nil && s.Output != nil {
 			err = ctx.Err()
 		}
@@ -129,7 +130,7 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	return x.res, nil
 }
 
-// run is a run of an operation.
+// run is the state of one run of an operation.
 type run struct {
 	Request
 	op    orchestration.Operation
@@ -138,15 +139,15 @@ type run struct {
 	vars  map[string]any
 	steps map[string]any
 	res   *Result
-	// expires is when the first leaf the run issued expires.
+	// expires is the earliest expiry of the leaves the run issued.
 	expires time.Time
 }
 
-// stepValue is what a step gives: what later steps read of it as steps.<name>, and its outputs
-// in each form.
+// stepValue is the result of a step. vars returns what later steps read as steps.<name>. The other
+// methods return the step's outputs.
 type stepValue interface {
 	vars() any
-	// text is the step's text; data its value as JSON gives it.
+	// text returns the value for a text output, data the value for JSON and tables.
 	text() string
 	data() any
 }
@@ -160,26 +161,26 @@ func (x *run) trail(format string, args ...any) {
 	}
 }
 
-// stepHook is the word of a hook step's trail lines, as issue and render are the engine's.
+// stepHook starts the trail lines of hook steps, as "issue" and "render" do for the engine's steps.
 const stepHook = "hook"
 
-// line is a trail line of the step's word, what it did and its result.
+// line formats a trail line: the word for the kind of step, what it did, and the result.
 func line(word, what, result string) string {
 	return strings.TrimRight(fmt.Sprintf("%-7s %-51s %s", word, what, result), " ")
 }
 
-// eval evaluates an expression of the operation's steps.
+// eval evaluates an expression in one of the operation's steps.
 func (x *run) eval(expr string) (any, error) {
 	return x.c.EvalOp(orchestration.PlaceOperation, x.Name, expr, x.vars)
 }
 
-// hookValue is a hook step's answer: its facts, which later steps read, and its message, its
-// text.
+// hookValue is the answer of a hook step. Later steps read its facts. Its message is its text
+// output.
 type hookValue struct {
 	facts   map[string]any
 	message string
-	// columns are the names of the rows' properties of a table of the facts, in the order of
-	// the hook's fields; nil when the facts' schema gives none.
+	// columns are the column names for a table of the facts, in the order of the hook's fields. Nil
+	// if the schema of the facts has no order.
 	columns []string
 }
 
@@ -187,9 +188,9 @@ func (h hookValue) vars() any    { return h.facts }
 func (h hookValue) text() string { return h.message }
 func (h hookValue) data() any    { return h.facts }
 
-// hook calls the step's hook on one node its on.anyOf selects, past those it does not reach, or
-// on every node its on.each selects, in name order. The facts of an on.each step are each
-// node's, by name.
+// hook calls the step's hook. With on.anyOf it calls one of the selected nodes, and moves on to the
+// next if it cannot reach one. With on.each it calls every selected node, sorted by name, and the
+// facts are grouped by node name.
 func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, error) {
 	expr := s.On.AnyOf
 	if expr == "" {
@@ -219,8 +220,8 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 		for _, node := range nodes {
 			a, err := x.callOn(ctx, s, node, in)
 			if err != nil {
-				// The nodes that answered keep their messages: a text output on standard output,
-				// which the trail leaves them to, still prints them.
+				// Return the messages of the nodes that already answered. If the text output goes
+				// to standard output, the trail left them out, so they must still be printed.
 				if len(messages) > 0 {
 					return hookValue{facts: facts, message: strings.Join(messages, "\n")}, err
 				}
@@ -237,9 +238,9 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 		if err == nil {
 			return hookValue{facts: orEmpty(a.Facts), message: a.Message, columns: x.columns(s.Hook)}, nil
 		}
-		// A node that answered, whatever it answered, is the step's node. A read passes over a
-		// node it did not reach; a write only over one its call never left for, since the node
-		// may have run it.
+		// Any answer from a node ends the step, even a refusal. An unreachable node may be skipped
+		// for a read. For a write it may be skipped only if the call was never sent, since the node
+		// may otherwise have run the hook.
 		if answered(err) || write && !client.NotSent(err) || !write && client.FromNode(err) || ctx.Err() != nil {
 			return nil, err
 		}
@@ -249,15 +250,16 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 	return nil, last
 }
 
-// answered reports whether err is the hook's answer, or its failure, rather than a call that did
-// not reach its node.
+// answered reports whether err is the hook's own answer or failure. Other errors mean that the call
+// did not get an answer from the hook.
 func answered(err error) bool {
 	_, denied := errors.AsType[*hookcall.Denied](err)
 	_, failed := errors.AsType[*hookcall.Failed](err)
 	return denied || failed
 }
 
-// callOn calls the step's hook on node, again after each RETRY's delay until ctx ends.
+// callOn calls the step's hook on node. After a RETRY it waits for the delay and calls again, until
+// ctx ends.
 func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, args *structpb.Struct) (*hookcall.Answer, error) {
 	conn, err := x.Dial(ctx, node)
 	if err != nil {
@@ -265,15 +267,15 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 	}
 	defer conn.Close()
 	what := fmt.Sprintf("%s on %s", s.Key(), node)
-	// A credential's message is its value, which the trail never holds.
+	// The message of a credential step is the credential itself, so it must never reach the trail.
 	message := func(m string) string {
 		if s.Output != nil && s.Output.Type == orchestration.OutputCredential {
 			return "(credential, redacted)"
 		}
 		return m
 	}
-	// A text output on standard output prints the answers' messages, which the trail then leaves
-	// out; a RETRY's message, which no output prints, stays.
+	// A text output on standard output already prints the messages, so the trail leaves them out.
+	// The message of a RETRY is not part of the output and stays in the trail.
 	answer := func(m string) string { return "OK  " + message(m) }
 	if o := s.Output; o != nil && x.printed(*o) {
 		answer = func(string) string { return "OK" }
@@ -306,8 +308,8 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 	}
 }
 
-// matching are the cluster's nodes, by name, for which expr holds as an operation step's on,
-// with each node known by its desired documents and its roles over them.
+// matching returns the names of the cluster's nodes for which the on expression expr is true,
+// sorted. Each node is described by its desired documents and the roles they declare.
 func (x *run) matching(expr string) ([]string, error) {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(x.Documents)) {
@@ -325,9 +327,10 @@ func (x *run) matching(expr string) ([]string, error) {
 	return names, nil
 }
 
-// documentVars are config, with the first node's documents by kind, each the document of a kind
-// that appears once and the documents by name of one that appears more often, and endpoints, its
-// Endpoint documents by name with their URLs by port name.
+// documentVars returns the variables config and endpoints, both from the first node by name.
+// config.documents has the documents by kind. A kind that appears once maps to its document, a kind
+// that appears more often maps to its documents by name. endpoints has the Endpoint documents by
+// name, with their URLs by port name.
 func (x *run) documentVars() (map[string]any, map[string]any) {
 	var docs []config.Document
 	if names := slices.Sorted(maps.Keys(x.Documents)); len(names) > 0 {
@@ -378,8 +381,8 @@ func orEmpty(m map[string]any) map[string]any {
 	return m
 }
 
-// withDefaults are the arguments given, and each other argument's default, else its type's zero
-// value. An argument the operation does not take is refused.
+// withDefaults returns the given arguments and adds the missing ones, with their default or else
+// the zero value of their type. It refuses an argument the operation does not take.
 func withDefaults(op orchestration.Operation, given map[string]any) (map[string]any, error) {
 	schemas, err := orchestration.ArgSchemas(op)
 	if err != nil {
@@ -412,9 +415,9 @@ func withDefaults(op orchestration.Operation, given map[string]any) (map[string]
 	return args, nil
 }
 
-// columns are the names of the properties of the rows of a table of the hook's facts, in the order
-// of its fields, from the facts' schema: the rows are the items of a list, the facts' one property
-// or the facts themselves. nil when the schema names no order.
+// columns returns the column names for a table of the hook's facts, in the order of the hook's
+// fields. They come from the schema of the facts. The rows are the items of a list, which is either
+// the facts' only property or the facts themselves. The result is nil if the schema has no order.
 func (x *run) columns(hookName string) []string {
 	_, schema, ok := x.Bundle.Hooks.Hook(hookName)
 	if !ok || schema.GetFacts() == nil {

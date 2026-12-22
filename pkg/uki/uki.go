@@ -1,5 +1,5 @@
-// Package uki reads what a unified kernel image says about the image it boots, from its
-// os-release and command line sections, and the architecture an EFI binary is built for.
+// Package uki reads the os-release and the command line of the image from a unified kernel image.
+// It also reads the architecture of an EFI binary.
 package uki
 
 import (
@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-// Image is what a UKI's sections say: the os-release of the image and the kernel command line.
+// Image is the content of a UKI's sections: the os-release of the image and the kernel command
+// line.
 type Image struct {
 	OSRelease map[string]string
 	Cmdline   string
@@ -36,11 +37,12 @@ func Read(r io.ReaderAt) (Image, error) {
 	return Image{OSRelease: ParseOSRelease(osrel), Cmdline: strings.TrimSpace(cmdline)}, nil
 }
 
-// maxSection bounds what Read takes from a section; os-release and command lines are small.
+// maxSection limits the size of a section that Read accepts. The os-release and the command line
+// are much smaller.
 const maxSection = 1 << 20
 
-// section returns a section's content as systemd-stub reads it: its virtual size of the raw
-// data, without the zeros that pad it.
+// section returns the content of a section as systemd-stub reads it. This is the raw data up to the
+// section's virtual size, without the zeros that pad it.
 func section(f *pe.File, name string) (string, error) {
 	s := f.Section(name)
 	if s == nil {
@@ -57,7 +59,7 @@ func section(f *pe.File, name string) (string, error) {
 	return strings.TrimRight(string(b), "\x00"), nil
 }
 
-// ParseOSRelease reads os-release lines of KEY=value, with the value quoted or not.
+// ParseOSRelease reads os-release lines of the form KEY=value. The value may be quoted.
 func ParseOSRelease(text string) map[string]string {
 	values := map[string]string{}
 	sc := bufio.NewScanner(strings.NewReader(text))
@@ -88,26 +90,28 @@ func unquote(v string) string {
 	return b.String()
 }
 
-// ID is the image's IMAGE_ID in os-release.
+// ID returns IMAGE_ID from the image's os-release.
 func (i Image) ID() string { return i.OSRelease["IMAGE_ID"] }
 
-// Name is the image's CHALKOS_IMAGE in os-release.
+// Name returns CHALKOS_IMAGE from the image's os-release.
 func (i Image) Name() string { return i.OSRelease["CHALKOS_IMAGE"] }
 
-// Platform is the image's CHALKOS_PLATFORM in os-release.
+// Platform returns CHALKOS_PLATFORM from the image's os-release.
 func (i Image) Platform() string { return i.OSRelease["CHALKOS_PLATFORM"] }
 
-// BootTries is the image's CHALKOS_BOOT_TRIES in os-release.
+// BootTries returns CHALKOS_BOOT_TRIES from the image's os-release.
 func (i Image) BootTries() string { return i.OSRelease["CHALKOS_BOOT_TRIES"] }
 
-// UsrHash is the verity root hash of the store the UKI boots, from usrhash= on its command line.
+// UsrHash returns the verity root hash of the store that the UKI boots, from usrhash= on its
+// command line.
 func (i Image) UsrHash() ([]byte, error) {
 	return UsrHash(i.Cmdline)
 }
 
-// CheckImageVersion refuses a UKI whose os-release sets IMAGE_VERSION to anything but empty, or
-// sets none: systemd-boot orders an image's entries by that version, or without one by VERSION,
-// before their IDs, so only an empty one leaves the order to the generations the names carry.
+// CheckImageVersion returns an error unless the UKI's os-release has an empty IMAGE_VERSION.
+// systemd-boot sorts an image's entries by IMAGE_VERSION, or by VERSION if that is missing, before
+// it looks at their IDs. Only with an empty IMAGE_VERSION does it sort them by the generation in
+// their names.
 func (i Image) CheckImageVersion() error {
 	switch v, ok := i.OSRelease["IMAGE_VERSION"]; {
 	case !ok:
@@ -118,8 +122,8 @@ func (i Image) CheckImageVersion() error {
 	return nil
 }
 
-// UsrHash reads usrhash= from a kernel command line: the verity root hash of the store, whose
-// partitions systemd finds by the UUIDs it derives from the hash.
+// UsrHash returns the verity root hash in usrhash= on a kernel command line. systemd derives the
+// UUIDs of the store's partitions from this hash.
 func UsrHash(cmdline string) ([]byte, error) {
 	var found []string
 	for _, arg := range strings.Fields(cmdline) {

@@ -29,7 +29,7 @@ type secretSource struct {
 	provider string
 	path     string
 	pointer  string
-	// inferred tells that the provider comes from the file name, not from a provider URI.
+	// inferred is set if the provider was derived from the file name instead of a provider URI.
 	inferred bool
 }
 
@@ -90,14 +90,16 @@ func parseSecretSource(input, base string, requireURI bool) (secretSource, error
 	return source, nil
 }
 
-// secretSources keeps file reads and decryptions consistent across nodes and consumers in one command.
+// secretSources caches file reads and decryptions, so that all nodes and consumers in one command
+// see the same data.
 type secretSources struct {
 	ctx        context.Context
 	app        *app
 	identities []string
 	mu         sync.Mutex
 	files      map[secretSource][]byte
-	// stdinData is standard input as read, stdinPlain the same decrypted; nil until read.
+	// stdinData is standard input as read, and stdinPlain is its plaintext. Both are nil until
+	// read.
 	stdinData, stdinPlain []byte
 }
 
@@ -136,7 +138,8 @@ func (s *secretSources) read(source secretSource) ([]byte, error) {
 		case source.provider == "file" && encrypted && !source.inferred:
 			return nil, errors.New("the file is age-encrypted; name it with age://")
 		case source.provider == "age" || encrypted:
-			// A file named on the command line is read as what it holds, whatever its name.
+			// For a file named on the command line, the content decides whether it is encrypted,
+			// not the file name.
 			data, err = agefile.Decrypt(data, func() ([]age.Identity, error) {
 				return s.app.ageIdentities(s.ctx, s.identities)
 			})
@@ -152,8 +155,8 @@ func (s *secretSources) read(source secretSource) ([]byte, error) {
 	return data, nil
 }
 
-// runSOPS runs sops with input on its standard input and returns its standard output, which can
-// hold plaintext. sops's own messages, such as why it could not decrypt, go to stderr.
+// runSOPS runs sops with input on its standard input and returns its standard output, which may
+// contain plaintext. sops's own messages, such as why it could not decrypt, go to stderr.
 func runSOPS(ctx context.Context, stderr io.Writer, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "sops", args...)
 	if input != nil {
@@ -280,21 +283,21 @@ func clusterBundleJSON(data []byte) ([]byte, error) {
 
 var _ secretsource.Resolver = (*secretSources)(nil)
 
-// Value reads the source uri names, a relative path against the directory of file, as
-// secretValue does.
+// Value reads the secret at uri. A relative path is resolved against the directory of file.
 func (s *secretSources) Value(uri, file string) (string, error) {
 	return s.secretValue(uri, filepath.Dir(file))
 }
 
-// Placeholder reports whether uri names a sops:// or age:// source, which a command that
-// decrypts nothing does not read.
+// Placeholder reports whether uri is a sops:// or age:// source. Commands that do not decrypt use a
+// placeholder for it.
 func (s *secretSources) Placeholder(uri string) bool {
 	source, err := parseSecretSource(uri, "", true)
 	return err == nil && source.provider != "file"
 }
 
-// resolverIn is the command's secret sources as a secretsource.Resolver: nil, not a nil
-// *secretSources, without them, so secretsource.Resolve refuses a Secret's sources.
+// resolverIn returns the command's secret sources as a secretsource.Resolver. If there are none it
+// returns an untyped nil, not a nil *secretSources, so that secretsource.Resolve refuses a Secret's
+// sources.
 func resolverIn(ctx context.Context) secretsource.Resolver {
 	if s := sourcesIn(ctx); s != nil {
 		return s
@@ -302,11 +305,12 @@ func resolverIn(ctx context.Context) secretsource.Resolver {
 	return nil
 }
 
-// stdin reads in, standard input, once for the command and returns what it held, data, and that
-// as plaintext, decrypted with identities once when it is age-encrypted: a command that reads the
-// secrets file from it twice, as to check the file and then to reach the nodes with it, gets the
-// same bytes again and is asked for no key again. Without secretSources it reads and decrypts in
-// each time. A plaintext that is not age-encrypted is data, whatever it holds.
+// stdin reads standard input from in and returns it both as read (data) and as plaintext (plain).
+// If data is not age-encrypted, plain is the same as data, whatever it contains.
+//
+// The input is read and decrypted only once for each command. A command may need the secrets file
+// twice, for example to check it and then to reach the nodes. It gets the same bytes both times and
+// the user is asked for a key only once. With a nil receiver nothing is cached.
 func (s *secretSources) stdin(in io.Reader, identities func() ([]age.Identity, error)) (data, plain []byte, err error) {
 	if s == nil {
 		if data, err = io.ReadAll(in); err != nil {
@@ -330,7 +334,8 @@ func (s *secretSources) stdin(in io.Reader, identities func() ([]age.Identity, e
 	return s.stdinData, s.stdinPlain, nil
 }
 
-// plaintext is data decrypted with identities when it is age-encrypted, else data itself.
+// plaintext decrypts data with identities if it is age-encrypted. Otherwise it returns data
+// unchanged.
 func plaintext(data []byte, identities func() ([]age.Identity, error)) ([]byte, error) {
 	if format, err := clustersecrets.DetectFormat(data); err != nil || format == clustersecrets.FormatJSON {
 		return data, nil

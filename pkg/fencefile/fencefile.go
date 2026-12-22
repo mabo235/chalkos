@@ -1,5 +1,5 @@
-// Package fencefile is the file on STATE that holds the newest fencing token a node accepted, as
-// chalkd reads and raises it and an install seeds it.
+// Package fencefile reads and writes the file on STATE with the newest fencing token that a node
+// has accepted. chalkd reads and raises the token, and an install writes the first one.
 package fencefile
 
 import (
@@ -15,11 +15,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// Path is the fence file's path on STATE. It survives upgrades, image and config rollbacks and
-// volume resets.
+// Path is the path of the fence file on STATE. The file survives upgrades, rollbacks of the image
+// and the config, and volume resets.
 const Path = "chalkd/fence.json"
 
-// Record is the newest fencing token a node accepted.
+// Record is the newest fencing token that a node has accepted.
 type Record struct {
 	Cluster    string    `json:"cluster"`
 	Generation uint64    `json:"generation"`
@@ -27,11 +27,11 @@ type Record struct {
 	Executor   string    `json:"executor,omitempty"`
 }
 
-// Token is the record's token as the chalkos-fence header carries it: cluster/generation.
+// Token returns the record's token in the form of the chalkos-fence header: cluster/generation.
 func (r Record) Token() string { return r.Cluster + "/" + strconv.FormatUint(r.Generation, 10) }
 
-// Read reads the fence file of the STATE mounted at stateDir; nil without one. An error names the
-// file.
+// Read reads the fence file of the STATE mounted at stateDir. It returns nil if there is none.
+// Errors contain the file's path.
 func Read(stateDir string) (*Record, error) {
 	path := filepath.Join(stateDir, Path)
 	data, err := os.ReadFile(path)
@@ -48,7 +48,7 @@ func Read(stateDir string) (*Record, error) {
 	return &r, nil
 }
 
-// Write replaces the fence file of the STATE mounted at stateDir with r, synced.
+// Write replaces the fence file of the STATE mounted at stateDir with r and syncs it.
 func Write(stateDir string, r Record) error {
 	data, err := json.Marshal(r)
 	if err != nil {

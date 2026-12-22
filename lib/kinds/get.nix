@@ -1,13 +1,13 @@
 # The chalkcfg commands of chalkos.kinds.<Kind>.get. A path is checked against the kind's option
-# declarations when the image is evaluated, so a field the kind does not have fails the build
-# instead of printing nothing on the node.
+# declarations during evaluation. A field the kind does not have therefore fails the build, instead
+# of printing nothing on the node.
 { lib }:
 let
   types = import ./types.nix { inherit lib; };
 
-  # What a path may go on with below a value of an option type: the fields of a submodule, the
-  # elements of a list, the values of an attribute set, or nothing below a plain value. nullOr
-  # adds nothing a path could name.
+  # What can follow in a path below a value of an option type: the fields of a submodule, the
+  # elements of a list, the values of an attribute set, or nothing below a plain value. nullOr is
+  # transparent.
   typeNode =
     t:
     let
@@ -41,9 +41,9 @@ let
     };
   };
 
-  # Characters client-go's jsonpath misreads within ['…']: it has no quoting there, so it splits or
-  # rejects a name holding any of them. Other names, with a dash, slash, colon or leading digit,
-  # work.
+  # Characters that client-go's jsonpath misreads within ['…']. It has no quoting there, so it
+  # splits or rejects a name with any of them. Other names, with a dash, slash, colon or leading
+  # digit, work.
   unaddressable = [
     "'"
     "\\"
@@ -56,8 +56,8 @@ let
     "}"
   ];
 
-  # A field in jsonpath: .name, or ['name'] for a name that is no identifier, such as a key with a
-  # dash. null for a name jsonpath cannot address.
+  # A field in jsonpath: .name, or ['name'] if the name is not an identifier, such as a key with a
+  # dash. null if jsonpath cannot address the name.
   field =
     s:
     if builtins.match "[A-Za-z_][A-Za-z0-9_]*" s != null then
@@ -69,7 +69,8 @@ let
     else
       "['${s}']";
 
-  # The jsonpath of the segments below node, at the dotted path at: { jsonpath } or { error }.
+  # The jsonpath of the segments below node: { jsonpath } or { error }. at is the dotted path of
+  # node.
   walk =
     node: at: segments:
     if segments == [ ] then
@@ -105,14 +106,14 @@ let
         else
           { error = "${where} is a list: follow it with * or an index such as 0, not ${s}"; }
       else if node ? attrs then
-        # [*] would fail on an object; .* takes its values, in no particular order.
+        # [*] fails on an object. .* returns its values, in no particular order.
         below node.attrs (if s == "*" then ".*" else field s)
       else
         { error = "${where} holds a ${node.value} and has no fields"; };
 in
 rec {
-  # The jsonpath expression of a dotted path through a document of a kind whose spec has the given
-  # option declarations: { jsonpath } or { error }.
+  # The jsonpath expression for a dotted path through a document of a kind: { jsonpath } or { error
+  # }. spec has the option declarations of the kind's spec.
   resolve =
     spec: path:
     let

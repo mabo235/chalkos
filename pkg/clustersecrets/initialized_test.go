@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
-// A cluster's bootstrap is recorded once: the same ID again changes nothing, another is refused,
-// and the record is part of what a run owns, which a copy does not share.
+// A cluster's bootstrap is recorded once. The same ID again changes nothing, and another is
+// refused. The record belongs to a run's part of the file, and copies do not share it.
 func TestInitialized(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)

@@ -14,11 +14,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// Export are the cluster files chalkctl cluster export writes of one cluster's objects: File, the
-// chalkos.yaml, and Values, the values the Secret documents' kubernetes:// sources named, as the
-// JSON of the values file: {"<machineconfig>": {"<document>": {"<key>": "<value>"}}}.
-// MachineConfigs and Secrets name the objects the file was written from, the Secrets those the
-// values were read from. Images are the pinned references of the images by their names.
+// Export is what chalkctl cluster export writes for one cluster's objects:
+//
+//   - File is the chalkos.yaml.
+//   - Values holds the values that the Secret documents' kubernetes:// sources named. It is the
+//     JSON of the values file: {"<machineconfig>": {"<document>": {"<key>": "<value>"}}}.
+//   - MachineConfigs names the MachineConfigs the file was written from.
+//   - Secrets names the Secrets the values were read from.
+//   - Images maps the image names to their pinned references.
 type Export struct {
 	File           []byte
 	Values         map[string]map[string]map[string]string
@@ -27,18 +30,25 @@ type Export struct {
 	Images         map[string]string
 }
 
-// EndpointsConfigName is the name of the MachineConfig export writes the Endpoint objects of the
-// cluster into, first in the Cluster's configs.
+// EndpointsConfigName returns the name of the MachineConfig that export creates for the cluster's
+// Endpoint objects. It comes first in the Cluster's configs.
 func EndpointsConfigName(cluster string) string { return cluster + "-endpoints" }
 
-// Files are the cluster files of the objects, one chalkos.yaml: the guard; the Cluster, its pools
-// with their inline machines and the Machines no pool owns, their configs as the objects hold them,
-// each image pinned to the digest the controller resolved and the secrets file secrets; then the
-// MachineConfigs the cluster names, with their documents. The Endpoint objects become the
-// MachineConfig EndpointsConfigName gives, first in the Cluster's configs. Each kubernetes://
-// source of a Secret document becomes valuesURI#/<machineconfig>/<document>/<key>, as
-// age://values.age#/lab-bgp/bgp/password, which resolves against the directory of chalkos.yaml,
-// and its value, read through values, goes into Values.
+// Files returns the cluster files for the objects as one chalkos.yaml. It contains, in this order:
+//
+//   - the guard;
+//   - the Cluster, with each image pinned to the digest the controller resolved, and with secrets
+//     as its secrets file;
+//   - its pools with their inline machines, and the Machines no pool owns;
+//   - the MachineConfigs the cluster names, with their documents.
+//
+// The Endpoint objects become the MachineConfig EndpointsConfigName, first in the Cluster's
+// configs.
+//
+// Each kubernetes:// source of a Secret document becomes
+// valuesURI#/<machineconfig>/<document>/<key>, such as age://values.age#/lab-bgp/bgp/password. It
+// resolves against the directory of chalkos.yaml. Its value is read through values and put into
+// Values.
 func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) (Export, error) {
 	cluster := o.Cluster.Name
 	ex := Export{Values: map[string]map[string]map[string]string{}, Images: map[string]string{}}
@@ -96,7 +106,7 @@ func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) 
 	return ex, nil
 }
 
-// machineConfigObject is the cluster document of a MachineConfig of the name and documents.
+// machineConfigObject returns a MachineConfig cluster document with the given name and documents.
 func machineConfigObject(name string, docs []any) map[string]any {
 	return map[string]any{
 		"apiVersion": fleet.APIVersion, "kind": fleet.KindMachineConfig,
@@ -104,9 +114,9 @@ func machineConfigObject(name string, docs []any) map[string]any {
 	}
 }
 
-// pinImages replaces each image of the Cluster's spec with the reference pinned to the digest
-// the controller resolved it to, which it also puts into pinned. An image the controller has not resolved, or resolved from
-// another reference than the spec names now, is an error.
+// pinImages replaces each image in the Cluster's spec with a reference pinned to the digest the
+// controller resolved, and records it in pinned. It fails if the controller has not resolved the
+// image, or resolved it from a reference other than the one now in the spec.
 func (o Objects) pinImages(spec map[string]any, pinned map[string]string) error {
 	images, _ := spec["images"].(map[string]any)
 	for _, n := range slices.Sorted(maps.Keys(images)) {
@@ -125,9 +135,9 @@ func (o Objects) pinImages(spec map[string]any, pinned map[string]string) error 
 	return nil
 }
 
-// sources turns each kubernetes:// source of the document d of the MachineConfig mc, when it is a
-// Secret document, into valuesURI#/<mc>/<document>/<key>, its value read through values into
-// ex.Values.
+// sources rewrites the kubernetes:// sources of d, a document of the MachineConfig mc, if d is a
+// Secret document. Each becomes valuesURI#/<mc>/<document>/<key>, and its value, read through
+// values, goes into ex.Values.
 func (ex *Export) sources(mc string, d map[string]any, valuesURI string, values secretsource.Resolver) error {
 	doc := config.FromObject(d)
 	if !doc.IsSecret() {
@@ -164,8 +174,8 @@ func pointerToken(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
-// Value resolves a source the export wrote, <values file>#/<machineconfig>/<document>/<key>, from
-// Values, whatever file it names: the written files' config resolves without reading the values
+// Value resolves a source that the export wrote, <values file>#/<machineconfig>/<document>/<key>,
+// from Values. It ignores the file name, so the exported config resolves without reading the values
 // file.
 func (ex Export) Value(uri, _ string) (string, error) {
 	_, pointer, _ := strings.Cut(uri, "#")
@@ -183,5 +193,5 @@ func (ex Export) Value(uri, _ string) (string, error) {
 	return v, nil
 }
 
-// Placeholder is false: Value reads every source the export wrote.
+// Placeholder returns false, because Value can read every source the export wrote.
 func (Export) Placeholder(string) bool { return false }

@@ -16,14 +16,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/platform"
 )
 
-// fake is an initer whose mounts and exec are recorded, below a temporary root.
+// fake is an initer below a temporary root that records its mounts and its exec.
 type fake struct {
 	initer
 	mounted []mount
 	execd   []string
 }
 
-// targets are the targets of f's mounts, in order.
+// targets returns the targets of f's mounts, in order.
 func (f *fake) targets() []string {
 	var t []string
 	for _, m := range f.mounted {
@@ -32,7 +32,7 @@ func (f *fake) targets() []string {
 	return t
 }
 
-// flags are the flags of the last mount at target, which hold for it.
+// flags returns the flags of the last mount at target, which are the ones in effect.
 func (f *fake) flags(target string) uintptr {
 	var flags uintptr
 	for _, m := range f.mounted {
@@ -88,8 +88,8 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// container-init writes the start's boot ID and the system's links, makes its mounts in order,
-// removes the host's terminals and watchdogs, and runs the system's systemd in its place.
+// container-init writes a boot ID for this start and the system's links, makes its mounts in order,
+// removes the host's terminals and watchdogs, and finally replaces itself with the image's systemd.
 func TestRun(t *testing.T) {
 	f, system := newFake(t, true)
 	if err := f.run(); err != nil {
@@ -111,8 +111,9 @@ func TestRun(t *testing.T) {
 	if !slices.Contains(f.mounted, mount{machineIDFile, "/etc/machine-id", unix.MS_BIND}) {
 		t.Errorf("mounted %v, no bind of %s onto /etc/machine-id", f.mounted, machineIDFile)
 	}
-	// A remount without MS_BIND changes the superblock, which the host's mounts share: the host's
-	// sysfs on its network namespace, and always its cgroup2.
+	// A remount without MS_BIND changes the superblock, which is shared with the host's mounts.
+	// This affects the host's cgroup2 always, and its sysfs if the container uses the host's
+	// network namespace.
 	for _, m := range f.mounted {
 		if m.flags&unix.MS_REMOUNT != 0 && m.flags&unix.MS_BIND == 0 {
 			t.Errorf("the remount of %s changes its superblock: no MS_BIND", m.target)
@@ -157,7 +158,7 @@ func TestRunKeepsTheMachineID(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o444 {
 		t.Errorf("machine ID mode %v, %v", info.Mode(), err)
 	}
-	// The next start's /run is empty again.
+	// /run is empty again at the next start.
 	if err := os.Remove(filepath.Join(f.root, platform.BootID)); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestRunKeepsTheMachineID(t *testing.T) {
 	}
 }
 
-// A /state without an installed node stops the container before anything changes.
+// If /state has no installed node, container-init fails before it changes anything.
 func TestRunRefusesAnUninstalledState(t *testing.T) {
 	f, _ := newFake(t, false)
 	err := f.run()
@@ -187,8 +188,8 @@ func TestRunRefusesAnUninstalledState(t *testing.T) {
 	}
 }
 
-// A container in its host's cgroup namespace stops before anything changes: systemd would manage
-// the host's cgroups.
+// In the host's cgroup namespace, container-init fails before it changes anything. systemd would
+// otherwise manage the host's cgroups.
 func TestRunRefusesTheHostsCgroupNamespace(t *testing.T) {
 	f, _ := newFake(t, true)
 	write(t, filepath.Join(f.root, "proc", "self", "cgroup"), "0::/system.slice/docker-6d39973e.scope\n")
@@ -204,7 +205,7 @@ func TestRunRefusesTheHostsCgroupNamespace(t *testing.T) {
 	}
 }
 
-// A mount that fails stops the container: a privileged one would otherwise run on the host's
+// container-init fails if a mount fails. A privileged container would otherwise run with the host's
 // writable /proc/sys.
 func TestRunStopsAtAFailedMount(t *testing.T) {
 	f, _ := newFake(t, true)

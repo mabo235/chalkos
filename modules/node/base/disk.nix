@@ -1,5 +1,5 @@
-# System region: ESP, store slots A and B (verity hash + erofs data), and STATE. VAR and further
-# volumes come from the node's storage section (see storage.nix).
+# The system region: the ESP, the store slots A and B (verity hash and erofs data) and STATE. VAR
+# and further volumes come from the node's storage section; see storage.nix.
 {
   config,
   lib,
@@ -10,10 +10,9 @@
 }:
 let
   cfg = config.chalkos.disk;
-  # The GPT type UUID of a partition with the label: a UUID-shaped hash, which pkg/storage's
-  # PartitionType computes the same way for VAR and the volumes. repart assigns existing
-  # partitions to definitions by type, so a type per label keeps a new partition from taking over
-  # another one.
+  # The GPT type UUID for a partition label, made from a hash. pkg/storage's PartitionType computes
+  # the same UUID for VAR and the volumes. repart matches existing partitions to definitions by
+  # type. A separate type per label keeps a new partition from taking over another one.
   partitionType =
     label:
     let
@@ -23,7 +22,7 @@ let
     "${part 0 8}-${part 8 4}-${part 12 4}-${part 16 4}-${part 20 12}";
   inherit (pkgs.stdenv.hostPlatform) efiArch;
   inherit (config.image.repart.verityStore) partitionIds;
-  # The system region's repart definitions, built as NixOS builds them for the initrd.
+  # The system region's repart definitions, built the way NixOS builds them for the initrd.
   systemDefinitions = utils.systemdUtils.lib.definitions "repart.d" (pkgs.formats.ini {
     listsAsDuplicateKeys = true;
   }) (lib.mapAttrs (_: partition: { Partition = partition; }) config.systemd.repart.partitions);
@@ -33,10 +32,10 @@ let
       SizeMinBytes = size;
       SizeMaxBytes = size;
     };
-  # A store partition of the image; null sizes it to its contents.
+  # A store partition of the image. If size is null, it is as large as its contents.
   storePartition = size: { Minimize = if size == null then "best" else "off"; } // fixed size;
-  # A size as chalkos.disk takes it, in bytes: a number, with a fraction or not, and a unit of
-  # powers of 1024 or none; null for anything else.
+  # A size in chalkos.disk's format as bytes: a number, possibly with a fraction, and optionally a
+  # unit in powers of 1024. null for anything else.
   bytes =
     size:
     let
@@ -59,8 +58,8 @@ let
       arm64 = "arm64";
     }
     .${pkgs.stdenv.hostPlatform.linuxArch};
-  # Links to the disk systemd-boot was loaded from and to its partitions by label. A second disk
-  # carrying the same image or the same labels never gets these links.
+  # Links to the disk that systemd-boot was loaded from and to its partitions by label. A second
+  # disk with the same image or the same labels never gets these links.
   bootDiskRules = ''
     SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_PART_GPT_AUTO_ROOT_DISK}=="1", SYMLINK+="disk/chalk-boot-disk"
     SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_PART_GPT_AUTO_ROOT_DISK}=="1", ENV{ID_PART_ENTRY_NAME}=="?*", SYMLINK+="disk/chalk-boot/$env{ID_PART_ENTRY_NAME}"
@@ -125,15 +124,15 @@ in
         builtins.floor (mib + espBytes + 2 * lib.foldl' builtins.add 0 sizes + stateBytes + mib);
 
     assertions = [
-      # systemd-repart formats a vfat ESP with no less than 260 MiB, whatever its definition says,
-      # so a smaller one would not match the definitions an installed disk is compared with.
+      # systemd-repart always makes a vfat ESP at least 260 MiB, whatever the definition says. A
+      # smaller size here would not match an installed disk when the two are compared.
       {
         assertion = espBytes != null && espBytes >= 260 * 1024 * 1024;
         message = "chalkos.disk.espSize must be at least 260M, the smallest ESP systemd-repart formats as vfat; it is ${builtins.toJSON cfg.espSize}";
       }
-      # systemd-repart makes a new ext4 partition no smaller than 32 MiB, and an encrypted one 32
-      # MiB larger for LUKS2's metadata, so a smaller STATE would be enlarged and no longer match
-      # its definition.
+      # systemd-repart makes a new ext4 partition at least 32 MiB, and an encrypted one 32 MiB
+      # larger for the LUKS2 metadata. It would enlarge a smaller STATE, which then no longer
+      # matches its definition.
       {
         assertion = stateBytes != null && stateBytes >= 64 * 1024 * 1024;
         message = "chalkos.disk.stateSize must be at least 64M, the smallest encrypted ext4 partition systemd-repart makes; it is ${builtins.toJSON cfg.stateSize}";
@@ -144,17 +143,17 @@ in
       enable = true;
       name = lib.mkDefault "chalkos";
       verityStore.enable = true;
-      # An image written to a disk boots its UKI as the first generation, as an install writes it;
-      # an upgrade names the UKI it installs one generation above the highest on the ESP.
+      # An image written to a disk boots its UKI as generation 1, like after an install. An upgrade
+      # numbers its UKI one above the highest generation on the ESP.
       verityStore.ukiPath = "/EFI/Linux/${config.system.image.id}_1.efi";
       mkfsOptions.erofs = [
-        # repart formats erofs with the 512-byte sector size, and libblkid rejects checksummed
-        # erofs with blocks of 1 KiB or less; without a detected filesystem, udev never marks the
-        # verity device ready and the initrd times out waiting for /dev/mapper/usr.
+        # repart formats erofs with the 512-byte sector size, but libblkid rejects checksummed erofs
+        # with blocks of 1 KiB or less. Without a detected file system, udev never marks the verity
+        # device ready, and the initrd times out waiting for /dev/mapper/usr.
         "-b 4096"
-        # zstd 9 with 64 KiB clusters comes within 3% of zstd 15's size at a sixth of its build
-        # time. The kernel's erofs reads zstd and deflate, not LZMA. Upgrades send the compressed
-        # store.
+        # zstd 9 with 64 KiB clusters is within 3% of the size of zstd 15 and builds in a sixth of
+        # the time. The kernel's erofs can read zstd and deflate, but not LZMA. Upgrades send the
+        # compressed store.
         "-zzstd,level=9"
         "-C65536"
       ];
@@ -168,13 +167,13 @@ in
           }
           // fixed cfg.espSize;
         };
-        # A slot's labels name its store by the root hash, which is known only once the image is
-        # built: chalkosImage relabels slot A, as an upgrade labels the slot it writes. The boot
-        # finds the store by partition UUID, never by label.
+        # A slot's labels contain the store's root hash, which is only known after the image is
+        # built. chalkosImage therefore relabels slot A, as an upgrade labels the slot it writes.
+        # The boot finds the store by partition UUID, never by label.
         ${partitionIds.store-verity}.repartConfig = storePartition cfg.storeVeritySize // {
-          # dm-verity refuses blocks smaller than the disk's logical block size, so 512-byte ones
-          # would not open on 4Kn disks. 4 KiB blocks also make the tree, which every upgrade
-          # sends, an eighth of the size.
+          # dm-verity refuses blocks smaller than the disk's logical block size, so 512-byte blocks
+          # would not work on 4Kn disks. With 4 KiB blocks the hash tree, which every upgrade sends,
+          # is also an eighth of the size.
           VerityDataBlockSizeBytes = 4096;
           VerityHashBlockSizeBytes = 4096;
         };
@@ -182,9 +181,10 @@ in
       };
     };
 
-    # First boot: add slot B and STATE behind the partitions the image ships with.
-    # Definitions match existing partitions by type, in file-name order. The installer lays out a
-    # whole disk with them, so they format the ESP, which repart never does to an existing one.
+    # On first boot, add slot B and STATE after the partitions of the image. repart matches
+    # definitions to existing partitions by type, in the order of the file names. The installer
+    # creates the partitions of a whole disk from the same definitions. That is why they format the
+    # ESP, which repart never does to an existing one.
     systemd.repart.partitions = {
       "00-esp" = {
         Type = "esp";
@@ -210,7 +210,8 @@ in
       }
       // fixed cfg.storeSize;
       "50-state" = {
-        # A type of its own, like VAR and volumes, so no other definition takes STATE over.
+        # STATE has its own type, like VAR and the volumes, so that no other definition takes it
+        # over.
         Type = partitionType "state";
         Label = "state";
         Format = "ext4";
@@ -220,13 +221,14 @@ in
     };
 
     boot.initrd = {
-      # The UKI carries the initrd to the ESP and in every upgrade: zstd 19 makes it a tenth
-      # smaller than NixOS's level 10.
+      # The initrd is in the UKI, which goes to the ESP and is part of every upgrade. zstd 19 makes
+      # it a tenth smaller than NixOS's level 10.
       compressorArgs = [
         "-19"
         "-T0"
       ];
-      # The root is tmpfs, so name the disk systemd-boot was loaded from for repart.
+      # The root is a tmpfs, so repart needs these links to find the disk systemd-boot was loaded
+      # from.
       services.udev.rules = bootDiskRules;
       systemd.repart = {
         enable = true;
@@ -236,9 +238,10 @@ in
     };
     services.udev.extraRules = bootDiskRules;
 
-    # The ESP, where upgrades write UKIs and systemd-bless-boot marks a boot good. It is mounted
-    # when used and unmounted again once idle, so a power cut rarely finds its FAT in use. Its
-    # files are root's alone and nothing runs from it: firmware reads the UKIs, not the system.
+    # The ESP, where upgrades write UKIs and systemd-bless-boot marks a boot good. It is mounted on
+    # use and unmounted when idle, so that a power cut rarely hits its FAT while it is in use. Only
+    # root can access its files, and nothing runs from it, because the firmware and not the system
+    # reads the UKIs.
     fileSystems."/efi" = {
       device = "/dev/disk/chalk-boot/esp";
       fsType = "vfat";
@@ -253,13 +256,13 @@ in
         "x-systemd.idle-timeout=1min"
       ];
     };
-    # systemd-boot-random-seed.service refreshes the boot loader's random seed there, and
-    # systemd-bless-boot.service marks a boot good there rather than searching for it.
+    # systemd-boot-random-seed.service refreshes the boot loader's random seed there.
+    # systemd-bless-boot.service marks a boot good there and does not have to search for the ESP.
     boot.loader.efi.efiSysMountPoint = "/efi";
     systemd.services.systemd-bless-boot.environment.SYSTEMD_ESP_PATH = "/efi";
 
-    # Install recreates STATE from these definitions, and the installer lays out the target disk
-    # with them, so they travel with the image.
+    # Part of the image, because an install recreates STATE from these definitions, and the
+    # installer creates the partitions of the target disk from them.
     environment.etc."chalkos/repart.d".source = systemDefinitions;
   };
 }

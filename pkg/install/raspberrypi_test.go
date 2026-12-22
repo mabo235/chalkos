@@ -25,7 +25,7 @@ func TestPiFirmwareSelection(t *testing.T) {
 	}
 }
 
-// The firmware package goes to PIBOOT on the Pi 4 installer, so it must hold what the pins name.
+// The firmware package is copied to PIBOOT on the Pi 4 installer, so its files must match the pins.
 func TestPiFirmwarePackage(t *testing.T) {
 	dir := os.Getenv("CHALKOS_TEST_PI4_FIRMWARE")
 	if dir == "" {
@@ -130,8 +130,8 @@ func TestPiFirmwareBeforeBootLoader(t *testing.T) {
 	}
 }
 
-// A worn or counterfeit card can acknowledge a write and store something else. The page cache
-// hides that until the ESP is unmounted, so the check must read a fresh mount.
+// A worn or counterfeit card can acknowledge a write and store something else. The page cache hides
+// this until the ESP is unmounted, so the check must use a new mount.
 func TestPiFirmwareCheckReadsTheDisk(t *testing.T) {
 	l := newPartsLab(t)
 	img := newPartsImage(t, "firmware")

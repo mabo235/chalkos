@@ -26,16 +26,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// rootHash is a store root hash, as UKIs name it in their command line.
+// rootHash is the root hash of a store, as on the command line of a UKI.
 const rootHash = "a334de1f08f79f925c9c65187238eb212b5f408c378f0f3a361ee8d395c94ddd"
 
-// testUKI is a UKI of the image chalkos that boots the store of rootHash.
+// testUKI returns a UKI of the image chalkos that boots the store with rootHash.
 func testUKI() []byte {
 	return ukitest.UKI(map[string]string{"IMAGE_ID": "chalkos"}, "usrhash="+rootHash)
 }
 
-// authenticode signs the PE image as sbsign does, with any key: an Authenticode signature of
-// its digest appended as its certificate table, carrying the signer's certificate and those of bag.
+// authenticode signs the PE image as sbsign does, but with any type of key. It appends a
+// certificate table with an Authenticode signature of the image's digest. The signature includes
+// the certificate of the signer and those in bag.
 func authenticode(t *testing.T, image []byte, cert *x509.Certificate, key crypto.Signer, bag ...*x509.Certificate) []byte {
 	t.Helper()
 	image = append(bytes.Clone(image), make([]byte, (8-len(image)%8)%8)...)
@@ -145,9 +146,11 @@ func TestShortOptionalHeader(t *testing.T) {
 	}
 }
 
-// TestVerifySignatureRefuses checks what firmware would refuse, or what a signature does not
-// cover: a certificate table that is not the image's end, section headers outside the hashed
-// headers, revoked certificates anywhere in the signer's chain and SHA-1 signatures.
+// TestVerifySignatureRefuses covers what firmware would refuse and what a signature does not cover:
+//   - a certificate table that is not at the end of the image
+//   - section headers outside the hashed headers
+//   - revoked certificates anywhere in the signer's chain
+//   - SHA-1 signatures
 func TestVerifySignatureRefuses(t *testing.T) {
 	if _, err := exec.LookPath("sbsign"); err != nil {
 		t.Skip("sbsign not in PATH")
@@ -167,14 +170,14 @@ func TestVerifySignatureRefuses(t *testing.T) {
 	}
 	tbs := func(c *x509.Certificate) []byte { s := sha256.Sum256(c.RawTBSCertificate); return s[:] }
 
-	// The certificate table moved into the data of a section, and one followed by data.
+	// One certificate table is moved into the data of a section, and one is followed by data.
 	moved := bytes.Clone(signed)
 	copy(moved[l.sections[0][0]:], signed[l.certOffset:])
 	binary.LittleEndian.PutUint32(moved[l.securityDir:], uint32(l.sections[0][0]))
 	trailing := append(bytes.Clone(signed), make([]byte, 8)...)
 
-	// Section headers beyond SizeOfHeaders, which the signature does not cover: the .cmdline and
-	// .osrel sections swap their names after signing.
+	// The section headers are beyond SizeOfHeaders, so the signature does not cover them. The
+	// .cmdline and .osrel sections swap names after signing.
 	unhashed := bytes.Clone(uki)
 	opt := 0x58
 	binary.LittleEndian.PutUint32(unhashed[opt+60:], uint32(opt+112+5*8))
@@ -208,7 +211,7 @@ func TestVerifySignatureRefuses(t *testing.T) {
 	}
 }
 
-// newSignerWith issues a certificate whose issuer signs it with the algorithm.
+// newSignerWith issues a certificate that its issuer signs with the algorithm alg.
 func newSignerWith(t *testing.T, dir, name string, parent *signer, alg x509.SignatureAlgorithm) *signer {
 	t.Helper()
 	s := newSigner(t, dir, name, parent, false)
@@ -224,8 +227,8 @@ func newSignerWith(t *testing.T, dir, name string, parent *signer, alg x509.Sign
 	return s
 }
 
-// TestECDSASignerRefused refuses Authenticode signatures of ECDSA keys, and chains through an
-// ECDSA certificate, which many firmwares cannot verify.
+// TestECDSASignerRefused checks that Authenticode signatures by ECDSA keys are refused, and so are
+// chains with an ECDSA certificate. Many firmwares cannot verify them.
 func TestECDSASignerRefused(t *testing.T) {
 	dir := t.TempDir()
 	ec := newSigner(t, dir, "ec", nil, true)
@@ -243,9 +246,11 @@ func TestECDSASignerRefused(t *testing.T) {
 // efiSHA1 is the EFI signature type of SHA-1 digests, which chalkos does not read.
 var efiSHA1 = guid(0x826ca512, 0xcf10, 0x4ac9, [8]byte{0xb1, 0x87, 0xbe, 0x01, 0x49, 0x66, 0x31, 0xbd})
 
-// TestDbx refuses an image when dbx lists any certificate its signature carries, a certificate
-// that issued one of its chain, or its digest of any hash dbx holds, and when dbx holds entries
-// it cannot read.
+// TestDbx checks that an image is refused in each of these cases:
+//   - dbx lists a certificate in its signature.
+//   - dbx lists a certificate that issued one of its chain.
+//   - dbx lists the image's digest, for each hash that dbx supports.
+//   - dbx has entries that cannot be read.
 func TestDbx(t *testing.T) {
 	dir := t.TempDir()
 	root := newSigner(t, dir, "root", nil, false)
@@ -400,8 +405,8 @@ func verify(img []byte, db, dbx Database) error {
 	return VerifySignature(bytes.NewReader(img), int64(len(img)), db, dbx)
 }
 
-// TestVerifySignature signs a UKI and systemd-boot with sbsign, as chalkctl does, and checks
-// them against db and dbx as firmware would.
+// TestVerifySignature signs a UKI and systemd-boot with sbsign and checks them against db and dbx
+// as firmware would.
 func TestVerifySignature(t *testing.T) {
 	if _, err := exec.LookPath("sbsign"); err != nil {
 		t.Skip("sbsign not in PATH")
@@ -417,10 +422,10 @@ func TestVerifySignature(t *testing.T) {
 	dir := t.TempDir()
 	db := newSigner(t, dir, "db", nil, false)
 	other := newSigner(t, dir, "other", nil, false)
-	// A signing certificate the db certificate issued, as a db CA would.
+	// A signing certificate that the db certificate issued, as with a CA in db.
 	leaf := newSigner(t, dir, "leaf", db, false)
 	uki := testUKI()
-	// An image whose size is not a multiple of eight, which sbsign pads.
+	// The size of this image is not a multiple of eight, so sbsign pads it.
 	odd := append(bytes.Clone(uki), 1, 2, 3)
 	trusted := Database{Certificates: []*x509.Certificate{db.cert}}
 
@@ -445,7 +450,7 @@ func TestVerifySignature(t *testing.T) {
 			if err := verify(signed, Database{Certificates: []*x509.Certificate{other.cert}}, Database{}); err == nil || !strings.Contains(err.Error(), "not in db") {
 				t.Errorf("a signature of a certificate db does not hold: %v", err)
 			}
-			// A byte changed in a section, in the headers and after the sections.
+			// Change one byte in a section, in the headers and after the sections.
 			for _, at := range []int{len(tc.image) / 2, 0x50} {
 				changed := bytes.Clone(signed)
 				changed[at] ^= 1
@@ -474,7 +479,8 @@ func TestVerifySignature(t *testing.T) {
 	if err := verify(uki, trusted, Database{}); err == nil || !strings.Contains(err.Error(), "not signed") {
 		t.Errorf("an unsigned image: %v", err)
 	}
-	// sbsign signs with RSA keys alone; an ECDSA certificate in db trusts nothing it signed.
+	// sbsign signs only with RSA keys. An ECDSA certificate in db must not make any of its
+	// signatures trusted.
 	ec := newSigner(t, dir, "ec", nil, true)
 	if err := verify(sbsign(t, dir, uki, db), Database{Certificates: []*x509.Certificate{ec.cert}}, Database{}); err == nil {
 		t.Error("accepted a signature that the ECDSA certificate in db did not make")

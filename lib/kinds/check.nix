@@ -1,9 +1,12 @@
-# The kinds a grant, an output, a validator or an effect names, checked against those the image
-# declares: the attributes of chalkos.kinds, given as kinds, and networkd's. kindProblems lists,
-# each prefixed with `where`, a kind of names the image does not declare, Secret and a withheld
-# kind, which no program reads; grantProblems the same but for withheld kinds, whose documents a
-# granted unit gets as credentials. checkKinds returns value, or throws the grant's problems. A
-# unit must not start without the documents it expects, so a misspelled kind fails the evaluation.
+# Checks the kinds that a grant, an output, a validator or an effect refers to against those the
+# image declares: the attributes of chalkos.kinds, passed as kinds, and networkd's. A unit must not
+# start without the documents it expects, so a misspelled kind fails the evaluation.
+#
+# - kindProblems lists undeclared kinds, Secret and withheld kinds, because no program reads
+#   Secret or withheld documents. Each problem starts with `where`.
+# - grantProblems is the same but allows withheld kinds, whose documents a granted unit gets as
+#   credentials.
+# - checkKinds returns value, or throws the grant's problems.
 {
   lib,
   declaredKinds,

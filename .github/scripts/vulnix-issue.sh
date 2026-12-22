@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Turns the nightly run's vulnix reports into the body of the issue that lists the high-score
-# matches: each match of a CVE with a CVSS v3 score of 7 or more, one row per image, package and
-# CVE. vulnix leaves the matches of its whitelist out of affected_by. Writes the rows that
-# PREVIOUS, the body of the last such issue, does not list to NEW, and the body for every row to
-# standard output. NEW stays empty when no row is new, and the issue is then left as it is.
+# matches.
 #
 #   vulnix-issue.sh REPORTS PREVIOUS NEW
 #
-# REPORTS holds a vulnix JSON report per image, named after the image.
+# - REPORTS is a directory with a vulnix JSON report per image, named after the image.
+# - PREVIOUS is the body of the last such issue.
+# - NEW receives the rows that PREVIOUS does not list. When it stays empty, the issue is not updated.
+#
+# The body with every row goes to standard output. It has one row per image, package and CVE with a
+# CVSS v3 score of 7 or more. vulnix leaves whitelisted matches out of affected_by.
 set -euo pipefail
 
 reports=$1 previous=$2 new=$3
@@ -22,7 +24,7 @@ done | sort -u)
 : >"$new"
 while IFS= read -r row; do
   [ -n "$row" ] || continue
-  # A row is known by its image, package and CVE; a changed score does not make it new.
+  # The key is the image, package and CVE, so a changed score does not make a row new.
   key=${row% | *}
   if ! grep -qF -- "$key |" "$previous"; then
     echo "$row" >>"$new"

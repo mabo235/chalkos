@@ -12,7 +12,8 @@ import (
 
 const builtin = "../../pkg/schema/schematest/fixtures/builtin"
 
-// newDir lays out a contract directory: the built-in kinds' schemas and the files given, by name.
+// newDir creates a contract directory with the schemas of the built-in kinds and the given files,
+// by name.
 func newDir(t testing.TB, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -27,8 +28,8 @@ func newDir(t testing.TB, files map[string]string) string {
 	return dir
 }
 
-// vaultSchema is a kind whose documents the image withholds: they and the values their
-// secretRefs name stay with chalkd.
+// vaultSchema is the schema of a withheld kind. Its documents, and the values their secretRefs
+// refer to, stay with chalkd.
 const vaultSchema = `{
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"title": "Vault", "type": "object",
@@ -39,10 +40,10 @@ const vaultSchema = `{
 	"x-chalkos-kind": {"group": "demo.example.org", "version": "v1alpha1", "kind": "Vault", "multiple": true, "withheld": true}
 }`
 
-// vaultFile is the name of the Vault kind's schema in a contract directory.
+// vaultFile is the name of the Vault kind's schema file.
 const vaultFile = "demo.example.org_v1alpha1_Vault.json"
 
-// newWithheldDir is newDir with the schema of Vault, a kind the image withholds.
+// newWithheldDir is like newDir but adds the schema of the withheld kind Vault.
 func newWithheldDir(t testing.TB, files map[string]string) string {
 	t.Helper()
 	dir := newDir(t, files)
@@ -90,7 +91,8 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestLoadWithoutDefinitions loads a directory of schemas alone: every other file declares none.
+// TestLoadWithoutDefinitions loads a directory that only has schemas. The missing files declare
+// nothing.
 func TestLoadWithoutDefinitions(t *testing.T) {
 	c, err := Load(newDir(t, nil))
 	if err != nil {
@@ -99,7 +101,8 @@ func TestLoadWithoutDefinitions(t *testing.T) {
 	if c.Facts == nil || c.Effects == nil || c.Services == nil || c.Outputs == nil || c.Validators == nil || c.Diagnostics == nil || c.Secrets != nil {
 		t.Errorf("a contract of schemas alone: %+v", c)
 	}
-	// An empty secrets.json stays one, which chalkctl's preflight refuses, apart from none.
+	// An empty secrets.json must differ from a missing one, because chalkctl's preflight refuses
+	// it.
 	if c, err := Load(newDir(t, map[string]string{SecretsFile: ""})); err != nil || c.Secrets == nil || len(c.Secrets) != 0 {
 		t.Errorf("an empty secrets.json: %#v, %v", c.Secrets, err)
 	}
@@ -108,8 +111,8 @@ func TestLoadWithoutDefinitions(t *testing.T) {
 	}
 }
 
-// TestLoadRefuses reports every file whose definitions chalkd could not carry out, facts among
-// them.
+// TestLoadRefuses checks that the error lists every file, including facts.json, with definitions
+// that chalkd could not use.
 func TestLoadRefuses(t *testing.T) {
 	dir := newDir(t, map[string]string{
 		FactsFile:       `{"probe": {"command": ["probe"]}}`,
@@ -135,9 +138,8 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesWithheldKinds refuses an output and a validator of Vault, a kind the schemas
-// withhold, whose documents reach only the units granted it, and a unit granted Secret or of a
-// name that is no unit's.
+// TestLoadRefusesWithheldKinds checks that an output and a validator may not read Vault, a withheld
+// kind. It also checks that a unit may not be granted Secret and must have a valid unit name.
 func TestLoadRefusesWithheldKinds(t *testing.T) {
 	dir := newWithheldDir(t, map[string]string{
 		ServicesFile:   `{"demo": {"kinds": ["TimeSync", "Vault"]}, "secrets": {"kinds": ["Secret"]}, "..": {"kinds": []}}`,
@@ -170,8 +172,8 @@ func TestLoadRefusesWithheldKinds(t *testing.T) {
 	}
 }
 
-// TestRulesThatDoNotCompile loads a contract whose rules do not compile, and refuses them once
-// they are asked for.
+// TestRulesThatDoNotCompile checks that a contract with invalid rules can be loaded, and that the
+// error appears when the rules are first used.
 func TestRulesThatDoNotCompile(t *testing.T) {
 	dir := newDir(t, map[string]string{EffectsFile: `{"demo": {"when": "config ==", "restart": ["demo.service"]}}`})
 	name := filepath.Join(dir, SchemasDir, "time.chalkos.dev_v1alpha1_TimeSync.json")
@@ -200,7 +202,7 @@ func TestRulesThatDoNotCompile(t *testing.T) {
 	}
 }
 
-// TestLoadRenderRoot checks the outputs' dirs against the root a node renders them below.
+// TestLoadRenderRoot checks that the outputs' dirs must be below the given root.
 func TestLoadRenderRoot(t *testing.T) {
 	dir := newDir(t, map[string]string{
 		OutputsFile: `{"demo": {"inputs": ["TimeSync"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/tmp/run/chalkos/outputs/demo", "user": "root", "group": "root", "mode": "0644"}}`,
@@ -236,8 +238,8 @@ func TestFromSchemas(t *testing.T) {
 	}
 }
 
-// A contract built as a literal, without Load, has its rules compiled as a loaded one does: none
-// without schemas, and no panic.
+// A Contract that was not made by Load can also compile its rules. Without schemas it has none, and
+// nothing panics.
 func TestZeroContractHasNoRules(t *testing.T) {
 	var c Contract
 	set, err := c.Rules()
@@ -250,8 +252,8 @@ func TestZeroContractHasNoRules(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesWithheldKindOfOneVersion refuses an output of Vault while one of the schemas of
-// that name withholds it, also when the schema of another version, read after it, does not.
+// TestLoadRefusesWithheldKindOfOneVersion checks that a kind is withheld if only one version of its
+// schema says so, even if another version is read later.
 func TestLoadRefusesWithheldKindOfOneVersion(t *testing.T) {
 	dir := newWithheldDir(t, map[string]string{
 		OutputsFile: `{"demo": {"inputs": ["Vault"], "render": ["/nix/store/x-demo/bin/render"], "dir": "/run/demo", "user": "root", "group": "root", "mode": "0644"}}`,

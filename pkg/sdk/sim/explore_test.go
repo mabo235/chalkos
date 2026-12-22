@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The exploration of testdata/explore.yaml keeps every invariant over its seeds and schedules.
+// The exploration in testdata/explore.yaml breaks no invariant with any of its seeds and schedules.
 func TestExplore(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "explore.yaml"))
 	if err != nil {
@@ -16,8 +16,8 @@ func TestExplore(t *testing.T) {
 	Explore(t, sc)
 }
 
-// A seed decides the same faults on every run, whatever the goroutines' order; another seed
-// others.
+// A seed gives the same faults on every run, whatever the order of the goroutines. Another seed
+// gives other faults.
 func TestExploreIsKeyed(t *testing.T) {
 	sc, err := Load(filepath.Join("testdata", "explore.yaml"))
 	if err != nil {
@@ -37,7 +37,7 @@ func TestExploreIsKeyed(t *testing.T) {
 	}
 }
 
-// Seeds read as ranges and lists.
+// ParseSeeds accepts ranges and lists.
 func TestParseSeeds(t *testing.T) {
 	got, err := ParseSeeds("1-3, 7,9-10")
 	if err != nil || !slices.Equal(got, []uint64{1, 2, 3, 7, 9, 10}) {

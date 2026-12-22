@@ -12,9 +12,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// headerLines are the header's rows: who the node is, which image it runs, its health, and in
-// maintenance mode and on the installer the certificate's fingerprint and the addresses that
-// install needs.
+// headerLines returns the header's rows: the node's identity, its image and its health. In
+// maintenance mode and on the installer it adds the certificate's fingerprint and the addresses,
+// which an install needs.
 func (m *Model) headerLines() []string {
 	info := m.node.Info.Value
 	first := []string{TitleStyle.Render(OneLine(cmp.Or(info.GetHostname(), "chalkos")))}
@@ -48,8 +48,8 @@ func (m *Model) headerLines() []string {
 	return lines
 }
 
-// modulePolicyLine is the header's row of the module policy, in every mode: whether the kernel
-// loads modules from the running image alone.
+// modulePolicyLine returns the header's row about the module policy: whether the kernel only loads
+// modules from the running image. It is shown in every mode.
 func modulePolicyLine(p *nodev1.ModulePolicyStatus) string {
 	line := OneLine(statusview.ModulePolicyLine(p))
 	switch p.GetState() {
@@ -61,7 +61,8 @@ func modulePolicyLine(p *nodev1.ModulePolicyStatus) string {
 	return ErrorStyle.Render(line)
 }
 
-// modeWord names the node's mode: normal, maintenance, or installer; empty before Info comes.
+// modeWord returns the node's mode: normal, maintenance or installer. It is empty until Info is
+// known.
 func modeWord(info *nodev1.InfoResponse) string {
 	switch {
 	case info.GetInstaller():
@@ -74,7 +75,7 @@ func modeWord(info *nodev1.InfoResponse) string {
 	return ""
 }
 
-// uptimeWords is a time the machine has run in its two largest units, such as 3d 4h or 4h 12m.
+// uptimeWords formats an uptime in its two largest units, such as 3d 4h or 4h 12m.
 func uptimeWords(d time.Duration) string {
 	days, hours := int(d/(24*time.Hour)), int(d/time.Hour)%24
 	minutes, seconds := int(d/time.Minute)%60, int(d/time.Second)%60
@@ -89,8 +90,9 @@ func uptimeWords(d time.Duration) string {
 	return fmt.Sprintf("%ds", seconds)
 }
 
-// healthLine is the header's row of the node's health: whether chalkd answers, the failed units,
-// a config on trial and a rollback that boots next, or else that all is well.
+// healthLine returns the header's row about the node's health. It names problems: chalkd does not
+// answer, failed units, a config on trial, or a rollback at the next boot. Otherwise it says that
+// all is well.
 func (m *Model) healthLine() string {
 	if err := m.node.Info.Err; err != nil {
 		return ErrorStyle.Render(OneLine(fmt.Sprintf("chalkd does not answer, retrying: %v", Describe(err))))
@@ -130,7 +132,7 @@ func (m *Model) healthLine() string {
 	return strings.Join(parts, "; ")
 }
 
-// addressList is the node's addresses beyond link-local, or why they cannot be read.
+// addressList returns the node's addresses that are not link-local, or why they cannot be read.
 func (m *Model) addressList() string {
 	switch {
 	case m.addresses.Err != nil && m.addresses.At.IsZero():

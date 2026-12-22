@@ -1,5 +1,5 @@
-# What every image has of the node's network: forwarding, which a flavor may turn on, and the
-# target after which the node's addresses have settled.
+# The network settings of every image: forwarding, which a flavor may turn on, and the target that
+# is reached when the node's addresses have settled.
 { config, lib, ... }:
 {
   options.chalkos.forwarding.enable = lib.mkOption {
@@ -17,17 +17,17 @@
       "net.ipv6.conf.all.forwarding" = 1;
     };
 
-    # The DHCP client identifier comes from the port's MAC address. networkd derives it from the
-    # machine ID by default, which a node draws anew at every boot, so a DHCP server would hand it
-    # a new lease each time and never find its reservation.
+    # Derive the DHCP client identifier from the port's MAC address. networkd's default is the
+    # machine ID, which changes at every boot of a node. A DHCP server would then give the node a
+    # new lease each time and never find its reservation.
     systemd.network.config = {
       dhcpV4Config.DUIDType = "link-layer";
       dhcpV6Config.DUIDType = "link-layer";
     };
 
-    # The node's addresses have settled. A unit that configures or announces addresses, such as a
-    # routing daemon's, orders itself before the target and is wanted by it; a unit that picks the
-    # node's addresses orders itself after it.
+    # Reached when the node's addresses have settled. A unit that configures or announces addresses,
+    # such as a routing daemon, is ordered before the target and wanted by it. A unit that selects
+    # the node's addresses is ordered after it.
     systemd.targets.chalkos-node-addresses = {
       description = "The node's addresses have settled";
       wants = [ "network-online.target" ];

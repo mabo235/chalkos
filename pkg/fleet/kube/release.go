@@ -15,15 +15,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// ErrNotReleased is Release's error when the controller did not say Released in time, as one
-// that does not know release.
+// ErrNotReleased is returned by Release when the controller did not set Released in time, for
+// example because it is too old to know the annotation.
 var ErrNotReleased = errors.New("the controller did not release the cluster")
 
 // Release asks the controller to let go of the paused Cluster key, with the annotation
-// fleet.chalkos.dev/release, and waits up to timeout, looking every interval, until its Released
-// condition is True: then deleting its objects removes no node. A release does not stop a run
-// that is in progress, so it first waits for the controller to say, at the Cluster's generation,
-// that it runs nothing: Progressing False.
+// fleet.chalkos.dev/release. It waits up to timeout, checking every interval, until the Cluster's
+// Released condition is True. Deleting the Cluster's objects then removes no node.
+//
+// A release does not stop a run in progress. Release therefore first waits until the controller
+// reports, at the Cluster's generation, that nothing runs: Progressing is False.
 func Release(ctx context.Context, c client.Client, key client.ObjectKey, interval, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	var cl v1.Cluster
@@ -63,10 +64,10 @@ func Release(ctx context.Context, c client.Client, key client.ObjectKey, interva
 	})
 }
 
-// DeleteImported deletes the objects of im that exist, with the secrets store's Secret
-// StoreSecretName(cluster) and the remove Operations of the cluster: first the MachinePools and
-// the standalone Machines, then, once no Machine of the cluster is left, the rest. The Cluster
-// must be released, else deleting a Machine runs its remove phase.
+// DeleteImported deletes the objects of im that exist, the secrets store's Secret
+// StoreSecretName(cluster) and the cluster's remove Operations. It deletes the MachinePools and the
+// standalone Machines first. Once no Machine of the cluster is left, it deletes the rest. The
+// Cluster must be released first; otherwise deleting a Machine runs its remove phase.
 func DeleteImported(ctx context.Context, c client.Client, im Import, interval, timeout time.Duration) error {
 	ns, cluster := im.Cluster.Namespace, im.Cluster.Name
 	del := func(objs ...client.Object) error {
@@ -96,8 +97,8 @@ func DeleteImported(ctx context.Context, c client.Client, im Import, interval, t
 			if m.Spec.ClusterRef.Name != cluster {
 				continue
 			}
-			// A pool's inline machines go with their pool, through their owner reference; one left
-			// over goes now.
+			// A pool's inline machines are deleted with their pool, through their owner reference.
+			// Delete any that is left over.
 			if m.DeletionTimestamp == nil {
 				if err := del(&m); err != nil {
 					return err
@@ -117,8 +118,8 @@ func DeleteImported(ctx context.Context, c client.Client, im Import, interval, t
 		rest = append(rest, &im.Secrets[i])
 	}
 	rest = append(rest, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: StoreSecretName(cluster)}})
-	// A Machine deleted before the release left a remove Operation that waits for the paused
-	// cluster.
+	// A Machine that was deleted before the release left behind a remove Operation, which waits for
+	// the paused cluster.
 	var ops v1.OperationList
 	if err := c.List(ctx, &ops, client.InNamespace(ns)); err != nil {
 		return err
@@ -131,7 +132,7 @@ func DeleteImported(ctx context.Context, c client.Client, im Import, interval, t
 	return del(rest...)
 }
 
-// KindOf names the kind of an object chalkctl cluster import creates, for messages.
+// KindOf returns the kind of an object that chalkctl cluster import creates, for messages.
 func KindOf(o client.Object) string {
 	switch o.(type) {
 	case *corev1.Secret:

@@ -36,8 +36,8 @@ func TestDialMaintenanceTrustsOnFirstUse(t *testing.T) {
 	}
 }
 
-// TestDialMaintenanceRefusesAnotherFingerprint checks that a fingerprint that is not the node's
-// fails for the fingerprint alone, not for a reason DialMaintenance's other errors map to.
+// TestDialMaintenanceRefusesAnotherFingerprint proves that a wrong fingerprint fails with the
+// fingerprint error and is not mapped to one of DialMaintenance's own errors.
 func TestDialMaintenanceRefusesAnotherFingerprint(t *testing.T) {
 	addr, _ := serveMaintenance(t)
 	_, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: strings.Repeat("00", 32)})
@@ -69,8 +69,8 @@ func TestDialMaintenanceRefusesAnInstalledNode(t *testing.T) {
 	}
 }
 
-// TestDialMaintenanceRefusesAnInstalledNodeByFingerprint checks that an explicit fingerprint,
-// not only trust-on-first-use, still reports ErrInstalled with the node's Info.
+// TestDialMaintenanceRefusesAnInstalledNodeByFingerprint proves that ErrInstalled is returned with
+// the node's Info when the fingerprint was given explicitly, and not only with trust on first use.
 func TestDialMaintenanceRefusesAnInstalledNodeByFingerprint(t *testing.T) {
 	addr, fp, _ := serveNormal(t)
 	conn, info, got, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: fp})
@@ -88,7 +88,8 @@ func TestDialMaintenanceRefusesAnInstalledNodeByFingerprint(t *testing.T) {
 	}
 }
 
-// An installed node is reached by the secrets' cluster CAs under its own name alone.
+// TestDialInstalledChecksTheName proves that the secrets' cluster CAs reach an installed node only
+// under its own name.
 func TestDialInstalledChecksTheName(t *testing.T) {
 	addr, _, secrets := serveNormal(t)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
@@ -109,8 +110,9 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	}
 }
 
-// A node in maintenance mode, whose certificate no cluster CA issued, is not installed, as it
-// answers unverified, and the error keeps the verification's failure.
+// TestDialInstalledRefusesANodeInMaintenance proves that a node in maintenance mode, whose
+// certificate no cluster CA issued, is reported as not installed. The error keeps the verification
+// failure.
 func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
 	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.CA.Current.CertKey(), pki.CertKey{}, "", nil).Addr
@@ -127,8 +129,9 @@ func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	}
 }
 
-// A node whose certificate another cluster's cluster CA issued, under the name dialled or another,
-// is neither installed under another name nor in maintenance mode.
+// TestDialInstalledRefusesAnotherCluster proves that a node with a certificate from another
+// cluster's CA is reported neither as installed under another name nor as in maintenance mode. This
+// holds whether or not the certificate carries the name dialled.
 func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	addr, _, _ := serveNormal(t)
 	other := secretstest.Cluster(t, "lab", time.Now())
@@ -144,8 +147,9 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	}
 }
 
-// TestDialMaintenancePicksTheBootstrapClient checks that a node whose image carries a Bootstrap
-// CA gets the client certificate of that CA among those offered, and any other node the last.
+// TestDialMaintenancePicksTheBootstrapClient proves that a node whose image carries a Bootstrap CA
+// gets the client certificate that this CA issued. Any other node gets the last certificate
+// offered.
 func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 	secrets := generateSecrets(t)
 	admin, err := sdk.AdminCertificate(secrets, "chalkctl", time.Now())
@@ -161,8 +165,7 @@ func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := []tls.Certificate{bootstrapClient(t, other, "new-installer"), bootstrapClient(t, bootstrap, "prod-installer"), *admin}
-	// presented records what Trust.Presented reports, the index of each certificate presented to
-	// a node that named the CAs it accepts.
+	// presented records the indexes that Trust.Presented reports.
 	var mu sync.Mutex
 	var presented []int
 	reset := func() {
@@ -210,8 +213,9 @@ func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 	}
 }
 
-// TestDialMaintenanceMapsARefusedCertificate checks that a node whose Bootstrap CA issued none of
-// the client certificates fails with ErrBootstrapRefused, naming the CA the node asks for.
+// TestDialMaintenanceMapsARefusedCertificate proves that the call fails with ErrBootstrapRefused,
+// and names the CA the node asks for, when the node's Bootstrap CA issued none of the client
+// certificates.
 func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
 	bootstrap, err := pki.NewCA("acme bootstrap 2037", time.Now())
 	if err != nil {
@@ -231,8 +235,8 @@ func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
 	}
 }
 
-// TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused checks that a handshake that fails
-// for want of any client certificate is never mapped to ErrBootstrapRefused: nothing was refused.
+// TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused proves that a handshake that fails
+// because the client has no certificate is not mapped to ErrBootstrapRefused.
 func TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused(t *testing.T) {
 	addr := serveMaintenanceWithClusterCA(t)
 	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true})
@@ -247,7 +251,7 @@ func TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused(t *testing.T) {
 	}
 }
 
-// TestDialRefusesTwoWaysToPresent checks that Dial refuses a certificate beside the trust's
+// TestDialRefusesTwoWaysToPresent proves that Dial refuses a certificate together with the trust's
 // ClientCertificates.
 func TestDialRefusesTwoWaysToPresent(t *testing.T) {
 	admin, err := sdk.AdminCertificate(generateSecrets(t), "chalkctl", time.Now())
@@ -259,25 +263,25 @@ func TestDialRefusesTwoWaysToPresent(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesNoMode checks that a Trust naming none of a fingerprint, cluster CAs or insecure
-// is refused.
+// TestTrustRefusesNoMode proves that a Trust without a fingerprint, cluster CAs or insecure is
+// refused.
 func TestTrustRefusesNoMode(t *testing.T) {
 	if _, err := sdk.Dial("127.0.0.1:0", sdk.Trust{}, nil); err == nil {
 		t.Fatal("dialled with a trust that names no mode")
 	}
 }
 
-// TestTrustRefusesTwoModes checks that a Trust naming more than one of a fingerprint, cluster CAs
-// and insecure is refused as ambiguous.
+// TestTrustRefusesTwoModes proves that a Trust with more than one of a fingerprint, cluster CAs and
+// insecure is refused as ambiguous.
 func TestTrustRefusesTwoModes(t *testing.T) {
 	if _, err := sdk.Dial("127.0.0.1:0", sdk.Trust{Fingerprint: strings.Repeat("00", 32), Insecure: true}, nil); err == nil {
 		t.Fatal("dialled with a trust that names two modes")
 	}
 }
 
-// TestDialMaintenanceRefusesAnAmbiguousTrust checks DialMaintenance's own refusals of the trust it
-// is given, before it dials anything: it names neither or both of a fingerprint and insecure, names
-// a cluster CA, or names Untrusted, which ErrBootstrapRefused already explains refusals there.
+// TestDialMaintenanceRefusesAnAmbiguousTrust covers the trusts that DialMaintenance refuses before
+// it dials. These set both or neither of a fingerprint and insecure, set a cluster CA, or set
+// Untrusted.
 func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	pool := x509.NewCertPool()
 	for _, tc := range []struct {
@@ -297,8 +301,8 @@ func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	}
 }
 
-// serveMaintenance serves a maintenance-mode chalkd that accepts any client, as an image without
-// a Bootstrap CA does, and returns its address and its self-signed certificate's fingerprint.
+// serveMaintenance serves a chalkd in maintenance mode that accepts any client, as an image without
+// a Bootstrap CA does. It returns the address and the fingerprint of the self-signed certificate.
 func serveMaintenance(t *testing.T) (addr, fingerprint string) {
 	t.Helper()
 	s := sdktest.Maintenance()
@@ -307,8 +311,9 @@ func serveMaintenance(t *testing.T) (addr, fingerprint string) {
 	return node.Addr, node.Fingerprint
 }
 
-// serveMaintenanceWithClusterCA serves a maintenance-mode chalkd that requires client certificates
-// of its own Bootstrap CA alone, a cluster CA of no secrets, and returns its address.
+// serveMaintenanceWithClusterCA serves a chalkd in maintenance mode that only accepts client
+// certificates of its own Bootstrap CA. That CA belongs to none of the test's secrets. It returns
+// the address.
 func serveMaintenanceWithClusterCA(t *testing.T) string {
 	t.Helper()
 	osca, err := pki.NewClusterCA("lab", time.Now())
@@ -318,10 +323,9 @@ func serveMaintenanceWithClusterCA(t *testing.T) string {
 	return sdktest.Serve(t, sdktest.Maintenance(), osca, pki.CertKey{}, "", nil).Addr
 }
 
-// serveNormal serves a normal-mode chalkd with a node certificate for n1 and returns its address,
-// that certificate's fingerprint and the secrets its cluster CA comes from. It accepts clients
-// without a certificate too, so a probe that presents none still reaches Info; what it checks is
-// the node's own certificate, not who calls it.
+// serveNormal serves a chalkd in normal mode with a node certificate for n1. It returns the
+// address, the certificate's fingerprint and the secrets of its cluster. It also accepts clients
+// without a certificate, because these tests check the node's certificate and not the caller's.
 func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets.Secrets) {
 	t.Helper()
 	secrets = secretstest.Cluster(t, "lab", time.Now())
@@ -330,8 +334,8 @@ func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets
 	return node.Addr, node.Fingerprint, secrets
 }
 
-// A node whose certificate another cluster's node issuer issued is refused: the cluster CA of
-// the secrets dialled did not sign that node issuer.
+// TestDialRefusesANodeOfAnotherCluster proves that a node is refused when another cluster's node
+// issuer issued its certificate. The cluster CA of the secrets did not sign that node issuer.
 func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
 	edge := secretstest.Cluster(t, "edge", time.Now())
@@ -346,8 +350,8 @@ func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// The install header carries the trust bundle of the node's cluster, whose node issuer issues the
-// node's certificate.
+// TestInstallHeaderCarriesTheTrustBundle proves that the install header carries the trust bundle of
+// the node's cluster, and that the node issuer in it issued the node's certificate.
 func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
 	d := sdk.Delivery{}
@@ -365,8 +369,8 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 	}
 }
 
-// The trust bundle names the secrets' cluster and carries its cluster CA, in the field of the
-// cluster CA, and its lists, which verify under that CA.
+// TestTrustBundleCarriesTheLists proves that the trust bundle carries the secrets' cluster name,
+// cluster CA and signed lists, and that the lists verify under that CA.
 func TestTrustBundleCarriesTheLists(t *testing.T) {
 	s := secretstest.Cluster(t, "prod", time.Now())
 	if _, err := s.Revoke("cp2", "", time.Now()); err != nil {

@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// beginRotation starts rotating kind in the test cluster's secrets file.
+// beginRotation starts a rotation of kind in the test cluster's secrets file.
 func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 	t.Helper()
 	if err := ta.secrets.BeginRotation(kind, secretstest.Declarations(), time.Now()); err != nil {
@@ -32,8 +32,8 @@ func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
 }
 
-// TestClientFilesAndInstallsTrustBothClusterCAs checks that while the cluster CA rotates, client
-// files verify nodes by both cluster CAs and installed nodes trust both.
+// TestClientFilesAndInstallsTrustBothClusterCAs checks the trust during a rotation of the cluster
+// CA. Client files verify nodes with both cluster CAs, and installed nodes trust both.
 func TestClientFilesAndInstallsTrustBothClusterCAs(t *testing.T) {
 	ta := newTestApp(t)
 	ta.beginRotation(t, clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA})
@@ -69,8 +69,9 @@ func TestClientFilesAndInstallsTrustBothClusterCAs(t *testing.T) {
 	}
 }
 
-// TestInstallFromAnImageOfAnotherBootstrapCA fails closed when the maintenance image accepts
-// installers of a Bootstrap CA that issued no certificate chalkctl has, and names that CA.
+// TestInstallFromAnImageOfAnotherBootstrapCA checks that an install fails if the maintenance image
+// only accepts installers of a Bootstrap CA that issued none of chalkctl's certificates. The error
+// gives that CA.
 func TestInstallFromAnImageOfAnotherBootstrapCA(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()

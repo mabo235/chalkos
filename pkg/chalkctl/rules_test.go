@@ -8,8 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// greetingSchema is a Greeting kind whose message is refused when longer than 12 characters, or
-// changed from the node's, or, by a rule that reads a fact, chalkctl cannot check, never.
+// greetingSchema defines a Greeting kind with three rules. The kind's rule refuses a message longer
+// than 12 characters. One rule of the message field refuses a change from the node's message. The
+// other reads a fact, so chalkctl cannot check it.
 const greetingSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
@@ -42,13 +43,13 @@ func greeting(message string) string {
 	return "apiVersion: greeting.example.org/v1alpha1\nkind: Greeting\nmetadata: {name: hello}\nspec: {message: " + message + "}\n"
 }
 
-// schemasContract is the contract of an image of the schema files and the flavor facts given.
+// schemasContract returns the contract of an image with the given schema files and flavor facts.
 func schemasContract(t *testing.T, files map[string][]byte, facts []byte) (sdk.Contract, error) {
 	t.Helper()
 	return sdk.SchemaContract(nil, files, facts)
 }
 
-// A contract whose flavor facts are no JSON object is refused.
+// A contract is refused if its flavor facts are not a JSON object.
 func TestSchemaContractRefusesFactsOfNoObject(t *testing.T) {
 	_, err := schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, []byte(`[1]`))
 	if err == nil || !strings.Contains(err.Error(), "not a JSON object") {
@@ -56,8 +57,9 @@ func TestSchemaContractRefusesFactsOfNoObject(t *testing.T) {
 	}
 }
 
-// chalkctl checks the image's rules that read no facts: without the node's config the kind's,
-// and with it, as the node serves it, the field's that compare with it too.
+// chalkctl checks the image's rules that do not read facts. Without the node's config it checks
+// only the kind's rules. With the config, as the node serves it, it also checks the field rules
+// that compare with it.
 func TestCheckRules(t *testing.T) {
 	c, err := schemasContract(t, map[string][]byte{"greeting.example.org_v1alpha1_Greeting.json": []byte(greetingSchema)}, nil)
 	if err != nil {
@@ -93,7 +95,7 @@ func TestCheckRules(t *testing.T) {
 	}
 }
 
-// addonSchema is an Addon whose objects are fixed by a rule that compares them with the node's.
+// addonSchema defines an Addon with a rule that forbids changing its objects.
 const addonSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
@@ -115,8 +117,8 @@ func addon(token string) string {
 		"  - {apiVersion: v1, kind: Secret, metadata: {name: k}, stringData: {token: " + token + "}}\n"
 }
 
-// A rule comparing an Addon with the node's, whose Kubernetes Secrets the node serves hashed,
-// sees both alike, as the node does.
+// The node serves the Kubernetes Secrets in an Addon hashed. A rule that compares an Addon with the
+// node's therefore sees hashed values on both sides, as it does on the node.
 func TestCheckRulesHashesAddonSecrets(t *testing.T) {
 	c, err := schemasContract(t, map[string][]byte{"kubernetes.chalkos.dev_v1alpha1_Addon.json": []byte(addonSchema)}, nil)
 	if err != nil {

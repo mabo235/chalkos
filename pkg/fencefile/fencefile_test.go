@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// A record written reads back the same; a STATE without the file reads as no fence.
+// A written record reads back the same. A STATE without the file has no fence.
 func TestWriteRead(t *testing.T) {
 	dir := t.TempDir()
 	if r, err := Read(dir); r != nil || err != nil {
@@ -30,7 +30,7 @@ func TestWriteRead(t *testing.T) {
 	}
 }
 
-// A file that does not parse is an error that names it.
+// The error for a file that cannot be parsed contains its path.
 func TestReadCorrupt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, Path)

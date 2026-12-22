@@ -1,6 +1,6 @@
-// Package hostops mounts file systems, opens LUKS and dm-verity volumes and probes devices, for
-// the installer, an upgrade and the storage setup. Tools is the only place their command lines are
-// written.
+// Package hostops mounts file systems, opens LUKS and dm-verity volumes and probes devices. The
+// installer, upgrades and the storage setup use it. The command lines for mounting and opening are
+// only in Tools.
 package hostops
 
 import (
@@ -16,34 +16,34 @@ import (
 
 // Ops mounts file systems and opens and closes device-mapper volumes.
 type Ops interface {
-	// Mount mounts the file system of type fsType on source at dir, with the mount options,
-	// comma-separated, if any.
+	// Mount mounts the file system of type fsType on source at dir. options are mount options
+	// separated by commas, or empty.
 	Mount(ctx context.Context, source, dir, fsType, options string) error
 	Unmount(ctx context.Context, dir string) error
 	// Mounted reports whether a file system is mounted at dir.
 	Mounted(dir string) (bool, error)
-	// Mapped reports whether the device-mapper volume name is open.
+	// Mapped reports whether the device-mapper volume called name is open.
 	Mapped(name string) bool
-	// AttachLUKS unlocks the LUKS device dev as the volume name with its TPM2 key.
+	// AttachLUKS unlocks the LUKS device dev with its TPM2 key and opens it as the volume name.
 	AttachLUKS(ctx context.Context, name, dev string, o LUKSOptions) error
-	// DetachLUKS closes the LUKS volume name; one that is not open is fine.
+	// DetachLUKS closes the LUKS volume name. It is not an error if the volume is not open.
 	DetachLUKS(ctx context.Context, name string) error
-	// OpenVerity opens the data device as the volume name through dm-verity, checked against the
-	// hash tree on the hash device with the root hash.
+	// OpenVerity opens the data device as the volume name with dm-verity. The hash tree on the hash
+	// device and the root hash protect its content.
 	OpenVerity(ctx context.Context, name, data, hash string, rootHash []byte) error
 	CloseVerity(ctx context.Context, name string) error
 }
 
-// LUKSOptions say how systemd-cryptsetup unlocks a volume. The key always comes from the TPM.
+// LUKSOptions are how systemd-cryptsetup unlocks a volume. It always tries the key from the TPM.
 type LUKSOptions struct {
-	// Prompt lets systemd-cryptsetup ask for the fallback key when the TPM does not unseal the
-	// volume; without it, only the TPM is tried.
+	// Prompt lets systemd-cryptsetup ask for the fallback key if the TPM does not unseal the
+	// volume. Without it, only the TPM is tried.
 	Prompt bool
 	// ReadOnly attaches the volume read-only.
 	ReadOnly bool
 }
 
-// String is the options as systemd-cryptsetup and crypttab take them.
+// String returns the options in the form that systemd-cryptsetup and crypttab use.
 func (o LUKSOptions) String() string {
 	options := "tpm2-device=auto"
 	if !o.Prompt {
@@ -55,19 +55,19 @@ func (o LUKSOptions) String() string {
 	return options
 }
 
-// Mapper is the device of the device-mapper volume name.
+// Mapper returns the device path of the device-mapper volume name.
 func Mapper(name string) string { return "/dev/mapper/" + name }
 
 // Tools runs the host's tools: mount, umount, systemd-cryptsetup and veritysetup.
 type Tools struct {
 	Run tool.Runner
-	// MountInfo is the mount table of the process's mount namespace.
+	// MountInfo is the path of the mount table of the process's mount namespace.
 	MountInfo string
-	// DevRoot is where /dev is.
+	// DevRoot is the path of /dev.
 	DevRoot string
 }
 
-// System runs the tools on run against the running system's mount table and /dev.
+// System returns Tools that run with run and use the running system's mount table and /dev.
 func System(run tool.Runner) Tools {
 	return Tools{Run: run, MountInfo: "/proc/self/mountinfo", DevRoot: "/dev"}
 }
@@ -97,7 +97,7 @@ func (t Tools) Mapped(name string) bool {
 }
 
 func (t Tools) AttachLUKS(ctx context.Context, name, dev string, o LUKSOptions) error {
-	// "-" names no key file: the key comes from the TPM, or from the prompt.
+	// "-" means no key file. The key comes from the TPM or from the prompt.
 	_, err := tool.Run(ctx, t.Run, "systemd-cryptsetup", "attach", name, dev, "-", o.String())
 	return err
 }
@@ -117,8 +117,8 @@ func (t Tools) CloseVerity(ctx context.Context, name string) error {
 	return err
 }
 
-// MountPoints holds the mount points of a mountinfo file, with the octal escapes the kernel
-// writes for a space, tab, newline and backslash in a path undone.
+// MountPoints returns the mount points in a mountinfo file. The kernel writes a space, tab, newline
+// or backslash in a path as an octal escape, which MountPoints decodes.
 func MountPoints(mountInfo string) (map[string]bool, error) {
 	data, err := os.ReadFile(mountInfo)
 	if err != nil {
@@ -133,12 +133,12 @@ func MountPoints(mountInfo string) (map[string]bool, error) {
 	return points, nil
 }
 
-// mountInfoEscapes undoes the escapes of a path in a mountinfo file.
+// mountInfoEscapes decodes the escapes in a path of a mountinfo file.
 var mountInfoEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
-// Release unmounts dir, if a file system is mounted there, and then closes the device-mapper
-// volume mapper with closeVolume, if it is open: what a crashed process may have left behind. An
-// empty mapper closes nothing. Errors name what is released.
+// Release cleans up what a crashed process may have left behind. It unmounts dir if a file system
+// is mounted there, and then closes the device-mapper volume mapper with closeVolume if it is open.
+// If mapper is empty, nothing is closed. what describes the volume in errors.
 func Release(ctx context.Context, o Ops, what, dir, mapper string, closeVolume func(ctx context.Context, name string) error) error {
 	mounted, err := o.Mounted(dir)
 	if err != nil {

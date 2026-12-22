@@ -12,29 +12,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Reader is who reads images from registries: what the Registry fields ca: cluster and
-// clientCertificate: cluster stand for, and the credentials for a host whose Registry gives none.
+// Reader is the identity used to read images from registries. It supplies what ca: cluster and
+// clientCertificate: cluster mean in a Registry, and the credentials for hosts whose Registry has
+// none.
 type Reader struct {
-	// Keychain authenticates to a host whose Registry names no username, or whose password the
-	// reader does not hold; nil reads anonymously.
+	// Keychain authenticates to a host if its Registry has no username, or if the reader does not
+	// have the password. If nil, such a host is read anonymously.
 	Keychain authn.Keychain
-	// ClusterCAs verify a host whose Registry sets ca: cluster. A nil pool verifies nothing.
+	// ClusterCAs verify a host whose Registry sets ca: cluster. If nil, verification of such a host
+	// always fails.
 	ClusterCAs *x509.CertPool
-	// Certificate is presented to a host whose Registry sets clientCertificate: cluster; nil
-	// presents none.
+	// Certificate is presented to a host whose Registry sets clientCertificate: cluster. If nil,
+	// none is presented.
 	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
 }
 
-// RegistrySources are where a read or a pull of ref goes, in order: each endpoint of the Mirror of
-// ref's registry in regs, then the registry itself. Each source authenticates, verifies and
-// presents a certificate as the Registry of its own host says, by any name of the host, with rd
-// for what the Registry leaves to the reader. Credentials go only to their own host and the token
-// service it names: a mirror never gets those of the registry it mirrors, nor does a host the
-// registry redirects to (go-containerregistry sends no Authorization there).
+// RegistrySources returns the sources for reading or pulling ref, in order: each endpoint of the
+// Mirror in regs for ref's registry, then the registry itself. Authentication, verification and the
+// client certificate of each source follow the Registry for its own host, under any name of that
+// host. rd supplies what the Registry leaves to the reader.
 //
-// chalkd passes no keychain and holds every password, so it authenticates with Registry documents
-// alone. chalkctl and the chalkos controller read documents without the values of Secrets, so a
-// Registry's username without a password sends them to their keychain.
+// Credentials are only sent to their own host and the token service it names. A mirror never gets
+// those of the registry it mirrors. A host that the registry redirects to does not get them either,
+// because go-containerregistry sends no Authorization there.
+//
+// chalkd passes no keychain and has every password, so it only authenticates with Registry
+// documents. chalkctl and the chalkos controller read documents without the values of Secrets. For
+// a Registry with a username but no password, they use their keychain.
 func RegistrySources(ref string, regs config.Registries, rd Reader) ([]Source, error) {
 	r, err := ParseReference(ref)
 	if err != nil {

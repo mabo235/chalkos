@@ -12,8 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// The built-in kinds' rules reach their schemas and compile: the storage kinds', Registry's and
-// Endpoint's.
+// The rules of the built-in kinds are in their schemas and compile. These are the storage kinds,
+// Registry and Endpoint.
 func TestBuiltinRulesCompile(t *testing.T) {
 	set := builtinRules(t)
 	count := map[string]int{}
@@ -32,12 +32,12 @@ func TestBuiltinRulesCompile(t *testing.T) {
 	}
 }
 
-// The Registry rules refuse a user without a password or a password without a user, and a ca
-// that is neither cluster nor PEM certificates.
+// The Registry rules refuse a user without a password and a password without a user. They also
+// refuse a ca that is neither "cluster" nor PEM certificates.
 func TestRegistryRules(t *testing.T) {
 	set := builtinRules(t)
-	// The rules see documents with their defaults filled in: these leave out none of the fields
-	// a rule reads.
+	// Rules see documents with their defaults filled in, so these documents must have every field
+	// that a rule reads.
 	registry := func(name, spec string) config.Document {
 		return builtinDoc(t, config.OCIAPI, "Registry", name, spec)
 	}
@@ -63,8 +63,8 @@ func TestRegistryRules(t *testing.T) {
 	}
 }
 
-// An Endpoint's host is a DNS name: dotted digits, which its pattern lets through, are refused,
-// as they belong in its addresses.
+// An Endpoint's host must be a DNS name. Its pattern also matches an IPv4 address, which the rule
+// refuses because it belongs in addresses.
 func TestEndpointHostRule(t *testing.T) {
 	set := builtinRules(t)
 	endpoint := func(name, host string) config.Document {
@@ -99,8 +99,8 @@ func TestOf(t *testing.T) {
 	}
 }
 
-// storageConfig is a node's config with the SystemDisk and Volume specs given, as JSON. The
-// storage rules name the node by node.name.
+// storageConfig returns a node's config with the given SystemDisk and Volume specs in JSON. The
+// storage rules use node.name in their messages.
 func storageConfig(t *testing.T, systemDisk string, volumes map[string]string) []config.Document {
 	t.Helper()
 	docs := []config.Document{
@@ -122,8 +122,8 @@ func builtinRules(t *testing.T) *Set {
 	return set
 }
 
-// storageFacts are the facts of a node whose disk data is pinned and plugged in, whose recorded
-// section has the volumes given, and which was sent a fallback secret that matches.
+// storageFacts are the facts of a node whose disk data is pinned and plugged in. The recorded
+// section has the given volumes, and the fallback secret the node was sent matches.
 type storageFacts map[string]any
 
 func (f storageFacts) Fact(name string) (any, error) { return f[name], nil }
@@ -141,9 +141,12 @@ func recordedOf(volumes map[string]map[string]any) map[string]any {
 	return map[string]any{"volumes": vs, "fallback": "recovery-key", "encryption": "tpm2"}
 }
 
-// The storage kinds' rules take a reset for what chalkctl storage reset recreates, a reinstall
-// for VAR, a removed volume and one that moves to another disk, and refuse a missing fallback
-// secret; a larger volume, a moved mount point and a new volume pass.
+// What the storage kinds' rules require for a change:
+//   - a reset if chalkctl storage reset can recreate the volume
+//   - a reinstall for VAR, a removed volume, or a volume that moves to another disk
+//   - nothing for a larger volume, a moved mount point or a new volume
+//
+// A missing fallback secret is refused.
 func TestStorageRules(t *testing.T) {
 	set := builtinRules(t)
 	data := map[string]any{"disk": "data", "label": "data", "format": "xfs", "mountPoint": "/var/lib/data", "encryption": "tpm2", "size": "1G"}
@@ -188,7 +191,7 @@ func TestStorageRules(t *testing.T) {
 		{name: "larger", volumes: map[string]string{"data": edit(dataVolume, "size", `"2G"`)}},
 		{name: "filling its disk", volumes: map[string]string{"data": edit(dataVolume, "size", "null")}},
 		{name: "the same size written differently", volumes: map[string]string{"data": edit(dataVolume, "size", `"1024M"`)}},
-		// A size of the same bytes is no change, so a missing disk does not matter.
+		// The same number of bytes is not a change, so the missing disk does not matter.
 		{name: "the same size written differently on an unplugged disk", volumes: map[string]string{"data": edit(dataVolume, "size", `"1024M"`)}, unplugged: true},
 		{name: "a larger size on an unplugged disk", volumes: map[string]string{"data": edit(dataVolume, "size", `"2G"`)}, unplugged: true, takes: schema.Refuse,
 			want: []string{`Volume data: its disk data (serial "d") is not plugged in; plug it in`}},
@@ -208,7 +211,7 @@ func TestStorageRules(t *testing.T) {
 			want: []string{"Volume data: encryption none instead of tpm2; reset it with chalkctl storage reset n1 data"}},
 		{name: "a fixed size where it filled its disk", volumes: map[string]string{"data": dataVolume}, recorded: recordedOf(map[string]map[string]any{"data": with(map[string]any{"size": ""})}), takes: schema.Reset,
 			want: []string{"Volume data: size 1G instead of filling its disk; reset it with chalkctl storage reset n1 data"}},
-		// A growth is no part of what a reset recreates the volume for.
+		// Growing alone does not need a reset, so the message does not mention the size.
 		{name: "larger and of another encryption", volumes: map[string]string{"data": edit(edit(dataVolume, "size", `"2G"`), "encryption", `{"mode": "none"}`)}, takes: schema.Reset,
 			want: []string{"Volume data: encryption none instead of tpm2; reset it with chalkctl storage reset n1 data"}},
 		{name: "on another disk", volumes: map[string]string{"data": edit(dataVolume, "disk", "null")}, takes: schema.Reinstall,
@@ -222,16 +225,16 @@ func TestStorageRules(t *testing.T) {
 			r["volumes"].(map[string]any)["var"].(map[string]any)["format"] = "xfs"
 			return r
 		}(), takes: schema.Reinstall, want: []string{"VAR: format ext4 instead of xfs; only a reinstall of n1 carries it out"}},
-		// VAR is never raw, so a recorded VAR without a format has none.
+		// VAR is never raw. If its record has no format, the message says none, not raw.
 		{name: "VAR recorded without a format", volumes: map[string]string{"data": dataVolume}, recorded: func() map[string]any {
 			r := recordedOf(map[string]map[string]any{"data": data})
 			r["volumes"].(map[string]any)["var"].(map[string]any)["format"] = ""
 			return r
 		}(), takes: schema.Reinstall, want: []string{"VAR: format ext4 instead of none; only a reinstall of n1 carries it out"}},
-		// The volume follows the node's encryption, and VAR too.
+		// The volume and VAR both use the node's encryption.
 		{name: "the node's encryption", systemDisk: edit(systemDisk, "encryption", `{"mode": "none", "fallback": "recovery-key"}`), volumes: map[string]string{"data": dataVolume}, takes: schema.Reinstall,
 			want: []string{"VAR: encryption none instead of tpm2; only a reinstall of n1 carries it out", "Volume data: encryption none instead of tpm2; reset it with chalkctl storage reset n1 data"}},
-		// chalkd tells this refusal apart by its reason.
+		// chalkd recognises this refusal by its reason.
 		{name: "an encrypted volume without the fallback secret", volumes: map[string]string{"data": dataVolume, "extra": `{"disk": null, "size": "1G", "format": "ext4", "mountPoint": null, "encryption": {"mode": null}}`},
 			fallback: map[string]any{"sent": false, "matches": nil},
 			want:     []string{"Volume extra is encrypted and the node's fallback is recovery-key, but " + storage.NoFallbackSecret}, takes: schema.Refuse, reason: storage.ReasonNoFallbackSecret},
@@ -274,7 +277,7 @@ func TestStorageRules(t *testing.T) {
 	}
 }
 
-// The storage rules name the node they refuse a change for by node.name.
+// The storage rules include node.name in their messages.
 func TestStorageRulesNameTheNode(t *testing.T) {
 	set := builtinRules(t)
 	data := map[string]any{"disk": "data", "label": "data", "format": "xfs", "mountPoint": "/var/lib/data", "encryption": "tpm2", "size": "1G"}

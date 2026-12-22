@@ -1,33 +1,35 @@
-# CEL that rules and effects share. A rule reads config and oldConfig, each a config by apiVersion,
-# kind and name, and node. chalkosLib.cel adds a __functor to these helpers, so cel "expr" marks
-# an expression of an orchestration descriptor; endpointURL gives one.
+# CEL expressions that rules and effects share. In a rule, config and oldConfig map apiVersion, kind
+# and name to a document, and node is the node.
+#
+# chalkosLib.cel adds a __functor to these helpers, so that cel "expr" marks an expression of an
+# orchestration descriptor. endpointURL returns such a marked expression.
 let
   api = import ./kinds/api.nix;
 in
 rec {
-  # The documents of a kind in the config c by name, none when c holds none of the kind.
+  # The documents of a kind in the config c by name, or an empty map.
   documents =
     c: apiVersion: kind:
     ''(("${apiVersion}" in ${c} && "${kind}" in ${c}["${apiVersion}"]) ? ${c}["${apiVersion}"].${kind} : {})'';
-  # The specs of the documents of a kind in c, in the order of their names, so a kind a node holds
-  # once compares whatever its document's name.
+  # The specs of the documents of a kind in c, ordered by name. Names are left out, so renaming the
+  # only document of a kind does not count as a change.
   specs =
     c: apiVersion: kind:
     "cel.bind(d, ${documents c apiVersion kind}, d.map(n, d[n].spec))";
   # Whether the specs of a kind differ between oldConfig and config.
   specsChanged =
     apiVersion: kind: "${specs "config" apiVersion kind} != ${specs "oldConfig" apiVersion kind}";
-  # The URL of the endpointRef ref, CEL that gives one, such as
-  # "config.documents.Cluster.spec.endpoint": that of the port it names of the Endpoint it names,
-  # read from endpoints. It is a descriptor's CEL, as chalkosLib.cel "…" gives it.
+  # The URL of an endpointRef. ref is a CEL expression for the reference, such as
+  # "config.documents.Cluster.spec.endpoint". The result is an expression for a descriptor, like
+  # that of chalkosLib.cel "…", and reads the port of the referenced Endpoint from endpoints.
   endpointURL = ref: {
     __cel = "endpoints[(${ref}).endpointRef.name].urls[(${ref}).endpointRef.port]";
   };
-  # x as a list: a section or a value of networkd's documents is one, or a list of them.
+  # x as a list. A section or a value in networkd's documents is either a single one or a list.
   oneOrMany = x: "(type(${x}) == list ? ${x} : [${x}])";
   # The names and globs of Name= in the [Match] sections of the Network documents of the config c,
-  # each value, or each of a list, as one string between spaces: systemd splits a value at spaces
-  # and tabs. A list of names would cost a loop more than a string.
+  # as strings that start and end with a space. systemd splits a value at spaces and tabs. Splitting
+  # it here into a list of names would cost another loop in CEL.
   matchNames =
     c:
     let

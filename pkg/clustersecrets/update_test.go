@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// stored is the chalktest cluster lab at store version 9.
+// stored returns the secrets of the chalktest cluster lab at store version 9.
 func stored(t *testing.T) Secrets {
 	t.Helper()
 	s := generate(t)
@@ -29,8 +29,8 @@ func jsonOf(t *testing.T, v any) string {
 	return string(data)
 }
 
-// The merge holds what the run changed, and keeps what writers outside a run own: the store
-// version and the recipients.
+// Merge takes over what the run changed and keeps what belongs to other writers: the store version
+// and the recipients.
 func TestMergeTakesTheRunsPart(t *testing.T) {
 	fresh := stored(t)
 	run, _ := fresh.Clone()
@@ -61,9 +61,9 @@ func TestMergeTakesTheRunsPart(t *testing.T) {
 	}
 }
 
-// TestMergeKeepsTheLongestClientLifetime merges the longest client lifetime by its maximum: a run
-// never lowers what a client issued meanwhile raised, and a client issued meanwhile changes no part
-// of a run.
+// TestMergeKeepsTheLongestClientLifetime checks that Merge takes the maximum of the client
+// lifetimes. A run never lowers a value that was raised meanwhile, and issuing a client does not
+// change the run's part.
 func TestMergeKeepsTheLongestClientLifetime(t *testing.T) {
 	fresh := stored(t)
 	run, _ := fresh.Clone()
@@ -99,7 +99,7 @@ func TestMergeRefusesAPartChangedUnderneath(t *testing.T) {
 	}
 }
 
-// blockingCodec is a JSON codec whose Decode tells read what it read and whose Encode waits for
+// blockingCodec is a JSON codec that reports on read when Decode has run and whose Encode waits for
 // release.
 type blockingCodec struct {
 	read    chan Secrets
@@ -132,7 +132,7 @@ func TestUpdateLocksPerWrite(t *testing.T) {
 	<-first.read
 	waiting := make(chan struct{})
 	go func() { done <- Update(Wait{Waiting: func() { close(waiting) }}, path, second, bump) }()
-	// The second writer finds the lock held and says so before it reads anything.
+	// The second writer must notice the lock before it reads anything.
 	<-waiting
 	close(first.release)
 	if err := <-done; err != nil {
@@ -154,7 +154,7 @@ func TestUpdateLocksPerWrite(t *testing.T) {
 	}
 }
 
-// A writer that waits for the lock gives up once its context ends.
+// A writer stops waiting for the lock when its context ends.
 func TestUpdateWaitEndsWithItsContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
 	data, _ := stored(t).Encode()
@@ -173,8 +173,8 @@ func TestUpdateWaitEndsWithItsContext(t *testing.T) {
 	}
 }
 
-// editingCodec is a JSON codec whose Encode runs edit, as an editor that writes the file while
-// it is encoded.
+// editingCodec is a JSON codec whose Encode calls edit. This simulates an editor that writes the
+// file while it is encoded.
 type editingCodec struct {
 	JSONCodec
 	edit func()
@@ -185,8 +185,8 @@ func (c editingCodec) Encode(s Secrets) ([]byte, error) {
 	return c.JSONCodec.Encode(s)
 }
 
-// An edit made while Update encodes, which the lock does not keep out, is kept: Update refuses
-// with ErrChanged.
+// The lock does not prevent an edit while Update encodes. Update must then return ErrChanged and
+// keep the edit.
 func TestUpdateKeepsAnEditMadeMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
 	data, _ := stored(t).Encode()
