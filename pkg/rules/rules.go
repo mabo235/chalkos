@@ -36,6 +36,8 @@ type Program struct {
 	// Transition tells whether a field's rule reads oldSelf, so it runs only where the running
 	// config holds the field.
 	Transition bool
+	// ReadsHistory includes rules evaluated against empty history during offline checks.
+	ReadsHistory bool
 
 	check, message cel.Program
 	// checkFields and messageFields are the fields of the kind's schema the rule and its message
@@ -152,6 +154,7 @@ func compile(apiVersions map[string]string, kt *SchemaTypes, k schema.Kind, path
 		}
 	}
 	p.Transition = path != nil && reads(check, "oldSelf")
+	p.ReadsHistory = p.Transition || reads(check, "oldConfig") || reads(check, "oldDocuments")
 	return p, nil
 }
 

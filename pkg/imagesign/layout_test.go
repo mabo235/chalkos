@@ -143,3 +143,31 @@ func TestSignLayoutRefusesAContainerImage(t *testing.T) {
 		t.Errorf("SignLayout = %v", err)
 	}
 }
+
+// A signed UKI alone cannot establish that the layout's boot files verify.
+func TestVerifyLayoutRequiresSignedBootLoader(t *testing.T) {
+	dir := t.TempDir()
+	key, cert, _ := imagetest.Signer(t, dir, "db")
+	in, _ := unsignedLayout(t, dir)
+	out := filepath.Join(dir, "signed")
+	if _, err := SignLayout(t.Context(), in, out, key, cert); err != nil {
+		t.Fatal(err)
+	}
+	unsigned := ocitest.ReadLayout(t, in)
+	path := filepath.Join(dir, "unsigned.efi")
+	if err := extractLayer(unsigned.Root, ociimage.BootLoaderType, path); err != nil {
+		t.Fatal(err)
+	}
+	loader, err := ociimage.FileBlob(ociimage.BootLoaderType, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := ociimage.Replace(ocitest.ReadLayout(t, out).Root, loader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = VerifyLayout(t.Context(), ocitest.Manifests(t, mixed), cert)
+	if !errors.Is(err, ErrSignatureRejected) || !strings.Contains(err.Error(), "boot loader") {
+		t.Errorf("verification with unsigned boot loader = %v", err)
+	}
+}

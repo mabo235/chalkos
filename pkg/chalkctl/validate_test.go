@@ -12,6 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/refusals"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
@@ -78,5 +79,18 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 	err := ta.run(context.Background(), []string{"validate", "--file", path})
 	if want := "node n1: the config is refused: Network/10-uplink: spec.network.address[0]: 10.0.0.99 is the lab's reserved address"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
+	}
+
+	ta.stdout.Reset()
+	if err := ta.run(t.Context(), []string{"validate", "--file", path, "-o", "json"}); err == nil {
+		t.Fatal("accepted reserved address")
+	}
+	var result validation
+	if err := json.Unmarshal(ta.stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := sdk.CheckResult{Check: "linkedValidators", Status: "failed", Reason: "CONFIG_REFUSED", Kind: "Network", Path: "spec.network.address[0]"}
+	if len(result.Nodes) != 1 || result.Nodes[0].Report == nil || !slices.Contains(result.Nodes[0].Report.Checks, want) {
+		t.Fatalf("missing validator refusal: %s", ta.stdout)
 	}
 }

@@ -32,8 +32,9 @@ chalkctl upgrade --resume --secrets=db.age
 Each cluster has up to four run files in the run directory, named after the cluster files' cluster:
 
 - `<cluster>.json` is the record of the cluster's last run.
-- `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
-  JSON object per line.
+- `<cluster>.trails/<run>.jsonl` is that run's trail: every line the run printed, with its time,
+  one JSON object per line. The file is named after the run's ID. A command that saves the record
+  of a new run removes the trails of earlier runs.
 - `<cluster>.lock` is the run lock, which a command holds while it changes the cluster's nodes.
 - `<cluster>.outputs.json` is the outputs record: the files `chalkctl run` wrote from the
   cluster's materials, as [Track the outputs](operations.md#track-the-outputs)
@@ -55,18 +56,21 @@ A shortened record of an upgrade that failed on its second voter:
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "id": "db-20261203-43",
   "cluster": "db",
   "kind": "upgrade",
   "executor": "chalkctl/alice@x1#3f9a",
-  "fence": {"cluster": "db", "generation": 43, "executor": "chalkctl/alice@x1#3f9a"},
+  "fence": {"cluster": "db", "generation": "43", "executor": "chalkctl/alice@x1#3f9a"},
   "state": "Failed",
   "inputs": {
     "command": "chalkctl upgrade --max-unavailable 1",
     "until": "reboot", "maxUnavailable": 1, "timeout": "30m0s",
     "images": {"c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)": {"nodes": ["db-1", "db-2", "db-3"], "to": "c3e8d1…"}},
     "documents": {"db-1": "e1c2…", "db-2": "e1c2…", "db-3": "5b2d…"}
+  },
+  "policies": {
+    "acmedb": {"source": "target", "apiVersion": "orchestration.chalkos.dev/v1alpha1", "digest": "sha256:5d16…"}
   },
   "plan": [{
     "stage": "upgrade", "delivery": "reboot", "state": "Failed",
@@ -82,6 +86,19 @@ A shortened record of an upgrade that failed on its second voter:
   "open": ["db-2: drained"]
 }
 ```
+
+Before dispatch, the engine records one orchestration policy per flavor in
+`policies`. The empty key identifies an unflavored image. Each entry names
+the source, the descriptor API version and the SHA-256 digest of the descriptor
+and hook table together. Empty version and digest fields mean the run follows
+no descriptor. The record omits the hook and descriptor contents.
+
+| Source | Policy selection |
+| --- | --- |
+| `target` | An upgrade follows the target images throughout the rollout, including when some nodes have already booted them. |
+| `running` | A delivery, reboot or disruption follows the running images. Rollback uses this fallback when its target contract is unavailable. |
+| `rollback` | Rollback follows the target contract from a node running that image or from a staged slot. |
+| `recovery` | A recovery run skips orchestration descriptors. |
 
 A run's state is `Running`, `Paused`, `Stopped`, `Failed`, `Fenced`, `RolledBack` or `Succeeded`.
 `Running` also marks a run whose process ended without recording why, as after a crash.
@@ -141,6 +158,7 @@ $ chalkctl runs describe --secrets=db.age
 run db-20261203-43 (upgrade by chalkctl/alice@x1#3f9a, fence db/43): failed at db-2: ensure-booted
 started 2026-12-03T10:41:07Z, updated 2026-12-03T10:58:31Z
 command: chalkctl upgrade --max-unavailable 1 --secrets=db.age
+orchestration policy (acmedb): target orchestration.chalkos.dev/v1alpha1 sha256:5d16…
 open on db-2: drained
 NODE  ROLE         STATE    STEP
 db-1  member       Done     -
@@ -155,6 +173,17 @@ trail:
 
 `runs describe` reads files alone, so it needs no credentials, only the run directory: the
 secrets file's path or `--runs-dir`.
+
+A crash while a command appended to the trail can leave its last line cut short. `runs describe`
+leaves out that line, and any other line that does not decode, and warns about each one. The
+warning names the trail file and the line:
+
+```console
+chalkctl: warning: the run's trail: runs/db.trails/db-20261203-43.jsonl ends in line 42, which a write cut short; the trail leaves it out
+```
+
+With `-o json`, the warnings are in `"warnings"` beside the record and the trail. The next line
+the run appends replaces a line a crash cut short.
 
 ## Should a stopped run be run again or resumed?
 
@@ -182,6 +211,54 @@ chalkctl config apply db-1 db-2 db-3 --resume --secrets=db.age
 ```
 
 `node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
+
+Before taking a new fence, `--resume` compares the recorded policies with the
+current selection. The complete digest must match. A rollback can switch from
+the running fallback to a newly readable rollback contract with the same API
+version and digest. The resume entry then keeps the previous selection in
+`previousPolicies`. Live health checks and plan hooks still run on resume.
+
+A resume can omit finished nodes. When it omits an entire flavor, the previous
+selection remains in the resume history. The engine still checks each flavor
+in the new plan and refuses to omit a node with unfinished work.
+
+Run records now use `engine.chalkos.dev/v1alpha2`. Fence generations are
+decimal strings to preserve all 64 bits in JSON. Older writers require a
+number and cannot overwrite these records. There is no automatic conversion
+of earlier records or trails. Use a coordinated maintenance window.
+
+1. With the old clients, finish runs, resolve holds and verify every node is
+   reachable. Stop new work. Keep the original credentials, records and trails
+   backed up together. Check the owner of every cluster before changing stores.
+2. For a controller-owned cluster, complete the authorized export and release
+   described below with the old tools. Verify the controller has stopped
+   reconciling it. Keep every CLI handover marker in place until release.
+   Never switch to a fresh directory to bypass a handover. If release fails,
+   stay on the old version.
+3. Stop all writers. For each released or CLI-owned cluster, seed the new
+   directory with a fence-only record like the handback example below.
+   Copy the cluster, executor, generation and any handback marker from the
+   latest authoritative record. Use the new API version and quote the exact
+   decimal generation. Preserve the highest fence across exported and local
+   records. Do not copy the old plan or trail.
+4. A terminal Kubernetes `status.run.record` still uses the old format.
+   Keep the released objects inactive. Import from the new CLI into a fresh
+   namespace with the upgraded controller, verify the handover and retire
+   stale CLI copies. Do not point the new writer at the old status.
+
+Before any new write, a failed deployment can revert to the stopped old
+writers and their original records after confirming ownership. Once a new
+writer takes a fence, never restore a stale backup. Keep writers stopped,
+use the new tools to complete or release the run and recover forward.
+If the old binaries are required, repeat the handback with the latest fence
+and seed the old format offline before enabling a single owner.
+
+If the policy changed, the error shows the recorded and proposed selections.
+A record without policy evidence cannot resume. The refusal leaves the record and
+fence intact. Use `chalkctl runs describe` to review the last steps and open
+holds. Restore the original policy to resume a recorded selection, or reconcile
+the affected nodes and resolve outstanding holds before starting a fresh run
+without `--resume`. Replanning replaces the old record.
 
 `--resume` continues only while the nodes' images and config still match what the run recorded, and
 refuses otherwise, before any node is changed. These stop it: a node that would get another image or
@@ -386,9 +463,9 @@ handover: runs/db.json records that the controller at kubernetes://admin@lab/cha
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "cluster": "db",
-  "fence": {"cluster": "db", "generation": 44, "executor": "chalkctl/bob@x2#9a1c"},
+  "fence": {"cluster": "db", "generation": "44", "executor": "chalkctl/bob@x2#9a1c"},
   "handover": {"to": "kubernetes://admin@lab/chalkos", "at": "2026-12-10T14:02:11Z"}
 }
 ```
@@ -487,9 +564,9 @@ The record of an export without such a node:
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "cluster": "db",
-  "fence": {"cluster": "db", "generation": 71, "executor": "controller/chalkos-controller-7d9f/db"},
+  "fence": {"cluster": "db", "generation": "71", "executor": "controller/chalkos-controller-7d9f/db"},
   "handover": {"from": "kubernetes://admin@lab/chalkos", "at": "2026-12-11T09:40:02Z"}
 }
 ```

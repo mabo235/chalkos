@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
@@ -29,7 +30,8 @@ func TestApplyConfigDryRun(t *testing.T) {
 		"+ Endpoint \"api\"\n+ Network \"10-uplink\"\n+ SystemDisk \"system\"\n+ TimeSync \"default\"\n" +
 		"n1: config none → " + ta.configVersion(t) + "\n" +
 		"  outputs:  none\n" +
-		"  effects:  chrony-dhcp: restart chalkos-chrony-dhcp.service (rule)\n" +
+		"  effects:  chrony-dhcp: batch 1 (rule)\n" +
+		"  units:    chalkos-chrony-dhcp.service: restart if active, leave stopped if inactive, restart if failed (chrony-dhcp)\n" +
 		"  storage:  none\n"
 	if ta.stdout.String() != want {
 		t.Errorf("stdout = %q, want %q", ta.stdout, want)
@@ -224,6 +226,20 @@ func TestRefusesConfig(t *testing.T) {
 	} {
 		if got := refusesConfig(tc.err); got != tc.want {
 			t.Errorf("refusesConfig(%q) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestWritePlanSharedUnitAndLegacyEffect(t *testing.T) {
+	plan := &nodev1.Plan{Effects: []*nodev1.PlannedEffect{
+		{Name: "old", Actions: []string{"reload old.service"}, FiredBy: []string{"rule"}},
+		{Name: "dns", Batch: 2, After: []string{"network"}, SharedWith: []string{"resolver"}, Readiness: "route", TimeoutSeconds: 3, Executable: "configure", FiredBy: []string{"output dns"}},
+	}, Units: []*nodev1.PlannedUnit{{Name: "dns.service", ActiveAction: "restart", StartIfInactive: true, Effects: []string{"dns", "resolver"}}}}
+	var b strings.Builder
+	writePlan(&b, "n1", &nodev1.ApplyConfigResponse{Plan: plan}, false)
+	for _, line := range []string{"old: reload old.service (rule)", "dns: batch 2, after network, shares actions with resolver, wait for route (up to 3s), run configure (output dns)", "dns.service: restart if active, start if inactive, restart if failed (dns, resolver)"} {
+		if strings.Count(b.String(), line) != 1 {
+			t.Errorf("want %q once in %q", line, b.String())
 		}
 	}
 }

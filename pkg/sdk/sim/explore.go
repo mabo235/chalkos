@@ -30,8 +30,9 @@ type ExploreSpec struct {
 	Faults  FaultRates    `yaml:"faults,omitempty" json:"faults,omitzero"`
 	// Only, when set, are the decisions that may fire, by key, as a shrunk failure keeps them.
 	Only []string `yaml:"only,omitempty" json:"only,omitempty"`
-	// CrashAt every adds a crash sweep: a run per side effect of a clean run, its executor
-	// crashing right after the node took it and resumed after each wait of ResumeAfter.
+	// CrashAt every adds a crash sweep: a run per side effect of a clean run and per save of a
+	// node's step, its executor crashing right after the node took it or the store kept it, and
+	// resumed after each wait of ResumeAfter.
 	CrashAt     string          `yaml:"crashAt,omitempty" json:"crashAt,omitempty"`
 	ResumeAfter []time.Duration `yaml:"resumeAfter,omitempty" json:"resumeAfter,omitempty"`
 }
@@ -335,13 +336,13 @@ func outcome(sc Scenario, r *Result, problems []string) string {
 	return b.String()
 }
 
-// history is the history the schedules of a seed compare: every event but requests, with its
-// time.
+// history is the history the schedules of a seed compare: every event but requests and the saves
+// of nodes' steps, whose order across a wave's nodes the schedule picks, with its time.
 func history(r *Result) string {
 	var b strings.Builder
 	for _, c := range r.clusters {
 		for _, e := range r.history[c] {
-			if e.Kind != simnode.KindRequest {
+			if e.Kind != simnode.KindRequest && !savedStep(e) {
 				fmt.Fprintf(&b, "+%v %s\n", e.At.Sub(epoch), e)
 			}
 		}

@@ -76,6 +76,37 @@ func ReadContractDir(dir string) (Contract, error) {
 	return c, nil
 }
 
+// checkDeclared compares the decoded contract to the files Nix declared. Directory
+// entries outside the contract are deliberately ignored, as in ReadContractDir.
+func (c Contract) checkDeclared(declared map[string]string) error {
+	if len(declared) == 0 {
+		return nil
+	}
+	files := c.Files()
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		option := fmt.Sprintf("chalkos.imageDirectory.contractFiles.%q", name)
+		data, ok := files[name]
+		if !ok {
+			return fmt.Errorf("%s is missing from the OCI contract", option)
+		}
+		source, err := os.Open(declared[name])
+		if err != nil {
+			return fmt.Errorf("%s: %w", option, err)
+		}
+		// One extra byte detects a longer source without reading an unbounded file.
+		want, _, err := v1.SHA256(io.LimitReader(source, int64(len(data))+1))
+		source.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", option, err)
+		}
+		got, _, _ := v1.SHA256(bytes.NewReader(data))
+		if got != want {
+			return fmt.Errorf("%s differs from the OCI contract", option)
+		}
+	}
+	return nil
+}
+
 // readFiles reads the files of dir whose names match pattern, by name. A missing dir has none.
 func readFiles(dir, pattern string) (map[string][]byte, error) {
 	entries, err := os.ReadDir(dir)

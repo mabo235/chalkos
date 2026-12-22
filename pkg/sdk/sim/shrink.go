@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
@@ -157,14 +158,21 @@ func WriteScenario(path string, sc Scenario) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+// savedStep reports whether e is a run's save that changed where a node stands.
+func savedStep(e simnode.Event) bool {
+	return e.Kind == KindRun && strings.HasPrefix(e.Detail, "saved ")
+}
+
 // ResumeAfter are the waits after a crash a sweep resumes after.
 func ResumeAfter(d ...time.Duration) []time.Duration { return d }
 
-// CrashSweep runs the scenario clean, then once per side effect of the clean run and wait of
-// resumeAfter, [0s, 10m] when empty: the side effect's executor crashes right after the node
-// took it, and its run is resumed, as "<run>~resume", after the wait. Each sweep run is a
+// CrashSweep runs the scenario clean, then once per side effect of the clean run, per save of a
+// node's step and per wait of resumeAfter, [0s, 10m] when empty: the executor crashes right after
+// the node took the side effect, or right after its store kept the step, before it sends what the
+// step dispatched; its run is resumed, as "<run>~resume", after the wait. Each sweep run is a
 // subtest, which fails with the invariants that broke, and which check, when set, checks too.
-// Unlike a scripted crash, the sweep is exhaustive for single crashes.
+// A missing record, a replacement or a resume that never recorded a new attempt fails
+// the sweep. Script intentional takeovers separately with Simulate.
 func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check func(t *testing.T, r *Result)) {
 	t.Helper()
 	if len(resumeAfter) == 0 {
@@ -175,22 +183,29 @@ func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check fu
 	for _, p := range problems {
 		t.Errorf("the clean run: %s", p)
 	}
-	runOf := map[string]Run{}
+	runs := map[string]Run{}
 	for _, r := range sc.runs() {
-		if _, ok := runOf[r.executor()]; !ok {
-			runOf[r.executor()] = r
-		}
+		runs[r.Name] = r
 	}
 	for _, c := range clean.clusters {
 		events := clean.history[c]
+		// running is the run each executor last recorded an event of, a save among them: the run
+		// a side effect or a save of the executor is of, as an executor's runs never overlap.
+		running := map[string]string{}
 		for i, e := range events {
-			r, ok := runOf[e.Executor]
-			if e.Fence == 0 || !ok || r.Cluster != c {
+			if e.Kind == KindRun && e.Run != "" {
+				running[e.Executor] = e.Run
+			}
+			r, ok := runs[running[e.Executor]]
+			if e.Fence == 0 && !savedStep(e) || !ok || r.Cluster != c {
 				continue
 			}
 			sel := Selector{Kind: e.Kind, Node: e.Node}
-			if e.Kind == simnode.KindHook {
+			switch e.Kind {
+			case simnode.KindHook:
 				sel.Hook = e.Hook
+			case KindRun:
+				sel.Run, sel.RunEvent = e.Run, e.Detail
 			}
 			for _, prior := range events[:i+1] {
 				if sel.Matches(prior) {
@@ -200,16 +215,7 @@ func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check fu
 			for _, wait := range resumeAfter {
 				name := fmt.Sprintf("crash-at/%s/resume-%v", sel.String(), wait)
 				t.Run(name, func(t *testing.T) {
-					s := sc
-					s.Runs = slices.Clone(sc.Runs)
-					for k := range s.Runs {
-						if s.Runs[k].Name == r.Name {
-							s.Runs[k].Crash = Trigger{Event: &sel}
-						}
-					}
-					s.Runs = append(s.Runs, Run{Name: r.Name + "~resume", Resume: r.Name,
-						At: Trigger{Event: &Selector{Kind: simnode.KindCrash, Executor: r.executor()}, Delay: wait}})
-					res, problems := simulate(t, s)
+					res, problems := sweepCrash(t, sc, r, sel, wait)
 					for _, p := range problems {
 						t.Error(p)
 					}
@@ -220,4 +226,35 @@ func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check fu
 			}
 		}
 	}
+}
+
+func sweepCrash(t *testing.T, sc Scenario, r Run, sel Selector, wait time.Duration) (*Result, []string) {
+	s := sc
+	s.Runs = slices.Clone(sc.Runs)
+	for k := range s.Runs {
+		if s.Runs[k].Name == r.Name {
+			s.Runs[k].Crash = Trigger{Event: &sel}
+		}
+	}
+	resume := Run{Name: r.Name + "~resume", Resume: r.Name,
+		At: Trigger{Event: &Selector{Kind: simnode.KindCrash, Executor: r.executor()}, Delay: wait}}
+	s.Runs = append(s.Runs, resume)
+	return simulateWith(t, s, simOptions{sweep: &resume})
+}
+
+// Use each executor's own saves. A no-op resume can return another executor's
+// completed record, even one with the same ID and a new resume attempt.
+func resumeProblem(run, resume string, before, after *engine.Record) string {
+	switch {
+	case before == nil || before.ID == "":
+		return fmt.Sprintf("%s: no crashed record for %s", resume, run)
+	case after == nil || after.ID == "":
+		return fmt.Sprintf("%s: no record saved for crashed run %s", resume, before.ID)
+	case after.ID != before.ID:
+		return fmt.Sprintf("%s: found record %s instead of crashed record %s", resume, after.ID, before.ID)
+	// Take saves a new fence before Resume appends its own attempt.
+	case len(after.Resumes) <= len(before.Resumes) || after.Resumes[len(after.Resumes)-1].Fence != after.Fence:
+		return fmt.Sprintf("%s: no new resume attempt for crashed record %s", resume, before.ID)
+	}
+	return ""
 }

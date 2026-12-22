@@ -113,15 +113,25 @@ func Due(fx Effects, d Delivery, olds []Comparison) (o Outcome, warnings []strin
 type Plan struct {
 	Outputs []string
 	Effects []PlannedEffect
+	Units   []PlannedUnit
 }
 
-// PlannedEffect is an effect a delivery takes: its name, what fired it and what it does, as
-// "reload <units>", "run <command>", "restart <units>" and "chalkd <action>", in the order chalkd
-// does them.
+// PlannedUnit combines all effects on one unit. A failed unit always restarts.
+type PlannedUnit struct {
+	Name, ActiveAction string
+	StartIfInactive    bool
+	Effects            []string
+}
+
+// PlannedEffect describes one effect. Actions retains the text for older clients.
 type PlannedEffect struct {
-	Name    string
-	FiredBy []string
-	Actions []string
+	Name                  string
+	FiredBy               []string
+	Actions               []string
+	Batch                 int
+	After, SharedWith     []string
+	Readiness, Executable string
+	TimeoutSeconds        int
 }
 
 // PlanOf is the plan of a delivery that changes o, with the effects of fx.
@@ -137,8 +147,19 @@ func PlanOf(fx Effects, o Outcome) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	owners := map[string][]string{}
 	for _, effect := range schedule.Order() {
 		d := fx.Defs[effect.Name]
+		for _, unit := range slices.Concat(d.Reload, d.Restart) {
+			if !slices.Contains(owners[unit], effect.Name) {
+				owners[unit] = append(owners[unit], effect.Name)
+			}
+		}
+		step := PlannedEffect{Name: effect.Name, FiredBy: fired[effect.Name], Batch: effect.Batch,
+			After: effect.After, SharedWith: effect.SharedWith}
+		if len(d.Run) > 0 {
+			step.Executable = d.Run[0]
+		}
 		var steps []string
 		if len(effect.After) != 0 {
 			steps = append(steps, "after "+strings.Join(effect.After, ", "))
@@ -147,22 +168,33 @@ func PlanOf(fx Effects, o Outcome) (Plan, error) {
 			steps = append(steps, "shares actions with "+strings.Join(effect.SharedWith, ", "))
 		}
 		if d.WaitFor != nil {
+			step.Readiness, step.TimeoutSeconds = d.WaitFor.Description, d.WaitFor.TimeoutSeconds
 			steps = append(steps, fmt.Sprintf("wait for %s (up to %ds)", d.WaitFor.Description, d.WaitFor.TimeoutSeconds))
 		}
-		p.Effects = append(p.Effects, PlannedEffect{Name: effect.Name, FiredBy: fired[effect.Name], Actions: append(steps, actions(d)...)})
+		step.Actions = append(steps, actions(d)...)
+		p.Effects = append(p.Effects, step)
+	}
+	// PlanSchedule groups every request for the same unit into one batch.
+	// Use execution's merged start flags, including when a restart supersedes a reload.
+	a := effects.ActionsOf(fx.Defs, names)
+	for _, unit := range slices.Sorted(maps.Keys(owners)) {
+		action := "reload"
+		if _, restart := slices.BinarySearch(a.Restart, unit); restart {
+			action = "restart"
+		}
+		p.Units = append(p.Units, PlannedUnit{Name: unit, ActiveAction: action, StartIfInactive: a.Start[unit], Effects: owners[unit]})
 	}
 	return p, nil
 }
 
-// actions are what an effect does, in the order chalkd does it for every effect together:
-// reloads, commands, restarts, then its flavor action.
+// actions describes a single effect to older clients, omitting command arguments.
 func actions(d effects.Definition) []string {
 	var out []string
 	if len(d.Reload) > 0 {
 		out = append(out, "reload "+strings.Join(d.Reload, " "))
 	}
 	if len(d.Run) > 0 {
-		out = append(out, "run "+strings.Join(d.Run, " "))
+		out = append(out, "run "+d.Run[0])
 	}
 	if len(d.Restart) > 0 {
 		out = append(out, "restart "+strings.Join(d.Restart, " "))

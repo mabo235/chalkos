@@ -589,6 +589,13 @@ func TestValidateOneOfSeveralClusters(t *testing.T) {
 	if n := v.Nodes; len(n) != 2 || n[0].Cluster != "lab" || n[0].Node != "node1" || !n[0].Valid || n[1].Cluster != "lab" || n[1].Node != "node2" {
 		t.Errorf("validate -o json =\n%s", ta.stdout)
 	}
+	for _, n := range v.Nodes {
+		want := "chalkctl config apply " + n.Node + " --cluster lab --dry-run"
+		if n.Preflight != want || n.StagedPreflight != want+" --staged" {
+			t.Errorf("preflights for %s: %q, %q", n.Node, n.Preflight, n.StagedPreflight)
+		}
+	}
+
 }
 
 // upgrade --rollback --pool is refused before the cluster is chosen.

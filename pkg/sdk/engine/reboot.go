@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect/v2"
-
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/esp"
@@ -43,32 +41,33 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 	}
 	st := o.Status
 	boot := st.GetBoot()
-	runs := bytes.Equal(boot.GetRunning().GetRootHash(), target)
-	failed := bytes.Equal(boot.GetFailed().GetRootHash(), target)
-	switch {
-	case boot.GetError() != "":
+	var rebooted *string
+	if n.rebooted != nil {
+		rebooted = &n.rebooted.before
+	}
+	d := decideUpgrade(boot, target, e.req.Until, e.req.RetryFailed, rebooted)
+	switch d.action {
+	case upgradeBootUnknown:
 		return fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError())
-	case failed && !e.req.RetryFailed:
+	case upgradeFellBack:
 		err := e.rolledBack(n, boot)
 		if merr := e.mark(ctx, n, FellBack, "ensure-booted"); merr != nil {
 			return fmt.Errorf("%w; %w", err, merr)
 		}
 		return err
-	case runs && e.req.Until != UntilReboot:
+	case upgradeRuns:
 		// Until stage and until activate leave the node as it runs, found healthy or not; until
 		// activate gives it the run's config.
 		e.say("%s: runs %s", n.name, image)
 		return e.deliverInstalled(ctx, n)
-	case runs && boot.GetBlessed():
-		// An earlier run may have stopped while the node did not serve its cluster; it is released
-		// only once it does.
-	case runs:
+	case upgradeRelease:
+	case upgradeAwaitHealthy:
 		e.say("%s: booted %s; waiting for it to be found healthy", n.name, image)
-	case n.rebooted != nil && boot.GetBootId() == n.rebooted.before && e.req.Until == UntilReboot:
+	case upgradeAwaitReboot:
 		// The resumed run's reboot was answered, and the node has not gone down for it yet.
 		return e.awaitReboot(ctx, n, !e.req.Recover)
-	default:
-		if failed {
+	case upgradeInstall:
+		if d.retry {
 			e.say("%s: fell back from %s before; trying it again", n.name, image)
 		}
 		if err := e.change(ctx); err != nil {
@@ -153,25 +152,21 @@ func (e *Engine) stage(ctx context.Context, n *node, st *nodev1.StatusResponse) 
 func (e *Engine) activate(ctx context.Context, n *node, st *nodev1.StatusResponse, sent bool) error {
 	image, target := e.target(n)
 	boot := st.GetBoot()
-	rollback := e.req.Kind == KindRollback
-	if !rollback && !sent && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE && bytes.Equal(boot.GetStaged().GetRootHash(), target) {
+	switch decideActivation(boot, target, e.req.Kind == KindRollback, sent, e.stagedAlready(n, st)) {
+	case activationNone:
 		e.say("%s: %s boots next already", n.name, image)
 		return nil
-	}
-	if !rollback {
+	case activationActivate:
 		return e.activateStaged(ctx, n, image, target)
-	}
-	if e.stagedAlready(n, st) && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE {
+	case activationStaged:
 		// A rollback stages its image without tries while the boot the node runs was not found
 		// healthy.
-		n.uncounted = !st.GetBoot().GetBlessed()
+		n.uncounted = !boot.GetBlessed()
 		e.say("%s: %s is staged already", n.name, image)
 		return nil
 	}
 	err := e.reactivate(ctx, n)
-	// A stop that undid the rollback's activation left its image under its staged name, which a
-	// rollback refuses and an activation makes boot next.
-	if connect.CodeOf(err) == connect.CodeFailedPrecondition && boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED && bytes.Equal(boot.GetStaged().GetRootHash(), target) {
+	if activatesRefusedRollback(err, boot, target) {
 		return e.activateStaged(ctx, n, image, target)
 	}
 	return err
@@ -516,7 +511,7 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 // boots meanwhile. A failed activation leaves it staged too and releases the node at once, unless
 // the image boots next anyway.
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
-	st, err := e.holdBeforeReboot(ctx, n, hold, e.releaseOnStop)
+	st, err := e.holdBeforeReboot(ctx, n, hold, atUnderHold)
 	if err != nil {
 		return err
 	}
@@ -526,36 +521,42 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 			if !hold {
 				return err
 			}
-			// An activation whose answer was lost, or that failed after its rename, may have made
-			// the image boot next: released, the node would boot it at a reboot nothing holds it
-			// for. It stays held then, and while its status cannot tell.
-			if err := e.heldForActivation(ctx, n, t, err); err != nil {
-				return err
+			// The node's status tells whether the image boots next after the failure.
+			var after *nodev1.StatusResponse
+			serr := e.call(ctx, n.name, flavor.Fetch(&after, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+				return conn.Status(ctx, &nodev1.StatusRequest{})
+			}))
+			f := e.failure(ctx, n, atActivation)
+			f.hold, f.activates = hold, true
+			f.next, serr = nextAfterActivation(after, serr, t)
+			if f.next != nextNot {
+				return heldForActivation(n, t, err, f.next, serr)
 			}
-			return e.unhold(ctx, n, err)
+			return e.compensate(ctx, n, compensate(f), err)
 		}
 	}
 	// A reboot that was not sent, for a stop, releases the node, once the image the run activated
 	// no longer boots next, as the node would boot it at a reboot nothing holds it for.
-	unsent := func(err error) error {
-		if activate != nil && n.held && stopping(ctx) {
+	unsent := func(f rebootFailure, err error) error {
+		f.activates = activate != nil
+		c := compensate(f)
+		if c.deactivate {
 			if uerr := e.deactivate(ctx, n, st, t); uerr != nil {
 				return n.stillHeld(fmt.Errorf("%w; %s: %s boots next and the run could not undo that: %w", err, n.name, t.image, uerr))
 			}
 		}
-		return e.releaseOnStop(ctx, n, err)
+		return e.compensate(ctx, n, c, err)
 	}
 	if err := e.dispatch(ctx, n, Rebooting, "ensure-rebooted", &Expect{RootHash: hex.EncodeToString(t.root), NotBootID: t.before}); err != nil {
-		return unsent(err)
+		return unsent(e.failure(ctx, n, atDispatch), err)
 	}
 	if err := e.call(ctx, n.name, func(conn *client.Conn) error {
 		_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
 		return err
 	}); err != nil {
-		if client.NotSent(err) && stopping(ctx) {
-			return unsent(err)
-		}
-		return n.stillHeld(err)
+		f := e.failure(ctx, n, atReboot)
+		f.notSent = client.NotSent(err)
+		return unsent(f, err)
 	}
 	e.say("%s: rebooting into %s", n.name, t.image)
 	if err := e.mark(ctx, n, Rebooting, "ensure-booted"); err != nil {
@@ -565,21 +566,19 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 }
 
 // holdBeforeReboot holds the node with its beforeReboot phase, unless hold is false, and reads its
-// status under the hold, which must tell its boot. A failed hold has released what it took, where a
-// stop or a failure asks for that; a failure once the node is held is undo's: it returns undo's
-// error, which says whether the node stays held.
-func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool, undo func(ctx context.Context, n *node, err error) error) (*nodev1.StatusResponse, error) {
+// status under the hold, which must tell its boot. A failed hold, and a failure once the node is
+// held, at the point under, are compensated as compensate decides; the error says whether the
+// node stays held.
+func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool, under rebootPoint) (*nodev1.StatusResponse, error) {
+	undo := func(err error) error {
+		return e.compensate(ctx, n, compensate(e.failure(ctx, n, under)), err)
+	}
 	if hold {
 		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
-			// A stop after some of the hold's actions released those that ran; a failure after one
-			// ran gets the phase's completion actions, as the action may have applied part way.
-			if n.held && !stopping(ctx) {
-				return nil, e.completeAfter(ctx, n, err)
-			}
-			return nil, e.releaseOnStop(ctx, n, err)
+			return nil, e.compensate(ctx, n, compensate(e.failure(ctx, n, atHold)), err)
 		}
 		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
-			return nil, undo(ctx, n, err)
+			return nil, undo(err)
 		}
 	}
 	// The node is observed under the hold: it may have changed since the plan read it, as by a
@@ -588,14 +587,14 @@ func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool, undo 
 	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
 		return conn.Status(ctx, &nodev1.StatusRequest{})
 	})); err != nil {
-		return nil, undo(ctx, n, err)
+		return nil, undo(err)
 	}
 	// A boot the node cannot tell names no image to wait for.
 	switch boot := st.GetBoot(); {
 	case boot == nil:
-		return nil, undo(ctx, n, fmt.Errorf("%s: it reports no boot", n.name))
+		return nil, undo(fmt.Errorf("%s: it reports no boot", n.name))
 	case boot.GetError() != "":
-		return nil, undo(ctx, n, fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
+		return nil, undo(fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
 	}
 	return st, nil
 }
@@ -623,13 +622,22 @@ func (e *Engine) deactivate(ctx context.Context, n *node, st *nodev1.StatusRespo
 	return e.mark(done, n, Staged, "ensure-staged")
 }
 
-// unhold releases the node, unless the run did not hold it, after err, which nothing the run sent
-// caused, and returns err; a node it cannot release stays held.
-func (e *Engine) unhold(ctx context.Context, n *node, err error) error {
-	if !n.held {
-		return err
+// failure is what the run knows of the node when its reboot step failed or stopped at the point.
+func (e *Engine) failure(ctx context.Context, n *node, at rebootPoint) rebootFailure {
+	return rebootFailure{at: at, held: n.held, handedOver: n.handedOver, stopping: stopping(ctx)}
+}
+
+// compensate releases the node after err as c.release says, and returns err; a node it does not
+// or cannot release stays held, and the error says so. c.deactivate is the caller's.
+func (e *Engine) compensate(ctx context.Context, n *node, c compensation, err error) error {
+	switch c.release {
+	case releaseAll:
+		return e.releaseAfter(ctx, n, err)
+	case releaseCompletion:
+		return e.completeAfter(ctx, n, err)
+	case releaseNone:
 	}
-	return e.releaseAfter(ctx, n, err)
+	return n.stillHeld(err)
 }
 
 // releaseAfter releases the node the run held after err, the error of its step, and records the
@@ -872,48 +880,20 @@ func (e *Engine) completeAfter(ctx context.Context, n *node, err error) error {
 	return err
 }
 
-// releaseOnStop is err of a node the run held, which it releases first when err is the run's stop:
-// its release is a completion step. A node a disruption handed over stays held, as its boot is not
-// known healthy. A node that stays held says so.
-func (e *Engine) releaseOnStop(ctx context.Context, n *node, err error) error {
-	if !n.held || !stopping(ctx) || n.handedOver {
-		return n.stillHeld(err)
-	}
-	return e.releaseAfter(ctx, n, err)
-}
-
 // heldForActivation is the error of a node whose activation failed with err and that stays held,
-// since t's image boots next anyway or the status cannot tell; nil when the image does not boot
-// next, so the node is released.
-func (e *Engine) heldForActivation(ctx context.Context, n *node, t bootTarget, err error) error {
+// since t's image boots next as next says, or its status cannot tell, for serr.
+func heldForActivation(n *node, t bootTarget, err error, next bootsNext, serr error) error {
 	held := "it stays held"
 	if n.member() {
 		held = n.heldNote()
 	}
-	var st *nodev1.StatusResponse
-	serr := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
-		return conn.Status(ctx, &nodev1.StatusRequest{})
-	}))
-	if serr == nil {
-		switch boot := st.GetBoot(); {
-		case boot == nil:
-			serr = errors.New("it reports no boot")
-		case boot.GetError() != "":
-			serr = fmt.Errorf("its boot is unknown: %s", boot.GetError())
-		}
-	}
-	if serr != nil {
-		return fmt.Errorf("%w; %s, as its status, which tells whether %s boots next, cannot be read: %w", err, held, t.image, serr)
-	}
-	boot := st.GetBoot()
-	switch {
-	case boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE && bytes.Equal(boot.GetStaged().GetRootHash(), t.root):
+	switch next {
+	case nextAnyway:
 		return fmt.Errorf("%w; %s boots next all the same, so %s: chalkctl node reboot %s boots it and releases the node", err, t.image, held, n.name)
-	// The node restarted into the image before it answered: its boot was not found healthy.
-	case !t.same && bytes.Equal(boot.GetRunning().GetRootHash(), t.root):
+	case nextBooted:
 		return fmt.Errorf("%w; %s runs %s already, so %s: run the command again to wait for it and release it", err, n.name, t.image, held)
 	}
-	return nil
+	return fmt.Errorf("%w; %s, as its status, which tells whether %s boots next, cannot be read: %w", err, held, t.image, serr)
 }
 
 // release waits until the node runs the target's image in another boot than the one before, its
@@ -1173,10 +1153,11 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 		if rt, ok := errors.AsType[*readyTimedOut](err); ok {
 			return rt
 		}
+		c := compensate(e.failure(ctx, n, atWait))
 		if _, ok := errors.AsType[readyFailure](err); ok {
-			return e.releaseOnStop(ctx, n, fmt.Errorf("waiting for %s's ready gate: %w", n.name, err))
+			return e.compensate(ctx, n, c, fmt.Errorf("waiting for %s's ready gate: %w", n.name, err))
 		}
-		return e.releaseOnStop(ctx, n, fmt.Errorf("%s: waiting for %s to be found healthy: %w", n.name, t.image, err))
+		return e.compensate(ctx, n, c, fmt.Errorf("%s: waiting for %s to be found healthy: %w", n.name, t.image, err))
 	}
 	if n.uncounted {
 		// The entry is blessed from the start, so the boot loader counts none of its boots: only

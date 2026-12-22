@@ -3,6 +3,7 @@ package chalkbuild
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -10,11 +11,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
 func inspectCommand() *cobra.Command {
 	var asJSON bool
+	var cert string
 	cmd := &cobra.Command{
 		Use:     "inspect <layout dir>",
 		Short:   "Report the image of an OCI image layout through its format",
@@ -22,19 +25,40 @@ func inspectCommand() *cobra.Command {
 		Example: inspectExample,
 		Args:    cli.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return inspect(cmd.Context(), cmd.OutOrStdout(), args[0], asJSON)
+			if cmd.Flags().Changed("cert") && cert == "" {
+				return cli.Usagef("--cert requires a PEM file")
+			}
+			return inspect(cmd.Context(), cmd.OutOrStdout(), args[0], cert, asJSON)
 		},
 	}
+	cmd.Flags().StringVar(&cert, "cert", "", "verify the UKI and boot loader against the Secure Boot db certificates in this PEM file")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as one JSON object")
 	return cmd
 }
 
 // layoutReport is what inspect reports of a layout's image.
 type layoutReport struct {
-	Format     string           `json:"format"`
-	Manifest   string           `json:"manifest"`
-	Referrers  []referrerReport `json:"referrers"`
-	SecureBoot bool             `json:"secureBoot"`
+	Format                string           `json:"format"`
+	Manifest              string           `json:"manifest"`
+	Referrers             []referrerReport `json:"referrers"`
+	ImageID               string           `json:"imageId"`
+	Name                  string           `json:"name"`
+	Platform              string           `json:"platform"`
+	Architecture          string           `json:"architecture"`
+	RootHash              string           `json:"rootHash"`
+	ContractDigest        string           `json:"contractDigest"`
+	MetadataVersion       int              `json:"metadataVersion"`
+	Provenance            provenanceReport `json:"provenance"`
+	SecureBootCapable     bool             `json:"secureBootCapable"`
+	SignatureVerification string           `json:"signatureVerification"`
+	MachineTrust          string           `json:"machineTrust"`
+	// SecureBoot preserves the original signing capability flag for release scripts.
+	SecureBoot bool `json:"secureBoot"`
+}
+
+type provenanceReport struct {
+	Revision string `json:"revision"`
+	Tag      string `json:"tag"`
 }
 
 type referrerReport struct {
@@ -42,9 +66,8 @@ type referrerReport struct {
 	ArtifactType string `json:"artifactType"`
 }
 
-// inspect reads the image of the layout dir through its format and prints its format, its root
-// manifest's digest, its referrers and whether chalkbuild sign signs it.
-func inspect(ctx context.Context, stdout io.Writer, dir string, asJSON bool) error {
+// inspect reports the layout's identity even when requested verification fails.
+func inspect(ctx context.Context, stdout io.Writer, dir, cert string, asJSON bool) error {
 	ms, err := ociimage.ReadLayout(ctx, dir)
 	if err != nil {
 		return err
@@ -53,23 +76,60 @@ func inspect(ctx context.Context, stdout io.Writer, dir string, asJSON bool) err
 	if err != nil {
 		return err
 	}
-	r := layoutReport{Format: ms.Format.Name(), Manifest: descs[0].Digest.String(), Referrers: []referrerReport{}, SecureBoot: ms.Format.SecureBoot()}
+	h := ms.Header
+	capable := ms.Format.SecureBoot()
+	r := layoutReport{
+		Format: ms.Format.Name(), Manifest: descs[0].Digest.String(), Referrers: []referrerReport{},
+		ImageID: h.ImageID, Name: ms.Metadata.Name, Architecture: h.Architecture, Platform: h.Platform,
+		RootHash: h.RootHash, ContractDigest: ms.ContractDigest.String(), MetadataVersion: ms.Metadata.SchemaVersion,
+		Provenance: provenanceReport{Revision: h.Revision, Tag: h.Tag},
+		SecureBoot: capable, SecureBootCapable: capable, SignatureVerification: "unknown", MachineTrust: "unknown",
+	}
+	var verifyErr error
+	if !capable {
+		r.SignatureVerification, r.MachineTrust = "notApplicable", "notApplicable"
+		if cert != "" {
+			verifyErr = fmt.Errorf("--cert requires a format with Secure Boot support")
+		}
+	} else if cert != "" {
+		verifyErr = imagesign.VerifyLayout(ctx, ms, cert)
+		switch {
+		case verifyErr == nil:
+			r.SignatureVerification = "verified"
+		case errors.Is(verifyErr, imagesign.ErrSignatureRejected):
+			r.SignatureVerification = "failed"
+		}
+	}
 	for _, d := range descs[1:] {
 		r.Referrers = append(r.Referrers, referrerReport{Digest: d.Digest.String(), ArtifactType: d.ArtifactType})
 	}
 	if asJSON {
-		return json.NewEncoder(stdout).Encode(r)
+		err = json.NewEncoder(stdout).Encode(r)
+	} else {
+		err = r.writeText(stdout, dir)
 	}
+	if err != nil {
+		return err
+	}
+	return verifyErr
+}
+
+func (r layoutReport) writeText(stdout io.Writer, dir string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: an image of the %s format, manifest %s\n", dir, r.Format, r.Manifest)
 	for _, ref := range r.Referrers {
 		fmt.Fprintf(&b, "  referrer %s, %s\n", ref.Digest, ref.ArtifactType)
 	}
-	if r.SecureBoot {
-		b.WriteString("  boots under Secure Boot: chalkbuild sign signs it\n")
-	} else {
-		b.WriteString("  boots under no Secure Boot: chalkbuild sign refuses it\n")
+	fmt.Fprintf(&b, "  image %q (%q), %q on %q, metadata v%d\n", r.Name, r.ImageID, r.Platform, r.Architecture, r.MetadataVersion)
+	fmt.Fprintf(&b, "  root hash %s\n  contract %s\n", r.RootHash, r.ContractDigest)
+	if r.Provenance.Revision != "" || r.Provenance.Tag != "" {
+		fmt.Fprintf(&b, "  provenance: revision %q, tag %q\n", r.Provenance.Revision, r.Provenance.Tag)
 	}
-	_, err = io.WriteString(stdout, b.String())
+	if r.SecureBootCapable {
+		fmt.Fprintf(&b, "  Secure Boot signing supported, signature verification %s, machine trust %s\n", r.SignatureVerification, r.MachineTrust)
+	} else {
+		b.WriteString("  Secure Boot signing, signature verification and machine trust do not apply\n")
+	}
+	_, err := io.WriteString(stdout, b.String())
 	return err
 }

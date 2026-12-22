@@ -6,6 +6,8 @@
 package engine
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -13,7 +15,7 @@ import (
 )
 
 // APIVersion is the run record's schema; it changes freely until chalkos is public.
-const APIVersion = "engine.chalkos.dev/v1alpha1"
+const APIVersion = "engine.chalkos.dev/v1alpha2"
 
 // Kind is what a run does.
 type Kind string
@@ -64,7 +66,10 @@ type Record struct {
 	Started  time.Time   `json:"started,omitzero"`
 	Updated  time.Time   `json:"updated,omitzero"`
 	Inputs   Inputs      `json:"inputs,omitzero"`
-	Plan     []Stage     `json:"plan,omitempty"`
+	// Policies records the governing orchestration selection per flavor. The empty
+	// key denotes an unflavored image. Resume requires evidence for the recorded plan.
+	Policies map[string]PolicySelection `json:"policies,omitzero"`
+	Plan     []Stage                    `json:"plan,omitempty"`
 	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and
 	// resume of a run whose flavor plans its stages.
 	Plans   int      `json:"plans,omitempty"`
@@ -95,6 +100,34 @@ type Record struct {
 	Handover *Handover `json:"handover,omitempty"`
 }
 
+// MarshalJSON stamps a newly constructed record with the current version.
+// Never write a record that this engine cannot read back.
+func (r Record) MarshalJSON() ([]byte, error) {
+	type plain Record
+	if r.APIVersion == "" {
+		r.APIVersion = APIVersion
+	}
+	if r.APIVersion != APIVersion {
+		return nil, fmt.Errorf("unsupported run record version %q, expected %s", r.APIVersion, APIVersion)
+	}
+	return json.Marshal(plain(r))
+}
+
+// UnmarshalJSON rejects other record versions before a writer can drop
+// unknown fields while advancing the fence.
+func (r *Record) UnmarshalJSON(data []byte) error {
+	type plain Record
+	var next plain
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	if next.APIVersion != APIVersion {
+		return fmt.Errorf("unsupported run record version %q, expected %s", next.APIVersion, APIVersion)
+	}
+	*r = Record(next)
+	return nil
+}
+
 // ReasonNotHandedOver is the Reason of a disruption whose HandOver handed the node to nobody.
 const ReasonNotHandedOver = "not handed over"
 
@@ -109,8 +142,10 @@ type HealthObservation struct {
 
 // RecordFence is the token the last command of the cluster took, and the executor that took it.
 type RecordFence struct {
-	Cluster    string `json:"cluster"`
-	Generation uint64 `json:"generation"`
+	Cluster string `json:"cluster"`
+	// Decimal text preserves all 64 bits and prevents pre-policy writers
+	// (which require a JSON number) from rewriting a newer record.
+	Generation uint64 `json:"generation,string"`
 	Executor   string `json:"executor,omitempty"`
 }
 
@@ -333,7 +368,10 @@ type TrailSummary struct {
 
 // Resumed is a resume of a run, under a new fence.
 type Resumed struct {
-	At       time.Time   `json:"at"`
-	Fence    RecordFence `json:"fence"`
-	Executor string      `json:"executor,omitempty"`
+	// PreviousPolicies is present when a rollback found the same policy in a
+	// newly available target contract after following the running fallback.
+	PreviousPolicies map[string]PolicySelection `json:"previousPolicies,omitempty"`
+	At               time.Time                  `json:"at"`
+	Fence            RecordFence                `json:"fence"`
+	Executor         string                     `json:"executor,omitempty"`
 }

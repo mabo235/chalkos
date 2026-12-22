@@ -39,11 +39,36 @@ func TestReadMetadataFields(t *testing.T) {
 }
 
 func TestParseMetadata(t *testing.T) {
-	if _, err := ParseMetadata([]byte(`{"schemaVersion": 7}`)); err == nil || !strings.Contains(err.Error(), "schemaVersion 7") {
-		t.Errorf("err = %v", err)
+	for _, tc := range []struct{ data, want string }{
+		{`{`, "parse metadata.json"},
+		{`{}`, "missing schemaVersion"},
+		{`null`, "missing schemaVersion"},
+		{`{"schemaVersion":null}`, "schemaVersion must be an integer"},
+		{`{"schemaVersion":"0"}`, "schemaVersion must be an integer"},
+		{`{"schemaVersion":false}`, "schemaVersion must be an integer"},
+		{`{"schemaVersion":0.5}`, "schemaVersion must be an integer"},
+		{`{"schemaVersion":7,"name":[]}`, "schemaVersion 7 is not supported"},
+		{`{"schemaVersion":0,"name":[]}`, "parse metadata.json"},
+	} {
+		if _, err := ParseMetadata([]byte(tc.data)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("ParseMetadata(%s) = %v, want error containing %q", tc.data, err, tc.want)
+		}
 	}
-	if _, err := ParseMetadata([]byte("{")); err == nil || !strings.Contains(err.Error(), "parse metadata.json") {
-		t.Errorf("err = %v", err)
+	md, err := ParseMetadata([]byte(`{"schemaVersion":0,"name":"metal","extra":{"enabled":true}}`))
+	if err != nil || md.SchemaVersion != 0 || md.Name != "metal" {
+		t.Errorf("explicit v0: %+v, %v", md, err)
+	}
+}
+
+// From the contract layer of ghcr.io/chalkos-dev/chalkos-router/router-metal:v0.17.1
+// at manifest sha256:cdde532a6ebace45ca2c8302cd13dff2ab25d2b655041768c8f7395c94ef9795.
+func TestReleasedImageMetadata(t *testing.T) {
+	md, err := ReadMetadata("testdata/router-metal-v0.17.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if md.SchemaVersion != 0 || md.Name != "router-metal" || md.Platform != "metal" || md.Flavor != "router" || md.Tag != "v0.17.1" || !IsRootHash(md.RootHash) {
+		t.Errorf("released metadata = %+v", md)
 	}
 }
 

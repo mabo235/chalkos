@@ -346,3 +346,20 @@ func TestClusterImportOut(t *testing.T) {
 		t.Errorf("a second --out: %v", err)
 	}
 }
+
+// Import hands over a finished cluster and leaves its policy history on disk.
+func TestClusterImportKeepsPolicyHistory(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		ta, fk := importApp(t, behaving)
+		defer fk.start(t.Context())()
+		policy := engine.PolicySelection{Source: "target", APIVersion: "orchestration.chalkos.dev/v1alpha1", Digest: "sha256:" + strings.Repeat("ab", 32)}
+		saveRecord(t, ta, &engine.Record{APIVersion: engine.APIVersion, ID: "lab-20261210-4", Cluster: "lab", Kind: engine.KindUpgrade, State: engine.Succeeded, Policies: map[string]engine.PolicySelection{"db": policy}})
+		if err := ta.run(t.Context(), importArgs(ta)); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab")
+		if err != nil || rec == nil || rec.Handover == nil || rec.Policies["db"] != policy {
+			t.Fatalf("after handover: %+v, %v", rec, err)
+		}
+	})
+}

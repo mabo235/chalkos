@@ -1913,6 +1913,125 @@ in
       };
     };
   };
+  # What differs on arm64: the serial port's name, and the device trees that would pull the kernel
+  # package into the system. The generic installer stays free of Raspberry Pi drivers.
+  testArm64 =
+    let
+      images = mkImages {
+        system = "aarch64-linux";
+        images = [
+          {
+            name = "node-metal";
+            platform = "metal";
+          }
+          {
+            name = "node-kvm";
+            platform = "kvm";
+          }
+          {
+            name = "node-own";
+            platform = "own";
+          }
+        ];
+      };
+      of = f: lib.mapAttrs (_: i: f i.nixos.config) images;
+    in
+    {
+      expr = {
+        consoles = of (c: c.chalkos.consoles);
+        deviceTree = of (c: c.hardware.deviceTree.enable);
+        clock = of (c: lib.elem "ptp_kvm" c.system.build.chalkosKernelModules.names);
+        installerDrivers = lib.intersectLists [
+          "genet"
+          "pcie_brcmstb"
+          "sdhci_brcmstb"
+        ] images.installer.nixos.config.boot.initrd.availableKernelModules;
+      };
+      expected =
+        let
+          screenLast = [
+            "ttyAMA0,115200"
+            "tty0"
+          ];
+          every = lib.genAttrs [
+            "installer"
+            "node-kvm"
+            "node-metal"
+            "node-own"
+          ];
+        in
+        {
+          consoles = every (_: screenLast) // {
+            node-kvm = [ "ttyAMA0,115200" ];
+          };
+          deviceTree = every (_: false);
+          clock = every (_: true);
+          installerDrivers = [ ];
+        };
+    };
+  # The Raspberry Pi 4 and its installer both need the board's early drivers. The installer must
+  # leave its own medium alone even on a board without a TPM.
+  testRaspberryPi =
+    let
+      images = mkImages {
+        system = "aarch64-linux";
+        images = [
+          {
+            name = "raspberry-pi-4";
+            platform = "raspberry-pi-4";
+          }
+        ];
+      };
+      node = images.raspberry-pi-4.nixos.config;
+      install = images.installer.raspberryPi4.nixos.config;
+      parts = node.systemd.repart.partitions;
+      hasDrivers =
+        c:
+        lib.all
+          (
+            name:
+            lib.elem name c.boot.initrd.availableKernelModules
+            && lib.elem name c.system.build.chalkosKernelModules.names
+          )
+          [
+            "uas"
+            "usb_storage"
+            "xhci_plat_hcd"
+            "r8152"
+            "genet"
+            "broadcom"
+          ];
+    in
+    {
+      expr = {
+        node =
+          node.chalkos.platform.name == "raspberry-pi-4"
+          && !node.hardware.deviceTree.enable
+          && parts."20-store-a".Type == "usr-arm64"
+          && parts."30-store-verity-b".Type == "usr-arm64-verity"
+          && parts."50-state".Encrypt == "tpm2"
+          && hasDrivers node;
+        installer =
+          install.chalkos.platform.name == null
+          && !install.hardware.deviceTree.enable
+          && !install.boot.initrd.systemd.repart.enable
+          && hasDrivers install;
+        boardInstaller =
+          lib.isDerivation images.installer.raspberryPi4 && !(mkInstaller { }) ? raspberryPi4;
+        wrongSystem =
+          refuses "Raspberry Pi images require"
+            (mkImage {
+              name = "wrong-system";
+              platform = "raspberry-pi-4";
+            }).nixos.config;
+      };
+      expected = {
+        node = true;
+        installer = true;
+        boardInstaller = true;
+        wrongSystem = true;
+      };
+    };
   # The kernel's consoles: metal, a platform of the arguments' own and the installer put the
   # screen last, kvm has the first serial port alone, and an image or the installer may choose
   # another order. Two plain lists conflict, and lib.mkForce overrides one. A console= of

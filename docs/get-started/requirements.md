@@ -19,7 +19,7 @@ A node is the machine that runs a chalkos image, on bare metal or as a virtual m
 
 | Requirement | What chalkos needs | Without it |
 | --- | --- | --- |
-| CPU architecture | x86-64. Images are built for the image option `system`, `x86_64-linux` by default. | chalkd and the partition layout know arm64, but no arm64 image has been built or tested. |
+| CPU architecture | x86-64 or arm64. The [Raspberry Pi 4](../build/raspberry-pi.md) is experimental. | The installer and the node image must match the machine's architecture. |
 | Firmware | UEFI. systemd-boot and the UKI are EFI binaries. | A BIOS-only machine does not boot an image. |
 | Secure Boot | On, with the certificate that signs the images in the firmware's db. | The image boots, but nothing verifies the UKI or the store, and the TPM unseals STATE and VAR for whatever boots. |
 | TPM | TPM 2.0, for the default encryption mode `tpm2`, which seals the keys of STATE, VAR and encrypted volumes to PCR 7. | Install fails with mode `tpm2`. Set `spec.encryption.mode` of the node's `SystemDisk` document to `none`, which leaves STATE and the node's secrets unencrypted on the disk. |
@@ -86,7 +86,7 @@ Nix: it reads the image directories with the cluster files and its YAML files.
 
 | Requirement | What chalkos needs |
 | --- | --- |
-| Nix | Nix with the `nix-command` and `flakes` features. The images are `x86_64-linux` builds, so the machine is an x86-64 Linux machine or has a Nix builder for one. |
+| Nix | Nix with `nix-command` and `flakes` and a builder for the image's system, `x86_64-linux` by default or `aarch64-linux`. |
 | git | The flake that calls `mkImages` lives in a git repository, and a flake sees only the files git tracks. |
 
 ### Workstation
@@ -120,7 +120,7 @@ chalklab runs the `kvm` nodes of cluster files as QEMU virtual machines on one m
 
 ## What is untested
 
-chalkos is tested on x86-64 only: on QEMU with KVM in the end-to-end tests and the lab, and with
-the `metal` platform's images in QEMU. arm64, VMware ESXi, Hyper-V and the cloud platforms have no
+The end-to-end tests boot x86-64 images in QEMU with KVM. arm64 images are built and verified, but
+no test boots them. VMware ESXi, Hyper-V and the cloud platforms have no
 platform definition and no tests. The `virtualisation` module group carries their drivers, so a
 custom platform can start from it.

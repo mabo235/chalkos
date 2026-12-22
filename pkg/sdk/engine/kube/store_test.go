@@ -72,7 +72,9 @@ func TestRunStoreSavesAndLoadsStatusRun(t *testing.T) {
 	if err != nil || rec != nil || version != "" {
 		t.Fatalf("Load = %v, %q, %v", rec, version, err)
 	}
-	if version, err = s.Save(t.Context(), record(), ""); err != nil || version != "1" {
+	first := record()
+	first.Policies = map[string]engine.PolicySelection{"db": {Source: "running", APIVersion: "orchestration.chalkos.dev/v1alpha1", Digest: "sha256:" + strings.Repeat("ab", 32)}}
+	if version, err = s.Save(t.Context(), first, ""); err != nil || version != "1" {
 		t.Fatalf("Save = %q, %v", version, err)
 	}
 	run := cluster(t, c).Status.Run
@@ -81,7 +83,7 @@ func TestRunStoreSavesAndLoadsStatusRun(t *testing.T) {
 		t.Errorf("status.run = %+v", run)
 	}
 	got, version, err := s.Load(t.Context())
-	if err != nil || version != "1" || got.ID != "lab-20261208-3" || got.Plan[0].Nodes["n1"].State != engine.Delivering {
+	if err != nil || version != "1" || got.ID != "lab-20261208-3" || !reflect.DeepEqual(got.Policies, first.Policies) || got.Plan[0].Nodes["n1"].State != engine.Delivering {
 		t.Fatalf("Load = %+v, %q, %v", got, version, err)
 	}
 	if _, err := s.Save(t.Context(), record(), ""); !errors.Is(err, engine.ErrConflict) {

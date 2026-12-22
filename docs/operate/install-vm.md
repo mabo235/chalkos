@@ -107,6 +107,9 @@ and the install creates VAR in the rest of the disk, so the disk must be larger 
 
 ## Create the VM
 
+The settings and examples are for x86-64 VMs. An arm64 VM needs another machine type and UEFI
+firmware, and its console is `ttyAMA0`.
+
 Every hypervisor below gives the VM the same settings:
 
 | Setting | Value | Why |
@@ -336,7 +339,7 @@ On Proxmox, the VM's summary shows those addresses.
 | Message or symptom | Cause and fix |
 | --- | --- |
 | The VM's firmware reports `Access Denied` and boots nothing | The image is unsigned or signed with a key whose certificate is not in the VM's db. Sign the image, or enrol `db.crt`. |
-| Nothing appears on a VM's console after the firmware | The VM has no serial port, or the console shows the screen. The `kvm` image writes to `ttyS0` only. |
+| Nothing appears on a VM's console after the firmware | The VM has no serial port, or the console shows the screen. The `kvm` image writes to the first serial port only. |
 | `the config places the system on /dev/sda (model "...", size ...), but the node runs from /dev/vda (model "...", size ...); install it with the installer instead` | The node's `SystemDisk` names another disk than the one the VM booted from. Fix `spec.disk` in the node's file. |
 | `vm1 runs an image built for metal, but its image node-kvm is built for kvm; changing a node's platform is a reinstall` | The VM booted the `metal` image. Make its disk from the signed `images/node-kvm-signed`. |
 | A VM's boot after a hypervisor change asks for a recovery key | The VM's UEFI variables or TPM state were replaced. Type the key that `chalkctl recovery-key vm1` prints. |

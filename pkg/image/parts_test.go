@@ -2,6 +2,7 @@ package image_test
 
 import (
 	"bytes"
+	"debug/pe"
 	"errors"
 	"io/fs"
 	"os"
@@ -55,6 +56,34 @@ func TestOpenParts(t *testing.T) {
 	}
 	if upgrade.BootLoader != "" {
 		t.Error("the boot loader was copied without being asked for")
+	}
+}
+
+// TestOpenPartsARM64 selects the arm64 loader and store even when the ESP also holds
+// an x86-64 loader and the reader runs on x86-64.
+func TestOpenPartsARM64(t *testing.T) {
+	dir := t.TempDir()
+	root := imagetest.Write(t, dir, imagetest.Image{Name: "pi", Platform: "raspberry-pi-4", Seed: "1"})
+	raw := filepath.Join(dir, "chalkos.raw")
+	const path = "/EFI/Linux/chalkos_1.efi"
+	uki := imagetest.ReadESP(t, raw, 0, path)
+	imagetest.WriteESP(t, raw, 0, path, ukitest.WithMachine(uki, pe.IMAGE_FILE_MACHINE_ARM64))
+	loader := ukitest.WithMachine(ukitest.Build(nil), pe.IMAGE_FILE_MACHINE_ARM64)
+	imagetest.WriteESP(t, raw, 0, "/EFI/BOOT/BOOTAA64.EFI", loader)
+	parts, err := image.ReadPartitions(filepath.Join(dir, "repart-output.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range parts {
+		parts[i].Type = strings.Replace(parts[i].Type, "usr-x86-64", "usr-arm64", 1)
+	}
+	p, err := image.OpenParts(raw, parts, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if p.Architecture != "arm64" || filepath.Base(p.BootLoader) != "BOOTAA64.EFI" || !bytes.Equal(p.Store.RootHash, root) {
+		t.Errorf("architecture %q, boot loader %q, root hash %x", p.Architecture, p.BootLoader, p.Store.RootHash)
 	}
 }
 

@@ -189,7 +189,7 @@ The kernel's consoles, where the boot and its passphrase prompts appear, whether
 
 ### `chalkos.consoles` { #chalkosconsoles }
 
-Type: non-empty (list of string matching the pattern [A-Za-z0-9]+(,[A-Za-z0-9]+)*) · Default: `[ "ttyS0,115200" "tty0" ]` · Declared in: [modules/node/consoles.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/consoles.nix)
+Type: non-empty (list of string matching the pattern [A-Za-z0-9]+(,[A-Za-z0-9]+)*) · Default: `[ "ttyS0,115200" "tty0" ]`, on arm64 `[ "ttyAMA0,115200" "tty0" ]` · Declared in: [modules/node/consoles.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/consoles.nix)
 
 The kernel's consoles in order, each as the kernel's `console=` takes it, such as
 `ttyS0,115200` for the first serial port at 115200 baud or `tty0` for the screen. The

@@ -311,3 +311,57 @@ func TestWriteBuildLayoutStopsTheStreamsDescendants(t *testing.T) {
 		t.Error("a cancelled build succeeded")
 	}
 }
+
+// Compare the decoded contract to the original sources, even when the image
+// directory lost a link or linked a different file.
+func TestDeclaredContractFiles(t *testing.T) {
+	for format, b := range builds(t) {
+		t.Run(format.Name(), func(t *testing.T) {
+			src := t.TempDir()
+			write := func(dir, name, content string) string {
+				t.Helper()
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}
+			declared := map[string]string{}
+			for _, name := range []string{"flavor-facts.json", "hooks.json", "orchestration.json", "secrets.json"} {
+				content := `{"file":"` + name + `"}`
+				declared[name] = write(src, name, content)
+				write(b.Dir, name, content)
+			}
+			write(b.Dir, "unrelated.json", "{}")
+			build := func() *ociimage.Manifests {
+				t.Helper()
+				out := filepath.Join(t.TempDir(), "layout")
+				if _, err := ociimage.WriteBuildLayout(t.Context(), b, out); err != nil {
+					t.Fatal(err)
+				}
+				return ocitest.ReadLayout(t, out)
+			}
+			original := build()
+			b.ContractFiles = declared
+			checked := build()
+			if checked.ContractDigest != original.ContractDigest {
+				t.Error("checking declarations changed the contract digest")
+			}
+			if _, ok := checked.Contract.Files()["unrelated.json"]; ok {
+				t.Error("included an unrelated file")
+			}
+
+			declared["new-part.json"] = write(b.Dir, "new-part.json", "{}")
+			refused(t, b, `chalkos.imageDirectory.contractFiles."new-part.json" is missing`)
+			delete(declared, "new-part.json")
+			write(src, "hooks.json", `{"file":"other.json"}`)
+			refused(t, b, `chalkos.imageDirectory.contractFiles."hooks.json" differs`)
+			write(src, "hooks.json", `{"file":"hooks.json"} `)
+			refused(t, b, `chalkos.imageDirectory.contractFiles."hooks.json" differs`)
+			if err := os.Remove(filepath.Join(b.Dir, "hooks.json")); err != nil {
+				t.Fatal(err)
+			}
+			refused(t, b, `chalkos.imageDirectory.contractFiles."hooks.json" is missing`)
+		})
+	}
+}

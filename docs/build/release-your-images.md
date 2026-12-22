@@ -78,7 +78,7 @@ Then build the images with `tag` and `revision`, and expose their layouts:
 {
   description = "The images of the example cluster";
 
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.37.0"; # x-release-please-version
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.38.0"; # x-release-please-version
 
   outputs =
     { self, chalkos, ... }:
@@ -156,7 +156,7 @@ The workflow has three jobs:
 | Job | Permissions | What it does |
 | --- | --- | --- |
 | `plan` | `contents: read` | Fails when the tag is not `v` and the version of `version.nix`, or when `flake.lock` does not lock the inputs `flake.nix` names. Lists the packages `<image>-oci` as the matrix of `image`, each with its repository `ghcr.io/<owner>/<image>`. |
-| `image <name>` | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` | One job per image: builds its layout, signs it for Secure Boot when the secrets exist and the image boots under Secure Boot, pushes it with `chalkbuild push`, signs the pushed digest with `cosign sign`, and each manifest that refers to it, such as a container image's contract, and attests its provenance in the registry. |
+| `image <name>` | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` | One job per image: builds its layout, signs it for Secure Boot when the secrets exist and the format supports signing, pushes it with `chalkbuild push`, signs the pushed digest with `cosign sign`, and each manifest that refers to it, such as a container image's contract, and attests its provenance in the registry. |
 | `notes` | `contents: write` | Appends each image's reference with its tag and digest to the tag's GitHub release, and creates the release when the tag has none. |
 
 The workflow grants no permission at the top, and each job only what it uses: `packages: write`
@@ -175,8 +175,16 @@ with the digest of the layout's `index.json`, so the job fails if the registry s
 else. cosign then signs that digest. A container image's layout names a second manifest, the
 image's contract, which the push attaches to the image as an OCI referrer; cosign signs its digest
 too. The workflow reads both digests from
-[`chalkbuild inspect --json`](../reference/cli/chalkbuild_inspect.md), which also says whether the
-image boots under Secure Boot; a container image does not.
+[`chalkbuild inspect --json`](../reference/cli/chalkbuild_inspect.md), which also reports whether the
+format supports Secure Boot signing. Use `secureBootCapable` for that decision. Older
+versions call this field `secureBoot`. Both names describe the format, even for an
+unsigned disk image.
+
+Run `chalkbuild inspect --cert db.crt --json oci-signed` to check the UKI and boot
+loader against the supplied certificates. Require a successful exit and
+`signatureVerification` equal to `verified`. The target machine's firmware policy
+still determines whether it accepts the image, so `machineTrust` remains `unknown`.
+
 [Publish images to a registry](publish-images.md#container-images) shows how to verify both.
 
 ### Set up the repository
@@ -358,7 +366,7 @@ REGISTRY=registry.example.com/cluster COSIGN_KEY=cosign.key ./release-images.sh
 | Variable | What it does |
 | --- | --- |
 | `REGISTRY` | The registry and path to push to; each image goes to `$REGISTRY/<image>`. Required. |
-| `DB_KEY_FILE`, `DB_CERT_FILE` | The db key and certificate. When `DB_KEY_FILE` is set, the script signs each layout whose image boots under Secure Boot, as `chalkbuild inspect` reports, before the push. |
+| `DB_KEY_FILE`, `DB_CERT_FILE` | The db key and certificate. When `DB_KEY_FILE` is set, the script signs each layout whose format supports Secure Boot signing, as `chalkbuild inspect` reports, before the push. |
 | `COSIGN_KEY` | A cosign key, as `cosign generate-key-pair` writes it, that signs each pushed digest and the digest of each manifest that refers to it, such as a container image's contract. |
 | `COSIGN_KEYLESS` | `1` signs keyless instead, where the CI system has an OIDC token that Sigstore accepts, such as GitLab CI's. |
 

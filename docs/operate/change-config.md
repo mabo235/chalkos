@@ -129,8 +129,9 @@ node1: config 1 added, 0 removed, 0 changed
 + TimeSync "default"
 node1: config <previous-version> → <version>
   outputs:  chrony
-  effects:  chrony: run chalkd chrony-reload-sources (output chrony)
-            chrony-dhcp: restart chalkos-chrony-dhcp.service (rule)
+  effects:  chrony: batch 1, run chalkd (output chrony)
+            chrony-dhcp: batch 1 (rule)
+  units:    chalkos-chrony-dhcp.service: restart if active, leave stopped if inactive, restart if failed (chrony-dhcp)
   storage:  none
 ```
 
@@ -140,7 +141,8 @@ The diff comes first, as `--diff` prints it. The plan follows:
 | --- | --- |
 | `config <previous-version> → <version>` | The config the node runs and the one it would run after the delivery. `none` stands for a node without config. |
 | `outputs:` | The outputs whose rendered files would change, or whose documents reference a `Secret` whose value changes. |
-| `effects:` | One line per effect the delivery would take: its actions, in the order the node takes them, and in parentheses what fires it, `output <name>`, `kind <name>` or `rule`. |
+| `effects:` | Each effect names its batch, prerequisites, readiness check, executable and trigger where applicable. Older nodes return a description for each effect. |
+| `units:` | Each unit appears once with its contributing effects. A restart takes precedence over a reload. The node checks service state at execution time, after prerequisites pass. |
 | `storage:` | The storage changes the delivery would make, one line per volume, as a delivery prints them. |
 
 A refusal prints the error a delivery would print, and the command exits 1. The node's config,

@@ -2,6 +2,7 @@ package imagesign
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,49 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
+
+// Signing and verification must cover the same boot files.
+var bootFiles = []struct {
+	mediaType  types.MediaType
+	what, file string
+	sign       func([]byte, secureboot.KeyPair) ([]byte, error)
+}{
+	{ociimage.UKIType, "UKI", "uki.efi", signUKI},
+	{ociimage.BootLoaderType, "boot loader", "boot-loader.efi", secureboot.Sign},
+}
+
+// ErrSignatureRejected indicates that a boot file failed the certificate check.
+var ErrSignatureRejected = errors.New("Secure Boot signature verification failed")
+
+// VerifyLayout checks both boot files against the given PEM certificates after
+// checking the layers' digests. It makes no claim about firmware trust or revocation.
+func VerifyLayout(ctx context.Context, ms *ociimage.Manifests, cert string) error {
+	if !ms.Format.SecureBoot() {
+		return ErrNoSecureBoot
+	}
+	certs, err := readCerts(cert)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "chalkbuild-verify-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	for _, part := range bootFiles {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		path := filepath.Join(dir, part.file)
+		if err := extractLayer(ms.Root, part.mediaType, path); err != nil {
+			return fmt.Errorf("read the %s: %w", part.what, err)
+		}
+		if err := verifyFile(path, certs); err != nil {
+			return fmt.Errorf("%w for the %s: %w", ErrSignatureRejected, part.what, err)
+		}
+	}
+	return nil
+}
 
 // SignLayout copies the OCI layout in, as chalkbuild oci writes it, to the new directory out with
 // its UKI and boot loader signed with the Secure Boot db key and checked against cert as firmware
@@ -45,14 +89,7 @@ func SignLayout(ctx context.Context, in, out, key, cert string) (v1.Hash, error)
 	}
 	defer os.RemoveAll(dir)
 	var signed []ociimage.Blob
-	for _, part := range []struct {
-		mediaType  types.MediaType
-		what, file string
-		sign       func([]byte, secureboot.KeyPair) ([]byte, error)
-	}{
-		{ociimage.UKIType, "UKI", "uki.efi", signUKI},
-		{ociimage.BootLoaderType, "boot loader", "boot-loader.efi", secureboot.Sign},
-	} {
+	for _, part := range bootFiles {
 		path := filepath.Join(dir, part.file)
 		if err := extractLayer(img, part.mediaType, path); err != nil {
 			return v1.Hash{}, fmt.Errorf("the %s of %s: %w", part.what, in, err)

@@ -185,7 +185,8 @@ the target disk. The image the node runs needs the same drivers in its own modul
 
 ## Change the console
 
-The installer's kernel consoles are the first serial port, `ttyS0`, and the screen, the screen
+The installer's kernel consoles are the first serial port (`ttyS0`, or `ttyAMA0` on arm64) and the
+screen, the screen
 last, as on `metal`. The kernel prints its messages on both and the passphrase prompts appear on
 both. The screen shows the boot's status and then [the console](../operate/console.md) with the
 fingerprint and the addresses. The journal's copy of chalkd's lines, with the fingerprint and the

@@ -83,7 +83,8 @@ func (t Trigger) MarshalText() ([]byte, error) { return []byte(t.String()), nil 
 // state, waves and stages, and the faults a scenario injects.
 const (
 	// KindRun is "run R started" and the other states a run reaches, "run R wave K", "run R
-	// stage S" and a disruption's "run R handed over N".
+	// stage S", a disruption's "run R handed over N", and "run R saved N STATE [STEP]", a save
+	// that changed where node N stands.
 	KindRun simnode.Kind = "run"
 	// KindDown and KindUp are a node a fault took down and brought up again.
 	KindDown simnode.Kind = "down"
@@ -193,8 +194,9 @@ func parseSelector(words []string) (Selector, error) {
 			}
 		case len(ev) == 2 && ev[0] == "stage":
 		case len(ev) == 3 && ev[0] == "handed" && ev[1] == "over":
+		case (len(ev) == 3 || len(ev) == 4) && ev[0] == "saved":
 		default:
-			return s, fmt.Errorf("run %s %s: not %s, wave K, stage S or handed over N", s.Run, s.RunEvent, strings.Join(runEvents, ", "))
+			return s, fmt.Errorf("run %s %s: not %s, wave K, stage S, handed over N or saved N STATE [STEP]", s.Run, s.RunEvent, strings.Join(runEvents, ", "))
 		}
 	case s.Kind == KindResume:
 		if len(args) != 1 {

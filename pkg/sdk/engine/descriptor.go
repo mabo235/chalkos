@@ -104,7 +104,11 @@ func (e *Engine) runID() string {
 // of the image it boots; a reboot or delivery the one the flavor's nodes run, which must be one
 // across the cluster. obs are the run's nodes as observed. A recovering run follows none.
 func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
+	e.selected = make(map[string]PolicySelection)
 	if e.req.Recover {
+		for _, o := range obs {
+			e.selected[o.Info.GetFlavor()] = PolicySelection{Source: "recovery"}
+		}
 		return nil
 	}
 	// byFlavor are the bundles' digests, by flavor, with the nodes and the name of what carries
@@ -135,6 +139,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		c.nodes = append(c.nodes, node)
 	}
+	source := "running"
 	running := false
 	var rollback map[string]*orchestration.Bundle
 	for _, name := range slices.Sorted(maps.Keys(obs)) {
@@ -142,6 +147,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		fl := o.Info.GetFlavor()
 		switch e.req.Kind {
 		case KindUpgrade:
+			source = "target"
 			b, err := e.req.Images[name].Bundle()
 			if err != nil {
 				return fmt.Errorf("%s: %w", e.req.Images[name].Name(), err)
@@ -150,7 +156,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		case KindRollback:
 			if rollback == nil {
 				var err error
-				if rollback, err = e.rollbackBundles(ctx, obs); err != nil {
+				if rollback, source, err = e.rollbackBundles(ctx, obs); err != nil {
 					return err
 				}
 			}
@@ -158,6 +164,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		default:
 			running = running || o.Bundle != nil && o.Bundle.Descriptor != nil
 		}
+		e.selected[fl] = PolicySelection{Source: source}
 	}
 	if running {
 		// A reboot or a delivery follows what the flavor's nodes run, over the whole cluster.
@@ -204,6 +211,9 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 			if err != nil {
 				return err
 			}
+			selection := e.selected[fl]
+			selection.APIVersion, selection.Digest = b.Descriptor.APIVersion, b.Digest
+			e.selected[fl] = selection
 			e.policies[fl] = newDescriptorPolicy(e, fl, c)
 		}
 	}
@@ -227,7 +237,7 @@ func shortDigest(digest string) string {
 // A node whose slot serves no staged contract, as chalkd serves none of the previous image an
 // inactive slot keeps, follows another node's staged one, else the bundle it runs, as a reboot
 // does.
-func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation) (map[string]*orchestration.Bundle, error) {
+func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
 	target := e.rollbackTo.GetRootHash()
 	all := func(b *orchestration.Bundle) map[string]*orchestration.Bundle {
 		out := map[string]*orchestration.Bundle{}
@@ -247,16 +257,16 @@ func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation
 		return nil, false
 	}
 	if b, ok := runner(); ok {
-		return all(b), nil
+		return all(b), "rollback", nil
 	}
 	// The rest of the cluster is read only when a node runs a descriptor, which the run would
 	// then follow.
 	if slices.ContainsFunc(slices.Collect(maps.Values(obs)), func(o Observation) bool { return o.Bundle != nil && o.Bundle.Descriptor != nil }) {
 		if err := e.observeAll(ctx); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if b, ok := runner(); ok {
-			return all(b), nil
+			return all(b), "rollback", nil
 		}
 	}
 	staged := map[string]*orchestration.Bundle{}
@@ -273,7 +283,7 @@ func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation
 		case connect.CodeOf(err) == connect.CodeNotFound:
 			continue
 		case err != nil:
-			return nil, err
+			return nil, "", err
 		}
 		staged[name] = b
 		if !found {
@@ -291,7 +301,10 @@ func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation
 			out[name] = o.Bundle
 		}
 	}
-	return out, nil
+	if !found {
+		return out, "running", nil
+	}
+	return out, "rollback", nil
 }
 
 // descriptors are the run's descriptor policies, by flavor.

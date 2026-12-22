@@ -167,9 +167,8 @@ func TestInstallRefusesWrongFingerprint(t *testing.T) {
 // where it comes from, as status does.
 func TestInstallNamesTheSourceOfAnUnreachableAddress(t *testing.T) {
 	ta := newTestApp(t)
-	// Port 1 refuses the connection at once.
-	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, "127.0.0.1:1"))
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from --address)") {
+	err := ta.run(context.Background(), ta.args([]string{"install", "n1", "--insecure"}, unreachableAddress))
+	if err == nil || !strings.Contains(err.Error(), unreachableAddress+" (from --address)") {
 		t.Errorf("an unreachable --address: %v, want it named with --address", err)
 	}
 }

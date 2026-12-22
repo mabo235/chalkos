@@ -217,7 +217,8 @@ func TestInspect(t *testing.T) {
 	ocitest.Layout(t, builtImage(t), disk)
 	for name, layout := range map[string]string{"disk": disk, "container": containerLayout(t)} {
 		t.Run(name, func(t *testing.T) {
-			descs, err := ocitest.ReadLayout(t, layout).Descriptors()
+			ms := ocitest.ReadLayout(t, layout)
+			descs, err := ms.Descriptors()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,16 +227,37 @@ func TestInspect(t *testing.T) {
 				t.Fatalf("inspect --json = %d, %q", status, stderr)
 			}
 			var got struct {
-				Format     string `json:"format"`
-				Manifest   string `json:"manifest"`
-				SecureBoot bool   `json:"secureBoot"`
-				Referrers  []struct {
+				ImageID         string           `json:"imageId"`
+				Name            string           `json:"name"`
+				Platform        string           `json:"platform"`
+				Architecture    string           `json:"architecture"`
+				RootHash        string           `json:"rootHash"`
+				ContractDigest  string           `json:"contractDigest"`
+				MetadataVersion *int             `json:"metadataVersion"`
+				Provenance      provenanceReport `json:"provenance"`
+				Capable         *bool            `json:"secureBootCapable"`
+				Verification    string           `json:"signatureVerification"`
+				Trust           string           `json:"machineTrust"`
+				Format          string           `json:"format"`
+				Manifest        string           `json:"manifest"`
+				SecureBoot      bool             `json:"secureBoot"`
+				Referrers       []struct {
 					Digest       string `json:"digest"`
 					ArtifactType string `json:"artifactType"`
 				} `json:"referrers"`
 			}
 			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 				t.Fatal(err)
+			}
+			h := ms.Header
+			evidence := "unknown"
+			if name == "container" {
+				evidence = "notApplicable"
+			}
+			if got.ImageID != h.ImageID || got.Name != ms.Metadata.Name || got.Platform != h.Platform || got.Architecture != h.Architecture ||
+				got.RootHash != h.RootHash || got.ContractDigest != ms.ContractDigest.String() || got.MetadataVersion == nil || *got.MetadataVersion != ms.Metadata.SchemaVersion ||
+				got.Provenance.Revision != h.Revision || got.Provenance.Tag != h.Tag || got.Capable == nil || *got.Capable != got.SecureBoot || got.Verification != evidence || got.Trust != evidence {
+				t.Errorf("wrong identity or evidence: %s", stdout)
 			}
 			if got.Format != name || got.Manifest != descs[0].Digest.String() || got.SecureBoot != (name == "disk") ||
 				len(got.Referrers) != len(descs)-1 || !strings.Contains(stdout, `"referrers":[`) {
@@ -247,6 +269,14 @@ func TestInspect(t *testing.T) {
 				}
 			}
 			status, stdout, _ = run("inspect", layout)
+			for _, field := range []string{got.ImageID, got.Name, got.Platform, got.Architecture, got.RootHash, got.ContractDigest, "metadata v0", h.Revision, h.Tag} {
+				if !strings.Contains(stdout, field) {
+					t.Errorf("missing %q in %s", field, stdout)
+				}
+			}
+			if strings.Contains(stdout, "boots under Secure Boot") {
+				t.Errorf("overstated trust: %s", stdout)
+			}
 			if want := layout + ": an image of the " + name + " format, manifest " + descs[0].Digest.String(); status != 0 || !strings.HasPrefix(stdout, want) {
 				t.Errorf("inspect = %d, %q, want %q", status, stdout, want)
 			}
@@ -266,8 +296,75 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk ful
 func TestInspectWriteError(t *testing.T) {
 	layout := containerLayout(t)
 	for _, asJSON := range []bool{false, true} {
-		if err := inspect(context.Background(), failingWriter{}, layout, asJSON); err == nil || !strings.Contains(err.Error(), "disk full") {
+		if err := inspect(context.Background(), failingWriter{}, layout, "", asJSON); err == nil || !strings.Contains(err.Error(), "disk full") {
 			t.Errorf("inspect (json %v) to a failing writer = %v", asJSON, err)
+		}
+	}
+}
+
+func TestOCIContractFiles(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "layout")
+	imagetest.WriteDir(t, in, imagetest.Image{Name: "node-metal", Platform: "metal", Seed: "1"})
+	for _, tc := range []struct {
+		flags []string
+		code  int
+		want  string
+	}{
+		{[]string{"--contract-file", "hooks.json"}, 2, "name=path"},
+		{[]string{"--contract-file", "hooks.json=a", "--contract-file", "hooks.json=b"}, 2, "twice"},
+		{[]string{"--contract-file", "hooks.json=missing", "--contract-file", "secrets.json=other"}, 1, `chalkos.imageDirectory.contractFiles."hooks.json"`},
+	} {
+		args := append([]string{"oci"}, tc.flags...)
+		status, _, stderr := run(append(args, in, out)...)
+		if status != tc.code || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%v = %d, %q, want %d containing %q", args, status, stderr, tc.code, tc.want)
+		}
+		if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("output after refusal: %v", err)
+		}
+	}
+}
+
+func TestInspectSecureBoot(t *testing.T) {
+	dir := t.TempDir()
+	key, cert, _ := imagetest.Signer(t, dir, "db")
+	_, other, _ := imagetest.Signer(t, dir, "other")
+	disk, signed := filepath.Join(dir, "disk"), filepath.Join(dir, "signed")
+	ocitest.Layout(t, builtImage(t), disk)
+	if status, _, stderr := run("sign", "--key", key, "--cert", cert, disk, signed); status != 0 {
+		t.Fatal(stderr)
+	}
+	for _, tc := range []struct {
+		name, layout, cert, verification string
+		status                           int
+	}{
+		{"unsigned", disk, "", "unknown", 0},
+		{"signed unchecked", signed, "", "unknown", 0},
+		{"signed checked", signed, cert, "verified", 0},
+		{"unsigned checked", disk, cert, "failed", 1},
+		{"other signer", signed, other, "failed", 1},
+		{"missing certificate", signed, filepath.Join(dir, "missing"), "unknown", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"inspect", tc.layout}
+			if tc.cert != "" {
+				args = append(args, "--cert", tc.cert)
+			}
+			status, out, stderr := run(append(args, "--json")...)
+			var r layoutReport
+			if err := json.Unmarshal([]byte(out), &r); err != nil || status != tc.status || r.SignatureVerification != tc.verification || r.MachineTrust != "unknown" || !r.SecureBootCapable {
+				t.Fatalf("inspect --json = %d, %s, %s (%v)", status, out, stderr, err)
+			}
+			status, out, stderr = run(args...)
+			if status != tc.status || !strings.Contains(out, "signature verification "+tc.verification+", machine trust unknown") || !strings.Contains(out, r.Manifest) {
+				t.Errorf("inspect = %d, %s, %s", status, out, stderr)
+			}
+		})
+	}
+	for _, args := range [][]string{{"inspect", "--cert=", disk}, {"inspect", "--cert", cert, containerLayout(t)}} {
+		if code, _, _ := run(args...); code == 0 {
+			t.Errorf("%v unexpectedly succeeded", args)
 		}
 	}
 }

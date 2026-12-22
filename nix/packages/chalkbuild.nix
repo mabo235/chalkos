@@ -25,6 +25,7 @@ buildGoProgram {
     ../../pkg/imageref
     ../../pkg/imagesign
     ../../pkg/jsonfile
+    ../../pkg/kinddiff
     ../../pkg/modulepolicy
     ../../pkg/networkdschema
     ../../pkg/ociimage

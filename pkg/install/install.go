@@ -36,6 +36,8 @@ type Installer struct {
 	StateDir string
 	// BootDisk is udev's link to the disk the running image booted from.
 	BootDisk string
+	// BootESP is the installer's own EFI system partition, mounted on demand.
+	BootESP string
 	// Definitions holds the running image's repart definitions of the system region.
 	Definitions string
 	// WorkDir holds definitions and status while installing.
@@ -85,7 +87,9 @@ func ForNode(stateDir, runDir string) *Installer {
 // ForInstaller installs a node from the installer onto a target disk, whose STATE it mounts in
 // chalkd's runtime directory runDir, where it works too.
 func ForInstaller(runDir string) *Installer {
-	return ForNode(filepath.Join(runDir, "target"), runDir)
+	i := ForNode(filepath.Join(runDir, "target"), runDir)
+	i.BootESP = "/efi"
+	return i
 }
 
 // InPlace installs the node on the disk it booted from. rootHash is the image the node boots once

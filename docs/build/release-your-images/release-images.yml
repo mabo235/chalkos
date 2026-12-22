@@ -91,7 +91,7 @@ jobs:
           # The chalkbuild of the chalkos that flake.lock locks.
           nix build --inputs-from . -o chalkbuild chalkos#chalkbuild
       # Decides which layout the push publishes: the signed copy, or the layout as built when the
-      # image boots under no Secure Boot or the secrets are not set. Anything chalkbuild inspect
+      # format lacks signing support or the secrets are absent. Anything chalkbuild inspect
       # does not report as true or false fails the job.
       - name: Sign the layout for Secure Boot
         id: sign
@@ -100,13 +100,12 @@ jobs:
           DB_CERT: ${{ secrets.DB_CERT }}
         run: |
           set -euo pipefail
-          # chalkbuild inspect tells from the image's format whether it boots under Secure Boot; a
-          # container image does not.
-          secure_boot=$(chalkbuild/bin/chalkbuild inspect --json oci | jq -r .secureBoot)
+          # Older versions call the format capability secureBoot. Preserve an explicit false.
+          secure_boot=$(chalkbuild/bin/chalkbuild inspect --json oci | jq -r 'if has("secureBootCapable") then .secureBootCapable else .secureBoot end')
           layout=oci
           case $secure_boot in
             false)
-              echo "The image boots under no Secure Boot: it is not signed for it"
+              echo "This format has no Secure Boot files to sign"
               ;;
             true)
               if [ -z "$DB_KEY" ]; then
@@ -121,7 +120,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error title=Unknown Secure Boot::chalkbuild inspect reports secureBoot $secure_boot, neither true nor false"
+              echo "::error title=Unknown Secure Boot::chalkbuild inspect reports signing capability $secure_boot, neither true nor false"
               exit 1
               ;;
           esac

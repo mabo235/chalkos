@@ -295,14 +295,28 @@ func ReadMetadata(dir string) (Metadata, error) {
 	return md, nil
 }
 
-// ParseMetadata parses an image's metadata.json, refusing a version this package does not read.
+// ParseMetadata checks the version before decoding fields whose types may
+// change in future versions. Version zero must be explicit, even on old images.
 func ParseMetadata(data []byte) (Metadata, error) {
+	var header struct {
+		Version json.RawMessage `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return Metadata{}, fmt.Errorf("parse metadata.json: %w", err)
+	}
+	if header.Version == nil {
+		return Metadata{}, fmt.Errorf("metadata.json: missing schemaVersion")
+	}
+	var version *int
+	if err := json.Unmarshal(header.Version, &version); err != nil || version == nil {
+		return Metadata{}, fmt.Errorf("metadata.json: schemaVersion must be an integer")
+	}
+	if *version != metadataVersion {
+		return Metadata{}, fmt.Errorf("metadata schemaVersion %d is not supported; this chalkos reads version %d", *version, metadataVersion)
+	}
 	var md Metadata
 	if err := json.Unmarshal(data, &md); err != nil {
 		return Metadata{}, fmt.Errorf("parse metadata.json: %w", err)
-	}
-	if md.SchemaVersion != metadataVersion {
-		return Metadata{}, fmt.Errorf("metadata schemaVersion %d is not supported; this chalkos reads version %d", md.SchemaVersion, metadataVersion)
 	}
 	return md, nil
 }

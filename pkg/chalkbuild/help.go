@@ -32,7 +32,7 @@ A node image, of the disk format, is one manifest of the artifact type
 application/vnd.chalkos.image.v1. Its config is the image's header: its ID, root hash,
 architecture, platform, revision and tag. Its layers, uncompressed, are the store data the root
 hash covers, the hash tree, the UKI, the boot loader and the contract, a tar of metadata.json,
-schemas/, repart.d/ and facts/. Its annotations are those metadata.json names, such as the git
+schemas/, repart.d/ and the optional contract files. Its annotations include the git
 revision and tag. Its image directory holds the whole image and takes no --stream.
 
 A container image's build writes its image directory to result/image and its runnable image as a
@@ -43,6 +43,10 @@ application/vnd.chalkos.image.contract.v1. The runnable manifest names the forma
 name and root hash, and the digest of the contract layer, which pins the contract. chalkbuild
 push pushes both.
 
+The image's oci build passes each chalkos.imageDirectory.contractFiles entry with
+--contract-file name=path. The command checks that the decoded contract contains the file
+under that name with the same bytes as its source. This flag never adds files to the layer.
+
 The same build and the same chalkbuild always write the same layout.`
 
 const ociExample = `  chalkbuild oci images/node-metal oci/node-metal
@@ -50,20 +54,28 @@ const ociExample = `  chalkbuild oci images/node-metal oci/node-metal
   # A container image's build.
   chalkbuild oci --stream result/stream result/image oci/lab-container`
 
-const inspectLong = `Reads the image of an OCI image layout, as chalkbuild oci, sign or pull --layout writes it,
-through its format, and reports the format, the digest of the image's manifest, the manifests that
-refer to it, such as a container image's contract, by digest and artifact type, and whether the
-image boots under Secure Boot, which chalkbuild sign signs. It checks the layout as chalkbuild push
-does and changes nothing. With --json it prints one JSON object:
+const inspectLong = `Read an OCI layout written by chalkbuild oci, sign or pull --layout. Report the image ID,
+name, platform, architecture, root hash, metadata version, manifest and contract digests,
+and each referrer. The root hash identifies the dm-verity store on disk images. For test
+containers it identifies the system store path. Revision and tag describe build provenance.
 
-  {"format": "container", "manifest": "sha256:…",
-   "referrers": [{"digest": "sha256:…", "artifactType": "application/vnd.chalkos.image.contract.v1"}],
-   "secureBoot": false}
+With --json, use secureBootCapable to decide whether chalkbuild sign supports this format.
+The legacy secureBoot boolean remains an alias for secureBootCapable. Both can be true
+for an unsigned image.
 
-A release script reads it to sign each image for Secure Boot only when secureBoot is true, and to
-sign each referrer with cosign beside the image.`
+On disk images, signatureVerification starts as unknown. With --cert, inspect checks both
+the UKI and boot loader against the supplied PEM certificates. A successful check reports
+verified. A rejected signature reports failed. If the check cannot run, the result stays
+unknown. A requested check that cannot succeed exits nonzero, even when a report is printed.
+
+Machine trust depends on the target firmware's allow and revocation databases. Inspect
+does not read them, so machineTrust stays unknown. On containers, signatureVerification
+and machineTrust are both notApplicable.`
 
 const inspectExample = `  chalkbuild inspect oci/lab-container
+
+  # Verify both boot files against a certificate before publishing.
+  chalkbuild inspect --json --cert db.crt oci/node-metal-signed
 
   # Sign every referrer of a pushed image with cosign.
   for digest in $(chalkbuild inspect --json oci/lab-container | jq -r '.referrers[].digest'); do

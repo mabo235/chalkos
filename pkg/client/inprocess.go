@@ -2,10 +2,13 @@ package client
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+
+	"connectrpc.com/connect/v2"
 )
 
 // InProcess is a client of the node API, and of every service h serves, that calls h in this
@@ -33,6 +36,10 @@ type handlerTransport struct {
 func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.reach != nil {
 		if err := t.reach(); err != nil {
+			if ce, ok := errors.AsType[*connect.Error](err); ok {
+				// connect returns the coded error it finds in err without what wraps it.
+				return nil, connect.NewError(ce.Code(), ce.Message()).WithCause(Unsent(err))
+			}
 			return nil, Unsent(err)
 		}
 	}

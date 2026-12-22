@@ -85,11 +85,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796917167,
-        "narHash": "sha256-ngio/Da8COFoexIjjHShzaD8dqhlfjm6abcd30ZfSnQ=",
+        "lastModified": 1797610181,
+        "narHash": "sha256-c8gwVDYa7EsJ41NgKkrzmbED50ZBW7ezQnUgzDeYtzI=",
         "owner": "purpleclay",
         "repo": "go-overlay",
-        "rev": "3420b95df892fcc89b79502080d45034165fdcb4",
+        "rev": "1a8ad2bea310e80fbff7ace7dfbcab54fa4b3081",
         "type": "github"
       },
       "original": {
@@ -100,11 +100,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1796087880,
-        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
         "type": "github"
       },
       "original": {

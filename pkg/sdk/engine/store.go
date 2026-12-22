@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,18 +54,22 @@ func (e *LockedError) Error() string {
 }
 
 // FileStore is a Store in a directory of run files: <cluster>.json, the record, and
-// <cluster>.trail.jsonl, its trail. It holds <cluster>.lock from OpenFileStore until Close, so two
-// commands on one cluster from one machine refuse each other, and writes the record with
-// atomicfile.
+// <cluster>.trails/<run>.jsonl, the trail of the run the record names. It holds <cluster>.lock from
+// OpenFileStore until Close, so two commands on one cluster from one machine refuse each other,
+// and writes the record with atomicfile.
 type FileStore struct {
 	dir, cluster string
 	lock         *os.File
+
+	mu sync.Mutex
+	// run is the ID of the record this store loaded or saved last, whose trail Trail appends to.
+	run string
 }
 
 // OpenFileStore opens the run files of cluster in dir, which it creates, and takes the cluster's
 // run lock, writing holder in the lock file for a command that finds it held: a *LockedError then.
 func OpenFileStore(dir, cluster, holder string) (*FileStore, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := atomicfile.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("the run directory: %w", err)
 	}
 	path := filepath.Join(dir, cluster+".lock")
@@ -76,12 +81,7 @@ func OpenFileStore(dir, cluster, holder string) (*FileStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the run lock: %w", err)
 	}
-	s := &FileStore{dir: dir, cluster: cluster, lock: lock}
-	if err := s.SetHolder(holder); err != nil {
-		lock.Close()
-		return nil, err
-	}
-	return s, nil
+	return openLocked(dir, cluster, holder, lock)
 }
 
 // OpenFileStoreWait opens cluster's run store as OpenFileStore does, but waits for a lock another
@@ -100,7 +100,13 @@ func OpenFileStoreWait(ctx context.Context, dir, cluster, holder string, waiting
 	if err != nil {
 		return nil, fmt.Errorf("the run lock: %w", err)
 	}
-	s = &FileStore{dir: dir, cluster: cluster, lock: lock}
+	return openLocked(dir, cluster, holder, lock)
+}
+
+// openLocked is the store of cluster in dir under the run lock it took, which it releases on an
+// error.
+func openLocked(dir, cluster, holder string, lock *os.File) (*FileStore, error) {
+	s := &FileStore{dir: dir, cluster: cluster, lock: lock}
 	if err := s.SetHolder(holder); err != nil {
 		lock.Close()
 		return nil, err
@@ -129,7 +135,14 @@ func (s *FileStore) Close() error { return s.lock.Close() }
 func (s *FileStore) Dir() string { return s.dir }
 
 func (s *FileStore) recordPath() string { return filepath.Join(s.dir, s.cluster+".json") }
-func (s *FileStore) trailPath() string  { return filepath.Join(s.dir, s.cluster+".trail.jsonl") }
+
+// trailsDir is the directory of cluster's trails in dir.
+func trailsDir(dir, cluster string) string { return filepath.Join(dir, cluster+".trails") }
+
+// trailPath is the trail file of run, a run of cluster in dir.
+func trailPath(dir, cluster, run string) string {
+	return filepath.Join(trailsDir(dir, cluster), run+".jsonl")
+}
 
 // version is the version of a record's content, a hash of it.
 func version(data []byte) string {
@@ -155,13 +168,19 @@ func readRecordFile(path string) (*Record, string, error) {
 
 // Load reads the record.
 func (s *FileStore) Load(context.Context) (*Record, string, error) {
-	return readRecordFile(s.recordPath())
+	rec, v, err := readRecordFile(s.recordPath())
+	if rec != nil {
+		s.mu.Lock()
+		s.run = rec.ID
+		s.mu.Unlock()
+	}
+	return rec, v, err
 }
 
-// Save replaces the record whole, synced, unless it moved on from version. A record of another run
-// than the one it replaces drops the old run's trail, so the trail is the record's run's.
+// Save replaces the record whole, synced, unless it moved on from version, and then removes the
+// trails of every other run.
 func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, error) {
-	old, current, err := readRecordFile(s.recordPath())
+	_, current, err := readRecordFile(s.recordPath())
 	if err != nil {
 		return "", err
 	}
@@ -176,29 +195,78 @@ func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, erro
 	if err := atomicfile.WriteFile(s.recordPath(), data, 0o600); err != nil {
 		return "", fmt.Errorf("the run record: %w", err)
 	}
-	if old != nil && rec.ID != "" && old.ID != rec.ID {
-		if err := os.Remove(s.trailPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("the previous run's trail: %w", err)
-		}
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.run = rec.ID
+	s.collectTrails()
 	return version(data), nil
 }
 
-// Trail appends e to the trail file, synced.
+// collectTrails removes older runs' trails after the record is durable.
+func (s *FileStore) collectTrails() {
+	entries, _ := os.ReadDir(trailsDir(s.dir, s.cluster))
+	for _, e := range entries {
+		if s.run == "" || e.Name() != s.run+".jsonl" {
+			os.Remove(filepath.Join(trailsDir(s.dir, s.cluster), e.Name()))
+		}
+	}
+}
+
+// Trail appends e to the trail file of the record's run, synced.
 func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
 	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.trailPath(), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run == "" {
+		return errors.New("no run record names the run of the trail")
+	}
+	path := trailPath(s.dir, s.cluster, s.run)
+	line = append(line, '\n')
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The run's first line creates its trail file, and the trails directory with it.
+		return atomicfile.WriteFile(path, line, 0o600)
+	}
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if _, err := f.Write(append(line, '\n')); err != nil {
+	// A last line a crash or a failed write cut short goes, so the new line does not join it.
+	end, err := wholeLines(f)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(end); err != nil {
+		return err
+	}
+	if _, err := f.WriteAt(line, end); err != nil {
 		return err
 	}
 	return f.Sync()
+}
+
+// wholeLines is the length of the lines of f that end in a newline: all of f unless its last line
+// does not.
+func wholeLines(f *os.File) (int64, error) {
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return 0, err
+	}
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
+		return 0, err
+	}
+	if last[0] == '\n' {
+		return info.Size(), nil
+	}
+	data, err := io.ReadAll(io.NewSectionReader(f, 0, info.Size()))
+	if err != nil {
+		return 0, err
+	}
+	return int64(bytes.LastIndexByte(data, '\n') + 1), nil
 }
 
 // ReadRecord reads the record of cluster in dir without the run lock, for a command that only
@@ -208,24 +276,36 @@ func ReadRecord(dir, cluster string) (*Record, error) {
 	return rec, err
 }
 
-// ReadTrail reads the trail of cluster's run in dir, which a FileStore wrote; none without one.
-func ReadTrail(dir, cluster string) ([]TrailEntry, error) {
-	data, err := os.ReadFile(filepath.Join(dir, cluster+".trail.jsonl"))
+// ReadTrail reads the trail of run, a run of cluster in dir, which a FileStore wrote; none without
+// one. A malformed line or a torn last append is skipped with a warning.
+func ReadTrail(dir, cluster, run string) (trail []TrailEntry, warnings []string, err error) {
+	if run == "" {
+		return nil, nil, nil
+	}
+	path := trailPath(dir, cluster, run)
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var all []TrailEntry
+	n := 0
 	for line := range bytes.Lines(data) {
+		n++
+		line, whole := bytes.CutSuffix(line, []byte("\n"))
+		if !whole {
+			warnings = append(warnings, fmt.Sprintf("%s ends in line %d, which a write cut short; the trail leaves it out", path, n))
+			break
+		}
 		var e TrailEntry
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("the run's trail: %w", err)
+			warnings = append(warnings, fmt.Sprintf("line %d of %s does not decode, and the trail leaves it out: %v", n, path, err))
+			continue
 		}
-		all = append(all, e)
+		trail = append(trail, e)
 	}
-	return all, nil
+	return trail, warnings, nil
 }
 
 // MemoryStore is a Store in memory, for a run whose record nothing reads later, and for tests.

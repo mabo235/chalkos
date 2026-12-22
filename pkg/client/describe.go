@@ -35,7 +35,7 @@ func Describe(err error, h Hints) error {
 		return err
 	}
 	text := ce.Message()
-	if !ce.IsRemote() {
+	if !answered(ce) {
 		text = clientCause(ce)
 	}
 	text += hint(ce, h)
@@ -82,7 +82,7 @@ func clientCause(ce *connect.Error) string {
 func hint(ce *connect.Error, h Hints) string {
 	switch ce.Code() {
 	case connect.CodePermissionDenied:
-		if ce.IsRemote() && h.Credentials != "" && h.Role != "" {
+		if answered(ce) && h.Credentials != "" && h.Role != "" {
 			return "; " + h.Credentials + " grants the " + string(h.Role) + " role"
 		}
 	case connect.CodeUnimplemented:
@@ -94,7 +94,7 @@ func hint(ce *connect.Error, h Hints) string {
 			return "; the node's chalkd may belong to another release than this " + h.Client + release + ": use the " + h.Client + " of the node's release"
 		}
 	}
-	if op, ok := errors.AsType[*net.OpError](ce); ok && !ce.IsRemote() && op.Op == "dial" {
+	if op, ok := errors.AsType[*net.OpError](ce); ok && !answered(ce) && op.Op == "dial" {
 		return "; is chalkd running there, and does the address reach it?"
 	}
 	return ""

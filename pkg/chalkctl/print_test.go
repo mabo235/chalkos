@@ -252,8 +252,7 @@ func TestClusterStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(data))
-	// Nothing listens on port 1 of the loopback address.
-	args := []string{"--file", ta.fleetFile, "--address", "n1=" + addr, "--address", "n2=127.0.0.1:1"}
+	args := []string{"--file", ta.fleetFile, "--address", "n1=" + addr, "--address", "n2=" + unreachableAddress}
 	if err := ta.run(context.Background(), append([]string{"status"}, args...)); err != nil {
 		t.Fatal(err)
 	}

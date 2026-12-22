@@ -908,6 +908,11 @@ func TestFromPartsRefusesBeforeTouchingTheDisk(t *testing.T) {
 		}, `label "state"`},
 		{"a machine of an unknown architecture", func(l *partsLab, _ *PartsRequest) { l.i.Architecture = "" }, "builds no images for this machine's architecture"},
 		{"an image of another architecture", func(_ *partsLab, r *PartsRequest) { r.Image.Architecture = "arm64" }, "the image is built for arm64, this machine for x86-64"},
+		{"missing Pi firmware", func(l *partsLab, r *PartsRequest) {
+			l.i.Architecture, r.Image.Architecture = "arm64", "arm64"
+			l.i.BootESP = t.TempDir()
+			r.Image.Platform = "raspberry-pi-4"
+		}, "raspberry-pi-4 from the installer's PIBOOT"},
 		{"definitions without STATE", func(_ *partsLab, r *PartsRequest) {
 			r.SystemDefinitions = maps.Clone(labDefinitions)
 			delete(r.SystemDefinitions, "50-state.conf")

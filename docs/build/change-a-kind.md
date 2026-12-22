@@ -34,6 +34,54 @@ You need:
   them. [Hold the documents pending for an operator](#hold-the-documents-pending-for-an-operator)
   covers an upgrade with an operator client file.
 
+## Compare two image directories
+
+Keep the previous image and its original documents together for fallback. Before editing a
+document, run [chalkbuild compare](../reference/cli/chalkbuild_compare.md) on the two directories.
+
+```sh
+chalkbuild compare ./previous ./result saved.yaml
+chalkbuild compare --check --json ./previous ./result saved.yaml
+```
+
+The report matches kinds by group and name. A rename appears as a removal and an addition.
+Each file can hold several YAML documents, numbered from one. The command checks each original
+against both schemas and compares the redacted results after each image applies its own defaults.
+A changed default can affect an omitted field even when both images accept the document.
+Set an explicit value to keep the previous behavior. The command writes no documents.
+
+Use `--check` to fail a build on breaking changes, unverified patterns or formats, rejected documents on either image or
+different effective values. A new or changed pattern or format on an existing field is unverified
+when the schema walk reaches it and the field already accepted strings. The walk follows
+properties, array items, map values and `anyOf` branches. When only one alternative accepts
+strings, making that field nullable preserves its existing pattern and format. The same
+rule applies to required members of the sole object alternative. For example, adding a
+required member to a nullable object breaks compatibility even though null remains valid.
+
+When several object alternatives define the same field, losing null acceptance in all
+alternatives blocks the change if any previously accepted null. Review changes that leave
+some alternatives nullable. A branch type change can also make an unchanged restriction
+apply to new values, such as a minimum that starts applying to numbers.
+
+Review overlapping alternatives separately. Changes inside `allOf` or `oneOf` are reported for review and can pass
+`--check` even if a nested pattern rejects previously valid strings. Supply examples that
+exercise these constraints.
+The check cannot prove the candidate accepts every string the old schema allowed,
+even if all examples pass. Review other changes, especially references, secret handling and
+CEL rules that read the previous config. This check covers individual document schemas.
+Run full validation and test upgrades and rollback on a VM to exercise rules, facts and effects.
+
+For a flake check, pass image directories and **only non-secret fixtures**. Nix copies inputs
+to the store. Supply the current chalkbuild package if your pkgs lacks the chalkos overlay.
+
+```nix
+checks.${system}.kind-contracts = chalkos.lib.checkKindContracts {
+  inherit pkgs previous candidate;
+  chalkbuild = chalkos.packages.${system}.chalkbuild;
+  examples = [ ./fixtures/saved.yaml ];
+};
+```
+
 ## Decide whether the change needs a new version
 
 An image declares one version of each kind, and chalkos converts no document from one version to

@@ -59,6 +59,7 @@ let
   # chalkos's own platforms, whose modules every image of the platform carries first.
   builtinPlatforms = {
     metal = [ ../modules/platforms/metal.nix ];
+    raspberry-pi-4 = [ ../modules/platforms/raspberry-pi.nix ];
     kvm = [ ../modules/platforms/kvm.nix ];
     container = [ ../modules/platforms/container.nix ];
   };
@@ -112,11 +113,18 @@ let
       oci =
         let
           build = system.config.system.build.chalkosOCIBuild;
+          # Check against the original declarations, independently of which links the
+          # platform places in the image directory and which files the OCI reader knows.
+          contract = lib.concatStrings (
+            lib.mapAttrsToList (
+              name: path: "--contract-file ${lib.escapeShellArg "${name}=${path}"} "
+            ) system.config.chalkos.imageDirectory.contractFiles
+          );
           inputs = lib.concatStrings (lib.mapAttrsToList (input: path: "--${input} ${path} ") build.inputs);
         in
         pkgs.runCommand "chalkos-${cfg.name}-oci" {
           nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
-        } "chalkbuild oci ${inputs}${build.directory} $out";
+        } "chalkbuild oci ${contract}${inputs}${build.directory} $out";
     }
     # A KVM image's raw disk as a KubeVirt containerDisk, an OCI image layout, which the image's
     # own nixpkgs builds.
@@ -137,9 +145,22 @@ let
         arguments.shared
         arguments.installer
       ] given;
-      system = nixosSystem "mkInstaller" cfg ([ ../modules/installer ] ++ cfg.modules);
+      installerOf =
+        modules:
+        let
+          system = nixosSystem "mkInstaller" cfg ([ ../modules/installer ] ++ modules ++ cfg.modules);
+        in
+        system.config.system.build.chalkosInstaller // { nixos = system; };
     in
-    system.config.system.build.chalkosInstaller // { nixos = system; };
+    installerOf [ ]
+    # The Raspberry Pi 4 needs its drivers in the installer and its firmware on the boot medium.
+    // lib.optionalAttrs (cfg.system == "aarch64-linux") {
+      raspberryPi4 =
+        let
+          installer = installerOf [ ../modules/platforms/raspberry-pi.nix ];
+        in
+        installer.nixos.pkgs.chalkos.raspberryPi4Installer installer // { inherit (installer) nixos; };
+    };
 
   # Each image of the list by its name, and the installer.
   mkImages =
@@ -193,6 +214,30 @@ let
 in
 {
   inherit mkImage mkImages mkInstaller;
+
+  # Check two image directories against saved, non-secret config fixtures.
+  checkKindContracts =
+    {
+      pkgs,
+      previous,
+      candidate,
+      examples ? [ ],
+      chalkbuild ? pkgs.chalkos.chalkbuild,
+    }:
+    pkgs.runCommand "chalkos-kind-contracts.json" { nativeBuildInputs = [ chalkbuild ]; } ''
+      chalkbuild compare --check --json -- ${
+        lib.escapeShellArgs (
+          [
+            previous
+            candidate
+          ]
+          ++ examples
+        )
+      } > "$out" || {
+        cat "$out" >&2
+        exit 1
+      }
+    '';
 
   # The images matching every field given, platform or flavor.
   selectImages =

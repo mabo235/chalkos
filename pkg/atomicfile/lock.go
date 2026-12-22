@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -28,35 +29,39 @@ func Lock(path string, perm fs.FileMode, wait bool) (*os.File, error) {
 }
 
 // LockContext locks the file at path as Lock does with wait set, but gives up with ctx's error
-// once ctx ends first. A flock wait cannot be cut short, so a wait that gave up leaves a goroutine
-// blocked on the lock, which releases it once it gets it; the file is opened before LockContext
-// returns, so that goroutine changes nothing on disk.
+// once ctx ends first. It retries a busy lock in the caller so no waiter outlives the call.
 func LockContext(ctx context.Context, path string, perm fs.FileMode) (*os.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f, err := openLock(path, perm)
 	if err != nil {
 		return nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- Flock(f, true) }()
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		go func() {
-			<-done
-			f.Close()
-		}()
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		f.Close()
-		return nil, flockError(path, err)
-	}
-	// The holder may have left as ctx ended, readying both cases: an ended wait takes no lock.
-	if err := ctx.Err(); err != nil {
+	if err := waitForLock(ctx, f); err != nil {
 		f.Close()
 		return nil, err
 	}
 	return f, nil
+}
+
+// Try immediately, then back off to bound polling during long runs.
+func waitForLock(ctx context.Context, f *os.File) error {
+	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
+		switch err := Flock(f, false); err {
+		case nil:
+			// Cancellation can race with a successful acquisition.
+			return ctx.Err()
+		case ErrLocked:
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay):
+			}
+		default:
+			return flockError(f.Name(), err)
+		}
+	}
 }
 
 func openLock(path string, perm fs.FileMode) (*os.File, error) {

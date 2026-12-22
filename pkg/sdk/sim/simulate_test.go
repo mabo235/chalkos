@@ -98,3 +98,12 @@ func TestSimulateReadyPause(t *testing.T) {
 	}
 	Simulate(t, sc)
 }
+
+// A quorum refusal must block the upgrade before the first drain or reboot.
+func TestBlockedUpgrade(t *testing.T) {
+	sc, err := Load(filepath.Join("testdata", "blocked.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	Simulate(t, sc)
+}

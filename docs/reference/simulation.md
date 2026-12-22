@@ -139,6 +139,7 @@ db-1's second reboot. A trigger that never fires is a failure of the scenario.
 | `run R started`, `paused`, `resumed`, `stopped`, `failed`, `succeeded`, `fenced`, `rolled-back` | A run's record changed state. |
 | `run R wave K`, `run R stage S` | A run started a wave or a stage. |
 | `run R handed over N` | A disruption called `HandOver` for its node. The event comes before the interruption starts, and also for `withdraw`, which hands nothing over. |
+| `run R saved N STATE [STEP]` | A run saved a change to where node N stands, as `run upgrade saved db-1 Rebooting ensure-rebooted`. A step the run dispatches is saved before its call is sent. |
 | `down N`, `up N` | A fault took a node down or brought it up. |
 | `crash E`, `resume R` | An executor crashed, or a run was resumed. |
 
@@ -183,8 +184,8 @@ and used by every scenario of the flavor.
 
 The expressions are CEL. They see `cluster`; `node`, the node a hook runs on or the event is of;
 `target`, the node a call is for; `args` and `attempt`, the call's; `nodes`, every node of the
-cluster; `run`, the cluster's run under way, with `state` and `kind`; `now`, the virtual time
-since the start; and each `let`. A node is its state and the built-ins `name`, `up`, `rebooting`,
+cluster; `run`, the `state` and `kind` of the run whose state changed last, which a run's waves,
+stages and saves leave alone; `now`, the virtual time since the start; and each `let`. A node is its state and the built-ins `name`, `up`, `rebooting`,
 `faulted`, `image`, `staged`, `config` and `trial`.
 
 ## Exploration { #exploration }
@@ -200,7 +201,7 @@ order of goroutines does not change it. An exploration checks invariants, not ex
 | `horizon` | Replaces the scenario's. |
 | `faults` | The rates below. |
 | `only` | The decisions that may fire, by key, as a shrunk failure keeps them. |
-| `crashAt`, `resumeAfter` | `every` adds a crash sweep: a run per side effect of a clean run, whose executor crashes right after the node took it and is resumed after each wait. |
+| `crashAt`, `resumeAfter` | `every` adds a crash sweep: a run per side effect of a clean run and per save of a node's step. The executor crashes right after the node took the side effect, or right after its store kept the step and before the step's call is sent. Each run is resumed after each wait. |
 
 | Rate | Per | Injects |
 | --- | --- | --- |
@@ -210,6 +211,11 @@ order of goroutines does not change it. An exploration checks invariants, not ex
 | `hookRetry`, `hookDenied`, `hookFailed`, `hookHang` | hook call the scenario does not script | `RETRY`, `DENIED`, `FAILED` or `HANG`. |
 | `healthFlap: {rate, lasting}` | virtual minute | Every cluster health hook answers `DENIED` for a drawn time. |
 | `crash: {rate, resumeAfter}` | side effect | The executor crashes, and its run is resumed after a drawn wait. |
+
+A crash sweep checks that the generated resume recorded a new attempt on the crashed run's
+record. A missing or replaced record fails the sweep, even if another run finished successfully.
+For an intentional takeover, script the crash and the replacement run and assert their outcomes
+with `expect`. Use a separate outcome check when recovery must also succeed.
 
 A failing seed shrinks: chalksim reruns it with fewer of the faults that fired and fewer nodes in
 the groups while the same invariant still breaks, and writes the result to

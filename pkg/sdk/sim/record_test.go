@@ -24,6 +24,10 @@ func TestFromRecord(t *testing.T) {
 	if rec == nil || rec.State != engine.Running {
 		t.Fatalf("the crashed run's record: %+v", rec)
 	}
+	policy := rec.Policies["acmedb"]
+	if policy.Source != "target" || policy.Digest == "" || policy.APIVersion == "" {
+		t.Fatalf("missing upgrade policy: %+v", rec.Policies)
+	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)
@@ -43,8 +47,29 @@ func TestFromRecord(t *testing.T) {
 		Rebooted("db-2", "db-3"),
 		Order("resume lab", "reboot db-3"),
 	)
+	if got := r.Record("again").Policies["acmedb"]; got != policy {
+		t.Errorf("resumed policy %v, want %v", got, policy)
+	}
 	if !strings.Contains(r.Trail("again"), "db-1: runs acmedb-2") {
 		t.Errorf("db-1 did not run the new image already:\n%s", r.Trail("again"))
+	}
+
+	// The same image and config with a different recorded policy must
+	// refuse the resume before publishing a new record.
+	changed := policy
+	changed.Digest = "sha256:" + strings.Repeat("ab", 32)
+	rec.Policies["acmedb"] = changed
+	data, err = json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused := Simulate(t, sc)
+	kept := refused.Record("again")
+	if kept == nil || kept.ID != rec.ID || kept.State != engine.Running || kept.Policies["acmedb"] != changed || !strings.Contains(refused.Trail("again"), "orchestration policy for acmedb changed") {
+		t.Fatalf("refused resume: %+v\n%s", kept, refused.Trail("again"))
 	}
 
 	sc.Images = []Image{{Name: "acmedb-2", Root: strings.Repeat("ab", 32)}}

@@ -444,7 +444,7 @@ type ReplacedError = atomicfile.ReplacedError
 // disk and before dir's link moves; when filled fails, dir stays as it was.
 func replaceAfter(dir string, fill func(tmp string) error, filled func() error, keep ...string) error {
 	parent, base := filepath.Dir(dir), filepath.Base(dir)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	if err := atomicfile.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
 	if err := checkLink(dir); err != nil {

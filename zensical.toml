@@ -80,6 +80,7 @@ nav = [
     { "Extensions" = [
       { "First extension" = "build/first-extension.md" },
       { "Develop an extension" = "build/develop-an-extension.md" },
+      { "Extension SDK" = "build/extension-sdk.md" },
       { "Declare a kind" = "build/declare-a-kind.md" },
       { "Read config" = "build/read-config.md" },
       { "Render config" = "build/render-config.md" },
@@ -100,6 +101,7 @@ nav = [
     ] },
     { "Ship" = [
       { "Customise the installer" = "build/customise-installer.md" },
+      { "Raspberry Pi 4" = "build/raspberry-pi.md" },
       { "Sign images" = "build/sign-images.md" },
       { "Publish images" = "build/publish-images.md" },
       { "Release your images" = "build/release-your-images.md" },
@@ -225,6 +227,7 @@ nav = [
           { "client" = "reference/cli/chalkbuild_bootstrap-ca_client.md" },
           { "new" = "reference/cli/chalkbuild_bootstrap-ca_new.md" },
         ] },
+        { "compare" = "reference/cli/chalkbuild_compare.md" },
         { "completion" = "reference/cli/chalkbuild_completion.md" },
         { "copy" = "reference/cli/chalkbuild_copy.md" },
         { "inspect" = "reference/cli/chalkbuild_inspect.md" },

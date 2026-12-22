@@ -2,10 +2,10 @@
 # screen. The screen is last, so it is /dev/console: a machine without a serial port shows the
 # boot's status and the emergency messages, and the passphrase prompts appear on both. A machine whose
 # BMC's serial-over-LAN is the console people watch can put its port last with chalkos.consoles.
-{ lib, ... }:
+{ lib, pkgs, ... }:
 {
   chalkos.consoles = lib.mkDefault [
-    "ttyS0,115200"
+    "${import ../node/serial-port.nix pkgs},115200"
     "tty0"
   ];
 }

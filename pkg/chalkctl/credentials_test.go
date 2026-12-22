@@ -426,10 +426,9 @@ func TestConfigNewCreatesItsDirectoryPrivate(t *testing.T) {
 // comes from: the cluster files, or --address, which comes first.
 func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	ta := newTestApp(t)
-	// Port 1 refuses the connection at once.
-	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: 127.0.0.1:1", 1))
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: "+unreachableAddress, 1))
 	err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the cluster files "+ta.fleetFile+")") {
+	if err == nil || !strings.Contains(err.Error(), unreachableAddress+" (from the cluster files "+ta.fleetFile+")") {
 		t.Errorf("an unreachable address of the cluster files: %v, want it named with them", err)
 	}
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -437,8 +436,8 @@ func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", addr}); err != nil {
 		t.Errorf("--address before the cluster files': %v", err)
 	}
-	err = ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", "127.0.0.1:1"})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from --address)") {
+	err = ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", unreachableAddress})
+	if err == nil || !strings.Contains(err.Error(), unreachableAddress+" (from --address)") {
 		t.Errorf("an unreachable --address: %v, want it named with --address", err)
 	}
 }

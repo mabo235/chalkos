@@ -494,7 +494,7 @@ func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (st
 // unsentReboot is a cluster whose node's next call after its reboot was dispatched is stopped
 // before it leaves the client, as a stop that comes then.
 type unsentReboot struct {
-	c *simnode.Cluster
+	c flavor.Nodes
 	MemoryStore
 	node   string
 	cancel context.CancelFunc
@@ -805,6 +805,17 @@ func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 		if err == nil || !slices.Contains(c.Events(), "deactivate db-1") {
 			t.Fatalf("err = %v, events %q\n%s", err, c.Events(), out)
 		}
+		// The previous image now exposes its contract. Losing the descriptor
+		// would skip the drain, so resume must wait for a matching policy.
+		_, probe, _ := acmeLab(t, d)
+		probe.Nodes, probe.Dial, probe.Store = c, c.Dial, store
+		req.Resume = rec
+		if _, err := resumeIn(t.Context(), probe, req); err == nil || !strings.Contains(err.Error(), "rollback (no descriptor)") {
+			t.Fatalf("missing rollback policy: %v", err)
+		}
+		unlock := c.Lock()
+		nodes[0].StagedOrchestration, nodes[0].StagedHooks = d, acmeHooks(t)
+		unlock()
 		store.node = ""
 		_, e2, _ := acmeLab(t, d)
 		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
@@ -812,6 +823,9 @@ func TestRollbackResumesAfterAnUndoneActivation(t *testing.T) {
 		req.Resume = rec
 		if rec, err = resumeIn(t.Context(), e2, req); err != nil || rec.State != Succeeded {
 			t.Fatalf("resume: %v\n%s", err, out)
+		}
+		if rec.Policies["acmedb"].Source != "rollback" || len(rec.Resumes) != 1 || rec.Resumes[0].PreviousPolicies["acmedb"].Source != "running" {
+			t.Errorf("rollback policy history: %+v, %+v", rec.Policies, rec.Resumes)
 		}
 		if got := reboots(c); !slices.Equal(got, []string{"db-1"}) || !slices.Contains(c.Events(), "activate db-1") {
 			t.Errorf("events %q", c.Events())

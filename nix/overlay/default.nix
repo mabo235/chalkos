@@ -1,7 +1,7 @@
-# Adds pkgs.chalkos: the Go toolchain go.mod names, buildGoProgram, trimPackage, containerDisk and
-# a package per file of nix/packages. Updating Go is a change to go.mod's go line. mkImage applies
-# the overlay to the images' nixpkgs, so images of another nixpkgs build chalkos's programs with
-# this Go too.
+# Adds pkgs.chalkos: the Go toolchain go.mod names, buildGoProgram, trimPackage, containerDisk,
+# raspberryPi4Installer and a package per file of nix/packages. Updating Go is a change to go.mod's
+# go line. mkImage applies the overlay to the images' nixpkgs, so images of another nixpkgs build
+# chalkos's programs with this Go too.
 { go-overlay }:
 final: _: {
   chalkos = final.lib.makeScope final.newScope (
@@ -36,6 +36,8 @@ final: _: {
           stdenv
           ;
       };
+      # An arm64 installer with a Raspberry Pi 4's firmware; see raspberry-pi-4-installer.nix.
+      raspberryPi4Installer = self.callPackage ./raspberry-pi-4-installer.nix { };
     }
   );
 }

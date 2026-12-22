@@ -922,6 +922,21 @@ message Plan {
   // after the delivery with those before it is planned with the facts as they are, which the
   // delivery has not changed yet.
   repeated PlannedEffect effects = 4;
+  // One entry per unit, combining the actions of all due effects in its batch.
+  repeated PlannedUnit units = 5;
+}
+
+// How the node would act on a unit if its prerequisites pass. The node checks
+// the unit's state at execution time. A failed unit is reset and restarted.
+message PlannedUnit {
+  // The systemd unit name.
+  string name = 1;
+  // Action on a running unit, "reload" or "restart". Restart takes precedence.
+  string active_action = 2;
+  // Whether an inactive unit would be started.
+  bool start_if_inactive = 3;
+  // All effects requesting an action on this unit, in the same batch.
+  repeated string effects = 4;
 }
 
 // An effect a delivery would take.
@@ -930,9 +945,19 @@ message PlannedEffect {
   string name = 1;
   // What fires it: "output <name>", "kind <name>" or "rule".
   repeated string fired_by = 2;
-  // What it does, in the order the node does it: "reload <units>", "run <command>",
-  // "restart <units>" and "chalkd <action>".
+  // Per-effect descriptions for older clients. See Plan.units for effective unit actions.
   repeated string actions = 3;
+  // Execution batch, starting at one. Zero for nodes without structured previews.
+  uint32 batch = 4;
+  // Effective prerequisites, by the first effect of each prerequisite group.
+  repeated string after = 5;
+  // Other effects grouped with this one because they share actions.
+  repeated string shared_with = 6;
+  // Readiness check description and timeout, empty and zero without a check.
+  string readiness = 7;
+  uint32 timeout_seconds = 8;
+  // Program this effect invokes, without arguments. Empty without a command.
+  string executable = 9;
 }
 
 // A change a delivery made to the node's storage.

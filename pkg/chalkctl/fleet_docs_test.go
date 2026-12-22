@@ -177,7 +177,7 @@ func TestValidate(t *testing.T) {
 	if err := json.Unmarshal(ta.stdout.Bytes(), &v); err != nil {
 		t.Fatalf("%v:\n%s", err, ta.stdout)
 	}
-	if n := v.Nodes; len(n) != 2 || n[0].Node != "n1" || !n[0].Valid || n[0].Image != "test-metal" || n[0].RootHash != testRootHash || len(n[0].ConfigVersion) == 0 ||
+	if n := v.Nodes; len(n) != 2 || n[0].Node != "n1" || !n[0].Valid || n[0].Report == nil || n[0].Preflight != "chalkctl config apply n1 --cluster lab --dry-run" || n[0].Image != "test-metal" || n[0].RootHash != testRootHash || len(n[0].ConfigVersion) == 0 ||
 		n[1].Node != "n2" || n[1].Valid || !strings.Contains(n[1].Error, "gatway") {
 		t.Errorf("validate -o json =\n%s", ta.stdout)
 	}

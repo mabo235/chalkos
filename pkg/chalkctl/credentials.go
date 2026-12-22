@@ -286,7 +286,7 @@ func (a *app) writeClientFile(f clientNewFlags, config clientfile.Config, leaf *
 	}
 	path := f.out
 	// The file holds the user's private key: a directory created for it is its owner's alone.
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := atomicfile.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	if f.overwrite {
@@ -320,7 +320,7 @@ func (a *app) writeCertsDir(f clientNewFlags, config clientfile.Config, leaf *x5
 	if _, err := os.Stat(key); err == nil && !f.overwrite {
 		return fmt.Errorf("%s exists; pass --overwrite to replace it", key)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := atomicfile.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	for _, file := range []struct {

@@ -31,6 +31,7 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1
 ## See also
 
 - [chalkbuild bootstrap-ca](chalkbuild_bootstrap-ca.md): Create a Bootstrap CA and issue its installer client certificates
+- [chalkbuild compare](chalkbuild_compare.md): Compare two image directories' config kinds and effective defaults
 - [chalkbuild completion](chalkbuild_completion.md): Write a shell completion script
 - [chalkbuild copy](chalkbuild_copy.md): Copy container images by digest between registries and a directory
 - [chalkbuild inspect](chalkbuild_inspect.md): Report the image of an OCI image layout through its format

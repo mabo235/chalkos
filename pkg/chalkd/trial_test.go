@@ -556,7 +556,7 @@ func TestLostTrialKeepsARecordItCannotRemove(t *testing.T) {
 	}
 	s.upgrading.Lock()
 	s.mu.Lock()
-	_, _ = s.settleTrial(rec)
+	_, _ = s.settleTrial(rec, trialStarted)
 	armed := s.trial.timer != nil
 	s.mu.Unlock()
 	s.upgrading.Unlock()
@@ -1378,6 +1378,38 @@ func TestTrialExpiryUndoesAFailedTrialDelivery(t *testing.T) {
 		t.Errorf("the rollback ran %v, want demo.service restarted", r.Calls)
 	}
 	checkRolledBack(t, s, rec)
+}
+
+// TestTrialDeliveryFailingWithAnUnreadableSlot keeps the trial open with its deadline armed when
+// its delivery failed and the slot cannot be read after, and says the slot could not be read
+// rather than that the config on trial runs.
+func TestTrialDeliveryFailingWithAnUnreadableSlot(t *testing.T) {
+	s := trialServer(t)
+	s.trial.retryAfter = time.Hour
+	writeContract(t, s, contract.EffectsFile, lateHookEffects)
+	r := s.Run.(*tooltest.Runner)
+	r.Rules = append([]tooltest.Rule{{Prefix: "hook", Err: errors.New("exit status 1"), Times: 1}}, r.Rules...)
+	version := filepath.Join(slotOf(t, s), "version")
+	r.Before = func(line string) {
+		if strings.HasPrefix(line, "hook") {
+			if err := os.Remove(version); err != nil {
+				t.Error(err)
+			}
+			if err := os.Mkdir(version, 0o755); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	_, err := sendTrial(s, nextConfig, time.Hour)
+	if err == nil || !strings.Contains(err.Error(), "but its slot could not be read") {
+		t.Errorf("err = %v, want the slot that could not be read", err)
+	}
+	s.mu.Lock()
+	armed := s.trial.timer != nil
+	s.mu.Unlock()
+	if !trialOpenOn(t, s) || !armed {
+		t.Errorf("the trial is open %v and its deadline armed %v, want both", trialOpenOn(t, s), armed)
+	}
 }
 
 // TestRollbackConfigFinishesATrialsRollback finishes a rollback at the deadline that failed after

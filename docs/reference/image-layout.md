@@ -215,6 +215,16 @@ name, such as `images.node-kvm` of a flake that builds an image `node-kvm` and `
 | `flavor-facts.json` | The facts of the image's flavor, a JSON object, when the flavor sets [`chalkos.flavorFacts`](extension-api.md#chalkosflavorfacts), as the image carries them in `/etc/chalkos/flavor-facts.json`. A node's `Contract` serves them, and orchestration expressions read them as `node.image`. |
 | `hooks.json`, `orchestration.json`, `secrets.json` | The rest of the contract of a flavored image: the hooks of [`chalkos.hooks`](extension-api.md#chalkoshooks), the orchestration descriptor of [`chalkos.orchestration`](extension-api.md#chalkosorchestration), and the materials of [`chalkos.secrets`](extension-api.md#managed-secrets). `hooks.json` is on every image, empty without hooks; the other two exist only when the image declares them. chalkctl reads them to run the flavor's operations and to keep the secrets file in step with the image. |
 
+Every `metadata.json` must include the integer `"schemaVersion": 0`. Readers reject
+a missing, null or unsupported version before interpreting the other fields.
+Version 0 readers ignore unknown fields. Add optional fields only when older
+readers can safely ignore them. A change that requires a reader to interpret
+a new field needs a new metadata version.
+
+This version describes only `metadata.json`. The OCI manifest and disk layers
+use their own media types. Adding an optional metadata field leaves those
+media types unchanged.
+
 [Config kinds](kinds.md) lists the fields of the kinds every image carries in its `schemas`.
 
 The definitions of an image with the default sizes read:
@@ -321,6 +331,16 @@ it holds them. Its entries are in name order, with the
 modification time 0 and owner 0:0, so the same image directory always makes the same layer and
 the same manifest. [`chalkbuild sign`](cli/chalkbuild_sign.md) replaces the UKI and boot-loader
 layers and the manifest, and keeps the other layers and the annotations.
+
+The Nix `oci` build passes every entry of `chalkos.imageDirectory.contractFiles`
+to [chalkbuild oci](cli/chalkbuild_oci.md). Before publishing the layout,
+chalkbuild reads the contract back and checks each declared name and SHA-256
+digest against its original source. An omitted or changed file fails the build.
+Unrelated files in the image directory stay outside the contract.
+
+When adding a contract file, update both the writer and reader. Older readers
+can skip unknown files. If skipping the file would change required behavior,
+use a new format version or require an explicit capability before delivery.
 
 ### Annotations { #oci-annotations }
 

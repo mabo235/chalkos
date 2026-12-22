@@ -1261,8 +1261,9 @@ What a delivery would do, as a dry run plans it before anything changes.
 | `replaces` | string | The version of the config the delivery would replace; empty for a request without config or a node without one. |
 | `outputs` | list of string | Names of the image's outputs whose rendered files, or the Secrets their documents reference, would change, sorted. |
 | `effects` | list of PlannedEffect | The effects the delivery would take, by name. An effect whose rule compares the node's facts after the delivery with those before it is planned with the facts as they are, which the delivery has not changed yet. |
+| `units` | list of PlannedUnit | One entry per unit, combining the actions of all due effects in its batch. |
 
-Field types: [PlannedEffect](#message-plannedeffect).
+Field types: [PlannedEffect](#message-plannedeffect), [PlannedUnit](#message-plannedunit).
 
 ### PlannedEffect { #message-plannedeffect }
 
@@ -1272,7 +1273,25 @@ An effect a delivery would take.
 | ----- | ---- | ----------- |
 | `name` | string | Name of the effect, as the image declares it. |
 | `fired_by` | list of string | What fires it: "output &lt;name>", "kind &lt;name>" or "rule". |
-| `actions` | list of string | What it does, in the order the node does it: "reload &lt;units>", "run &lt;command>", "restart &lt;units>" and "chalkd &lt;action>". |
+| `actions` | list of string | Per-effect descriptions for older clients. See Plan.units for effective unit actions. |
+| `batch` | uint32 | Execution batch, starting at one. Zero for nodes without structured previews. |
+| `after` | list of string | Effective prerequisites, by the first effect of each prerequisite group. |
+| `shared_with` | list of string | Other effects grouped with this one because they share actions. |
+| `readiness` | string | Readiness check description and timeout, empty and zero without a check. |
+| `timeout_seconds` | uint32 |  |
+| `executable` | string | Program this effect invokes, without arguments. Empty without a command. |
+
+### PlannedUnit { #message-plannedunit }
+
+How the node would act on a unit if its prerequisites pass. The node checks
+the unit's state at execution time. A failed unit is reset and restarted.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `name` | string | The systemd unit name. |
+| `active_action` | string | Action on a running unit, "reload" or "restart". Restart takes precedence. |
+| `start_if_inactive` | bool | Whether an inactive unit would be started. |
+| `effects` | list of string | All effects requesting an action on this unit, in the same batch. |
 
 ### ReasonDetail { #message-reasondetail }
 

@@ -498,6 +498,28 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	return nil
 }
 
+// describeEffect uses the original action descriptions on older nodes.
+func describeEffect(e *nodev1.PlannedEffect) string {
+	by := strings.Join(e.FiredBy, ", ")
+	if e.Batch == 0 {
+		return fmt.Sprintf("%s: %s (%s)", e.Name, strings.Join(e.Actions, ", "), by)
+	}
+	parts := []string{fmt.Sprintf("batch %d", e.Batch)}
+	if len(e.After) > 0 {
+		parts = append(parts, "after "+strings.Join(e.After, ", "))
+	}
+	if len(e.SharedWith) > 0 {
+		parts = append(parts, "shares actions with "+strings.Join(e.SharedWith, ", "))
+	}
+	if e.Readiness != "" {
+		parts = append(parts, fmt.Sprintf("wait for %s (up to %ds)", e.Readiness, e.TimeoutSeconds))
+	}
+	if e.Executable != "" {
+		parts = append(parts, "run "+e.Executable)
+	}
+	return fmt.Sprintf("%s: %s (%s)", e.Name, strings.Join(parts, ", "), by)
+}
+
 // writePlan prints a dry run's plan: the config versions, outputs, effects with their actions and
 // causes, and storage changes, each "none" when empty. A plan for the staged image has no outputs
 // or effects; one for the running image ends with the staged or pending config.
@@ -527,9 +549,20 @@ func writePlan(w io.Writer, name string, resp *nodev1.ApplyConfigResponse, stage
 		section("outputs:", outputs)
 		var effects []string
 		for _, e := range p.GetEffects() {
-			effects = append(effects, fmt.Sprintf("%s: %s (%s)", e.Name, strings.Join(e.Actions, ", "), strings.Join(e.FiredBy, ", ")))
+			effects = append(effects, describeEffect(e))
 		}
 		section("effects:", effects)
+		if len(p.GetUnits()) > 0 {
+			var units []string
+			for _, u := range p.Units {
+				inactive := "leave stopped"
+				if u.StartIfInactive {
+					inactive = "start"
+				}
+				units = append(units, fmt.Sprintf("%s: %s if active, %s if inactive, restart if failed (%s)", u.Name, u.ActiveAction, inactive, strings.Join(u.Effects, ", ")))
+			}
+			section("units:", units)
+		}
 	}
 	var storage []string
 	for _, c := range resp.GetChanges() {

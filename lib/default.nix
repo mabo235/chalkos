@@ -32,6 +32,7 @@ import ./chalkos.nix { inherit (nixpkgs) lib; }
 }
 // import ./go-race.nix
 // {
+  goInputPinsCheck = import ./go-input-pins.nix;
   docs = import ./docs.nix;
   inherit sbom;
   # chalkos's version, from version.nix, such as "0.1.0".

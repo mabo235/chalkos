@@ -26,22 +26,37 @@ type Delivery struct {
 // the node's current config: rules of fields that read oldSelf do not run and rules of kinds see
 // no oldDocuments. It returns the config ready to deliver; a refusal is a *check.Refusal.
 func Check(ctx context.Context, c Contract, node string, docs []config.Document) (Delivery, error) {
+	return checkConfig(ctx, c, node, docs, nil)
+}
+
+func checkConfig(ctx context.Context, c Contract, node string, docs []config.Document, report *CheckReport) (Delivery, error) {
 	img, err := c.Checker()
+	report.record("contract", err)
 	if err != nil {
 		return Delivery{}, err
 	}
 	tr, err := img.Translate(node, docs)
+	report.record("translation", err)
 	if err != nil {
 		return Delivery{}, err
 	}
 	redacted := config.Redact(tr.Documents)
-	if err := img.Rules(rules.Input{Documents: redacted, Node: node}); err != nil {
+	err = img.Rules(rules.Input{Documents: redacted, Node: node})
+	if report != nil {
+		report.rules(img.ChangeRules, redacted, err)
+	}
+	if err != nil {
 		return Delivery{}, err
 	}
-	if err := img.Validate(ctx, node, redacted); err != nil {
+	err = img.Validate(ctx, node, redacted)
+	if report != nil {
+		report.validators(img, err)
+	}
+	if err != nil {
 		return Delivery{}, err
 	}
 	e, err := config.Encode(docs)
+	report.record("encoding", err)
 	if err != nil {
 		return Delivery{}, err
 	}

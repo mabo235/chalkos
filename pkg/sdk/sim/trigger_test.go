@@ -25,6 +25,8 @@ func TestParseTrigger(t *testing.T) {
 		{"run upgrade paused", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "paused"}}},
 		{"run upgrade wave 3", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "wave 3"}}},
 		{"run d handed over node-1 +30s", Trigger{Event: &Selector{Kind: KindRun, Run: "d", RunEvent: "handed over node-1"}, Delay: 30 * time.Second}},
+		{"run upgrade saved db-1 Rebooting ensure-rebooted", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "saved db-1 Rebooting ensure-rebooted"}}},
+		{"run upgrade saved db-1 Done#2", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "saved db-1 Done", Nth: 2}}},
 		{"down db-2", Trigger{Event: &Selector{Kind: KindDown, Node: "db-2"}}},
 		{"resume first", Trigger{Event: &Selector{Kind: KindResume, Run: "first"}}},
 	} {
@@ -51,6 +53,7 @@ func TestParseTrigger(t *testing.T) {
 		{"run upgrade wave x", "a wave is a number from 1"},
 		{"run upgrade exploded", "not started, paused"},
 		{"run d handed over", "not started, paused"},
+		{"run upgrade saved db-1", "not started, paused"},
 		{"crash", "crash takes an executor"},
 	} {
 		if _, err := ParseTrigger(c.text); err == nil || !strings.Contains(err.Error(), c.want) {

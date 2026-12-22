@@ -162,7 +162,7 @@ func (e *Engine) record() *Record {
 	for name, n := range e.nodes {
 		stage.Nodes[name] = e.newNodeRecord(n)
 	}
-	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Plan: []Stage{stage}, Degraded: e.degradedStart}
+	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Policies: e.selected, Plan: []Stage{stage}, Degraded: e.degradedStart}
 }
 
 // newNodeRecord is the record of a node the run has not changed yet, with its role.

@@ -43,7 +43,8 @@ func TestDryRunPlansAndChangesNothing(t *testing.T) {
 	}
 	want := &nodev1.Plan{
 		Version: hashOf(t, next), Replaces: hashOf(t, baseConfig), Outputs: []string{"demo"},
-		Effects: []*nodev1.PlannedEffect{{Name: "demo", FiredBy: []string{"output demo"}, Actions: []string{"restart demo.service"}}},
+		Units:   []*nodev1.PlannedUnit{{Name: "demo.service", ActiveAction: "restart", Effects: []string{"demo"}}},
+		Effects: []*nodev1.PlannedEffect{{Batch: 1, Name: "demo", FiredBy: []string{"output demo"}, Actions: []string{"restart demo.service"}}},
 	}
 	if !proto.Equal(resp.Plan, want) || len(resp.Changes) != 0 || len(resp.RestartedUnits) != 0 {
 		t.Errorf("response = %v, want the plan %v", resp, want)
@@ -84,7 +85,9 @@ func TestRuntimePrerequisitesInDryRunAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	planned := resp.GetPlan().GetEffects()
-	if len(planned) != 2 || planned[0].Name != "network" ||
+	if len(planned) != 2 || planned[0].Name != "network" || planned[0].Executable != "configure-network" ||
+		planned[1].Batch != 2 || !slices.Equal(planned[1].After, []string{"network"}) ||
+		planned[1].Readiness != "the route" || planned[1].TimeoutSeconds != 1 ||
 		!slices.Equal(planned[1].Actions, []string{"after network", "wait for the route (up to 1s)", "restart demo.service"}) ||
 		len(r.Calls) != 0 {
 		t.Fatalf("dry run planned %v, commands = %v", planned, r.Calls)

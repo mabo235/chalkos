@@ -92,6 +92,41 @@ It turns cgo on, runs `go test -race -v` in the package's build with its Go tool
 download, and fails on a skipped test as `go-unit` does. `name`, `vars` and `timeout`, 30 minutes
 unless given, are optional.
 
+### Keep Go modules and flake inputs in sync
+
+A downstream repository can use `chalkos.lib.goInputPinsCheck` once it pins a release
+that exports the helper. Add a check alongside the repository's own tests. Pass the
+source tree and map each Go module path to its direct input name in the root flake.
+
+```nix
+go-input-pins = chalkos.lib.goInputPinsCheck {
+  inherit pkgs;
+  src = self.outPath;
+  modules = {
+    "github.com/chalkos-dev/chalkos".input = "chalkos";
+    "github.com/chalkos-dev/chalkos-router" = {
+      input = "chalkos-router";
+      required = false;
+    };
+  };
+};
+```
+
+A mapping requires the module by default. Set `required = false` only when the module
+can be absent from `go.mod`. An indirect requirement still counts. Preserve each
+consumer's policy when migrating. Router requires core, the controller allows core
+to be absent, and Kubernetes allows both core and router to be absent.
+
+The check runs `go mod edit -json` offline using `pkgs.chalkos.go` or the supplied
+`go` package. It reads `flake.lock` through the root input mapping, so a lock node
+can have a different name. A release must match its original tag exactly, including
+hyphens in prerelease tags. The check strips Go’s `+incompatible` suffix before
+comparing tags. A Git pseudo-version must name the first 12 hex digits
+of the locked commit. The check cannot verify that a remote tag still points at
+that commit. It rejects missing revisions, indirect `follows` paths and replacements
+of the checked requirement. Move both pins together and run the new check alongside
+the old one before removing the local comparison.
+
 ### Compare output with a golden file
 
 A test whose output is long, such as a rendered status, compares
@@ -186,6 +221,18 @@ Prefer this level for anything about partitions, file systems or interfaces.
 
 ## Evaluation tests and build checks
 
+The `eval` check evaluates the arm64 images on x86-64 too. To build them and verify their raw disks,
+use an arm64 builder:
+
+```sh
+nix build --no-link -L .#checks.aarch64-linux.arm64-images
+nix build --no-link -L .#checks.aarch64-linux.raspberry-pi
+```
+
+CI runs the first. Run the second yourself after a change to the Raspberry Pi 4's platform,
+installer or firmware.
+[Boot a Raspberry Pi 4](../build/raspberry-pi.md) describes the separate hardware checks.
+
 `test/nix/eval.nix` holds evaluation tests in the form of `lib.runTests`: each `test*`
 attribute has an `expr` and an `expected` value. They evaluate images with `mkImages` and check
 their arguments, the images' options and assertions, and what the images set; a test that an
@@ -241,6 +288,7 @@ they build.
 | `chrony-dhcp` | The `chalkos-chrony-dhcp` unit's command: the time servers networkd learned are chrony's when the node's `TimeSync` takes them, and none are otherwise. chrony's effect reloads the sources of a chronyd that runs alone. |
 | `fixtures` | Every node of the end-to-end fixtures has config its image accepts, as `chalkctl validate` checks it. |
 | `nix-lint` | The Nix files are formatted as `nix fmt` formats them, hold no unused binding or argument (deadnix) and pass statix, except for the lints `statix.toml` leaves out. |
+| `go-input-pins` | The shared Go and flake pin check accepts matching fixtures and rejects mismatches with the expected diagnostics. |
 | `module-paths` | No path of the repository holds a character `golang.org/x/mod/zip` refuses when it builds this module's zip for `go get`. |
 | `security-insights` | `security-insights.yml` is valid against the schema of the OpenSSF Security Insights version it names. |
 | `ci-tiers` | Every check is in exactly one tier of `nix/checks/tiers.nix`, and `.github/labels.yml` has a label for each end-to-end check and the label `ci-failure`. This page or `ci.md` names every check other than the `release-image-<name>` checks, and this page names every file of `test/e2e/*_test.go` and every test helper package of `pkg/`. See [Continuous integration](ci.md#tiers). |

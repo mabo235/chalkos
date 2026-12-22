@@ -711,13 +711,13 @@ const runExample = `  # Run the operation rebalance of the acmedb flavor, which 
   chalkctl run acmedb rebalance --max-moves 10`
 
 const runsLong = `Shows the record of a cluster's last run. Every upgrade, node reboot and config apply records its
-run in runs/<cluster>.json beside the secrets file, with its trail in runs/<cluster>.trail.jsonl:
-its inputs, its waves of nodes, where each node stands and the fencing token it took. --runs-dir or
-$CHALKOSRUNSDIR name another directory; with a client file the records are in
-$XDG_STATE_HOME/chalkos/runs. A run that failed, was stopped or was fenced out continues with
---resume, which keeps the inputs it recorded; a failed or stopped run's last line names the
-command. An upgrade resumes without its nodes and --image, config apply and node reboot with the
-same nodes.
+run in runs/<cluster>.json beside the secrets file, with its trail in
+runs/<cluster>.trails/<run>.jsonl: its inputs, its waves of nodes, where each node stands and the
+fencing token it took. --runs-dir or $CHALKOSRUNSDIR name another directory; with a client file
+the records are in $XDG_STATE_HOME/chalkos/runs. A run that failed, was stopped or was fenced out
+continues with --resume, which keeps the inputs it recorded; a failed or stopped run's last line
+names the command. An upgrade resumes without its nodes and --image, config apply and node reboot
+with the same nodes.
 Some runs do not resume. A delivery stopped at its --until leaves its trial for config confirm or
 config rollback. A run that used a flag its record does not keep, such as --ignore-readiness, or
 whose images or config changed since, refuses --resume. Run the command again without --resume to
@@ -732,8 +732,9 @@ const runsExample = `  chalkctl runs describe --secrets lab.age
 const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
 trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
-"trail": […]}. The cluster is the one -c/--cluster names, else the context's, else
-the cluster files' only cluster.`
+"trail": […]}. A trail line that does not decode, as the last one after a crash cut it short, is
+left out with a warning, which -o json prints in "warnings". The cluster is the one -c/--cluster
+names, else the context's, else the cluster files' only cluster.`
 
 const runsDescribeExample = `  # The record of the cluster files' cluster, beside the secrets file.
   chalkctl runs describe --secrets lab.age

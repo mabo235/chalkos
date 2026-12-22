@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // modelLab is testdata/model-upgrade.yaml without its expectations, for a test to change.
@@ -115,5 +116,25 @@ func TestModelValidate(t *testing.T) {
 	sc.Expect = []Expectation{State("lab", "true")}
 	if err := sc.Validate(); err == nil || !strings.Contains(err.Error(), "clusters[0].state: state needs a model") || !strings.Contains(err.Error(), "expect[0].state: a state expectation needs a model") {
 		t.Errorf("state without a model: %v", err)
+	}
+}
+
+// A run's save is no change of state: after the reboot pauses, the upgrade's save of a step
+// leaves the model's run the paused reboot.
+func TestModelRunIgnoresSaves(t *testing.T) {
+	sc := modelLab(t)
+	sc.Runs = append(sc.Runs, Run{Name: "reboot", Cluster: "lab", Kind: engine.KindReboot, Nodes: []string{"db-1"}})
+	sc, w, err := sc.expanded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := newRuntime(sc, w, &Result{}, simOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.react("lab", simnode.Event{Kind: KindRun, Run: "reboot", Detail: "paused"})
+	rt.react("lab", simnode.Event{Kind: KindRun, Run: "upgrade", Detail: "saved db-2 Rebooting ensure-rebooted"})
+	if run := rt.models["lab"].run; run["kind"] != "reboot" || run["state"] != "Paused" {
+		t.Errorf("the model's run %v, want the paused reboot", run)
 	}
 }

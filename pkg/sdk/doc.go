@@ -3,7 +3,8 @@
 // an image, the check of a node's config against it, as the node would check it, and the expiry
 // of a cluster's CAs.
 //
-// A flavor takes part through a flavor.Flavor, which a caller passes in a flavor.Set to the
-// functions that ask flavors; the package names no flavor itself. Its optional parts are the
-// interfaces of pkg/sdk/flavor. The flavors' own parts live in pkg/sdk/flavors/<flavor>.
+// An image declares kinds, effects, hooks and orchestration. Clients can read its contract
+// with [ArtifactContract] or [DirectoryContract] without linking a flavor. For optional
+// in-process behavior, implement the interfaces in github.com/chalkos-dev/chalkos/pkg/sdk/flavor
+// and pass the implementations in a flavor.Set. See docs/build/extension-sdk.md.
 package sdk

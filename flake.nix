@@ -25,6 +25,7 @@
       system = "x86_64-linux";
       overlay = import ./nix/overlay { inherit go-overlay; };
       pkgs = nixpkgs.legacyPackages.${system}.extend overlay;
+      arm = nixpkgs.legacyPackages.aarch64-linux.extend overlay;
       chalkos = import ./lib { inherit nixpkgs overlay bombon; };
       # The images the e2e tests boot, those the checks and the documentation evaluate, and the
       # documentation, which the packages, checks and apps share.
@@ -48,12 +49,21 @@
       lib = chalkos;
       overlays.default = overlay;
       packages.${system} = import ./nix/outputs/packages.nix arguments;
+      packages.aarch64-linux = import ./nix/outputs/packages.nix {
+        inherit self;
+        pkgs = arm;
+        sbom = chalkos.sbom { pkgs = arm; };
+      };
       # The images a release publishes, by repository name, each with its repository and tag.
       releaseImages.${system} = import ./nix/release.nix {
         inherit self;
         inherit (pkgs) lib;
       };
       checks.${system} = import ./nix/checks arguments;
+      checks.aarch64-linux = import ./nix/checks/arm64.nix {
+        pkgs = arm;
+        images = self.packages.aarch64-linux;
+      };
       # The names of the checks by the tier CI runs them in, which its workflow reads.
       ciTiers.${system} = import ./nix/checks/tiers.nix {
         inherit (pkgs) lib;

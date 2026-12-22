@@ -69,16 +69,135 @@ func TestShrink(t *testing.T) {
 	}
 }
 
-// A crash sweep crashes the upgrade's executor right after each side effect of a clean run and
-// resumes it: every resume succeeds and every node is rebooted.
+// A crash sweep crashes the upgrade's executor right after each side effect of a clean run, and
+// right after each save of a node's step, before what it dispatched is sent, and resumes it:
+// every resume succeeds, and reboots and releases each node once.
 func TestCrashSweep(t *testing.T) {
 	sc := lab(t)
-	runs := 0
+	runs, saves := 0, 0
 	CrashSweep(t, sc, ResumeAfter(0), func(t *testing.T, r *Result) {
 		runs++
-		r.Expect(t, RunEnds("upgrade~resume", engine.Succeeded), Rebooted("db-1", "db-2", "db-3"))
+		if strings.Contains(t.Name(), "saved") {
+			saves++
+		}
+		r.Expect(t, RunEnds("upgrade~resume", engine.Succeeded), Rebooted("db-1", "db-2", "db-3"), Released("db-1", "db-2", "db-3"))
+		for _, node := range []string{"db-1", "db-2", "db-3"} {
+			if n := count(t, r.Events("lab"), "reboot "+node); n != 1 {
+				t.Errorf("%s rebooted %d times", node, n)
+			}
+		}
 	})
-	if runs < 15 {
-		t.Errorf("the sweep ran %d crashes, want one per side effect", runs)
+	if runs < 40 || saves < 20 {
+		t.Errorf("the sweep ran %d crashes, %d of them at a save, want one per side effect and save", runs, saves)
+	}
+}
+
+// A crash sweep of a disruption whose infrastructure reboots the node, and of one that keeps its
+// boot: every resume succeeds and releases the node; the infrastructure interrupts it at most
+// once, and the engine never reboots it.
+func TestCrashSweepDisruption(t *testing.T) {
+	for _, h := range []HandOver{{Do: HandOverReboot, For: 3 * time.Minute}, {Do: HandOverKeep, For: time.Minute}} {
+		t.Run(string(h.Do), func(t *testing.T) {
+			CrashSweep(t, disruption(t, h), ResumeAfter(0, 10*time.Minute), func(t *testing.T, r *Result) {
+				r.Expect(t, RunEnds("d~resume", engine.Succeeded), Released("db-1"))
+				if in, ex := interrupted(r.Events("lab")); in > 1 || ex != 0 {
+					t.Errorf("%d interrupted reboots, %d of the engine's", in, ex)
+				}
+			})
+		})
+	}
+}
+
+// A crash sweep of a reboot: every resume succeeds, and reboots and releases the node once.
+func TestCrashSweepReboot(t *testing.T) {
+	sc := lab(t)
+	sc.Runs = []Run{{Name: "reboot", Cluster: "lab", Kind: engine.KindReboot, Nodes: []string{"db-1"}}}
+	CrashSweep(t, sc, ResumeAfter(0), func(t *testing.T, r *Result) {
+		r.Expect(t, RunEnds("reboot~resume", engine.Succeeded), Rebooted("db-1"), Released("db-1"))
+		if n := count(t, r.Events("lab"), "reboot db-1"); n != 1 {
+			t.Errorf("db-1 rebooted %d times", n)
+		}
+	})
+}
+
+// Two reboots share an executor, the second long after the first ended: the sweep crashes each at its
+// own side effects and saves, and resumes the run that crashed.
+func TestCrashSweepSharedExecutor(t *testing.T) {
+	sc := lab(t)
+	sc.Hooks, sc.Health = nil, nil
+	sc.Runs = []Run{
+		{Name: "first", Cluster: "lab", Kind: engine.KindReboot, Executor: "ops", Nodes: []string{"db-1"}},
+		{Name: "second", Cluster: "lab", Kind: engine.KindReboot, Executor: "ops", Nodes: []string{"db-3"}, At: Trigger{At: 2 * time.Hour}},
+	}
+	seconds := 0
+	CrashSweep(t, sc, ResumeAfter(0), func(t *testing.T, r *Result) {
+		crashed := "first"
+		if strings.Contains(t.Name(), "db-3") {
+			crashed = "second"
+			seconds++
+		}
+		if n := count(t, r.Events("lab"), "crash ops"); n != 1 {
+			t.Errorf("ops crashed %d times", n)
+		}
+		r.Expect(t, RunEnds(crashed+"~resume", engine.Succeeded))
+	})
+	if seconds == 0 {
+		t.Error("the sweep never crashed the second run")
+	}
+}
+
+func TestSweepCrashReplacedRecord(t *testing.T) {
+	sc := lab(t)
+	sc.Hooks, sc.Health = nil, nil
+	sc.Runs = []Run{
+		{Name: "first", Cluster: "lab", Kind: engine.KindReboot, Executor: "alice", Store: StoreShared, Nodes: []string{"db-1"}},
+		{Name: "second", Cluster: "lab", Kind: engine.KindReboot, Executor: "bob", Store: StoreShared, Nodes: []string{"db-3"}, At: Trigger{At: 2 * time.Hour}},
+	}
+	res, problems := sweepCrash(t, sc, sc.Runs[0], *mustTrigger(t, "reboot db-1").Event, 3*time.Hour)
+	res.Expect(t, RunEnds("second", engine.Succeeded))
+	if len(problems) != 1 || !strings.Contains(problems[0], "first~resume") || !strings.Contains(problems[0], res.Record("first").ID) {
+		t.Fatalf("want a problem naming the missed resume and crashed record, got %q", problems)
+	}
+}
+
+func TestResumeProblem(t *testing.T) {
+	before := &engine.Record{ID: "first", Resumes: []engine.Resumed{{}}}
+	// Take persists the new fence before raising it on the nodes. If that
+	// fails, the last attempt still belongs to the intervening resume.
+	other := engine.RecordFence{Cluster: "lab", Generation: 2, Executor: "bob"}
+	current := engine.RecordFence{Cluster: "lab", Generation: 3, Executor: "alice"}
+	taken := &engine.Record{ID: "first", Fence: current, Resumes: []engine.Resumed{{}, {Fence: other}}}
+	resumed := &engine.Record{ID: "first", Fence: current, Resumes: []engine.Resumed{{}, {Fence: other}, {Fence: current}}}
+	for _, tc := range []struct {
+		name          string
+		before, after *engine.Record
+		want          string
+	}{
+		{"missing checkpoint", nil, before, "no crashed record"},
+		{"missing resume", before, nil, "no record saved"},
+		{"refused", before, before, "no new resume attempt"},
+		{"resumed another run", before, &engine.Record{ID: "second", Resumes: []engine.Resumed{{}, {}}}, "instead of crashed record"},
+		{"fence saved but resume refused", before, taken, "no new resume attempt"},
+		{"resumed again", before, resumed, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resumeProblem("run", "resume", tc.before, tc.after); (tc.want == "" && got != "") || !strings.Contains(got, tc.want) {
+				t.Errorf("problem %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSweepCrashAlreadyResumed(t *testing.T) {
+	sc := lab(t)
+	sc.Hooks, sc.Health = nil, nil
+	sc.Runs = []Run{
+		{Name: "first", Cluster: "lab", Kind: engine.KindReboot, Executor: "alice", Store: StoreShared, Nodes: []string{"db-1"}},
+		{Name: "other", Resume: "first", Executor: "bob", At: Trigger{At: 2 * time.Hour}},
+	}
+	res, problems := sweepCrash(t, sc, sc.Runs[0], *mustTrigger(t, "reboot db-1").Event, 3*time.Hour)
+	res.Expect(t, RunEnds("other", engine.Succeeded))
+	if len(problems) != 1 || !strings.Contains(problems[0], "first~resume: no record saved") {
+		t.Fatalf("expected a missed resume, got %q", problems)
 	}
 }

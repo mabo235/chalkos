@@ -54,7 +54,7 @@ type ClusterRun struct {
 	// Version moves on with every save of Record. A writer saves only over the version it read.
 	// +optional
 	Version int64 `json:"version,omitempty"`
-	// Record is the engine's run record, of the schema engine.chalkos.dev/v1alpha1.
+	// Record is the engine's run record, of the schema engine.chalkos.dev/v1alpha2.
 	// +kubebuilder:validation:Type=object
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional

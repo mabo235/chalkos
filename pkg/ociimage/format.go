@@ -295,6 +295,9 @@ type Build struct {
 	// format also the raw disk and repart-output.json.
 	Dir    string
 	Inputs map[BuildInput]string
+	// ContractFiles maps declared contract names to their original source paths.
+	// WriteBuildLayout checks them against the decoded layer before publication.
+	ContractFiles map[string]string
 }
 
 // BuildInput names an input of a build besides its image directory, which chalkbuild oci takes
@@ -380,6 +383,9 @@ func WriteBuildLayout(ctx context.Context, b Build, out string) ([]v1.Descriptor
 		}
 		if ms.Format != f {
 			return fmt.Errorf("the %s format wrote a layout of the %s format", f.Name(), ms.Format.Name())
+		}
+		if err := ms.Contract.checkDeclared(b.ContractFiles); err != nil {
+			return failed(err)
 		}
 		descs, err = ms.Descriptors()
 		return err

@@ -78,8 +78,8 @@ The shell, defined in `nix/outputs/shell.nix`, provides:
 - the variables the tests read: `CHALKLAB_OVMF_CODE`, `CHALKLAB_OVMF_VARS` and
   `CHALKLAB_OVMF_VARS_ENROLLED` (OVMF firmware, blank and with test
   Secure Boot keys enrolled),
-  `CHALKLAB_SB_KEYS` (those keys), `CHALKOS_TEST_EFI`, `CHALKOS_TEST_REPART` and
-  `CHALKOS_TEST_IMAGE_DEFINITIONS`.
+  `CHALKLAB_SB_KEYS` (those keys), `CHALKOS_TEST_EFI`, `CHALKOS_TEST_REPART`,
+  `CHALKOS_TEST_IMAGE_DEFINITIONS` and `CHALKOS_TEST_PI4_FIRMWARE`.
 
 Tests that need a tool or variable skip without it, so run them in this shell. The flake checks
 use the same tools and variables from `nix/testing/env.nix`.
@@ -117,7 +117,7 @@ and third steps, as [Dependency updates](dependencies.md#the-fixup-workflow) des
 | `cmd/` | Thin mains: `chalkctl`, `chalkd`, `chalklab`, `chalkbuild`, `chalkcfg`, `chalkos-console`, `chalkos-module-policy`, `chalkos-networkd-schema`, `chalkos-render`, `chalkos-rules`, `chalkos-storage` and `docgen`. |
 | `pkg/` | The Go packages, including `pkg/api`, the code `buf generate` writes. |
 | `modules/node/` | The NixOS modules every image is built from. |
-| `modules/platforms/` | The `metal` and `kvm` platforms. |
+| `modules/platforms/` | The `metal`, `kvm`, `container` and `raspberry-pi-4` platforms. |
 | `modules/installer/` | The installer image and its ISO. |
 | `modules/testing/` | The test probe, the test image's small partitions and the `chalktest` flavor, the hooks of the test images. |
 | `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and chalkosLib. |
@@ -125,6 +125,7 @@ and third steps, as [Dependency updates](dependencies.md#the-fixup-workflow) des
 | `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions, cluster files and its node's YAML, which the `example-extensions` check builds and validates. |
 | `test/e2e/` | The end-to-end tests, which boot virtual machines. |
 | `test/nix/` | The Nix evaluation tests. |
+| `test/bootmedia/` | The arm64 checks' reader of EFI binaries and verified stores. |
 | `test/veritysize/` | A helper of the `image-size` check that reads an image's store and hash tree sizes with `pkg/verity`. |
 | `test/fixtures/` | Static test data: the e2e clusters' YAML, kind schemas and config documents. |
 | `docs/` | The documentation site's pages. |
@@ -158,6 +159,9 @@ chalkd only does useful work on a node; the end-to-end tests and
 a lab run it there.
 
 ## Build images
+
+The development shell and chalklab run on x86-64 Linux. An arm64 builder builds the arm64 images,
+such as `nix build .#packages.aarch64-linux.metal`.
 
 A cluster's flake builds its images with `chalkos.lib.mkImages`, which returns each image by its
 name, and exposes them as packages. The repository's own flake exposes its test images, which

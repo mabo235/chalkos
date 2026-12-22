@@ -309,7 +309,7 @@ func Write(dir string, ms *nodev1.Materials) error {
 		index.Materials[m.GetName()] = e
 	}
 	parent := filepath.Dir(dir)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	if err := atomicfile.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
 	if err := removeStale(dir); err != nil {

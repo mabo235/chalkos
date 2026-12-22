@@ -89,7 +89,7 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
       # release-please-config.json and .release-please-manifest.json configure it.
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
         with:
           token: ${{ steps.app.outputs.token }}
@@ -175,7 +175,7 @@ jobs:
           persist-credentials: false
           # main's history, to check that a published commit is on main.
           fetch-depth: 0
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: List the release images
         id: plan
         env:

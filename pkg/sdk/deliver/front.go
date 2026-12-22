@@ -54,6 +54,9 @@ func (o Options) stagePatches(node string) []orchestration.StagePatch {
 // Output is where a front end says what it does: a command prints it, a controller records it.
 // Each callback is optional: a nil one hears nothing.
 type Output struct {
+	// Checked receives each local report, including on failure. A run can check
+	// the same node several times. This does not signal observed readiness.
+	Checked func(node string, report sdk.CheckReport)
 	// Say says a line of progress and Warn a warning, as engine.Engine's do.
 	Say, Warn func(format string, args ...any)
 	// WarnOnce gives a warning once however many nodes give it, as the materials preflight's.
@@ -155,7 +158,7 @@ func (f *Front) Version(ctx context.Context, conn *client.Conn, name string) (st
 	if err != nil {
 		return "", err
 	}
-	d, _, err := f.Cluster.StageDelivery(ctx, conn, name, ct, f.Options.stagePatches(name))
+	d, _, err := f.Cluster.stageDelivery(ctx, f.Output, conn, name, ct, f.Options.stagePatches(name))
 	return d.Version, err
 }
 
@@ -239,7 +242,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err != nil {
 		return nil, err
 	}
-	d, _, err := f.Cluster.StageDelivery(ctx, conn, name, c, o.stagePatches(name))
+	d, _, err := f.Cluster.stageDelivery(ctx, f.Output, conn, name, c, o.stagePatches(name))
 	if err != nil {
 		return nil, err
 	}
@@ -431,4 +434,13 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 		return nil, fmt.Errorf("%s does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply %s --materials", name, name)
 	}
 	return cut, nil
+}
+
+func (o Output) check(ctx context.Context, ct sdk.Contract, node string, docs []config.Document) (sdk.Delivery, error) {
+	if o.Checked == nil {
+		return sdk.Check(ctx, ct, node, docs)
+	}
+	d, r, err := sdk.CheckWithReport(ctx, ct, node, docs)
+	o.Checked(node, r)
+	return d, err
 }

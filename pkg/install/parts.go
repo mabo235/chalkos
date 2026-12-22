@@ -43,6 +43,10 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	if h.Architecture != i.Architecture {
 		return fmt.Errorf("the image is built for %s, this machine for %s", h.Architecture, i.Architecture)
 	}
+	firmware, err := i.piFirmware(h.Platform)
+	if err != nil {
+		return fmt.Errorf("prepare firmware for %s from the installer's PIBOOT: %w", h.Platform, err)
+	}
 	l, err := repartdef.ParseLayout(req.SystemDefinitions, h.Architecture)
 	if err != nil {
 		return err
@@ -71,7 +75,7 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	// From here on the steps change the disk: a client that goes away must not kill a tool while
 	// it writes. Its stream ends, which stops the install between steps.
 	ctx = context.WithoutCancel(ctx)
-	err = i.fromParts(ctx, target, l, req)
+	err = i.fromParts(ctx, target, l, req, firmware)
 	if err != nil {
 		// Leave the target free, so the install can run again.
 		if cerr := i.closeState(ctx); cerr != nil {
@@ -81,7 +85,7 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	return err
 }
 
-func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l repartdef.Layout, req PartsRequest) error {
+func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l repartdef.Layout, req PartsRequest, firmware []firmwareFile) error {
 	h := req.Image
 	fresh, err := i.classify(ctx, target, l, req)
 	if err != nil {
@@ -125,7 +129,7 @@ func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l r
 	if err := i.installOn(ctx, target, req.SystemDefinitions, req.Request, h.RootHash); err != nil {
 		return err
 	}
-	if err := i.writeBootLoader(ctx, espPart, loader); err != nil {
+	if err := i.writeBootLoader(ctx, espPart, loader, firmware); err != nil {
 		return err
 	}
 	if err := i.addBootEntry(ctx, target); err != nil {

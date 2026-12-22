@@ -1,0 +1,18 @@
+{
+  "annotations": {
+    "org.opencontainers.image.created": "2026-12-13T19:44:36Z",
+    "org.opencontainers.image.licenses": "Apache-2.0",
+    "org.opencontainers.image.revision": "5eb4194094f9c689346732499668e2a850508d04",
+    "org.opencontainers.image.source": "https://github.com/chalkos-dev/chalkos-router",
+    "org.opencontainers.image.version": "v0.17.1"
+  },
+  "flavor": "router",
+  "id": "chalkos",
+  "name": "router-metal",
+  "platform": "metal",
+  "revision": "5eb4194094f9c689346732499668e2a850508d04",
+  "schemaVersion": 0,
+  "tag": "v0.17.1",
+  "rootHash": "5ab1689e80433f9f32051149ec6ff4d455f2e933b52b5cde5583078cdb454636",
+  "bootstrapCA": null
+}

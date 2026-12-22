@@ -44,6 +44,8 @@ let
     );
 in
 {
+  go-input-pins = import ./go-input-pins.nix { inherit pkgs self; };
+
   go-unit = goCheck (
     {
       pname = "chalkos-go-unit";

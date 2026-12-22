@@ -5,10 +5,11 @@
   chalkosLib,
   config,
   lib,
+  pkgs,
   ...
 }:
 {
-  chalkos.consoles = lib.mkDefault [ "ttyS0,115200" ];
+  chalkos.consoles = lib.mkDefault [ "${import ../node/serial-port.nix pkgs},115200" ];
 
   # The store and STATE are on virtio disks, which the initrd must see before it can mount them:
   # virtio-blk, or virtio-scsi as Proxmox offers it. The initrd needs no network, so no NIC driver.

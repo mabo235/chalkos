@@ -18,7 +18,7 @@ func TestUpgradeForceRecoversWithoutCluster(t *testing.T) {
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
 	l.flavorFails = map[string]bool{"cp1": true}
 	l.sick = map[string]string{"0.1.0": "bootstrap cannot pull the control-plane images"}
-	l.addrs["cp2"], l.addrs["cp3"] = "127.0.0.1:1", "127.0.0.1:1"
+	l.addrs["cp2"], l.addrs["cp3"] = unreachableAddress, unreachableAddress
 	l.held["cp1"] = true
 	if err := l.upgrade(img, "cp1"); err == nil || !strings.Contains(err.Error(), "the chalktest service does not answer") {
 		t.Fatalf("ordinary upgrade = %v", err)

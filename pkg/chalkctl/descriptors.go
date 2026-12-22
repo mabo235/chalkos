@@ -44,7 +44,7 @@ func (c descriptorCache) put(digest string, orch, hooks []byte) error {
 		return nil
 	}
 	dir := c.digestDir(digest)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := atomicfile.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	for name, data := range map[string][]byte{orchestration.File: orch, hook.TableFile: hooks} {
@@ -82,7 +82,7 @@ func (c descriptorCache) putImage(key, digest string) error {
 	if old, ok := c.image(key); ok && old == digest {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Join(c.dir, "images"), 0o755); err != nil {
+	if err := atomicfile.MkdirAll(filepath.Join(c.dir, "images"), 0o755); err != nil {
 		return err
 	}
 	return atomicfile.WriteFile(filepath.Join(c.dir, "images", key), []byte(digest+"\n"), 0o644)

@@ -108,7 +108,8 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 		if err != nil {
 			failed.add(name, err)
 			invalid[name] = true
-			out.Nodes = append(out.Nodes, nodeValidation{Cluster: fc.Name(), Node: name, Error: err.Error(), Warnings: []string{}})
+			v.Node, v.Error, v.Warnings = name, err.Error(), []string{}
+			out.Nodes = append(out.Nodes, v)
 			continue
 		}
 		contracts[name] = ct
@@ -116,6 +117,7 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 		if f.output.JSON() {
 			continue
 		}
+		fmt.Fprintf(a.stdout, "Offline check. Run %s with the same cluster files. Add --staged for a staged image. Its outputs, effects and readiness require boot.\n", v.Preflight)
 		fmt.Fprintln(a.stdout, v.line())
 		for _, w := range v.Warnings {
 			fmt.Fprintln(a.stderr, "warning: "+w)
@@ -232,7 +234,11 @@ type nodeValidation struct {
 	Node    string `json:"node"`
 	// Valid is set when the node's config passed the checks of validate.
 	Valid bool `json:"valid"`
-	// Error says why it did not; the fields after it are then left out.
+	// Report is present once offline SDK checks start, including on failure.
+	Report          *sdk.CheckReport `json:"report,omitempty"`
+	Preflight       string           `json:"preflight,omitempty"`
+	StagedPreflight string           `json:"stagedPreflight,omitempty"`
+	// Error says why validation failed.
 	Error string `json:"error,omitempty"`
 	// Image is the image's name in the cluster files, ImageReference the manifest of an image
 	// from a registry by its digest, and ImageName, Platform and RootHash the image's metadata.
@@ -278,12 +284,19 @@ func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation
 	if err != nil {
 		return nodeValidation{}, sdk.Contract{}, fmt.Errorf("node %s: %w", name, err)
 	}
-	d, err := sdk.Check(ctx, c, nc.Name, nc.Documents)
-	if err != nil {
-		return nodeValidation{}, sdk.Contract{}, fmt.Errorf("node %s: %w", name, err)
+	d, report, err := sdk.CheckWithReport(ctx, c, nc.Name, nc.Documents)
+	if len(encrypted) > 0 {
+		report.Checks = append(report.Checks, sdk.CheckResult{Check: "secretSources", Status: "unavailable", Reason: "ENCRYPTED_SOURCE"})
 	}
+	if err != nil {
+		return nodeValidation{Report: &report}, sdk.Contract{}, fmt.Errorf("node %s: %w", name, err)
+	}
+	preflight := "chalkctl config apply " + name + " --cluster " + cl.Name() + " --dry-run"
 	v := nodeValidation{
-		Node: name, Valid: true, Image: nc.ImageName, ImageName: md.Name, Platform: md.Platform, RootHash: md.RootHash,
+		Report:          &report,
+		Preflight:       preflight,
+		StagedPreflight: preflight + " --staged",
+		Node:            name, Valid: true, Image: nc.ImageName, ImageName: md.Name, Platform: md.Platform, RootHash: md.RootHash,
 		ConfigVersion: d.Version, Warnings: []string{},
 	}
 	for _, w := range d.Unpinned {

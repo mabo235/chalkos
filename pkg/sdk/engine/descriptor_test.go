@@ -65,7 +65,7 @@ func TestRecoverCallsNoHook(t *testing.T) {
 		if got := c.Calls(); len(got) != 0 {
 			t.Errorf("hook calls %q", got)
 		}
-		if !rec.Inputs.Recover || rec.State != Succeeded {
+		if !rec.Inputs.Recover || rec.State != Succeeded || rec.Policies["acmedb"] != (PolicySelection{Source: "recovery"}) {
 			t.Errorf("record %+v", rec)
 		}
 	})
@@ -167,8 +167,12 @@ func TestHookTablesAloneAreNoDescriptors(t *testing.T) {
 		e.Nodes, e.Dial = c, c.Dial
 		req := acmeUpgrade(c, simnode.Image{ImageName: "acme-2", Root: root(2), Hooks: acmeHooks(t)})
 		req.Images["db-2"] = simnode.Image{ImageName: "acme-3", Root: root(3), Hooks: simnode.Table(t, "acmedb", readHook[none, acmeFacts]("facts"))}
-		if _, err := e.Plan(t.Context(), req); err != nil {
-			t.Errorf("%v\n%s", err, out)
+		rec, err := e.Plan(t.Context(), req)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if p := rec.Policies["acmedb"]; p != (PolicySelection{Source: "target"}) {
+			t.Errorf("hook-only policy = %+v", p)
 		}
 	})
 }

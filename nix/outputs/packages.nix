@@ -1,12 +1,12 @@
-{
+args@{
   pkgs,
   self,
-  testing,
-  docs,
   sbom,
   ...
 }:
 let
+  inherit (args) testing docs;
+  inherit (pkgs.stdenv.hostPlatform) system;
   # chalkctl and chalkbuild as the flake's packages, whose version commands name the git revision
   # they were built from. Only these two take it: a revision in a program of the images, or in the
   # chalkbuild their oci attributes run, would rebuild every image on every commit. Their sbom is
@@ -28,39 +28,69 @@ in
   inherit (pkgs.chalkos)
     chalkcfg
     chalkd
-    chalklab
-    chalklab-e2e
     chalkos-console
-    chalkos-hook-fixture
     chalkos-module-policy
     chalkos-storage
-    chalksim
-    chalktest-agent
     ;
   chalkbuild = withRevision pkgs.chalkos.chalkbuild;
   chalkctl = withRevision pkgs.chalkos.chalkctl;
-
-  test-secureboot = import ../testing/secureboot.nix { inherit pkgs; };
-  test-secrets = testing.secrets;
-
-  # The documentation site.
-  docs = docs.site;
-
-  test-image = testing.test-metal;
-  # The test image on KVM, which chalklab runs for the core cluster test.
-  test-kvm-image = testing.test-kvm;
-  # The test image of the container platform, which the app container-test runs.
-  test-container-image = testing.containerImage;
-  # The test image's OCI image layout, as mkImage's oci writes it.
-  test-image-oci = testing.test-metal.oci;
-  # The repart definitions of the test image's system region, which it ships.
-  test-repart-definitions = testing.test-metal.nixos.config.environment.etc."chalkos/repart.d".source;
-  test-installer = testing.installer;
-  test-upgrade-image = testing.upgradeImage;
-  test-unhealthy-image = testing.unhealthyImage;
-  # The module from outside the image that TestUpgrade's module policy step hands to a node.
-  test-outside-module = testing.outsideModule;
-
-  # The installer without a Bootstrap CA: it accepts any client until it installs a node.
-  installer = self.lib.mkInstaller { };
 }
+// (
+  if system == "aarch64-linux" then
+    let
+      # Plain images without a flavor or a Bootstrap CA, and the installers.
+      images = self.lib.mkImages {
+        inherit system;
+        revision = self.rev or self.dirtyRev or null;
+        images = [
+          {
+            name = "metal";
+            platform = "metal";
+          }
+          {
+            name = "kvm";
+            platform = "kvm";
+          }
+          {
+            name = "raspberry-pi-4";
+            platform = "raspberry-pi-4";
+          }
+        ];
+      };
+    in
+    images // { raspberry-pi-4-installer = images.installer.raspberryPi4; }
+  else
+    {
+      inherit (pkgs.chalkos)
+        chalklab
+        chalklab-e2e
+        chalkos-hook-fixture
+        chalksim
+        chalktest-agent
+        ;
+
+      test-secureboot = import ../testing/secureboot.nix { inherit pkgs; };
+      test-secrets = testing.secrets;
+
+      # The documentation site.
+      docs = docs.site;
+
+      test-image = testing.test-metal;
+      # The test image on KVM, which chalklab runs for the core cluster test.
+      test-kvm-image = testing.test-kvm;
+      # The test image of the container platform, which the app container-test runs.
+      test-container-image = testing.containerImage;
+      # The test image's OCI image layout, as mkImage's oci writes it.
+      test-image-oci = testing.test-metal.oci;
+      # The repart definitions of the test image's system region, which it ships.
+      test-repart-definitions = testing.test-metal.nixos.config.environment.etc."chalkos/repart.d".source;
+      test-installer = testing.installer;
+      test-upgrade-image = testing.upgradeImage;
+      test-unhealthy-image = testing.unhealthyImage;
+      # The module from outside the image that TestUpgrade's module policy step hands to a node.
+      test-outside-module = testing.outsideModule;
+
+      # The installer without a Bootstrap CA: it accepts any client until it installs a node.
+      installer = self.lib.mkInstaller { };
+    }
+)

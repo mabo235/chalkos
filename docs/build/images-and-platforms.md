@@ -186,13 +186,19 @@ becomes its next boot, so an image that does not accept the node's config never 
 ## Build an image per kind of machine
 
 A platform's NixOS modules add what one kind of machine needs and other machines do not: drivers,
-firmware, agents and the console. chalkos has modules for two platforms, which an image of the
-platform carries before its own modules:
+firmware, agents and the console. An image carries the built-in modules of its platform before
+its own modules.
+
+The first serial port is `ttyS0` on x86-64 and `ttyAMA0` on arm64.
 
 - `metal` sets the kernel's consoles to the first serial port and the screen, the screen last.
 - `kvm` sets the kernel's console to the first serial port alone, adds the virtio disk drivers to
   the initrd and runs a QEMU guest agent, which starts only under KVM. The host may ask the agent
   about the node and shut it down. It never runs commands or reads and writes files on the node.
+- `raspberry-pi-4` requires `system = "aarch64-linux"` and adds the board's early drivers.
+  The board has an installer of its own with these drivers and its UEFI firmware.
+  See [Boot a Raspberry Pi 4](raspberry-pi.md) for the experimental local boot procedure.
+- `container` builds a runnable OCI image for [container tests and labs](../operate/container.md).
 
 Any other name is a platform of the image's own modules. This image adds modules for one server
 model as a platform `r650`:

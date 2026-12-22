@@ -225,6 +225,10 @@ func (c *Cluster) Delivery(ctx context.Context, name string, ct sdk.Contract) (s
 // documents the node runs, read on conn, with the patches merged in, as
 // engine.IntermediateDocuments makes them.
 func (c *Cluster) StageDelivery(ctx context.Context, conn *client.Conn, name string, ct sdk.Contract, patches []orchestration.StagePatch) (sdk.Delivery, []config.Document, error) {
+	return c.stageDelivery(ctx, Output{}, conn, name, ct, patches)
+}
+
+func (c *Cluster) stageDelivery(ctx context.Context, out Output, conn *client.Conn, name string, ct sdk.Contract, patches []orchestration.StagePatch) (sdk.Delivery, []config.Document, error) {
 	if err := c.SamePlatform(name, ct.Platform); err != nil {
 		return sdk.Delivery{}, nil, err
 	}
@@ -242,7 +246,7 @@ func (c *Cluster) StageDelivery(ctx context.Context, conn *client.Conn, name str
 			return sdk.Delivery{}, nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("the config of %s's stage: %w", name, err), Named: true, Refused: true}
 		}
 	}
-	d, err := sdk.Check(ctx, ct, nc.Name, docs)
+	d, err := out.check(ctx, ct, nc.Name, docs)
 	if err != nil {
 		return sdk.Delivery{}, nil, &flavor.NodeError{Node: name, Err: fmt.Errorf("the config of %s: %w", name, err), Named: true, Refused: true}
 	}

@@ -48,6 +48,7 @@ type Schedule struct {
 // ScheduledEffect describes an effect and its effective prerequisites for previews.
 type ScheduledEffect struct {
 	Name       string
+	Batch      int // one-based
 	After      []string
 	SharedWith []string
 }
@@ -55,10 +56,10 @@ type ScheduledEffect struct {
 // Order lists the effects in execution order for previews.
 func (s Schedule) Order() []ScheduledEffect {
 	var order []ScheduledEffect
-	for _, batch := range s.batches {
+	for i, batch := range s.batches {
 		for _, group := range batch {
 			for _, name := range group.names {
-				step := ScheduledEffect{Name: name, After: group.after}
+				step := ScheduledEffect{Name: name, Batch: i + 1, After: group.after}
 				for _, shared := range group.names {
 					if shared != name {
 						step.SharedWith = append(step.SharedWith, shared)

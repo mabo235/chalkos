@@ -1,1 +1,3 @@
-chalkctl: n1: reach 127.0.0.1:1 (from --address): dial tcp 127.0.0.1:1: connect: connection refused; is chalkd running there, and does the address reach it?
+chalkctl: n1: reach 192.0.2.1:50000 (from --address): dial tcp 192.0.2.1:50000: connect: connection refused; is chalkd running there, and does the address reach it?
+chalkctl: n1: reach 192.0.2.1:50000 (from --address): dial tcp 192.0.2.1:50000: socket: operation not permitted; is chalkd running there, and does the address reach it?
+chalkctl: n1: reach 192.0.2.1:50000 (from --address): dial tcp 192.0.2.1:50000: i/o timeout; is chalkd running there, and does the address reach it?

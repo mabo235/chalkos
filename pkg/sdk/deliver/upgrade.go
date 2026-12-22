@@ -422,7 +422,7 @@ func (u *Upgrade) checkConfig(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		d, err := sdk.Check(ctx, ct, nc.Name, nc.Documents)
+		d, err := u.Output.check(ctx, ct, nc.Name, nc.Documents)
 		if err != nil {
 			return fmt.Errorf("the config of %s: %w", name, err)
 		}

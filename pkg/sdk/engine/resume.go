@@ -34,6 +34,9 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 		return ctx, Taken{}, errors.New("the request names no run to resume")
 	}
 	e.decidedInputs(planned)
+	if err := samePolicies(old, planned); err != nil {
+		return ctx, Taken{}, err
+	}
 	if err := sameInputs(old, planned); err != nil {
 		return ctx, Taken{}, err
 	}
@@ -52,15 +55,14 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Inputs = old.Inputs
 	rec.Inputs.Timeout = timeout
 	rec.Choices, rec.Trail, rec.Degraded, rec.Settling = old.Choices, old.Trail, old.Degraded, old.Settling
-	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
+	attempt := Resumed{At: now, Fence: rec.Fence, Executor: e.Executor}
+	if !maps.Equal(old.Policies, rec.Policies) {
+		attempt.PreviousPolicies = old.Policies
+	}
+	rec.Resumes = append(slices.Clone(old.Resumes), attempt)
 	rec.Plans = old.Plans
-	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which
-	// must start with them, replaces them; a refused one leaves them for the next resume.
-	if slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
-		var err error
-		if rec.Plan, err = clonePlan(old.Plan); err != nil {
-			return ctx, taken, err
-		}
+	if err := retainHookPlan(rec, old); err != nil {
+		return ctx, taken, err
 	}
 	keepNodes(rec, old)
 	e.mu.Lock()
@@ -76,6 +78,20 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 		return ctx, taken, e.fail(ctx, err)
 	}
 	return ctx, taken, nil
+}
+
+// Keep the plan and its policy scope together until the hook accepts a
+// replacement. A crash or refused replan must still allow the original scope.
+func retainHookPlan(rec, old *Record) error {
+	if !slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
+		return nil
+	}
+	plan, err := clonePlan(old.Plan)
+	if err != nil {
+		return err
+	}
+	rec.Plan, rec.Policies = plan, old.Policies
+	return nil
 }
 
 // sameInputs refuses a resume whose plan now changes a node the run did not plan, as an upgrade of

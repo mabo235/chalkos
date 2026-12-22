@@ -62,8 +62,8 @@ type fakeNode struct {
 	unconfirmed                                   int
 	// bootsOnFailure makes a failed activation boot the staged image all the same, as a node that
 	// restarted before it answered; blockRollback makes RollbackConfig wait until its caller gives
-	// up.
-	bootsOnFailure, blockRollback bool
+	// up; rebootFails fails each Reboot without rebooting.
+	bootsOnFailure, blockRollback, rebootFails bool
 	// activation is the live activation its status reports; a delivery completes it.
 	activation *nodev1.ConfigActivation
 	// onStatus, when set, hears each status call, whether it checks the boot's health, with the
@@ -281,6 +281,9 @@ func (f *fakeNode) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.rebootFails {
+		return nil, connect.NewError(connect.CodeInternal, "systemd refused the reboot")
+	}
 	if f.noBoot {
 		return &nodev1.RebootResponse{}, nil
 	}

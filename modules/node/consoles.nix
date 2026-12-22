@@ -10,6 +10,7 @@
 }:
 let
   parameters = map (c: "console=${c}") config.chalkos.consoles;
+  serialPort = import ./serial-port.nix pkgs;
   devices = map (c: lib.head (lib.splitString "," c)) config.chalkos.consoles;
   # The entries that name a serial port, such as ttyS0, ttyAMA0 or ttyUSB0, or a hypervisor
   # console, such as hvc0. An entry of another form, such as uart8250,mmio32,0xfe215040, names no
@@ -26,9 +27,10 @@ in
       lib.types.nonEmptyListOf (lib.types.strMatching "[A-Za-z0-9]+(,[A-Za-z0-9]+)*")
     );
     default = [
-      "ttyS0,115200"
+      "${serialPort},115200"
       "tty0"
     ];
+    defaultText = lib.literalMD "`[ \"ttyS0,115200\" \"tty0\" ]`, on arm64 `[ \"ttyAMA0,115200\" \"tty0\" ]`";
     example = [
       "tty0"
       "ttyS1,115200"

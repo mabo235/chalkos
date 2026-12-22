@@ -285,7 +285,7 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	if rec == nil {
 		return fmt.Errorf("no run of %s in %s", name, strings.Join(a.runsDirs(f.node.NodeFlags), " or "))
 	}
-	trail, err := engine.ReadTrail(dir, name)
+	trail, warnings, err := engine.ReadTrail(dir, name, rec.ID)
 	if err != nil {
 		return err
 	}
@@ -294,9 +294,13 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 			trail = []engine.TrailEntry{}
 		}
 		return flavor.WriteJSON(a.stdout, struct {
-			Record *engine.Record      `json:"record"`
-			Trail  []engine.TrailEntry `json:"trail"`
-		}{rec, trail})
+			Record   *engine.Record      `json:"record"`
+			Trail    []engine.TrailEntry `json:"trail"`
+			Warnings []string            `json:"warnings,omitempty"`
+		}{rec, trail, warnings})
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: the run's trail: %s\n", w)
 	}
 	if rec.ID == "" {
 		fmt.Fprintf(a.stdout, "no run of %s; its last command took fence %s (%s)\n", name, rec.Fence, cmp.Or(rec.Fence.Executor, "an unnamed executor"))
@@ -309,8 +313,17 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	if rec.Inputs.Command != "" {
 		fmt.Fprintf(a.stdout, "command: %s\n", rec.Inputs.Command)
 	}
+	if rec.Policies == nil {
+		fmt.Fprintln(a.stdout, "orchestration policy: not recorded")
+	}
+	for _, fl := range slices.Sorted(maps.Keys(rec.Policies)) {
+		fmt.Fprintf(a.stdout, "orchestration policy (%s): %s\n", cmp.Or(fl, "unflavored"), rec.Policies[fl])
+	}
 	for _, r := range rec.Resumes {
 		fmt.Fprintf(a.stdout, "resumed %s by %s, fence %s\n", r.At.UTC().Format(time.RFC3339), r.Executor, r.Fence)
+		for _, fl := range slices.Sorted(maps.Keys(r.PreviousPolicies)) {
+			fmt.Fprintf(a.stdout, "  previous orchestration policy (%s): %s\n", cmp.Or(fl, "unflavored"), r.PreviousPolicies[fl])
+		}
 	}
 	if rec.Degraded != "" {
 		fmt.Fprintf(a.stdout, "started degraded: %s\n", rec.Degraded)

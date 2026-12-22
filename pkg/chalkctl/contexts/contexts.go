@@ -228,7 +228,7 @@ func (c *Config) WriteClient(name string, data []byte) (string, error) {
 	if c.dir == "" {
 		return "", errors.New("there is no config directory: set $XDG_CONFIG_HOME or $HOME")
 	}
-	if err := os.MkdirAll(filepath.Join(c.dir, ClientsDir), 0o700); err != nil {
+	if err := atomicfile.MkdirAll(filepath.Join(c.dir, ClientsDir), 0o700); err != nil {
 		return "", err
 	}
 	rel := OwnedClient(name)
@@ -253,7 +253,7 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+	if err := atomicfile.MkdirAll(c.dir, 0o700); err != nil {
 		return err
 	}
 	return atomicfile.WriteFile(c.Path(), data, 0o600)

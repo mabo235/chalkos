@@ -80,7 +80,7 @@ type Files struct {
 // root alone, and the config slot of the image whose store has the root hash.
 func WriteIdentity(stateDir string, f Files, rootHash []byte) error {
 	chalkdDir := filepath.Join(stateDir, Dir)
-	if err := os.MkdirAll(chalkdDir, 0o700); err != nil {
+	if err := atomicfile.MkdirAll(chalkdDir, 0o700); err != nil {
 		return err
 	}
 	if err := os.Chmod(chalkdDir, 0o700); err != nil {

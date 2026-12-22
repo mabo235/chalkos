@@ -12,8 +12,9 @@ chalkctl runs describe [flags]
 Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
 trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
-"trail": […]}. The cluster is the one -c/--cluster names, else the context's, else
-the cluster files' only cluster.
+"trail": […]}. A trail line that does not decode, as the last one after a crash cut it short, is
+left out with a warning, which -o json prints in "warnings". The cluster is the one -c/--cluster
+names, else the context's, else the cluster files' only cluster.
 
 The command needs no secrets file or client file.
 

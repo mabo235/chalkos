@@ -1,0 +1,23 @@
+# The first voter cannot leave without losing quorum.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: blocked
+bundle: acmedb
+clusters:
+  - name: lab
+    config: db.yaml
+    nodes:
+      - {name: db-1, facts: {member: true, leader: false}}
+      - {name: db-2, facts: {member: true, leader: true}}
+      - {name: db-3, facts: {member: true, leader: false}}
+images:
+  - name: acmedb-2
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: acmedb-2}
+hooks:
+  - {hook: quorum, target: db-1, answers: ["DENIED NO_QUORUM cannot spare a voter"]}
+expect:
+  - called: {hook: quorum, target: db-1, result: DENIED}
+  - notCalled: {hook: drain}
+  - notRebooted: [db-1, db-2, db-3]
+  - run: {name: upgrade, state: Failed}

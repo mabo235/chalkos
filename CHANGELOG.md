@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.38.0](https://github.com/chalkos-dev/chalkos/compare/v0.37.0...v0.38.0) (2026-12-17)
+
+
+### Features
+
+* **chalkbuild:** compare kind contracts and saved config across images ([#596](https://github.com/chalkos-dev/chalkos/issues/596)) ([042b259](https://github.com/chalkos-dev/chalkos/commit/042b25936e9f7ac7f9319b26f16f7df2413bb3cd))
+* **chalkbuild:** report image identity and verify boot signatures on request ([#594](https://github.com/chalkos-dev/chalkos/issues/594)) ([2d3f645](https://github.com/chalkos-dev/chalkos/commit/2d3f645ec2c206d43a363ec6318150b8b2a81c9e)), closes [#571](https://github.com/chalkos-dev/chalkos/issues/571)
+* **chalkctl:** show effective unit actions in config dry runs ([#590](https://github.com/chalkos-dev/chalkos/issues/590)) ([02e77ff](https://github.com/chalkos-dev/chalkos/commit/02e77ff82d24c84267520fb144c48ae7ace6f70e)), closes [#572](https://github.com/chalkos-dev/chalkos/issues/572)
+* **engine:** check recorded orchestration policy before resume ([#595](https://github.com/chalkos-dev/chalkos/issues/595)) ([9aaba89](https://github.com/chalkos-dev/chalkos/commit/9aaba898042a5181a7511899646acf250bf16b79))
+* **lib:** check Go module versions against direct flake inputs ([#600](https://github.com/chalkos-dev/chalkos/issues/600)) ([b3db9c4](https://github.com/chalkos-dev/chalkos/commit/b3db9c4fc9953ae270c0ed4d4c1436e2839955bf))
+* **sdk:** report the scope of offline config validation ([#591](https://github.com/chalkos-dev/chalkos/issues/591)) ([76e7c4d](https://github.com/chalkos-dev/chalkos/commit/76e7c4dcea3eb2cba2f0756505920d6c18613e76))
+
+
+### Bug Fixes
+
+* **atomicfile:** release cancelled lock waiters immediately ([#598](https://github.com/chalkos-dev/chalkos/issues/598)) ([b539262](https://github.com/chalkos-dev/chalkos/commit/b539262be6fa4bc8bed53350aaf3ece7ff71b189)), closes [#559](https://github.com/chalkos-dev/chalkos/issues/559)
+* **atomicfile:** sync the parents of directories a write creates ([#585](https://github.com/chalkos-dev/chalkos/issues/585)) ([070f70f](https://github.com/chalkos-dev/chalkos/commit/070f70f8909c61cdd868d8a1d402d547b28d9d47))
+* **chalkbuild:** verify declared Nix files in the OCI contract ([#593](https://github.com/chalkos-dev/chalkos/issues/593)) ([daf3242](https://github.com/chalkos-dev/chalkos/commit/daf32428d1e8e25caf4118a0d9583166d6c8d16c)), closes [#570](https://github.com/chalkos-dev/chalkos/issues/570)
+* **engine:** keep each run's trail in a file of its own and survive torn appends ([#586](https://github.com/chalkos-dev/chalkos/issues/586)) ([f081ab9](https://github.com/chalkos-dev/chalkos/commit/f081ab9eddd77570475bffee1c555fcbe8b42326))
+* **kinddiff:** compare nested anyOf constraints by accepted type ([#602](https://github.com/chalkos-dev/chalkos/issues/602)) ([b4cfab0](https://github.com/chalkos-dev/chalkos/commit/b4cfab0679019ea5cdf547fdc88d553374b2aba4))
+* **schema:** require an explicit image metadata version ([#592](https://github.com/chalkos-dev/chalkos/issues/592)) ([e9992df](https://github.com/chalkos-dev/chalkos/commit/e9992df9c6864051684e93126ad0515a168588d9)), closes [#569](https://github.com/chalkos-dev/chalkos/issues/569)
+* **sim:** verify crash sweeps resume the interrupted record ([#603](https://github.com/chalkos-dev/chalkos/issues/603)) ([bafe65f](https://github.com/chalkos-dev/chalkos/commit/bafe65f16b4893951d03443509bf8836bd93ee58))
+
+
+### Dependencies
+
+* update the flake inputs ([#583](https://github.com/chalkos-dev/chalkos/issues/583)) ([bc23779](https://github.com/chalkos-dev/chalkos/commit/bc23779c6dd5dcac934c0cbddb5fe80205745fb5))
+
 ## [0.37.0](https://github.com/chalkos-dev/chalkos/compare/v0.36.1...v0.37.0) (2026-12-14)
 
 

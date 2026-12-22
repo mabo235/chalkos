@@ -241,6 +241,7 @@ type Engine struct {
 
 	req      Request
 	policies map[string]Policy
+	selected map[string]PolicySelection
 	// flagsOf is the run whose descriptor flags a confirmation without a plan follows, as
 	// ConfirmFlags gives them.
 	flagsOf string
@@ -577,18 +578,6 @@ func (e *Engine) Ordered() bool {
 	return false
 }
 
-// split sorts the nodes named, by name, into the coordinators and the others.
-func (e *Engine) split(names []string) (coordinators, others []string) {
-	for _, name := range slices.Sorted(slices.Values(names)) {
-		if e.goesFirst(e.nodes[name]) {
-			coordinators = append(coordinators, name)
-		} else {
-			others = append(others, name)
-		}
-	}
-	return coordinators, others
-}
-
 // goesFirst reports whether the node goes first, one at a time: a coordinator, and in a delivery
 // one of a flavor the delivery orders, or one an order entry of maxParallel 1 takes.
 func (e *Engine) goesFirst(n *node) bool {
@@ -604,38 +593,16 @@ func (e *Engine) goesFirst(n *node) bool {
 // Order is the order the run takes its nodes in.
 func (e *Engine) Order() []string { return slices.Concat(e.waves()...) }
 
-// waves are the run's waves: those of the flavors with a descriptor first, as their order makes
-// them; then each other coordinator alone, then the other nodes in batches of MaxUnavailable; a
-// delivery's other nodes one at a time, in the order named unless the delivery is ordered.
+// waves are the run's waves, as planWaves makes them of its nodes.
 func (e *Engine) waves() [][]string {
-	waves := slices.Clone(e.descriptorWaves)
-	var rest []string
+	w := waveInputs{kind: e.req.Kind, named: e.req.Nodes, maxUnavailable: e.req.MaxUnavailable, descriptorWaves: e.descriptorWaves, ordered: len(e.ordered) > 0, first: map[string]bool{}}
 	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
 		if _, ok := e.nodes[name].policy.(*descriptorPolicy); !ok {
-			rest = append(rest, name)
+			w.rest = append(w.rest, name)
+			w.first[name] = e.goesFirst(e.nodes[name])
 		}
 	}
-	if e.req.Kind == KindDeliver {
-		order := rest
-		if len(e.ordered) == 0 {
-			order = slices.DeleteFunc(slices.Clone(e.req.Nodes), func(name string) bool { return !slices.Contains(rest, name) })
-		} else {
-			coordinators, others := e.split(rest)
-			order = append(coordinators, others...)
-		}
-		for _, name := range order {
-			waves = append(waves, []string{name})
-		}
-		return waves
-	}
-	coordinators, others := e.split(rest)
-	for _, name := range coordinators {
-		waves = append(waves, []string{name})
-	}
-	for batch := range slices.Chunk(others, max(e.req.MaxUnavailable, 1)) {
-		waves = append(waves, batch)
-	}
-	return waves
+	return planWaves(w)
 }
 
 // planWaves orders the run's nodes of each flavor with a descriptor, flavor by flavor, as its

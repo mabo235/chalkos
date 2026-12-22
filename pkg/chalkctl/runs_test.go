@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -72,6 +73,7 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 	for _, want := range []string{
 		"run " + rerun.ID + " (upgrade by " + l.ta.app.executor + ", fence " + rerun.Fence.String() + "): succeeded\n",
 		"command: chalkctl ",
+		"orchestration policy (", "target (no descriptor)",
 		"NODE  ROLE    STATE  STEP\nw1    member  Done   -\n",
 		"trail:\n",
 		"  w1: runs " + shortOf(t, img) + ", found healthy\n",
@@ -91,11 +93,55 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 		Record engine.Record       `json:"record"`
 		Trail  []engine.TrailEntry `json:"trail"`
 	}
-	if err := json.Unmarshal(l.ta.stdout.Bytes(), &got); err != nil || got.Record.ID != rerun.ID || got.Record.State != engine.Succeeded || len(got.Trail) != got.Record.Trail.Entries || got.Trail[len(got.Trail)-1].Line != got.Record.Trail.Last {
+	if err := json.Unmarshal(l.ta.stdout.Bytes(), &got); err != nil || got.Record.ID != rerun.ID || len(got.Record.Policies) == 0 || got.Record.State != engine.Succeeded || len(got.Trail) != got.Record.Trail.Entries || got.Trail[len(got.Trail)-1].Line != got.Record.Trail.Last {
 		t.Errorf("runs describe -o json: %+v, %v", got, err)
 	}
 	if err := l.describe("--cluster", "prod"); err == nil || !strings.Contains(err.Error(), "no run of prod in ") {
 		t.Errorf("another cluster: %v", err)
+	}
+}
+
+// runs describe shows a run whose trail a crash cut short: the lines before the partial one, and a
+// warning on standard error, or in "warnings" with -o json.
+func TestRunsDescribeTornTrail(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	img := testUpgradeImage(t, "w-metal", "0.2.0")
+	if err := l.upgrade(img, "w1"); err != nil {
+		t.Fatal(err)
+	}
+	rec := l.readRun()
+	path := filepath.Join(l.ta.dir, "runs", "lab.trails", rec.ID+".jsonl")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"time":"2026-12-02T10:41:07Z","li`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	warning := path + " ends in line " + fmt.Sprint(rec.Trail.Entries+1) + ", which a write cut short; the trail leaves it out"
+	l.ta.stdout.Reset()
+	l.ta.stderr.Reset()
+	if err := l.describe(); err != nil {
+		t.Fatal(err)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "run "+rec.ID+" ") || !strings.HasSuffix(out, "  "+rec.Trail.Last+"\n") {
+		t.Errorf("runs describe of the torn trail:\n%s", out)
+	}
+	if got := l.ta.stderr.String(); got != "chalkctl: warning: the run's trail: "+warning+"\n" {
+		t.Errorf("stderr %q", got)
+	}
+	l.ta.stdout.Reset()
+	if err := l.describe("-o", "json"); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Record   engine.Record       `json:"record"`
+		Trail    []engine.TrailEntry `json:"trail"`
+		Warnings []string            `json:"warnings"`
+	}
+	if err := json.Unmarshal(l.ta.stdout.Bytes(), &got); err != nil || got.Record.ID != rec.ID || len(got.Trail) != rec.Trail.Entries || !slices.Equal(got.Warnings, []string{warning}) {
+		t.Errorf("runs describe -o json: %+v, %v", got, err)
 	}
 }
 

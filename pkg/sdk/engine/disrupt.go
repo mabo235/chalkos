@@ -40,7 +40,7 @@ func (e *Engine) disruptNode(ctx context.Context, n *node) error {
 		}
 	}
 	// Until HandOver is called nothing interrupts the node, so a failure releases it.
-	st, err := e.holdBeforeReboot(ctx, n, true, e.unhold)
+	st, err := e.holdBeforeReboot(ctx, n, true, atBeforeHandOver)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (e *Engine) notSent(ctx context.Context, n *node, err error) error {
 		r.State, r.Step, r.Expect = Holding, "hold", nil
 	}
 	e.mu.Unlock()
-	return e.unhold(ctx, n, err)
+	return e.compensate(ctx, n, compensate(e.failure(ctx, n, atBeforeHandOver)), err)
 }
 
 // handedOver reports whether the run recorded the node handed over: its hand-over records the image

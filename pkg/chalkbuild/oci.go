@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -15,6 +16,7 @@ import (
 
 func ociCommand() *cobra.Command {
 	var stream string
+	var declared []string
 	cmd := &cobra.Command{
 		Use:     "oci <image dir> <layout dir>",
 		Short:   "Write an image directory as an OCI image layout",
@@ -22,13 +24,24 @@ func ociCommand() *cobra.Command {
 		Example: ociExample,
 		Args:    cli.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			b := ociimage.Build{Dir: args[0]}
+			b := ociimage.Build{Dir: args[0], ContractFiles: make(map[string]string)}
+			for _, arg := range declared {
+				name, path, ok := strings.Cut(arg, "=")
+				if !ok || name == "" || path == "" {
+					return cli.Usagef("--contract-file expects name=path")
+				}
+				if _, dup := b.ContractFiles[name]; dup {
+					return cli.Usagef("--contract-file names %q twice", name)
+				}
+				b.ContractFiles[name] = path
+			}
 			if stream != "" {
 				b.Inputs = map[ociimage.BuildInput]string{ociimage.StreamInput: stream}
 			}
 			return writeOCI(cmd.Context(), cmd.OutOrStdout(), b, args[1])
 		},
 	}
+	cmd.Flags().StringArrayVar(&declared, "contract-file", nil, "check a declared name=path against the decoded OCI contract before publishing the layout (repeat for each file)")
 	cmd.Flags().StringVar(&stream, string(ociimage.StreamInput), "", "the program that writes a container image's runnable image as a docker archive: its build's stream")
 	return cmd
 }

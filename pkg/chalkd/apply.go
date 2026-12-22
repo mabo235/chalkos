@@ -128,7 +128,12 @@ func (s *Server) dryRun(ctx context.Context, r applyRequest) (*nodev1.ApplyConfi
 		plan.Version, plan.Replaces = d.stored.Version, d.replaced
 	}
 	for _, e := range p.Effects {
-		plan.Effects = append(plan.Effects, &nodev1.PlannedEffect{Name: e.Name, FiredBy: e.FiredBy, Actions: e.Actions})
+		plan.Effects = append(plan.Effects, &nodev1.PlannedEffect{Name: e.Name, FiredBy: e.FiredBy, Actions: e.Actions,
+			Batch: uint32(e.Batch), After: e.After, SharedWith: e.SharedWith, Readiness: e.Readiness,
+			TimeoutSeconds: uint32(e.TimeoutSeconds), Executable: e.Executable})
+	}
+	for _, u := range p.Units {
+		plan.Units = append(plan.Units, &nodev1.PlannedUnit{Name: u.Name, ActiveAction: u.ActiveAction, StartIfInactive: u.StartIfInactive, Effects: u.Effects})
 	}
 	resp := &nodev1.ApplyConfigResponse{Plan: plan, Warnings: append(d.warnings, warnings...)}
 	resp.Changes = append(resp.Changes, storageChanges(d.machine.changes)...)

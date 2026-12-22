@@ -84,9 +84,12 @@ func TestRunPlansTheEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Staged.Discard()
-	want := Plan{Outputs: []string{"demo"}, Effects: []PlannedEffect{
-		{Name: "demo", FiredBy: []string{"output demo"}, Actions: []string{"restart demo.service"}},
-		{Name: "names", FiredBy: []string{"kind Demo"}, Actions: []string{"reload names.service"}},
+	want := Plan{Units: []PlannedUnit{
+		{Name: "demo.service", ActiveAction: "restart", Effects: []string{"demo"}},
+		{Name: "names.service", ActiveAction: "reload", Effects: []string{"names"}},
+	}, Outputs: []string{"demo"}, Effects: []PlannedEffect{
+		{Batch: 1, Name: "demo", FiredBy: []string{"output demo"}, Actions: []string{"restart demo.service"}},
+		{Batch: 1, Name: "names", FiredBy: []string{"kind Demo"}, Actions: []string{"reload names.service"}},
 	}}
 	if !reflect.DeepEqual(res.Plan, want) {
 		t.Errorf("plan = %+v, want %+v", res.Plan, want)
@@ -114,7 +117,7 @@ func TestRunWarnsOfARuleItCannotEvaluate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Staged.Discard()
-	want := Plan{Effects: []PlannedEffect{{Name: "broken", FiredBy: []string{"rule"}, Actions: []string{"restart broken.service"}}}}
+	want := Plan{Units: []PlannedUnit{{Name: "broken.service", ActiveAction: "restart", Effects: []string{"broken"}}}, Effects: []PlannedEffect{{Batch: 1, Name: "broken", FiredBy: []string{"rule"}, Actions: []string{"restart broken.service"}}}}
 	if !reflect.DeepEqual(res.Plan, want) {
 		t.Errorf("plan = %+v, want %+v", res.Plan, want)
 	}

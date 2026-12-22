@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Releases the cluster's images from a checkout of the tag v<version>: builds each package
 # <image>-oci of the flake as an OCI layout, signs it for Secure Boot when DB_KEY_FILE and
-# DB_CERT_FILE name the db key and certificate and the image boots under Secure Boot, pushes it to
+# DB_CERT_FILE name the db key and certificate and the format supports signing, pushes it to
 # $REGISTRY/<image>:<tag>, signs the pushed digest and those of the manifests that refer to it,
 # such as a container image's contract, with cosign when COSIGN_KEY names a key or
 # COSIGN_KEYLESS=1, and writes each image's reference with its digest to images.txt. Run it in the flake's directory, logged in to the registry with docker
@@ -38,15 +38,14 @@ for name in $images; do
   repository=$REGISTRY/$name
   layout=$work/$name
   nix build --print-build-logs -o "$layout" ".#$name-oci"
-  # The layout through its format: whether the image boots under Secure Boot, which a container
-  # image does not, and the manifests that refer to it, such as a container image's contract.
+  # Older versions call the format capability secureBoot. Preserve an explicit false.
   info=$("$chalkbuild" inspect --json "$layout")
-  secure_boot=$(jq -r .secureBoot <<<"$info")
+  secure_boot=$(jq -r 'if has("secureBootCapable") then .secureBootCapable else .secureBoot end' <<<"$info")
   referrers=$(jq -r '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end | .[]' <<<"$info")
   case $secure_boot in
     true | false) ;;
     *)
-      echo "error: chalkbuild inspect reports secureBoot $secure_boot for $name, neither true nor false" >&2
+      echo "error: chalkbuild inspect reports signing capability $secure_boot for $name, neither true nor false" >&2
       exit 1
       ;;
   esac

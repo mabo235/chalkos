@@ -36,6 +36,7 @@ let
       "docs-generated"
       "eval"
       "eval-kinds"
+      "go-input-pins"
       "go-lint"
       "go-unit"
       "module-paths"

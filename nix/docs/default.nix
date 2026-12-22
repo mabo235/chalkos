@@ -10,6 +10,8 @@ let
   inherit (pkgs) lib;
   # The files of the examples that the pages include as snippets, by their directories.
   snippets = {
+    "pkg/sdk" = [ "example_test.go" ];
+    "pkg/sdk/sim/testdata" = [ "blocked.yaml" ];
     "examples/extensions" = [
       "chalkos.yaml"
       "rack.nix"

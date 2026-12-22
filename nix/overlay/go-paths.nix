@@ -4,6 +4,7 @@
 [
   ../../cmd
   ../../pkg
+  ../../test/bootmedia
   ../../test/container
   ../../test/e2e
   ../../test/fixtures

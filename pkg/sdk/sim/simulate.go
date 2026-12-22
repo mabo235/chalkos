@@ -104,10 +104,11 @@ func simulate(t *testing.T, sc Scenario) (*Result, []string) {
 	return simulateWith(t, sc, simOptions{})
 }
 
-// simOptions are a simulation's seed and, for an exploration, its spec.
+// simOptions configure exploration or a single crash sweep attempt.
 type simOptions struct {
 	seed    uint64
 	explore *ExploreSpec
+	sweep   *Run // generated resume whose saves the sweep checks
 }
 
 // simulateWith is simulate with options.
@@ -136,6 +137,11 @@ func simulateWith(t *testing.T, sc Scenario, opts simOptions) (*Result, []string
 			unlock()
 		}
 		rt.mu.Lock()
+		if r := opts.sweep; r != nil {
+			if problem := resumeProblem(r.Resume, r.Name, rt.ctls[r.Resume].saved(), rt.ctls[r.Name].saved()); problem != "" {
+				problems = append(problems, problem)
+			}
+		}
 		if rt.explore != nil {
 			res.faults, res.faultKeys = slices.Clone(rt.explore.fired), slices.Clone(rt.explore.keys)
 		}
@@ -281,6 +287,12 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 		err = e.Run(ctx)
 	}
 	rec = e.Record()
+	if rec == nil {
+		// Resume can refuse the plan before taking a fence. Keep the
+		// interrupted record available to a subsequent attempt.
+		out.say("run refused: %v", err)
+		return out.trail(req.Resume), req.Resume
+	}
 	end := "run " + string(rec.State)
 	if rec.Reason != "" {
 		end += " (" + rec.Reason + ")"

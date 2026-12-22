@@ -448,3 +448,17 @@ func ruleReason(name, apiVersion string) reason.Reason {
 	}
 	return r
 }
+
+// Applies reports whether a rule has a target in the proposed documents.
+// Kind rules run even when their set of documents is empty.
+func (p *Program) Applies(next config.Documents) bool {
+	if p.Path == nil {
+		return true
+	}
+	for _, d := range kindDocuments(next, p) {
+		if _, ok := valueAt(d.Object, p.Path); ok {
+			return true
+		}
+	}
+	return false
+}

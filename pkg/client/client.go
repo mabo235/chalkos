@@ -310,7 +310,14 @@ func NotSent(err error) bool {
 // reach the node or to read its answer.
 func FromNode(err error) bool {
 	ce, ok := errors.AsType[*connect.Error](err)
-	return ok && ce.IsRemote()
+	return ok && answered(ce)
+}
+
+// answered reports whether ce came from the node. connect marks every error of a call remote, also
+// one its client side made, such as of a failed dial; those keep the cause they were made from,
+// and an error read from the node's answer has none.
+func answered(ce *connect.Error) bool {
+	return ce.IsRemote() && ce.Unwrap() == nil
 }
 
 // RPC reaches the node's other services, such as a flavor's, over the connections and checks of

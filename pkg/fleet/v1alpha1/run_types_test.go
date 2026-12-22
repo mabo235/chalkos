@@ -30,7 +30,7 @@ func TestRunStatusRoundTripsAndCopies(t *testing.T) {
 		ID: "prod-20261208-42", Kind: "deliver", Executor: "controller/c-0", Fence: "prod/42",
 		State: "Running", Started: &now, Updated: &now, Target: "sha256:t", Current: []string{"n1"},
 		Last: "n1: delivering", Version: 3,
-		Record: &apiextensionsv1.JSON{Raw: []byte(`{"apiVersion":"engine.chalkos.dev/v1alpha1","id":"prod-20261208-42"}`)},
+		Record: &apiextensionsv1.JSON{Raw: []byte(`{"apiVersion":"engine.chalkos.dev/v1alpha2","id":"prod-20261208-42"}`)},
 	}}}
 	m := &v1alpha1.Machine{Status: v1alpha1.MachineStatus{
 		OS:     &v1alpha1.MachineOS{RootHash: "ab", DesiredRootHash: "cd"},

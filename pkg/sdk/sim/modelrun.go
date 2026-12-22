@@ -222,8 +222,11 @@ func (rt *runtime) react(cluster string, e simnode.Event) {
 	ms.events++
 	switch {
 	case e.Kind == KindRun && e.Run != "":
-		ms.run["state"] = runState(e.Detail, ms.run["state"])
-		ms.run["kind"] = rt.runKinds[e.Run]
+		// The run is the last that changed its state, its kind and state together; a wave, a
+		// stage, a hand-over or a save leaves it be.
+		if state, ok := runState(e.Detail); ok {
+			ms.run["state"], ms.run["kind"] = state, rt.runKinds[e.Run]
+		}
 	case e.Kind == simnode.KindRequest:
 		return
 	}
@@ -253,26 +256,26 @@ func (rt *runtime) react(cluster string, e simnode.Event) {
 	rt.settle(cluster, fmt.Sprintf("%q", e))
 }
 
-// runState is the state of a run after the event of detail, as a run's record names it.
-func runState(detail string, was any) string {
+// runState is the state of a run after the event of detail, as a run's record names it, and
+// whether detail is a change of state.
+func runState(detail string) (string, bool) {
 	switch detail {
 	case "started", "resumed":
-		return "Running"
+		return "Running", true
 	case "paused":
-		return "Paused"
+		return "Paused", true
 	case "stopped":
-		return "Stopped"
+		return "Stopped", true
 	case "failed":
-		return "Failed"
+		return "Failed", true
 	case "fenced":
-		return "Fenced"
+		return "Fenced", true
 	case "succeeded":
-		return "Succeeded"
+		return "Succeeded", true
 	case "rolled-back":
-		return "RolledBack"
+		return "RolledBack", true
 	}
-	s, _ := was.(string)
-	return s
+	return "", false
 }
 
 // settle checks the model's invariants after a change of cluster, whose lock is held, and keeps
