@@ -434,14 +434,17 @@ func TestStageConstraints(t *testing.T) {
 	})
 }
 
-// TestRecordedStagesWithoutPatches proves that a resume does not take merge patches from the record
-// alone.
-func TestRecordedStagesWithoutPatches(t *testing.T) {
-	old := &Record{Plan: []Stage{
-		{Stage: "config", Select: "true", Config: &orchestration.StageConfig{Patches: []orchestration.StagePatch{{Kind: "Database"}}}},
-		{Stage: "image", Select: "true", Config: &orchestration.StageConfig{Desired: true}},
+// TestRecordedStages proves that a resume takes neither merge patches from the record alone nor a
+// stage that may belong to another flavor.
+func TestRecordedStages(t *testing.T) {
+	nodes := map[string]*NodeRecord{"b1": {}}
+	old := &Record{Policies: map[string]PolicySelection{"a": {}, "b": {}}, Plan: []Stage{
+		{Stage: "patches", Select: "true", Nodes: nodes, Config: &orchestration.StageConfig{Patches: []orchestration.StagePatch{{Kind: "Database"}}}},
+		{Stage: "other flavor", Select: "true", Nodes: map[string]*NodeRecord{"a1": {}}},
+		{Stage: "no nodes", Select: "true"},
+		{Stage: "image", Select: "true", Nodes: nodes},
 	}}
-	if got := recordedStages(old, nil, true); len(got) != 1 || got[0].Name != "image" {
+	if got := recordedStages(old, []string{"b1"}); len(got) != 1 || got[0].Name != "image" {
 		t.Errorf("recorded stages %+v", got)
 	}
 }

@@ -57,7 +57,7 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 			return err
 		}
 		if old != nil && len(plan.Stages) == 0 {
-			plan.Stages = recordedStages(old, p.clusterNodes(), len(ds) == 1)
+			plan.Stages = recordedStages(old, p.clusterNodes())
 		}
 		for _, s := range plan.Stages {
 			st, err := e.placeStage(p, s, names)
@@ -157,16 +157,16 @@ func planned(plan []Stage) []Stage {
 }
 
 // recordedStages returns the stages of old that take the nodes of one flavor, as its plan hook
-// returned them. A stage without nodes does not show its flavor, so it is only included if the
-// flavor is the only one of the run. A stage with merge patches is left out, so the resume is
-// refused: only the hook may say that its patches still apply.
-func recordedStages(old *Record, nodes []string, only bool) []orchestration.Stage {
+// returned them. A stage without nodes does not show its flavor, so it is only included if old had
+// no other flavor. A stage with merge patches is left out, so the resume is refused: only the hook
+// may say that its patches still apply.
+func recordedStages(old *Record, nodes []string) []orchestration.Stage {
 	var stages []orchestration.Stage
 	for _, st := range planned(old.Plan) {
 		if st.Config != nil && !st.Config.Desired {
 			continue
 		}
-		if only || slices.ContainsFunc(nodes, func(name string) bool { return st.Nodes[name] != nil }) {
+		if len(old.Policies) == 1 || slices.ContainsFunc(nodes, func(name string) bool { return st.Nodes[name] != nil }) {
 			stages = append(stages, orchestration.Stage{
 				Name: st.Stage, Select: st.Select, Order: st.Order, Config: st.Config,
 				Image: st.Image, Requires: st.Requires, Done: st.Done, Versions: st.Versions,
