@@ -33,10 +33,22 @@ func TestUpdateTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cp2Cert, _ := pki.ParseCertificate([]byte(cp2.Certificate))
+	cp2Pair, err := tls.X509KeyPair([]byte(cp2.Certificate), []byte(cp2.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var presented []*x509.Certificate
+	for _, der := range cp2Pair.Certificate {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		presented = append(presented, cert)
+	}
+	cp2Cert := presented[0]
 	// The daemon closes the connections of the peers that check refuses. Here cp2 has a connection.
-	s.CloseRefused = func(check func(*x509.Certificate) error) []string {
-		if check(cp2Cert) != nil {
+	s.CloseRefused = func(check func([]*x509.Certificate) error) []string {
+		if check(presented) != nil {
 			return []string{"cp2 (1 connection)"}
 		}
 		return nil
@@ -105,7 +117,7 @@ func TestApplyConfigTrustClosesRefusedConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	var checked bool
-	s.CloseRefused = func(check func(*x509.Certificate) error) []string {
+	s.CloseRefused = func(check func([]*x509.Certificate) error) []string {
 		checked = true
 		return nil
 	}

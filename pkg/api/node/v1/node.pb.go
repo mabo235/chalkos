@@ -2584,7 +2584,8 @@ type UpdateTrustResponse struct {
 	// What the node holds after taking the bundle. For each list, it is the higher version of the one
 	// it had and the one it was given.
 	State *TrustState `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	// Connections closed because the lists now refuse their peer, such as "cp2 (2 connections)".
+	// Connections closed because the node now refuses their peer, such as "cp2 (2 connections)". The
+	// lists refuse it, or its certificate is from a cluster CA or node issuer that was removed.
 	Closed        []string `protobuf:"bytes,2,rep,name=closed,proto3" json:"closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

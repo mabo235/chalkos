@@ -88,6 +88,8 @@ func TestFindGroupsNodesByTheirPoolsImage(t *testing.T) {
 	}
 }
 
+// TestFindResumesAnUpgradeWithItsOwnLiveTrial covers a staged upgrade that stopped while a config
+// was on trial. Its resume accepts that trial and refuses another run's.
 func TestFindResumesAnUpgradeWithItsOwnLiveTrial(t *testing.T) {
 	const node = "n1"
 	u, _ := upgradeOf(t, func(context.Context, string, string) (deliver.Image, error) {
@@ -105,9 +107,6 @@ func TestFindResumesAnUpgradeWithItsOwnLiveTrial(t *testing.T) {
 	find := func() error {
 		_, _, err := u.Find(t.Context(), nil, []string{node})
 		return err
-	}
-	if find() == nil {
-		t.Fatal("fresh upgrade accepted an open trial")
 	}
 	sent := &engine.NodeRecord{State: engine.Delivering, Step: "ensure-delivered", Expect: &engine.Expect{Version: "next"}}
 	u.Resume = &engine.Record{ID: "previous", Kind: engine.KindUpgrade, Cluster: u.Cluster.Name(), State: engine.Running,

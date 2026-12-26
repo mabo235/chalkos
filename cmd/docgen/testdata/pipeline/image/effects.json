@@ -1,0 +1,4 @@
+{
+  "hardware-info": { "outputs": ["hardware"], "restart": ["hardware-info.service"] },
+  "rack-location": { "kinds": ["Rack"], "restart": ["rack-location.service"] }
+}

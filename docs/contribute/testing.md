@@ -5,9 +5,10 @@ description: "Unit, namespace, evaluation and end-to-end tests, and when to writ
 
 # Testing
 
-chalkos has five kinds of tests: Go unit tests, tests in a network namespace or on disk image
-files, Nix evaluation and build checks, image tests of what an image makes of a config, and
-end-to-end tests that boot virtual machines. Each change is proved at the cheapest level that
+chalkos has seven kinds of tests: Go unit tests, tests in a network namespace or on disk image
+files, Nix evaluation tests, image tests of what an image makes of a config, build checks of what
+an image build produces, a container test in Docker, and end-to-end tests that boot virtual
+machines. Each change is proved at the cheapest level that
 can prove it, because the VM tests take minutes and gigabytes of memory each, and the whole suite
 runs on a developer's machine. This page explains each kind, where it lives and how to run it.
 

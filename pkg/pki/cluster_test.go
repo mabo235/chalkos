@@ -96,6 +96,11 @@ func TestCrossSign(t *testing.T) {
 	if err := CheckCrossSigned(crossCert, oldCert, nextCert); err == nil {
 		t.Error("CheckCrossSigned took the cross certificate as the old cluster CA's")
 	}
+	// Both CAs were made in the same month, so they have the same name. OpenSSL tells the cross
+	// certificate from a self-signed one by its authority key.
+	if !bytes.Equal(crossCert.RawSubject, crossCert.RawIssuer) || !bytes.Equal(crossCert.AuthorityKeyId, oldCert.SubjectKeyId) {
+		t.Errorf("issuer %s, authority key %x; want the subject %s and the old CA's key %x", crossCert.Issuer, crossCert.AuthorityKeyId, crossCert.Subject, oldCert.SubjectKeyId)
+	}
 	issuer, err := NewNodeIssuer(next, "prod", now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)

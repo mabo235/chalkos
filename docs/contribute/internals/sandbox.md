@@ -61,6 +61,10 @@ floor:
 STATE is hidden by a tmpfs rather than `InaccessiblePaths=`, because systemd cannot bind a path
 below an `InaccessiblePaths=` path.
 
+The hook's settings come after the shared properties as well, so a setting can replace one of
+those too, such as `ProtectSystem` or `SystemCallFilter`. The shared properties and the floor are
+defaults for a hook, which its image's author widens on purpose. They are no limit on the image.
+
 ## Logs of hooks and command facts
 
 A unit started with `--pipe` sends its standard error through a pipe to chalkd, and systemd puts

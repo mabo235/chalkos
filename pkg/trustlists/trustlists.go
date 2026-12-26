@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package trustlists has the signed revocation list and the signed list of retired names. The
 // secrets file has these lists, and a node keeps them in trust.json. chalkd and the cluster
 // registry use this package to refuse certificates by them.
@@ -108,6 +110,8 @@ func (l Lists) Cutoff(name string) (time.Time, bool) {
 	return l.Revocations.Entries[i].IssuedBefore, true
 }
 
+// --8<-- [start:refuses]
+
 // Refuses returns an error if the lists refuse a certificate. This is the case if the common name
 // of its subject is retired, or if it was issued before that name's cutoff.
 func (l Lists) Refuses(cert *x509.Certificate) error {
@@ -123,3 +127,5 @@ func (l Lists) Refuses(cert *x509.Certificate) error {
 	}
 	return nil
 }
+
+// --8<-- [end:refuses]

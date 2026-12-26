@@ -2,6 +2,7 @@ package chalkd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -21,7 +22,7 @@ type imageSlots interface {
 	// Install installs an upgrade's image with the upgrade's config and fallback secret, and stages
 	// it. Unless stageOnly is set, it then activates the image if rpc.FenceStill(ctx) passes. If a
 	// newer fencing token arrived during the upload, the activation is refused and the image stays
-	// staged.
+	// staged. If it arrived before the image's config slot is written, the slot stays as it is.
 	//
 	// It also returns the config it wrote to the image's slot. That is empty if no slot was
 	// written, as for an image the node already runs or a known-good image that kept its config.
@@ -89,8 +90,12 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 
 // checkError converts the error of an image's config check for upgrade.Node.CheckStore. A refusal
 // has the code of a failed precondition or an invalid argument and becomes an upgrade.CheckError.
-// Any other error, such as a checker that did not finish, means that the check failed to run.
+// Any other error, such as a checker that did not finish, means that the check failed to run. The
+// same goes for a supersededError.
 func checkError(err error) error {
+	if _, ok := errors.AsType[*supersededError](err); ok {
+		return err
+	}
 	switch domainCodes.Of(err) {
 	case connect.CodeFailedPrecondition, connect.CodeInvalidArgument:
 		return &upgrade.CheckError{Err: err}

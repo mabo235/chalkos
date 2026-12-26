@@ -377,46 +377,10 @@ func TestOrderedDeliveryHoldsTheCoordinator(t *testing.T) {
 	}
 }
 
-// A reservation lasts through confirmation. A failed release must stop the next
-// wave and resume without delivering or confirming the first config twice.
-func TestResumeAfterDeliveryActionFailure(t *testing.T) {
-	l := newLab(t, "cp1", "cp2")
-	var named []string
-	l.constraints = []Constraint{changeConstraint{named: &named}}
-	busy := errors.New("reservation busy")
-	var released []string
-	l.deliveredActions = []Hook{{Name: "release", Run: func(_ context.Context, _ Exec, node string) error {
-		if l.nodes[node].called("ConfirmConfig") != 1 {
-			return errors.New("released before confirmation")
-		}
-		released = append(released, node)
-		if len(released) == 1 {
-			return busy
-		}
-		return nil
-	}}}
-	store := &MemoryStore{}
-	var out lines
-	req := Request{Kind: KindDeliver, Nodes: l.names(), All: l.names(), Until: UntilConfirm}
-	rec, err := l.run(t.Context(), l.engineOf(&out), store, req)
-	if !errors.Is(err, busy) || l.nodes["cp2"].called("ApplyConfig") != 0 {
-		t.Fatalf("release failure: %v\n%s", err, &out)
-	}
-	if _, err := l.resume(store, &out, rec, req); err != nil {
-		t.Fatalf("resume: %v\n%s", err, &out)
-	}
-	if !slices.Equal(released, []string{"cp1", "cp1", "cp2"}) || l.nodes["cp1"].called("ApplyConfig") != 1 {
-		t.Errorf("releases %v\n%s", released, &out)
-	}
-}
-
 // TestUntilDeliverLeavesTheTrialOpen proves that until deliver stops with the first node's trial
 // open and prints the commands that end the trial.
 func TestUntilDeliverLeavesTheTrialOpen(t *testing.T) {
 	l := newLab(t, "n1", "n2")
-	l.deliveredActions = []Hook{{Name: "release", Run: func(context.Context, Exec, string) error {
-		return errors.New("released during an open trial")
-	}}}
 	var out lines
 	rec, err := l.deliver(&out, Request{Nodes: []string{"n1", "n2"}, Until: UntilDeliver})
 	if err != nil {

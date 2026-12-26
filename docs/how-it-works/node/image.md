@@ -36,6 +36,8 @@ The ESP, the two slots and STATE form the system region, which the image fixes. 
 volumes come from the node's config. One signature on the UKI covers the whole store, so the
 firmware's signature check extends to every block the node reads, and an upgrade replaces all of
 it at once.
+[From modules to an image](../course/from-modules-to-an-image.md), a chapter of the course,
+follows one build from its modules to this disk.
 
 ## An image holds the ESP and one slot
 
@@ -124,8 +126,10 @@ Three programs check a UKI's Secure Boot signature against the firmware's db and
 - The installer checks the UKI and the boot loader when it receives them, before it writes them.
 
 chalkd and the installer check only while Secure Boot is enforced: on, and not in setup mode.
-They check as the firmware will at the next boot. The signature must come from a certificate in
-db, or from one that a certificate in db signed. dbx must list neither the UKI's digest nor any
+They make the check the firmware will make at the next boot, and are stricter in two points. The
+signature must come from a certificate in db, or from one that a certificate in db signed: a
+digest of the UKI in db does not pass. That chain must hold RSA keys alone and no certificate
+signed with SHA-1 or MD5. dbx must list neither the UKI's digest nor any
 certificate of its signature's chain. A dbx entry of a type chalkd cannot read refuses every UKI,
 because the firmware might revoke the UKI by it. A refused UKI stops the upgrade or the install
 with `Secure Boot would refuse the UKI: ...`, and nothing boots it.

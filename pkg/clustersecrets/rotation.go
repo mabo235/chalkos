@@ -40,6 +40,9 @@ type Rotation struct {
 	Applied bool `json:"applied,omitempty"`
 	// Begun is when the rotation began. Together with Target it identifies a rotation.
 	Begun time.Time `json:"begun"`
+	// Accepted is when every node had applied the accept, and so trusted the new values. It is unset
+	// in a rotation that an older version took through the accept.
+	Accepted time.Time `json:"accepted,omitzero"`
 	// Switched is when every node had applied the switch. Until then, tokens may have been signed
 	// with the old key. They are renewed within the cluster's token lifetime after this time.
 	Switched time.Time `json:"switched,omitzero"`
@@ -231,6 +234,8 @@ func (r *Rotation) validatePhase(path string) error {
 		return fmt.Errorf("%s: the switch has no time", path)
 	case r.LateSwitch && r.Phase != PhaseRefresh:
 		return fmt.Errorf("%s: a late switch outside the refresh phase", path)
+	case !r.Accepted.IsZero() && r.Phase == PhaseAccept && !r.Applied:
+		return fmt.Errorf("%s: an accept time before every node applied the accept", path)
 	case !r.Refreshed.IsZero() && r.Phase != PhaseRefresh && r.Phase != PhaseFinish:
 		return fmt.Errorf("%s: a refresh time before the refresh", path)
 	}
@@ -499,8 +504,9 @@ func (s *Secrets) requirePhase(phase Phase) (*Rotation, error) {
 	return r, nil
 }
 
-// RecordApplied records at now that every node has applied the current phase. For the switch, and
-// for a refresh after MarkLateSwitch, it also records the time in Switched. Some control planes may
+// RecordApplied records at now that every node has applied the current phase. For the accept, it
+// also records the time in Accepted. For the switch, and for a refresh after MarkLateSwitch, it
+// records it in Switched. Some control planes may
 // have signed tokens with the old service-account key until then, and those tokens expire within
 // the cluster's token lifetime after it.
 func (s *Secrets) RecordApplied(now time.Time) error {
@@ -509,6 +515,9 @@ func (s *Secrets) RecordApplied(now time.Time) error {
 		return err
 	}
 	r.Applied = true
+	if r.Phase == PhaseAccept {
+		r.Accepted = now.UTC()
+	}
 	if r.Phase == PhaseSwitch || r.LateSwitch {
 		r.Switched = now.UTC()
 	}
@@ -644,7 +653,7 @@ func (s *Secrets) SwitchRotation() error {
 		m.Accepted = []Value{old}
 		m.Current, m.Next = *m.Next, nil
 	}
-	*r = Rotation{Target: r.Target, Materials: r.Materials, Phase: PhaseSwitch, Begun: r.Begun, CrossSigned: r.CrossSigned}
+	*r = Rotation{Target: r.Target, Materials: r.Materials, Phase: PhaseSwitch, Begun: r.Begun, Accepted: r.Accepted, CrossSigned: r.CrossSigned}
 	s.raiseTrustOf(r.Target)
 	return s.Validate()
 }

@@ -40,7 +40,9 @@ and what the finish waits for:
 
 The nodes `each` leaves out still get their materials in every phase, side by side, once the nodes
 in turn are through. A node's hooks run only when its materials change, so in the accept, the
-switch and the finish; the refresh, which delivers no new value, runs `refresh` instead. `gate`
+switch and the finish; the refresh, which delivers no new value, runs `refresh` instead. A node that
+receives only a leaf of a rotated CA, and no material of the rotation, differs: it gets its new leaf
+in the refresh, and its hooks run then. `gate`
 and `before` answering `RETRY` or `DENIED` keep the rotation waiting for the node, until
 `chalkctl rotate --timeout`. A hook of `hooks` that answers `DENIED`, or fails, stops the rotation
 at the node; `chalkctl rotate <target> --resume` continues it. `done` works as in phases.
@@ -88,9 +90,11 @@ Four settings shape a guard:
   `spec.rotate.finishNow` pass the guard. Set it to false for a guard that keeps data readable:
   `--finish-now` then asks it like any other, and the finish waits until it answers `OK`.
 
-The guard's hook sees the CEL of the rotation's steps. `rotation.switched` and
-`rotation.refreshed` are when the switch and the refresh were applied, so a hook can tell what
-started before the switch. A flavor whose kubelets renew service-account tokens, and whose
+The guard's hook sees the CEL of the rotation's steps. `rotation.accepted`, `rotation.switched` and
+`rotation.refreshed` are when every node had applied the accept, the switch and the refresh. A hook
+can tell from them what started before the nodes accepted the new value, or before the switch. In a
+rotation that an older chalkctl or controller took through the accept, `rotation.accepted` is a time
+in the year 1. A flavor whose kubelets renew service-account tokens, and whose
 encryption key protects stored objects, declares:
 
 ```nix

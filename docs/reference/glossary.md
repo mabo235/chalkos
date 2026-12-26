@@ -236,7 +236,7 @@ read. Each block of the [store](#store) is hashed into a hash tree whose top is 
 <!-- abbr: nolower, Effects, effects -->
 
 An action on the node's services after a delivery is applied, such as a unit restart. An effect
-restarts or reloads units, runs a command or runs a flavor's action in chalkd, as
+restarts or reloads units or runs a command, as
 [`chalkos.effects`](extension-api.md#chalkoseffects) declares it. It fires when one of its
 [outputs](#output) or the documents of one of its kinds changed, or when its CEL rule, like a
 [change rule](#change-rule), holds. See
@@ -346,8 +346,8 @@ passes within [`chalkos.upgrade.healthTimeout`](image-options.md#chalkosupgradeh
 
 A step of an image's [flavor](#flavor) that chalkd runs on a node: a gate, an action, a facts or
 health check, or a plan step of the [orchestration descriptor](#orchestration-descriptor). A hook
-is Go code built into chalkd's flavor plugin or a program the image ships, and chalkctl and the
-chalkos controller call it through the node API's `HookService`. See
+is a program the image ships, and chalkctl and the chalkos controller call it through the node
+API's `HookService`. See
 [Write a hook](../build/write-a-hook.md).
 
 ## Identity { #identity }

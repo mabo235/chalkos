@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 356" role="img">
+  <title>An image on the system disk of a node, and what checks each part</title>
+  <desc>The raw disk image, chalkos.raw, holds the ESP and slot A. The ESP holds systemd-boot and the UKI chalkos_1.efi. Slot A holds the store and its hash tree. The firmware checks the signatures of systemd-boot and the UKI against its db. The UKI's command line names the root hash, the hash tree is checked against the root hash, and every block of the store is checked against the hash tree. Slot B and STATE are added on the node, and VAR comes from the node's config. STATE and VAR are encrypted.</desc>
+  <defs>
+    <marker id="image-disk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="66" width="740" height="280" rx="8"/>
+  <text class="cf-title" x="24" y="91">System disk</text>
+  <rect class="cf-zone" x="18" y="100" width="496" height="152" rx="6"/>
+  <text class="cf-note cf-mono" x="512" y="94" text-anchor="end">chalkos.raw</text>
+
+  <g data-part="firmware">
+    <rect class="cf-box" x="26" y="10" width="234" height="44" rx="5"/>
+    <path class="cf-glyph" transform="translate(226,20)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="38" y="28">firmware</text>
+    <text class="cf-sub" x="38" y="43">db holds the db certificate</text>
+  </g>
+  <g data-part="t-db">
+    <path class="cf-trust" d="M200,54 V106" marker-end="url(#image-disk-arrow)"/>
+    <text class="cf-note" x="208" y="82">checks both signatures</text>
+  </g>
+
+  <g data-part="esp">
+    <rect class="cf-box" x="26" y="108" width="234" height="136" rx="5"/>
+    <text class="cf-label" x="38" y="127">ESP</text>
+    <text class="cf-sub" x="248" y="127" text-anchor="end">vfat, 1 GiB</text>
+  </g>
+  <g data-part="sdboot">
+    <rect class="cf-box" x="36" y="136" width="214" height="40" rx="4"/>
+    <text class="cf-label" x="46" y="153">systemd-boot</text>
+    <text class="cf-sub" x="46" y="167">/EFI/BOOT/BOOTX64.EFI</text>
+  </g>
+  <g data-part="uki">
+    <rect class="cf-box" x="36" y="196" width="214" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="46" y="213">chalkos_1.efi</text>
+    <text class="cf-sub" x="46" y="227">the UKI; usrhash= names the root hash</text>
+  </g>
+  <g data-part="t-usrhash">
+    <path class="cf-trust" d="M250,216 H280" marker-end="url(#image-disk-arrow)"/>
+  </g>
+
+  <g data-part="slot-a">
+    <rect class="cf-box" x="272" y="108" width="234" height="136" rx="5"/>
+    <text class="cf-label" x="284" y="127">Slot A</text>
+    <text class="cf-sub" x="494" y="127" text-anchor="end">3 GiB and 128 MiB</text>
+  </g>
+  <g data-part="store">
+    <rect class="cf-box" x="282" y="136" width="214" height="40" rx="4"/>
+    <path class="cf-glyph" transform="translate(464,144)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="292" y="153">store</text>
+    <text class="cf-sub" x="292" y="167">erofs, read through dm-verity</text>
+  </g>
+  <g data-part="tree">
+    <rect class="cf-box" x="282" y="196" width="214" height="40" rx="4"/>
+    <text class="cf-label" x="292" y="213">hash tree</text>
+    <text class="cf-sub" x="292" y="227">its top hash is the root hash</text>
+  </g>
+  <g data-part="t-tree">
+    <path class="cf-trust" d="M389,196 V178" marker-end="url(#image-disk-arrow)"/>
+  </g>
+
+  <g data-part="slot-b" data-state="empty">
+    <rect class="cf-box" x="520" y="108" width="218" height="136" rx="5"/>
+    <text class="cf-label" x="532" y="127">Slot B</text>
+    <text class="cf-sub" x="726" y="127" text-anchor="end">added on the node</text>
+    <text class="cf-label cf-mono" x="532" y="170">_empty</text>
+    <text class="cf-sub" x="532" y="188">the same two partitions,</text>
+    <text class="cf-sub" x="532" y="203">for the next image</text>
+  </g>
+
+  <g data-part="state">
+    <rect class="cf-box" x="26" y="264" width="354" height="70" rx="5"/>
+    <path class="cf-glyph" transform="translate(36,294)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="38" y="283">STATE</text>
+    <text class="cf-sub" x="368" y="283" text-anchor="end">added on the node</text>
+    <text class="cf-sub" x="68" y="306">128 MiB, encrypted; its key is sealed to the TPM</text>
+    <text class="cf-sub" x="68" y="321">the node's config, certificates and secrets</text>
+  </g>
+  <g data-part="var">
+    <rect class="cf-box" x="392" y="264" width="346" height="70" rx="5"/>
+    <path class="cf-glyph" transform="translate(402,294)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="404" y="283">VAR</text>
+    <text class="cf-sub" x="726" y="283" text-anchor="end">from the node's config, at install</text>
+    <text class="cf-sub" x="434" y="306">the rest of the disk, encrypted</text>
+    <text class="cf-sub" x="434" y="321">what the node's services write, and the logs</text>
+  </g>
+</svg>

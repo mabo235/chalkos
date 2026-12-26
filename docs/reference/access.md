@@ -32,17 +32,19 @@ caller without a certificate may install it and run every diagnostic.
 
 ## Methods
 
-chalkd checks the image's flavor first, then the mode, then the certificate, then the role. A
-method of a flavor the image lacks fails with `UNIMPLEMENTED` and
-`the acmedb flavor is not in this image`. A method called in a mode it is not served in fails
-with `the node is in maintenance mode; install it first` or `the node is installed`. A
+chalkd checks the certificate first, then the mode, then the role. A method that neither service
+has fails before these checks, with `UNIMPLEMENTED` and `procedure "<method>" not registered`.
+A path outside the two services gets HTTP 404. A
 certificate that does not chain to a cluster CA the node trusts at that moment fails with
-`the client certificate does not verify against the cluster CAs the node trusts: ...`. A call whose
-role is too low fails with a message that names the role it needs, such as
-`/chalkos.node.v1.NodeService/Reboot needs the operator role`.
+`the client certificate does not verify against the cluster CAs the node trusts: ...`, whatever the
+mode, so a client the node refuses does not learn the mode. A method called in a mode it is not
+served in fails with `the node is in maintenance mode; install it first` or `the node is installed`.
+A call whose role is too low fails with a message that names the role it needs, such as
+`/chalkos.node.v1.NodeService/Reboot needs the operator role`. For a call that changes an installed
+node, chalkd checks the fencing token last.
 
-chalkd serves NodeService and HookService on every image. A chalkd built with a flavor's plugin
-also serves the plugin's API, on images that carry the flavor alone.
+chalkd serves NodeService and HookService on every image, and no other API. A flavor's own API
+runs in the flavor's units.
 
 The Console column says whether [the console](#the-console) may call the method: `yes`, or
 `action` while the image allows the console's actions.
@@ -89,7 +91,7 @@ reader who runs `ping` fails with `the diagnostic ping needs the operator role`.
 [The console on the machine's screen](../operate/console.md) reaches chalkd through the socket
 `/run/chalkd/console.sock`, without TLS. The socket's directory has mode 0700 and the socket mode
 0600, both owned by root. A call on the socket has no certificate and no role. chalkd checks the
-image's flavor and the mode as for any call, then the Console column in place of the role:
+mode as for any call, then the Console column in place of the role:
 
 - A method with an empty Console column fails with `PERMISSION_DENIED` and
   `the console may not call <method>`, such as
@@ -100,6 +102,8 @@ image's flavor and the mode as for any call, then the Console column in place of
 - RunDiagnostic runs the diagnostics of readers, and those of operators on an image with the
   console's actions on. Any other diagnostic fails with
   `the diagnostic <name> needs the <role> role`.
+- HookService's Run runs the image's read hooks. A write hook fails with `PERMISSION_DENIED` and
+  `the console may not run write hook <name>`.
 
 chalkd serves the socket only on an image built with
 [`chalkos.console.enable`](image-options.md#chalkosconsoleenable) set to true, the default.

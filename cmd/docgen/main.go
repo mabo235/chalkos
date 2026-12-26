@@ -58,6 +58,25 @@
 //
 // writes the terms of the glossary page GLOSSARY to OUT as Markdown abbreviations. The site appends
 // them to every page, so that a term shows its definition as a tooltip.
+//
+//	docgen slots OUT
+//
+// writes the states of the course's slot simulator to OUT as JSON: every state a node reaches while
+// it is upgraded and its boots end healthy, unhealthy or hung, with the names of its UKIs and the
+// lines of its status.
+//
+//	docgen pipeline OUT IMAGE NODE_FILE
+//
+// writes the states of the course's delivery simulator to OUT as JSON: what a delivery of config to
+// a node does, for each mistake and failure the reader can choose. IMAGE is the directory of an
+// image's contract, with the kinds Rack and Hardware of examples/extensions, and NODE_FILE is the
+// config file of that example's node. docgen runs the image's renderers and their checks.
+//
+//	docgen figures DOCS_DIR ROOT
+//
+// fails when a page of the course names a part or a label that its figure does not have, a figure
+// that the page does not show, or a figure without a title and a description. A page includes a
+// figure's SVG by its path below ROOT.
 package main
 
 import (
@@ -102,8 +121,14 @@ func run(args []string) error {
 		return writeAbbr(args[1], args[2])
 	case len(args) >= 3 && args[0] == "cards":
 		return writeCards(args[1], args[2], args[3:])
+	case len(args) == 2 && args[0] == "slots":
+		return writeSlots(args[1])
+	case len(args) == 4 && args[0] == "pipeline":
+		return writePipeline(args[1], args[2], args[3])
+	case len(args) == 3 && args[0] == "figures":
+		return checkFigures(args[1], args[2])
 	}
-	return errors.New("usage: docgen cli DIR ZENSICAL_TOML DOCS_DIR | docgen kinds PAGE SCHEMAS_DIR [SCHEMA_FILE...] | docgen options DIR TEMPLATES_DIR ARGUMENTS_JSON OPTIONS_JSON | docgen builtins PAGE IMAGE | docgen check DOCS_DIR | docgen yaml DOCS_DIR SCHEMAS_DIR | docgen nix DOCS_DIR OUT_DIR | docgen packages PAGE ROOT | docgen abbr GLOSSARY OUT | docgen cards OUT_DIR DOCS_DIR PAGE...")
+	return errors.New("usage: docgen cli DIR ZENSICAL_TOML DOCS_DIR | docgen kinds PAGE SCHEMAS_DIR [SCHEMA_FILE...] | docgen options DIR TEMPLATES_DIR ARGUMENTS_JSON OPTIONS_JSON | docgen builtins PAGE IMAGE | docgen check DOCS_DIR | docgen yaml DOCS_DIR SCHEMAS_DIR | docgen nix DOCS_DIR OUT_DIR | docgen packages PAGE ROOT | docgen abbr GLOSSARY OUT | docgen cards OUT_DIR DOCS_DIR PAGE... | docgen slots OUT | docgen pipeline OUT IMAGE NODE_FILE | docgen figures DOCS_DIR ROOT")
 }
 
 // programs returns the four command trees with cobra's help and completion commands. The completion

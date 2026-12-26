@@ -202,6 +202,10 @@ func (s *Server) recordAttempt(e *pendingEffects, states map[string]outputs.Stat
 // cancel.
 const effectsTimeout = 10 * time.Minute
 
+// grantedRestartTimeout limits the restart of the granted units after a delivery's effects failed.
+// A trial's rollback waits for it.
+const grantedRestartTimeout = time.Minute
+
 // deliveryContext returns the context for a delivery from the write of its slot on. The node then
 // already has the new config, and skipping effects would leave units on the old one. The client
 // disconnecting therefore does not cancel it.

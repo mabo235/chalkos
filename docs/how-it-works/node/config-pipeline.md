@@ -17,6 +17,8 @@ The node then still runs its old documents, its old `acmedb.conf` and an unresta
 explains the stages that make that so. The build pages show how an image declares each stage:
 [rules](../../build/guard-changes.md), [validators](../../build/validate-config.md),
 [outputs](../../build/render-config.md) and [effects](../../build/react-to-changes.md).
+[A delivery from end to end](../course/a-delivery-from-end-to-end.md), a chapter of the course,
+has a simulator of a delivery and of each stage that can stop it.
 
 ## A delivery passes four stages
 
@@ -28,7 +30,7 @@ flowchart LR
     rules -->|refuse| refused["Delivery refused, nothing changed"]
     rules -->|pass| render["Render and check outputs"]
     render -->|fail| refused
-    render -->|pass| write["Write slot, storage, identity"]
+    render -->|pass| write["Apply storage and identity, write slot"]
     write --> swap["Swap outputs in"]
     swap --> effects["Take due effects"]
 ```
@@ -49,7 +51,8 @@ three that follow once it passes both. In detail, a delivery to the running imag
    refusals, or a renderer or check that fails, refuses the delivery, and nothing on the node has
    changed. The refusal shows what the renderers reported, each refusal once, and names any other
    failed output with its exit status.
-4. chalkd writes the config slot, the storage and the node's identity.
+4. chalkd makes the config's storage changes and applies the node's identity, then writes the
+   config slot. Until that write, STATE holds the old config, and a boot applies it whole.
 5. chalkd swaps each output's link to its staged files.
 6. chalkd takes the effects whose outputs or kinds changed, or whose `when` holds.
 
@@ -153,7 +156,6 @@ flowchart TD
     run --> failed["3. reset-failed the failed units of restart and reload"]
     failed --> start["4. restart them and the units of an effect with start"]
     start --> try["5. try-restart the other units of restart"]
-    try --> loops["6. Run the flavor's actions"]
 ```
 
 The diagram shows the decision for each effect and the order of the actions of all due effects:
@@ -185,13 +187,12 @@ dependency chains can still run. A readiness probe runs before its effect, with 
 deadline, and a timeout has the same effect on its dependents as a failed action. A retry or a
 trial rollback still uses the baseline described below.
 
-Once chalkd writes the slot, the node runs the delivered config, and the rest of the delivery
-goes on when chalkctl goes away: a flavor action left out would leave a flavor plugin's loops on
-the config from before. chalkd stopping ends it, and so does the earliest of 10 minutes, the deadline of the
-request and, for `--try`, the trial's deadline. The rollback at a trial's deadline keeps its own bound
-of 5 minutes. When the effects end early or a batch fails,
-chalkd still runs the flavor actions of the due effects that did not run, and the error says
-whether the time ran out or chalkd stopped.
+Once chalkd writes the slot, the node holds the delivered config, and the rest of the delivery
+goes on when chalkctl goes away: an effect left out would leave a unit on the config from
+before. chalkd stopping ends it, and so does the earliest of 10 minutes, the deadline of the
+request and, for `--try`, the trial's deadline. The rollback at a trial's deadline keeps its own
+bound of 5 minutes. When the effects end early, the error says whether the time ran out or
+chalkd stopped, and the baseline stays for the next delivery.
 
 ## Built-in outputs and effects
 
@@ -256,8 +257,8 @@ boot.
 On an ordinary retry of the identical stored config in the same boot, chalkd can skip a
 contiguous prefix of completed effect batches. The due effects and rendered output hashes
 must still match, and the units in each skipped batch must still be active. Only batches
-containing declarative unit actions qualify. Commands, flavor actions, runtime rules, and
-readiness probes run again. Any unfinished batch is retried. A changed plan, reboot, or
+containing declarative unit actions qualify. Commands, runtime rules and readiness probes run
+again. Any unfinished batch is retried. A changed plan, reboot, or
 rollback uses the usual effect replay rules.
 
 ## Every boot renders the outputs again

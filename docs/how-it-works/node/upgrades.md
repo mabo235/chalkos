@@ -20,6 +20,8 @@ chalkd writes the image into the node's inactive slot and stages it there once t
 checker accepted the node's config. Activating the image gives its UKI a boot entry's name with a
 fixed number of tries. The node then boots the new image, and an image that does not become
 healthy is replaced by the one before. This page follows one node's upgrade.
+[Upgrades, rollback and runs](../course/upgrades-rollback-and-runs.md), a chapter of the course,
+teaches the same mechanism step by step.
 
 For recovery while chalkd answers but the cluster does not, `chalkctl upgrade <node>
 --recover` skips cluster version checks and flavor coordination. It still validates the image and
@@ -396,6 +398,7 @@ names them:
 | `ensure-delivered` | the config version with its activation finished, or a trial of it | `ApplyConfig`, on trial for an ordered coordinator |
 | `delivered` | the flavor's `delivered` gates pass | wait until the trial's deadline, then roll back |
 | `ensure-confirmed` | no trial, the config version runs | `ConfirmConfig` over a new connection |
+| `finish-delivery` | (recorded) | the flavor's `delivered` actions, such as a release of what `beforeDelivery` reserved |
 
 A flavor's constraint, such as a database's rule that its nodes run at most one minor version
 apart, bounds how far apart the versions its
@@ -505,9 +508,12 @@ and the step's place there, as `upgrade/db-1/beforeReboot/actions[1]/drain`. cha
 hook's result by run and step, so a resume after a crash gets the result of a step that ran
 rather than running it again. A node released and then held again in the same run, as when a
 stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReboot/…`, which run
-anew. The record counts a hold when it starts, unless the node is still held by a hold the resume
-continues; a resumed hold or release keeps its steps and gets the results of those that ran. Two
-steps of one hook in a phase have a result and a pinned node each.
+anew. So has a node in a later stage of a plan, `upgrade/db-1/s2/beforeReboot/…`; it keeps the
+number if a resume moves it to the rest stage. The record counts a hold when it starts, unless the
+node is still held by a hold the resume continues; a resumed hold or release keeps its steps and
+gets the results of those that ran. Once the actions of `delivered` ended, with success or not, the
+next attempt or delivery has steps of its own too, `deliver/db-1/d2/delivered/…`. Two steps of one
+hook in a phase have a result and a pinned node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` pauses the run at

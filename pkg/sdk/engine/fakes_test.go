@@ -396,10 +396,9 @@ type lab struct {
 	servesWhen  func(flavor.Role) bool
 	// onDelivered runs in the node's delivered gate. hold2 is a second beforeReboot action, after
 	// the drain. unpause adds an ordinary afterReboot action before the uncordon.
-	onDelivered      func(node string)
-	deliveredActions []Hook
-	hold2            func(ctx context.Context, node string) error
-	unpause          bool
+	onDelivered func(node string)
+	hold2       func(ctx context.Context, node string) error
+	unpause     bool
 	// noDrain removes the drain from the beforeReboot actions. onUnpause runs when the unpause
 	// action starts.
 	noDrain   bool
@@ -586,7 +585,7 @@ func (p testPolicy) Phase(ph Phase) PhaseSpec {
 		}
 		return PhaseSpec{Actions: []Hook{h}}
 	case Delivered:
-		return PhaseSpec{Actions: p.l.deliveredActions, Gates: []Hook{{Name: "serves", When: p.l.servesWhen, Run: func(_ context.Context, _ Exec, node string) error {
+		return PhaseSpec{Gates: []Hook{{Name: "serves", When: p.l.servesWhen, Run: func(_ context.Context, _ Exec, node string) error {
 			p.l.record("delivered %s", node)
 			if p.l.onDelivered != nil {
 				p.l.onDelivered(node)

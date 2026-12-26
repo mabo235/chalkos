@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 96" role="img">
+  <title>The glyphs of the figure kit</title>
+  <desc>Six small line drawings, each on a grid of 24 by 24: a key, a lock, a document, a certificate, a chip and a shield with a tick.</desc>
+
+  <g data-part="key">
+    <rect class="cf-box" x="10" y="10" width="116" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(56,18)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-middle" x="68" y="62">key</text>
+    <text class="cf-sub cf-middle" x="68" y="77">a private key</text>
+  </g>
+  <g data-part="lock">
+    <rect class="cf-box" x="136" y="10" width="116" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(182,18)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label cf-middle" x="194" y="62">lock</text>
+    <text class="cf-sub cf-middle" x="194" y="77">encrypted or sealed</text>
+  </g>
+  <g data-part="document">
+    <rect class="cf-box" x="262" y="10" width="116" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(308,18)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label cf-middle" x="320" y="62">document</text>
+    <text class="cf-sub cf-middle" x="320" y="77">a file or a config</text>
+  </g>
+  <g data-part="certificate">
+    <rect class="cf-box" x="388" y="10" width="116" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(434,18)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label cf-middle" x="446" y="62">certificate</text>
+    <text class="cf-sub cf-middle" x="446" y="77">a signed public key</text>
+  </g>
+  <g data-part="chip">
+    <rect class="cf-box" x="514" y="10" width="116" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(560,18)" d="M7,7h10v10h-10zM10,4v3M14,4v3M10,17v3M14,17v3M4,10h3M4,14h3M17,10h3M17,14h3"/>
+    <text class="cf-label cf-middle" x="572" y="62">chip</text>
+    <text class="cf-sub cf-middle" x="572" y="77">the TPM</text>
+  </g>
+  <g data-part="shield">
+    <rect class="cf-box" x="640" y="10" width="110" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(683,18)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label cf-middle" x="695" y="62">shield</text>
+    <text class="cf-sub cf-middle" x="695" y="77">checked or verified</text>
+  </g>
+</svg>

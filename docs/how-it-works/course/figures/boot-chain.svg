@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 492" role="img">
+  <title>The chain of trust of a node, from the firmware to the node API</title>
+  <desc>A node with its firmware, its TPM, its system disk and chalkd, beside the two machines that hold the keys a node never gets. The firmware verifies systemd-boot and the UKI against db, and measures the Secure Boot state into PCR 7 of the TPM. systemd-boot starts the UKI, whose root hash checks the store in slot A. The TPM unseals the keys of STATE and VAR. STATE holds the config slot, the node key and the certificates of the cluster CAs. chalkd serves the node API with the node key and verifies clients with the cluster CAs. The db key stays on the build host. The secrets file, the recovery key derived from it and chalkctl's client key stay on the workstation.</desc>
+  <defs>
+    <marker id="boot-chain-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="170" height="106" rx="8"/>
+  <text class="cf-title" x="22" y="35">Build host</text>
+  <rect class="cf-machine" x="10" y="128" width="170" height="332" rx="8"/>
+  <text class="cf-title" x="22" y="153">Workstation</text>
+  <rect class="cf-machine" x="192" y="10" width="558" height="450" rx="8"/>
+  <text class="cf-title" x="204" y="35">Node</text>
+  <rect class="cf-machine" x="204" y="112" width="506" height="246" rx="6"/>
+  <text class="cf-title" x="700" y="135" text-anchor="end">System disk</text>
+  <rect class="cf-box" x="214" y="144" width="248" height="96" rx="5"/>
+  <text class="cf-label" x="224" y="162">ESP</text>
+
+  <g data-part="t-db">
+    <path class="cf-trust" d="M170,75 H214" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+  <g data-part="t-sdboot">
+    <path class="cf-trust" d="M274,90 V170" marker-end="url(#boot-chain-arrow)"/>
+    <text class="cf-note" x="280" y="105">verifies</text>
+  </g>
+  <g data-part="t-uki">
+    <path class="cf-trust" d="M399,90 V170" marker-end="url(#boot-chain-arrow)"/>
+    <text class="cf-note" x="405" y="105">verifies</text>
+  </g>
+  <g data-part="f-start">
+    <path class="cf-flow" d="M326,201 H344" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+  <g data-part="t-store">
+    <path class="cf-trust" d="M454,201 H486" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+  <g data-part="f-measure">
+    <path class="cf-flow" d="M450,67 H548" marker-end="url(#boot-chain-arrow)"/>
+    <text class="cf-note cf-middle" x="498" y="60">measures into</text>
+  </g>
+  <g data-part="t-unseal">
+    <path class="cf-trust" d="M730,90 V300 H704" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+  <g data-part="t-fallback">
+    <path class="cf-trust" d="M170,301 H210" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+  <g data-part="f-key">
+    <path class="cf-flow" d="M411,340 V380" marker-end="url(#boot-chain-arrow)"/>
+    <text class="cf-note" x="417" y="373">serves with</text>
+  </g>
+  <g data-part="t-ca">
+    <path class="cf-trust" d="M535,340 V380" marker-end="url(#boot-chain-arrow)"/>
+    <text class="cf-note" x="541" y="373">verifies clients with</text>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M170,409 H214" marker-end="url(#boot-chain-arrow)"/>
+  </g>
+
+  <g data-part="db-key">
+    <rect class="cf-box" x="20" y="46" width="150" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(142,49)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="30" y="66">db key</text>
+    <text class="cf-sub" x="30" y="81">signs systemd-boot</text>
+    <text class="cf-sub" x="30" y="94">and every UKI</text>
+  </g>
+  <g data-part="secrets">
+    <rect class="cf-box" x="20" y="164" width="150" height="86" rx="5"/>
+    <path class="cf-glyph" transform="translate(142,167)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="30" y="184">secrets file</text>
+    <text class="cf-sub" x="30" y="200">cluster CA key</text>
+    <text class="cf-sub" x="30" y="214">node issuer key</text>
+    <text class="cf-sub" x="30" y="228">the recovery secret</text>
+    <text class="cf-sub" x="30" y="242">encrypted with age</text>
+  </g>
+  <g data-part="recovery">
+    <path class="cf-flow" d="M95,250 V272" marker-end="url(#boot-chain-arrow)"/>
+    <rect class="cf-box" x="20" y="272" width="150" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(142,275)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="30" y="292">recovery key</text>
+    <text class="cf-sub" x="30" y="307">derived on request,</text>
+    <text class="cf-sub" x="30" y="320">stored nowhere</text>
+  </g>
+  <g data-part="client">
+    <rect class="cf-box" x="20" y="380" width="150" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(142,383)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="30" y="400">chalkctl</text>
+    <text class="cf-sub" x="30" y="415">client certificate</text>
+    <text class="cf-sub" x="30" y="428">and its key</text>
+  </g>
+
+  <g data-part="firmware">
+    <rect class="cf-box" x="214" y="44" width="236" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(420,47)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="224" y="63">firmware</text>
+    <text class="cf-sub" x="224" y="79" data-label="firmware-note">Secure Boot with db and dbx</text>
+  </g>
+  <g data-part="tpm">
+    <rect class="cf-box" x="548" y="44" width="190" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(708,47)" d="M7,7h10v10h-10zM10,4v3M14,4v3M10,17v3M14,17v3M4,10h3M4,14h3M17,10h3M17,14h3"/>
+    <text class="cf-label" x="558" y="63">TPM</text>
+    <text class="cf-sub" x="558" y="79" data-label="tpm-note">seals keys to PCR 7</text>
+  </g>
+
+  <g data-part="sdboot">
+    <rect class="cf-box" x="222" y="170" width="104" height="62" rx="4"/>
+    <text class="cf-label" x="230" y="190">systemd-boot</text>
+    <text class="cf-sub" x="230" y="206">the boot loader</text>
+    <text class="cf-sub" x="230" y="220" data-label="sdboot-note">signed</text>
+  </g>
+  <g data-part="uki">
+    <rect class="cf-box" x="344" y="170" width="110" height="62" rx="4"/>
+    <text class="cf-label" x="352" y="190">UKI</text>
+    <text class="cf-sub cf-mono" x="352" y="206">chalkos_1.efi</text>
+    <text class="cf-sub" x="352" y="220" data-label="uki-note">signed; usrhash=</text>
+  </g>
+  <g data-part="store">
+    <rect class="cf-box" x="486" y="144" width="120" height="96" rx="5"/>
+    <path class="cf-glyph" transform="translate(578,147)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="496" y="162">Slot A</text>
+    <text class="cf-label" x="496" y="198">store</text>
+    <text class="cf-sub" x="496" y="214" data-label="store-note">erofs on dm-verity</text>
+  </g>
+  <g data-part="slot-b" data-state="empty">
+    <rect class="cf-box" x="616" y="144" width="84" height="96" rx="5"/>
+    <text class="cf-label" x="626" y="162">Slot B</text>
+    <text class="cf-sub" x="626" y="198" data-label="slot-b-note">empty</text>
+  </g>
+
+  <g data-part="luks">
+    <rect class="cf-zone" x="210" y="248" width="494" height="104" rx="6"/>
+    <text class="cf-note" x="218" y="262">LUKS2: the TPM seals each key to PCR 7</text>
+  </g>
+  <g data-part="state">
+    <rect class="cf-box" x="218" y="268" width="382" height="78" rx="5"/>
+    <path class="cf-glyph" transform="translate(576,270) scale(.8)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="228" y="285">STATE</text>
+    <text class="cf-sub" x="568" y="285" text-anchor="end" data-label="state-note">config, keys and the marker installed</text>
+  </g>
+  <g data-part="config">
+    <rect class="cf-box" x="226" y="292" width="118" height="48" rx="4"/>
+    <path class="cf-glyph" transform="translate(322,295) scale(.8)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="234" y="311">config slot</text>
+    <text class="cf-sub" x="234" y="327" data-label="config-note">one for each image</text>
+  </g>
+  <g data-part="node-key">
+    <rect class="cf-box" x="352" y="292" width="118" height="48" rx="4"/>
+    <path class="cf-glyph" transform="translate(448,295) scale(.8)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="360" y="311">node key</text>
+    <text class="cf-sub cf-mono" x="360" y="327">node.pem</text>
+  </g>
+  <g data-part="ca">
+    <rect class="cf-box" x="478" y="292" width="114" height="48" rx="4"/>
+    <path class="cf-glyph" transform="translate(570,296) scale(.75)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="486" y="311">cluster CAs</text>
+    <text class="cf-sub cf-mono" x="486" y="327">ca.crt</text>
+  </g>
+  <g data-part="var">
+    <rect class="cf-box" x="608" y="268" width="90" height="78" rx="5"/>
+    <path class="cf-glyph" transform="translate(674,270) scale(.8)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="618" y="285">VAR</text>
+    <text class="cf-sub" x="618" y="311" data-label="var-note">at /var</text>
+  </g>
+
+  <g data-part="chalkd">
+    <rect class="cf-box" x="214" y="380" width="486" height="58" rx="5"/>
+    <text class="cf-label" x="224" y="402">chalkd</text>
+    <text class="cf-sub" x="690" y="402" text-anchor="end">mutual TLS on port 50000</text>
+    <text class="cf-sub" x="224" y="421" data-label="chalkd-note">serves the node API with the node certificate</text>
+  </g>
+
+  <path class="cf-flow" d="M14,478 H44"/>
+  <text class="cf-note" x="50" y="481">starts, or carries data</text>
+  <path class="cf-trust" d="M190,478 H220"/>
+  <text class="cf-note" x="226" y="481">verifies or unlocks</text>
+</svg>

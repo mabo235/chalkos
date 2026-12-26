@@ -231,7 +231,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	out := &printer{w: a.stdout}
 	u := &deliver.Upgrade{
 		Live:    a.deliveryFront(applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s, out),
-		Cluster: c.Cluster, Nodes: s, Output: a.deliveryOutput(out),
+		Cluster: c.Cluster, Nodes: s, Output: a.deliveryOutput(out), Resume: resumed,
 		Sent: func(name string, total uint64) func(uint64) {
 			return a.sendProgress(out.say, name, total)
 		},

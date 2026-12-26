@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 502" role="img">
+  <title>The layers of tests and what each one runs for real</title>
+  <desc>A table of seven layers of tests against five pieces of a node: the Go code, tools and disks, the modules, the image and the node. A solid cell is a piece the layer runs for real, a dashed cell a piece it replaces with a fake, and an empty cell a piece it does not touch. Go unit tests run one package with a fake runner and a test server. Disk-image tests run the install and upgrade code with the real partitioning tools on a test image, with fakes for the firmware and the TPM. Simulations run the engine and a descriptor against simulated nodes. Evaluation tests evaluate the modules alone. These four are in the CI tier fast. Image tests run the config pipeline with an image's kinds, rules and renderers, and build checks inspect a built image; both are in the tier images. End-to-end tests run every piece for real in QEMU and form the tier e2e.</desc>
+
+  <rect class="cf-box" x="22" y="14" width="18" height="12" rx="3"/>
+  <text class="cf-note" x="47" y="24">runs for real</text>
+  <rect class="cf-zone" x="22" y="32" width="18" height="12" rx="3"/>
+  <text class="cf-note" x="47" y="42">replaced by a fake</text>
+
+  <text class="cf-label cf-middle" x="262" y="24">Go code</text>
+  <text class="cf-sub cf-middle" x="262" y="40">of chalkos</text>
+  <text class="cf-label cf-middle" x="368" y="24">tools, disks</text>
+  <text class="cf-sub cf-middle" x="368" y="40">real partitions</text>
+  <text class="cf-label cf-middle" x="474" y="24">modules</text>
+  <text class="cf-sub cf-middle" x="474" y="40">evaluated</text>
+  <text class="cf-label cf-middle" x="580" y="24">image</text>
+  <text class="cf-sub cf-middle" x="580" y="40">built</text>
+  <text class="cf-label cf-middle" x="686" y="24">node</text>
+  <text class="cf-sub cf-middle" x="686" y="40">booted</text>
+
+  <g data-part="fast">
+    <rect class="cf-zone" x="10" y="52" width="740" height="220" rx="6"/>
+    <text class="cf-note" x="22" y="68">tier fast: on every ready pull request, in one job</text>
+  </g>
+  <g data-part="images">
+    <rect class="cf-zone" x="10" y="282" width="740" height="124" rx="6"/>
+    <text class="cf-note" x="22" y="298">tier images: on every ready pull request, one job per check</text>
+  </g>
+  <g data-part="e2e-tier">
+    <rect class="cf-zone" x="10" y="416" width="740" height="76" rx="6"/>
+    <text class="cf-note" x="22" y="432">tier e2e: every night, and on a pull request by its labels</text>
+  </g>
+
+  <g data-part="unit">
+    <rect class="cf-box" x="22" y="76" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="93">Go unit tests</text>
+    <text class="cf-sub" x="32" y="108">seconds</text>
+    <rect class="cf-box" x="212" y="76" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="262" y="100">one package</text>
+    <rect class="cf-zone" x="318" y="76" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="368" y="100">a fake runner</text>
+    <rect class="cf-zone" x="636" y="76" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="686" y="93">a test server,</text>
+    <text class="cf-note cf-middle" x="686" y="107">a fake clock</text>
+  </g>
+
+  <g data-part="disk">
+    <rect class="cf-box" x="22" y="124" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="141">Disk-image tests</text>
+    <text class="cf-sub" x="32" y="156">seconds</text>
+    <rect class="cf-box" x="212" y="124" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="262" y="148">install, upgrade</text>
+    <rect class="cf-box" x="318" y="124" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="368" y="141">sfdisk, repart,</text>
+    <text class="cf-note cf-middle" x="368" y="155">a disk image file</text>
+    <rect class="cf-zone" x="530" y="124" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="580" y="148">a test image</text>
+    <rect class="cf-zone" x="636" y="124" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="686" y="141">fakes of the</text>
+    <text class="cf-note cf-middle" x="686" y="155">firmware, TPM</text>
+  </g>
+
+  <g data-part="sim">
+    <rect class="cf-box" x="22" y="172" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="189">Simulations</text>
+    <text class="cf-sub" x="32" y="204">seconds, in virtual time</text>
+    <rect class="cf-box" x="212" y="172" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="262" y="196">the engine</text>
+    <rect class="cf-box" x="530" y="172" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="580" y="196">a descriptor</text>
+    <rect class="cf-zone" x="636" y="172" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="686" y="196">simulated nodes</text>
+  </g>
+
+  <g data-part="eval">
+    <rect class="cf-box" x="22" y="220" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="237">Evaluation tests</text>
+    <text class="cf-sub" x="32" y="252">one evaluation</text>
+    <rect class="cf-box" x="424" y="220" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="474" y="237">options, units,</text>
+    <text class="cf-note cf-middle" x="474" y="251">assertions</text>
+  </g>
+
+  <g data-part="image">
+    <rect class="cf-box" x="22" y="306" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="323">Image tests</text>
+    <text class="cf-sub" x="32" y="338">one run of the renderers</text>
+    <rect class="cf-box" x="212" y="306" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="262" y="330">config pipeline</text>
+    <rect class="cf-box" x="424" y="306" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="474" y="330">kinds, rules</text>
+    <rect class="cf-box" x="530" y="306" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="580" y="330">its renderers</text>
+  </g>
+
+  <g data-part="build">
+    <rect class="cf-box" x="22" y="354" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="371">Build checks</text>
+    <text class="cf-sub" x="32" y="386">one image build</text>
+    <rect class="cf-box" x="424" y="354" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="474" y="378">every module</text>
+    <rect class="cf-box" x="530" y="354" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="580" y="378">store, UKI, units</text>
+  </g>
+
+  <g data-part="e2e">
+    <rect class="cf-box" x="22" y="440" width="180" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="457">End-to-end tests</text>
+    <text class="cf-sub" x="32" y="472">minutes, 2 GiB per VM</text>
+    <rect class="cf-box" x="212" y="440" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="262" y="464">chalkctl, chalkd</text>
+    <rect class="cf-box" x="318" y="440" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="368" y="464">a virtual disk</text>
+    <rect class="cf-box" x="424" y="440" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="474" y="464">as built</text>
+    <rect class="cf-box" x="530" y="440" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="580" y="464">test images</text>
+    <rect class="cf-box" x="636" y="440" width="100" height="40" rx="5"/>
+    <text class="cf-note cf-middle" x="686" y="457">QEMU, OVMF,</text>
+    <text class="cf-note cf-middle" x="686" y="471">a software TPM</text>
+  </g>
+</svg>

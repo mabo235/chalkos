@@ -30,7 +30,7 @@ values, each with the lifetime, holders and renewal point its declaration gives.
 `chalkctl secrets sync` generates those an image declares and the file lacks, and
 `chalkctl rotate <cluster>/<material>` replaces one.
 
-## Certificates
+## Certificates { #leaf-certificates }
 
 | Certificate | Issued by | Lifetime | Renewed | Kept in |
 | --- | --- | --- | --- | --- |

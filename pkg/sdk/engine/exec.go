@@ -29,11 +29,27 @@ type exec struct {
 // on, the step therefore contains the number of the hold, as in
 // "upgrade/cp3/h2/beforeReboot/etcd-quorum". This covers the phases of the hold and its release. A
 // resume of a hold that is still open keeps the number and so gets the stored results.
+//
+// A plan can have a node in several stages, and each must run its hooks. If the node's steps
+// started in a later stage than the first, the step therefore contains the number of that stage, as
+// in "upgrade/cp3/s2/beforeReboot/etcd-quorum".
+//
+// Once the actions after a delivery ended, a further attempt or delivery must run its hooks again.
+// The steps of both delivery phases then contain its number, as in
+// "deliver/cp3/d2/delivered/release".
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 	step := string(e.req.Kind) + "/" + n.name + "/"
 	e.mu.Lock()
-	if r := e.nodeRecord(n.name); r != nil && r.Holds > 1 {
-		step += fmt.Sprintf("h%d/", r.Holds)
+	if r := e.nodeRecord(n.name); r != nil {
+		if r.Stage > 1 {
+			step += fmt.Sprintf("s%d/", r.Stage)
+		}
+		if r.Holds > 1 {
+			step += fmt.Sprintf("h%d/", r.Holds)
+		}
+		if r.Releases > 0 && (p == BeforeDelivery || p == Delivered) {
+			step += fmt.Sprintf("d%d/", r.Releases+1)
+		}
 	}
 	e.mu.Unlock()
 	return exec{e: e, flavor: n.flavor, step: step + string(p) + "/" + cmp.Or(h.Step, h.Name)}

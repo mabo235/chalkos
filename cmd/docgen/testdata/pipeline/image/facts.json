@@ -1,0 +1,4 @@
+{
+  "rackSurvey": { "file": "/var/lib/rack-survey/location.json" },
+  "recorded": { "file": "/state/storage/storage.json" }
+}

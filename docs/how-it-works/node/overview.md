@@ -9,6 +9,8 @@ chalkos is an operating system for servers, which Nix builds as read-only images
 Each node boots a signed image, takes its settings from YAML documents and is reached only
 through its agent, chalkd. An upgrade replaces the whole image, and a node that does not come up
 healthy on the new image falls back to the old one.
+[The model](../course/the-model.md), the first chapter of the course, teaches this page's
+subject step by step.
 
 ## Three machines take part
 
@@ -98,7 +100,8 @@ its disk. [Architecture](architecture.md#maintenance-mode-serves-a-node-that-is-
 describes both ways and the two modes. `chalkctl install` checks the fingerprint chalkd prints on
 the console, as [A node in maintenance mode is trusted by its
 fingerprint](security.md#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) explains. It
-sends the node its config, its certificates and the materials of the secrets file it is to hold. A machine that runs the
+sends the node its config and its certificates. The materials it is to hold follow with the
+first `chalkctl config apply` that reaches the node. A machine that runs the
 installer also receives the image the cluster files name for it. chalkd lays out the disk, seals
 STATE to the TPM and marks the node installed. The node then reboots into normal mode.
 

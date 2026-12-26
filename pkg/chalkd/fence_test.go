@@ -16,6 +16,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/fencefile"
 	"github.com/chalkos-dev/chalkos/pkg/install"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -266,6 +267,35 @@ func TestFenceCheckedAgainBeforeAnUpgradeActivates(t *testing.T) {
 	_, err = sendAll(t, stream, &nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Header{Header: &nodev1.UpgradeHeader{Image: &nodev1.ImageHeader{ImageId: "chalkos", RootHash: []byte{1, 2}}}}})
 	if !client.IsReason(err, reason.StaleFence) {
 		t.Errorf("the upgrade: %v", err)
+	}
+}
+
+// An upgrade must not write the image's config slot, nor use up the pending config, if a newer token
+// arrived while the image checked the config. The refusal is no refusal of the config, so an image
+// that is already staged is not retired.
+func TestFenceCheckedAgainBeforeAnUpgradeWritesTheConfig(t *testing.T) {
+	s, _ := configServer(t)
+	sendPending(t, s, nextConfig)
+	admitted, err := s.admitFence("lab/5", "chalkctl/alice@x1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := rpc.WithFenceCheck(context.Background(), func() error { return s.fenceStill(admitted) })
+	if _, err := s.admitFence("lab/6", "chalkctl/bob@x2"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.stageConfig(ctx, imageWith(t, s, fixtureSchemas(t), ""), "/nix/store/x", "metal", newImage, "", "")
+	if err == nil || !client.IsReason(rpc.Codes(nil).Error(err), reason.StaleFence) || strings.Contains(err.Error(), "does not suit") {
+		t.Errorf("err = %v, want the stale token", err)
+	}
+	if _, refused := errors.AsType[*upgrade.CheckError](checkError(err)); refused {
+		t.Errorf("checkError(%v) is a refusal of the config", err)
+	}
+	if v, err := slot.Version(slot.Dir(s.Loader.Slots, newImage)); err != nil || v != "" {
+		t.Errorf("the image's slot has config %q, %v; want none", v, err)
+	}
+	if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
+		t.Errorf("pending version = %q, want it kept", v)
 	}
 }
 

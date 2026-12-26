@@ -81,7 +81,7 @@ func (x descriptorRotations) varsOf(r *Run) runVars {
 	}
 	v.cluster = map[string]any{"name": r.cluster, "nodes": list}
 	v.rotation = map[string]any{"target": rot.Target, "phase": string(rot.Phase), "materials": materials,
-		"switched": rot.Switched, "refreshed": rot.Refreshed}
+		"accepted": rot.Accepted, "switched": rot.Switched, "refreshed": rot.Refreshed}
 	return v
 }
 
@@ -216,8 +216,9 @@ func (x descriptorRotations) runRefresh(ctx context.Context, r *Run, v runVars, 
 }
 
 // holds checks that the node holds its materials as the secrets have them now, and that the units
-// granted the rotation's materials have restarted with them. For a leaf only its presence counts,
-// because deliveries renew leaves that are due and rotations do not.
+// granted the rotation's materials have restarted with them. Leaves of the rotation's materials must
+// be renewed too (see leavesRenewed). For other leaves only their presence counts, because
+// deliveries renew leaves that are due and rotations do not.
 func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -229,6 +230,9 @@ func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	}
 	if !sdkmaterials.Held(st.GetMaterials(), cut) {
 		return errors.New("holds other materials than the secrets give it")
+	}
+	if err := r.leavesRenewed(n, cut, st.GetMaterials()); err != nil {
+		return err
 	}
 	units, err := r.unitsGranted(name, r.Rotation().Materials)
 	if err != nil {

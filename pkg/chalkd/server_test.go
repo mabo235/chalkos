@@ -159,8 +159,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 }
 
 // writeEffects declares the effects of the test image and of extra at the test server's path. extra
-// is a JSON object of effects by name. Effects of the test image that need an action of a flavor
-// are left out if s's image does not have the flavor.
+// is a JSON object of effects by name.
 func writeEffects(t *testing.T, s *Server, extra string) {
 	t.Helper()
 	writeMerged(t, s, contract.EffectsFile, chalkdtest.Effects(t), extra)

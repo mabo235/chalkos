@@ -89,7 +89,7 @@ describes the baseline.
 
 ## Choose what the effect does
 
-An effect takes at least one action of `reload`, `restart`, `run` and `chalkd`, or the image's
+An effect takes at least one action of `reload`, `restart` and `run`, or the image's
 evaluation fails. `start` changes what `restart` does, and `hint` what a failed restart reports:
 
 | Option | Action |
@@ -110,9 +110,12 @@ absolute path, or a bare name on chalkd's `PATH`. A module adds a program to tha
 or not any unit runs. A command that fails fails the delivery, so a command that talks to a
 service that may be stopped first checks that the service runs.
 
+The command runs as a child of chalkd: as root, with chalkd's capabilities and without the
+sandbox that a renderer or a command fact gets. Keep it to a call such as
+`chronyc reload sources`. A program that reads config belongs in a renderer.
+
 A flavor's commands are its own binary's, which the image's units run, and an effect's `run` may
-too; chalkd runs no command of a flavor. The evaluation fails on a `chalkd`
-action whose flavor the image does not carry.
+too.
 
 `hint` is for a unit whose failure systemctl explains badly, such as a oneshot unit that writes
 why it failed to a file. When a unit of `restart` fails, the delivery's error adds `text` after
@@ -151,7 +154,8 @@ chalkos.effects.resolver = {
 ```
 
 The probe is a read-only executable from the image's Nix store. It reads the live node and
-gets no config or credentials from chalkd. It exits with 0 when ready, 75 to retry, or another
+gets no config or credentials from chalkd. Like a `run` command, it runs as a child of chalkd,
+as root and without a sandbox. It exits with 0 when ready, 75 to retry, or another
 nonzero status to fail the effect. chalkd runs one attempt at a time, every 250 milliseconds,
 until the probe is ready or `timeoutSeconds` has passed. It stops an attempt that runs longer
 than 2 seconds and counts it as a retry, so a probe should answer within that time. The

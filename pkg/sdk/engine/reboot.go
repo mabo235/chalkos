@@ -351,7 +351,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	case unfinished(st.GetConfigActivation(), d.Version):
 		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
 	case described:
-		return e.finishInstalled(ctx, n, false)
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 	default:
 		return nil
 	}
@@ -381,16 +381,9 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	}
 	e.say("%s runs config %s", n.name, d.Version)
 	if described {
-		return e.finishInstalled(ctx, n, true)
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil)
 	}
 	return nil
-}
-
-func (e *Engine) finishInstalled(ctx context.Context, n *node, changed bool) error {
-	if err := e.waitDelivered(ctx, n.name, e.deliveredUntil(n), nil); err != nil {
-		return err
-	}
-	return e.deliveryActions(ctx, n, changed)
 }
 
 // pendingOutcome describes what the upgrade did with the node's pending config p: the image took
@@ -704,6 +697,9 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // Each hold before a reboot increases the record's Holds, which is part of the names of its steps.
 // It does not increase if the record says that the node is still held and its release has not
 // started. A resume then continues the same hold.
+//
+// Before a delivery, the record says once the gates passed that the node's delivered actions must
+// run.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -734,10 +730,20 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		}
 		return err
 	}
-	return e.phaseActions(ctx, n, p, spec, step)
+	if p == BeforeDelivery {
+		e.mu.Lock()
+		if r := e.nodeRecord(n.name); r != nil && len(n.policy.Phase(Delivered).Actions) > 0 {
+			r.Unreleased = true
+		}
+		e.mu.Unlock()
+	}
+	return e.phaseActions(ctx, n, p, Holding, step)
 }
 
-func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseSpec, step string) error {
+// phaseActions runs the phase's actions for the node. The record gets state and step before the
+// first of them.
+func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, state NodeState, step string) error {
+	spec := n.policy.Phase(p)
 	dispatched := false
 	for _, h := range spec.Actions {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
@@ -746,11 +752,9 @@ func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseS
 			}
 			continue
 		}
+		// The record marks the node as held before its first action, so that a resume continues the
+		// hold.
 		if !dispatched {
-			state := Holding
-			if p == Delivered {
-				state = Releasing
-			}
 			held := n.held
 			n.held = n.held || p == BeforeReboot
 			if err := e.dispatch(ctx, n, state, step, nil); err != nil {

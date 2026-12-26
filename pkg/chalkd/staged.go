@@ -217,6 +217,9 @@ type secondWrite struct {
 	next    slot.Stored
 	// warnings say what the delivery does not change, which is the config of the known-good image.
 	warnings []string
+	// rollback is set for a config rollback. A write that fails is then a warning, because the
+	// running image is rolled back already. A second rollback would undo that.
+	rollback bool
 }
 
 // planSecond plans the secondWrite of the delivery d before anything changes. If the staged image
@@ -290,7 +293,7 @@ func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 // If a write fails, the slot or the pending config stays as it was and the delivery fails. The
 // error lists what was done so far, including volumes the staged image's storage change recorded
 // before it failed. The running image still runs the config, and sending the delivery again writes
-// the rest.
+// the rest. A rollback does not fail but warns.
 //
 // The staged image's storage changes are made and recorded in storage.json before its slot is
 // written. A boot only sets up volumes that storage.json records, so the slot never refers to a
@@ -298,6 +301,17 @@ func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 // mounts it, and a repeated delivery finds it already made.
 func (w secondWrite) write(ctx context.Context, s *Server, version, secret string, resp *nodev1.ApplyConfigResponse) error {
 	resp.Warnings = append(resp.Warnings, w.warnings...)
+	// failed reports err. what says what the write left behind, and again is the verb for repeating
+	// it.
+	failed := func(what, again string, err error) error {
+		if w.rollback {
+			warning := fmt.Sprintf("the node runs config %s again, %s: %v; the next chalkctl config apply writes its config there too", version, what, err)
+			log.Print(warning)
+			resp.Warnings = append(resp.Warnings, warning)
+			return nil
+		}
+		return fmt.Errorf("the node runs config %s%s, %s: %w; deliver the config again to %s it", version, didOf(resp), what, err, again)
+	}
 	switch {
 	case w.image != nil:
 		// The running image has already made its changes to the machine. planSecond planned the
@@ -317,10 +331,10 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 			}
 		}
 		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
-			return fmt.Errorf("the node runs config %s%s, and the config slot of the image %x staged in the inactive slot holds config %s, but its write failed after: %w; deliver the config again to write it", version, didOf(resp), w.image[:6], w.slot.next.Version, err)
+			return failed(fmt.Sprintf("and the config slot of the image %x staged in the inactive slot holds config %s, but its write failed after", w.image[:6], w.slot.next.Version), "write", err)
 		}
 		if err != nil {
-			return fmt.Errorf("the node runs config %s%s, but writing the config slot of the image %x staged in the inactive slot failed, so it keeps config %s: %w; deliver the config again to write it", version, didOf(resp), w.image[:6], cmp.Or(w.held, "none"), err)
+			return failed(fmt.Sprintf("but writing the config slot of the image %x staged in the inactive slot failed, so it keeps config %s", w.image[:6], cmp.Or(w.held, "none")), "write", err)
 		}
 		log.Printf("the image %x staged in the inactive slot has config %s too", w.image[:6], w.slot.next.Version)
 		resp.Warnings = append(resp.Warnings, w.stagedWarnings()...)
@@ -328,10 +342,10 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 	case w.pending != "":
 		p, err := s.storePending(w.next)
 		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
-			return fmt.Errorf("the node runs config %s%s, and the pending config %s is replaced with it, but storing it failed after: %w; deliver the config again to store it", version, didOf(resp), w.pending, err)
+			return failed(fmt.Sprintf("and the pending config %s is replaced with it, but storing it failed after", w.pending), "store", err)
 		}
 		if err != nil {
-			return fmt.Errorf("the node runs config %s%s, but replacing the pending config %s with it failed, so it stays: %w; deliver the config again to replace it", version, didOf(resp), w.pending, err)
+			return failed(fmt.Sprintf("but replacing the pending config %s with it failed, so it stays", w.pending), "replace", err)
 		}
 		resp.Pending = p
 	}

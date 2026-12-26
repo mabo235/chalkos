@@ -1,6 +1,14 @@
-{#- chalkos's stylesheet, after the theme's own, on every page of every chalkos site. -#}
+{#-
+  chalkos's stylesheet and the course's, after the theme's own, and the script of the course's
+  interactive parts, on every page of every chalkos site.
+-#}
 {% extends "base.html" %}
 {% block styles %}
   {{ super() }}
   <link rel="stylesheet" href="{{ 'stylesheets/chalkos.css' | url }}">
+  <link rel="stylesheet" href="{{ 'stylesheets/course.css' | url }}">
+{% endblock %}
+{% block scripts %}
+  {{ super() }}
+  <script src="{{ 'javascripts/course.js' | url }}" defer></script>
 {% endblock %}

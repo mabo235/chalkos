@@ -65,16 +65,17 @@ the guard `clientCertificates` until the old cluster CA's client certificates ha
 
 ```mermaid
 flowchart TD
-    start["chalkctl rotate site/ca"] --> accept["Accept: every node trusts both cluster CAs"]
+    start["chalkctl rotate site/ca"] --> accept["Accept: every node trusts both cluster CAs and serves the cross certificate"]
     accept --> switch["Switch: the new cluster CA issues; the nodes that hold the node issuer get it signed by the new one"]
-    switch --> refresh["Refresh: every node gets a certificate of it and serves the cross certificate"]
+    switch --> refresh["Refresh: every node gets a certificate of it"]
     refresh --> wait(["Wait: the old cluster CA's client certificates expire"])
     wait -->|"--resume, or --finish-now"| finish["Finish: every node trusts the new cluster CA alone"]
 ```
 
-At the accept phase the old cluster CA signs a cross certificate of the new one. From the refresh
-on, every node serves it after its own certificate, so client files that trust the old cluster CA
-alone keep verifying the nodes, and the nodes keep accepting their certificates until the finish.
+At the accept phase the old cluster CA signs a cross certificate of the new one, and every node
+serves it after its own chain from then on. The refresh gives each node a certificate of the new
+cluster CA. Client files that trust the old cluster CA alone then verify the nodes through the
+cross certificate, and the nodes keep accepting their certificates until the finish.
 Nobody needs a new client file during the rotation.
 
 The finish waits for the longest certificate lifetime after the switch: a year, or the longest

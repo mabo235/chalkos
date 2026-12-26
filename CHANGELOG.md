@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.40.3](https://github.com/chalkos-dev/chalkos/compare/v0.40.2...v0.40.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **chalkd:** restart granted units after a delivery's effects time out ([#654](https://github.com/chalkos-dev/chalkos/issues/654)) ([6039398](https://github.com/chalkos-dev/chalkos/commit/6039398a33089d2e8c29dcdb36c06bc962a54dd5)), refs [#513](https://github.com/chalkos-dev/chalkos/issues/513)
+* **docs:** give code-font figure text the label colour ([#647](https://github.com/chalkos-dev/chalkos/issues/647)) ([5eb54cc](https://github.com/chalkos-dev/chalkos/commit/5eb54ccdd7d5bbad092cb53b3e977ed3ea4678f7))
+* **pki:** set the authority key of a cross certificate ([#653](https://github.com/chalkos-dev/chalkos/issues/653)) ([abcdc9d](https://github.com/chalkos-dev/chalkos/commit/abcdc9d3d1fef9bac395fee579cee7d7c6e258eb)), refs [#638](https://github.com/chalkos-dev/chalkos/issues/638)
+
+## [0.40.2](https://github.com/chalkos-dev/chalkos/compare/v0.40.1...v0.40.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **sim:** check a released expectation of a run without a record ([#643](https://github.com/chalkos-dev/chalkos/issues/643)) ([ea426a7](https://github.com/chalkos-dev/chalkos/commit/ea426a7572c88d57eabb4df16fee364ef84d8682))
+
+## [0.40.1](https://github.com/chalkos-dev/chalkos/compare/v0.40.0...v0.40.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **config:** let a rollback succeed if the staged image keeps its config ([#631](https://github.com/chalkos-dev/chalkos/issues/631)) ([6500333](https://github.com/chalkos-dev/chalkos/commit/65003330afcce4a527ad801bc1736b844c236562))
+* **upgrade:** check the fence before writing the config ([#632](https://github.com/chalkos-dev/chalkos/issues/632)) ([0a01c2c](https://github.com/chalkos-dev/chalkos/commit/0a01c2c5d4d01e83d1e89ca719d808c309970797)), refs [#553](https://github.com/chalkos-dev/chalkos/issues/553)
+
+## [0.40.0](https://github.com/chalkos-dev/chalkos/compare/v0.39.0...v0.40.0) (2026-12-23)
+
+
+### Features
+
+* **rotation:** record when every node accepted the new values ([#629](https://github.com/chalkos-dev/chalkos/issues/629)) ([6c7f1a2](https://github.com/chalkos-dev/chalkos/commit/6c7f1a2aa84c336f37a4d718cfba893f230050ee))
+
+
+### Bug Fixes
+
+* **chalkd:** refuse write hooks on the console and close untrusted connections ([#625](https://github.com/chalkos-dev/chalkos/issues/625)) ([3cea902](https://github.com/chalkos-dev/chalkos/commit/3cea902012bf0dcfb472b47d69e88e052f22f5ef)), refs [#515](https://github.com/chalkos-dev/chalkos/issues/515)
+* **rotation:** renew leaves on nodes that do not hold the rotated CA ([#626](https://github.com/chalkos-dev/chalkos/issues/626)) ([ca8c13d](https://github.com/chalkos-dev/chalkos/commit/ca8c13dce3b991a8ae2775c11764eb45ca1a6130)), refs [#522](https://github.com/chalkos-dev/chalkos/issues/522)
+
 ## [0.39.0](https://github.com/chalkos-dev/chalkos/compare/v0.38.0...v0.39.0) (2026-12-22)
 
 

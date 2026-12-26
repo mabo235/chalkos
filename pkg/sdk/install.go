@@ -97,8 +97,8 @@ type InstallRequest struct {
 	// names. It is for a node that runs the installer, which Info's Installer reports. It needs
 	// Image. If false, the node installs in place.
 	OntoDisk bool
-	// WipeDisk permits the installer to replace the contents of the selected system disk,
-	// including an installed node. It requires OntoDisk. This is not a secure erase.
+	// WipeDisk lets the installer replace whatever the system disk holds, including an installed
+	// node, as chalkctl's --wipe-disk does. It needs OntoDisk and is no secure erase.
 	WipeDisk bool
 }
 
@@ -164,8 +164,7 @@ func fallbackSecret(r InstallRequest, fallback string) (string, error) {
 // Install installs the node in maintenance mode behind conn. It installs in place, with the image
 // the node runs or with r.Image, or with r.OntoDisk onto the system disk. Refused recognises the
 // error when the image refuses the config, whether Install or the node found it. Running a failed
-// install again continues it, unless WipeDisk is set: each install with WipeDisk starts the disk
-// layout anew. Check the target after a lost response before authorizing a replacement.
+// install again continues it, unless r.WipeDisk is set: each such install lays out the disk anew.
 func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 	if r.WipeDisk && !r.OntoDisk {
 		return fmt.Errorf("install %s: WipeDisk requires OntoDisk", r.Node)

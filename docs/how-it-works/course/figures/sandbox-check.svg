@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 412" role="img">
+  <title>One check by a staged image</title>
+  <desc>On the left is the running image. chalkd runs there as root. It mounts the staged store, and keeps three things in a directory that root alone enters: the input, the result and a facts socket. Below them is the unit of a command fact, which chalkd starts when the checker asks for a fact. On the right is the unit chalkos-check.service, framed by a dotted line. STATE, /var, /run/chalkos, devices and the network are not in the unit. The staged store is bound over the unit's /nix/store. The checker, the image's own chalkd, reads the input and starts validators, renderers and checks as its children. It asks for facts through the facts socket and writes the result back.</desc>
+  <defs>
+    <marker id="sandbox-check-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="300" height="392" rx="8"/>
+  <text class="cf-title" x="24" y="35">Running image</text>
+
+  <rect class="cf-zone" x="18" y="148" width="284" height="168" rx="6"/>
+  <text class="cf-note" x="290" y="162" text-anchor="end">/run/chalkos/check, for root alone</text>
+
+  <g data-part="unit">
+    <rect class="cf-zone" x="340" y="10" width="410" height="392" rx="6"/>
+    <text class="cf-label" x="352" y="33">chalkos-check.service</text>
+    <text class="cf-sub" x="738" y="33" text-anchor="end">dynamic user, no capabilities</text>
+    <text class="cf-note" x="352" y="386">limits: 512 MiB of memory, 2 minutes, files of 32 MiB at most</text>
+  </g>
+
+  <g data-part="f-bind">
+    <path class="cf-flow" d="M296,124 H352" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+  <g data-part="f-in">
+    <path class="cf-flow" d="M296,188 H352" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+  <g data-part="f-out">
+    <path class="cf-flow" d="M352,238 H296" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+  <g data-part="f-fact">
+    <path class="cf-flow" d="M352,288 H296" marker-start="url(#sandbox-check-arrow)" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+  <g data-part="f-factrun">
+    <path class="cf-flow" d="M160,308 V336" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+  <g data-part="f-start">
+    <path class="cf-flow" d="M532,213 H558" marker-end="url(#sandbox-check-arrow)"/>
+  </g>
+
+  <g data-part="chalkd">
+    <rect class="cf-box" x="24" y="48" width="272" height="44" rx="5"/>
+    <text class="cf-label" x="36" y="66">chalkd</text>
+    <text class="cf-sub" x="36" y="81" data-label="chalkd-note">root, serves the node API</text>
+  </g>
+  <g data-part="mount" data-state="empty">
+    <rect class="cf-box" x="24" y="104" width="272" height="40" rx="4"/>
+    <text class="cf-label" x="36" y="121">staged store</text>
+    <text class="cf-sub cf-mono" x="36" y="135" data-label="mount-note">not mounted</text>
+  </g>
+  <g data-part="input" data-state="empty">
+    <rect class="cf-box" x="24" y="168" width="272" height="40" rx="4"/>
+    <text class="cf-label" x="36" y="185">input</text>
+    <text class="cf-sub" x="36" y="199">two configs, Secret values hashed</text>
+  </g>
+  <g data-part="result" data-state="empty">
+    <rect class="cf-box" x="24" y="218" width="272" height="40" rx="4"/>
+    <text class="cf-label" x="36" y="235">result</text>
+    <text class="cf-sub" x="36" y="249" data-label="result-note">none yet</text>
+  </g>
+  <g data-part="socket" data-state="empty">
+    <rect class="cf-box" x="24" y="268" width="272" height="40" rx="4"/>
+    <text class="cf-label" x="36" y="285">facts socket</text>
+    <text class="cf-sub" x="36" y="299">chalkd answers one fact at a time</text>
+  </g>
+  <g data-part="factunit" data-state="empty">
+    <rect class="cf-box" x="24" y="336" width="272" height="44" rx="4"/>
+    <text class="cf-label" x="36" y="354">command fact</text>
+    <text class="cf-sub" x="36" y="369">a unit of its own, from the staged store</text>
+  </g>
+
+  <g data-part="hidden" data-state="empty">
+    <rect class="cf-box" x="352" y="48" width="386" height="44" rx="4"/>
+    <text class="cf-label" x="364" y="66">not in the unit</text>
+    <text class="cf-sub" x="364" y="81">STATE, /var, /run/chalkos, devices, the network</text>
+  </g>
+  <g data-part="ns-store">
+    <rect class="cf-box" x="352" y="104" width="386" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="364" y="121">/nix/store</text>
+    <text class="cf-sub" x="364" y="135">the staged store, bound read-only</text>
+  </g>
+  <g data-part="checker">
+    <rect class="cf-box" x="352" y="168" width="180" height="90" rx="4"/>
+    <text class="cf-label" x="364" y="188">checker</text>
+    <text class="cf-sub" x="364" y="204">the image's own chalkd</text>
+    <text class="cf-sub cf-mono" x="364" y="222">chalkd check</text>
+    <text class="cf-sub" x="364" y="244" data-label="checker-note">not started</text>
+  </g>
+  <g data-part="programs">
+    <rect class="cf-box" x="558" y="168" width="180" height="90" rx="4"/>
+    <text class="cf-label" x="570" y="188">validators, renderers</text>
+    <text class="cf-label" x="570" y="204">and checks</text>
+    <text class="cf-sub" x="570" y="222">children of the checker,</text>
+    <text class="cf-sub" x="570" y="236">in the same unit</text>
+  </g>
+  <g data-part="sock">
+    <rect class="cf-box" x="352" y="268" width="386" height="40" rx="4"/>
+    <text class="cf-label" x="364" y="285">facts socket</text>
+    <text class="cf-sub cf-mono" x="364" y="299">/run/chalkos-check/facts.sock</text>
+  </g>
+  <g data-part="tmp">
+    <rect class="cf-box" x="352" y="320" width="386" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="364" y="337">/tmp</text>
+    <text class="cf-sub" x="364" y="351">128 MiB in memory, for the rendered files</text>
+  </g>
+</svg>

@@ -54,7 +54,7 @@ run as a whole. Element by element:
 | `changes` | evaluates the fields per node, in the order they read each other |
 | `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the cluster files' declared roles counts too |
 | `order` | makes the waves, entry by entry; an entry of `maxParallel: 1` puts a delivery's nodes on trial one at a time |
-| `beforeDelivery`, `delivered` | Run the delivered gates before confirming the trial, or until `timeout` for a delivery for good. Run delivered actions only once the config is kept. An interrupted action can run again on resume, so make it idempotent. |
+| `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good. The actions of `delivered` run once the run keeps the config. `chalkctl config confirm` does not run them |
 | `phases.<phase>` | runs the gates, then the actions, then the gates again once an action ran; `DENIED` retries a gate until `timeout` and fails an action |
 | `done` | counts a `DENIED` with one of its reasons as `OK` |
 | `completion` | runs the action also after a stop, or after a hold that failed once its first action started |
@@ -179,7 +179,7 @@ Each expression sees the variables of its place:
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
 | `stage.name`, `stage.versions` | the stage and the values its plan gave it | a stage's `select`, `requires` and `done` |
-| `rotation.target`, `rotation.phase`, `rotation.materials`, `rotation.switched`, `rotation.refreshed` | the material or group that rotates, the phase it is in, the materials it changes, and when the switch and the refresh were applied, timestamps | `rotations` |
+| `rotation.target`, `rotation.phase`, `rotation.materials`, `rotation.accepted`, `rotation.switched`, `rotation.refreshed` | the material or group that rotates, the phase it is in, the materials it changes, and when the accept, the switch and the refresh were applied, timestamps | `rotations` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
@@ -776,7 +776,7 @@ hook answers `OK` with the stages as its facts:
 | `image` | `desired`, which only an upgrade gives, or `running` |
 | `config` | `desired`, or `{"patches": [{kind, name, patch}]}`: RFC 7386 merge patches on the node's running documents; a stage on the running image needs one |
 | `requires` | CEL that must hold when the stage starts, else the run fails |
-| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage |
+| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage. A resume first finishes the `delivered` phase of nodes the stage delivered to |
 | `versions` | values `requires` and `done` read as `stage.versions` |
 
 The engine checks the answer as it reads it. An unknown field, a stage without a name, `select` or

@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img">
+  <title>One request through chalkd</title>
+  <desc>On the operator's workstation, chalkctl holds a client file and a fencing token and calls Reboot. On the node, chalkd passes the call through six stages from top to bottom: the TLS handshake, the certificate, the mode, the role, the fence and the handler. Four files on STATE serve the stages: the node certificate serves the handshake, the trust serves the certificate check, the installed marker decides the mode, and the fence file holds the newest fencing token. The handler's reply returns to chalkctl.</desc>
+  <defs>
+    <marker id="api-request-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="220" height="380" rx="8"/>
+  <text class="cf-title" x="24" y="35">Operator's workstation</text>
+  <rect class="cf-machine" x="244" y="10" width="506" height="380" rx="8"/>
+  <text class="cf-title" x="258" y="35">Node</text>
+
+  <g data-part="chalkd">
+    <rect class="cf-box" x="258" y="48" width="250" height="312" rx="5"/>
+    <text class="cf-label" x="270" y="68">chalkd</text>
+    <text class="cf-sub" x="496" y="68" text-anchor="end">port 50000</text>
+  </g>
+  <g data-part="state">
+    <rect class="cf-box" x="524" y="48" width="212" height="262" rx="5"/>
+    <text class="cf-label" x="536" y="68">STATE</text>
+    <path class="cf-glyph" transform="translate(702,50)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+  </g>
+
+  <g data-part="f-call">
+    <path class="cf-flow" d="M216,98 H270" marker-end="url(#api-request-arrow)"/>
+  </g>
+  <g data-part="f-pem">
+    <path class="cf-flow" d="M536,98 H496" marker-end="url(#api-request-arrow)"/>
+  </g>
+  <g data-part="f-trust">
+    <path class="cf-flow" d="M536,144 H496" marker-end="url(#api-request-arrow)"/>
+  </g>
+  <g data-part="f-installed">
+    <path class="cf-flow" d="M536,190 H496" marker-end="url(#api-request-arrow)"/>
+  </g>
+  <g data-part="f-fence">
+    <path class="cf-flow" d="M536,282 H496" marker-start="url(#api-request-arrow)" marker-end="url(#api-request-arrow)"/>
+  </g>
+  <g data-part="f-reply">
+    <path class="cf-flow" d="M270,328 H216" marker-end="url(#api-request-arrow)"/>
+  </g>
+
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="24" y="78" width="192" height="40" rx="4"/>
+    <text class="cf-label" x="36" y="95">chalkctl</text>
+    <text class="cf-sub" x="36" y="109">calls Reboot on node1</text>
+  </g>
+  <g data-part="client">
+    <rect class="cf-box" x="24" y="130" width="192" height="46" rx="4"/>
+    <path class="cf-glyph" transform="translate(184,141)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="36" y="149" data-label="client">operator client file</text>
+    <text class="cf-sub" x="36" y="165">a certificate and its key</text>
+  </g>
+  <g data-part="token">
+    <rect class="cf-box" x="24" y="188" width="192" height="46" rx="4"/>
+    <text class="cf-label" x="36" y="207">fencing token</text>
+    <text class="cf-sub cf-mono" x="36" y="223" data-label="token">site/7</text>
+  </g>
+  <g data-part="reply" data-state="empty">
+    <rect class="cf-box" x="24" y="308" width="192" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="36" y="325" data-label="reply">reply</text>
+    <text class="cf-sub" x="36" y="339" data-label="reply-note">none yet</text>
+  </g>
+
+  <g data-part="s-tls">
+    <rect class="cf-box" x="270" y="78" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="95">TLS handshake</text>
+    <text class="cf-sub" x="282" y="109" data-label="s-tls-note">each side presents a certificate</text>
+  </g>
+  <g data-part="s-verify">
+    <rect class="cf-box" x="270" y="124" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="141">certificate</text>
+    <text class="cf-sub" x="282" y="155" data-label="s-verify-note">verified again for every request</text>
+  </g>
+  <g data-part="s-mode">
+    <rect class="cf-box" x="270" y="170" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="187">mode</text>
+    <text class="cf-sub" x="282" y="201" data-label="s-mode-note">maintenance or normal</text>
+  </g>
+  <g data-part="s-role">
+    <rect class="cf-box" x="270" y="216" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="233">role</text>
+    <text class="cf-sub" x="282" y="247" data-label="s-role-note">the least role the method needs</text>
+  </g>
+  <g data-part="s-fence">
+    <rect class="cf-box" x="270" y="262" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="279">fence</text>
+    <text class="cf-sub" x="282" y="293" data-label="s-fence-note">for a call that changes the node</text>
+  </g>
+  <g data-part="s-handler">
+    <rect class="cf-box" x="270" y="308" width="226" height="40" rx="4"/>
+    <text class="cf-label" x="282" y="325">handler</text>
+    <text class="cf-sub" x="282" y="339" data-label="s-handler-note">runs the method</text>
+  </g>
+
+  <g data-part="node-pem">
+    <rect class="cf-box" x="536" y="78" width="188" height="40" rx="4"/>
+    <text class="cf-label" x="548" y="95">node certificate</text>
+    <text class="cf-sub cf-mono" x="548" y="109">/state/chalkd/node.pem</text>
+  </g>
+  <g data-part="trust">
+    <rect class="cf-box" x="536" y="124" width="188" height="40" rx="4"/>
+    <text class="cf-label" x="548" y="141">trust</text>
+    <text class="cf-sub" x="548" y="155">cluster CAs, revocation lists</text>
+  </g>
+  <g data-part="installed">
+    <rect class="cf-box" x="536" y="170" width="188" height="40" rx="4"/>
+    <text class="cf-label" x="548" y="187">installed marker</text>
+    <text class="cf-sub" x="548" y="201">written by the install</text>
+  </g>
+  <g data-part="fence-file">
+    <rect class="cf-box" x="536" y="262" width="188" height="40" rx="4"/>
+    <text class="cf-label" x="548" y="279">fence file</text>
+    <text class="cf-sub cf-mono" x="548" y="293" data-label="fence-note">site/7</text>
+  </g>
+  <g data-part="effect" data-state="absent">
+    <path class="cf-flow" d="M496,338 H536" marker-end="url(#api-request-arrow)"/>
+    <rect class="cf-box" x="536" y="318" width="188" height="40" rx="4"/>
+    <text class="cf-label" x="548" y="335">the node</text>
+    <text class="cf-sub" x="548" y="349">reboots after the reply</text>
+  </g>
+</svg>

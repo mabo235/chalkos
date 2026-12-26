@@ -37,8 +37,9 @@ the accept phase is applied and at the finish, and after the end names those tha
 old value besides the new one.
 
 The cluster CA's rotation never waits before its finish. The old cluster CA cross-signs the new one, which
-signs the node issuer anew with its key; from the refresh on, nodes serve the cross certificate
-after their chain, so client files that trust the old cluster CA alone keep verifying them. The
+signs the node issuer anew with its key; from the accept on, nodes serve the cross certificate
+after their chain, so client files that trust the old cluster CA alone keep verifying them once
+the refresh gives the nodes certificates of the new one. The
 finish waits until every client certificate of the old cluster CA has expired, the longest
 certificate lifetime after the switch: rotate then says when, and --resume finishes once that
 time has passed. The deadline covers the client lifetimes the secrets file records, which client

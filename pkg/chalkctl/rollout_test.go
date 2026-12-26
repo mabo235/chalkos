@@ -244,7 +244,8 @@ func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
 	l.notReady = map[string]bool{"cp2": true}
-	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}, "--try", "200ms")
+	// Each node gets its own trial. It must be long enough for cp1 to pass on a busy machine.
+	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}, "--try", "2s")
 	if err == nil || !strings.HasPrefix(err.Error(), "cp2: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: it is not ready") {
 		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
 	}

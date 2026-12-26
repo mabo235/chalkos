@@ -79,6 +79,10 @@ func (s *Server) runHookOf(ctx context.Context, req *hookv1.RunRequest, table *h
 		return nil, err
 	}
 	write := schema.Effect == hookv1.HookSchema_EFFECT_WRITE
+	// The console's calls are not fenced.
+	if write && onConsole(ctx) {
+		return nil, rpc.Errorf(connect.CodePermissionDenied, "the console may not run write hook %s", req.Hook)
+	}
 	if write {
 		if err := checkResultKey(req.Run, req.Step); err != nil {
 			return nil, rpc.ReasonWith(connect.CodeInvalidArgument, reason.HookArgs, map[string]string{"hook": req.Hook}, "write hook %s: %v", req.Hook, err)
@@ -234,7 +238,8 @@ func (s *Server) hookPeer(ctx context.Context) *hookv1.Peer {
 }
 
 // hookRole refuses a caller without the role the hook needs. A node peer may call only hooks of the
-// node role, and nobody else may call those. The console runs as root and always passes.
+// node role, and nobody else may call those. The console runs as root and always passes, but may run
+// read hooks only.
 func hookRole(ctx context.Context, name string, need pki.Role) error {
 	if onConsole(ctx) {
 		return nil

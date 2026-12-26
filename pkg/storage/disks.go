@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package storage
 
 import (
@@ -36,6 +38,8 @@ type Identity struct {
 	Type string `json:"type"`
 }
 
+// --8<-- [start:same]
+
 // Same reports whether two identities describe the same physical disk. It compares the strongest
 // identifier that both have, so a pinned disk still matches after its udev entry gains a WWN.
 //
@@ -56,6 +60,8 @@ func (i Identity) Same(other Identity) bool {
 			(i.Model == "" || other.Model == "" || i.Model == other.Model)
 	}
 }
+
+// --8<-- [end:same]
 
 // unique reports whether the identity has an identifier that belongs to only one disk.
 func (i Identity) unique() bool { return i.WWN != "" || i.Serial != "" }

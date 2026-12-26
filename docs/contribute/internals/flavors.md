@@ -97,7 +97,7 @@ reaches the node through what its NixOS module declares:
 | Reactions to a change | `chalkos.effects` on the flavor's units and programs |
 | Background work | the flavor's own systemd units, which run its own binary |
 | Materials and the node credential | `chalkos.secrets.grantTo`, as systemd credentials of a unit |
-| A healthy boot | `chalkos.health.units`, and node health hooks in the descriptor |
+| A healthy boot | `chalkos.upgrade.healthUnits`, and node health hooks in the descriptor |
 | Facts of the image | `chalkos.flavorFacts`, as `flavor-facts.json` |
 
 `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk`; keep it so.
@@ -208,7 +208,8 @@ its quorum and the run's options allow no downtime. Any other error is retried.
 The delivery phases hold a live delivery of config. `beforeDelivery` holds a coordinator before
 an ordered delivery changes what it runs, and `delivered` checks that a node serves its cluster
 with the config on trial; the engine retries it until the trial's deadline, and confirms the trial
-only once it passes.
+only once it passes. The actions of `delivered` run after that, for example to release what
+`beforeDelivery` reserved.
 
 A policy's `Constraints` bound how far apart the versions the cluster's nodes run may be. An
 `engine.Constraint` reads the nodes through `Exec.Each` and checks the cluster against the bound.

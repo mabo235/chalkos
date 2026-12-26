@@ -110,7 +110,24 @@ nav = [
   ] },
   { "How chalkos works" = [
     { "Overview" = "how-it-works/index.md" },
-    { "The node OS" = [
+    { "Course" = [
+      { "1. The model" = "how-it-works/course/the-model.md" },
+      { "2. From modules to an image" = "how-it-works/course/from-modules-to-an-image.md" },
+      { "3. Boot, disks and trust" = "how-it-works/course/boot-disks-and-the-chain-of-trust.md" },
+      { "4. Config kinds" = "how-it-works/course/config-kinds.md" },
+      { "5. A delivery from end to end" = "how-it-works/course/a-delivery-from-end-to-end.md" },
+      { "6. The node API" = "how-it-works/course/the-node-api.md" },
+      { "7. Upgrades, rollback and runs" = "how-it-works/course/upgrades-rollback-and-runs.md" },
+      { "8. Extension points and flavors" = "how-it-works/course/extension-points-and-flavors.md" },
+    ] },
+    { "Deep dives" = [
+      { "Secure Boot and TPM sealing" = "how-it-works/course/secure-boot-and-tpm-sealing.md" },
+      { "Disks, volumes and matching" = "how-it-works/course/disks-volumes-and-matching.md" },
+      { "Sandboxes on a node" = "how-it-works/course/sandboxes-on-a-node.md" },
+      { "Rotation and revocation" = "how-it-works/course/rotation-and-revocation.md" },
+      { "How chalkos is tested" = "how-it-works/course/how-chalkos-is-tested.md" },
+    ] },
+    { "Mechanisms" = [
       { "How a node works" = "how-it-works/node/overview.md" },
       { "Architecture" = "how-it-works/node/architecture.md" },
       { "The image" = "how-it-works/node/image.md" },

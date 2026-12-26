@@ -66,6 +66,9 @@ func CrossSign(old CertKey, next string, below int, now time.Time) (string, erro
 		return "", err
 	}
 	template.RawSubject, template.SubjectKeyId = nextCert.RawSubject, nextCert.SubjectKeyId
+	// Go sets the authority key only if the issuer's name differs from the subject. Both CAs may have
+	// the same name, and OpenSSL takes such a certificate without the key for a self-signed one.
+	template.AuthorityKeyId = oldCert.SubjectKeyId
 	template.IsCA, template.BasicConstraintsValid = true, true
 	template.MaxPathLen, template.MaxPathLenZero = below-1, below == 1
 	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign

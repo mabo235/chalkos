@@ -571,6 +571,10 @@ func (r *Result) check(x Expectation) error {
 	case x.Released != nil:
 		released := map[string]bool{}
 		for _, rec := range r.records {
+			// A run whose plan was refused has no record, and held no node.
+			if rec == nil {
+				continue
+			}
 			for _, st := range rec.Plan {
 				for name, n := range st.Nodes {
 					if n.Holds > 0 && !n.Held {

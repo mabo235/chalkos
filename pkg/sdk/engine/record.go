@@ -366,15 +366,24 @@ type NodeRecord struct {
 	Architecture string `json:"architecture,omitempty"`
 	// Delivery is how the node's stage of a plan changes it, set once the stage has started. It is
 	// "reboot" for another image, or "live" for config only.
-	Delivery string    `json:"delivery,omitempty"`
-	State    NodeState `json:"state"`
+	Delivery string `json:"delivery,omitempty"`
+	// Stage is the number of the plan's stage in which the node's steps started. The node keeps it
+	// if a resume moves it to the rest stage. The names of its steps have the number from 2 on.
+	Stage int       `json:"stage,omitempty"`
+	State NodeState `json:"state"`
 	// Step is the node's current ensure step, for example "ensure-booted".
 	Step string `json:"step,omitempty"`
 	// Held is set while the node's policy holds it, from the hold until the release.
 	Held bool `json:"held,omitempty"`
 	// Holds counts the holds of the node that the run started. The current hold's steps have the
 	// count in their names.
-	Holds      int          `json:"holds,omitempty"`
+	Holds int `json:"holds,omitempty"`
+	// Unreleased says that a live delivery of the run still needs its delivered actions. It is set
+	// once the beforeDelivery gates passed.
+	Unreleased bool `json:"unreleased,omitempty"`
+	// Releases counts how often the node's delivered actions ended, with success or not. The names of
+	// the delivery phases' steps have the next number from 2 on.
+	Releases   int          `json:"releases,omitempty"`
 	Dispatched time.Time    `json:"dispatched,omitzero"`
 	Expect     *Expect      `json:"expect,omitempty"`
 	Trial      *TrialRecord `json:"trial,omitempty"`

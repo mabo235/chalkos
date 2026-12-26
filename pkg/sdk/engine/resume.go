@@ -221,11 +221,11 @@ func imagesByNode(in Inputs) map[string]nodeImage {
 // short returns the first 12 digits of a root hash in hex, as used in messages.
 func short(root string) string { return root[:min(len(root), 12)] }
 
-// CheckTrial rejects an open trial unless Resume can settle it from this
-// run's record. A nil record starts a new run and accepts no open trial.
-func (rec *Record) CheckTrial(name string, st *nodev1.StatusResponse) error {
-	if tr, _ := TrialHold(st); tr != nil && rec.Unfinished() {
-		if nr := trialNode(rec, name, tr); nr != nil && nr.State != Done {
+// CheckTrial is like TrialOpen, but accepts the trial that the unfinished run of r left open on
+// the node, because Resume settles it. A nil r accepts no open trial.
+func (r *Record) CheckTrial(name string, st *nodev1.StatusResponse) error {
+	if tr, _ := TrialHold(st); tr != nil && r.Unfinished() {
+		if nr := trialNode(r, name, tr); nr != nil && nr.State != Done {
 			return nil
 		}
 	}
@@ -234,11 +234,11 @@ func (rec *Record) CheckTrial(name string, st *nodev1.StatusResponse) error {
 
 // Node returns the record Resume would use for name, or nil if absent.
 // In a staged rollout a later stage may not have started yet.
-func (rec *Record) Node(name string) *NodeRecord {
-	if rec == nil {
+func (r *Record) Node(name string) *NodeRecord {
+	if r == nil {
 		return nil
 	}
-	return resumedNode(rec, name)
+	return resumedNode(r, name)
 }
 
 // resumedNode returns the node's record in rec's plan as chosen by planNodes, or nil if there is
@@ -264,7 +264,8 @@ func planNodes(rec *Record) map[string]*NodeRecord {
 // keepNodes copies each node's state from old, the resumed run, into rec's plan. Only the role
 // comes from rec. The state stays until reconcile settles it, so that the next resume has what it
 // needs if this one fails before that. For a stage that old's plan also has, the node's state and
-// the stage's state come from that stage. Otherwise planNodes chooses the node's record.
+// the stage's state come from that stage, or from the rest stage if old moved the node there.
+// Otherwise planNodes chooses the node's record.
 func keepNodes(rec, old *Record) {
 	for i := range rec.Plan {
 		st := &rec.Plan[i]
@@ -277,7 +278,7 @@ func keepNodes(rec, old *Record) {
 		for name, nr := range st.Nodes {
 			was := resumedNode(old, name)
 			if same {
-				was = old.Plan[i].Nodes[name]
+				was = cmp.Or(old.Plan[i].Nodes[name], old.Plan[len(old.Plan)-1].Nodes[name])
 			}
 			if was != nil {
 				kept := *was
@@ -371,6 +372,7 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 			return err
 		}
 		if err := e.ConfirmTrial(ctx, name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline)); err != nil {
+			e.markFailed(ctx, e.runNode(name), err)
 			return err
 		}
 	case nr.Trial == nil:
@@ -380,16 +382,10 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 		e.say("%s: config %s was rolled back by the node before the run confirmed it", name, version)
 		state = Pending
 	}
-	// A second interruption can occur between reconciliation and the wave.
-	// Retain the obligation to run any actions after the delivered gates.
-	step := ""
-	if n := e.nodes[name]; n != nil && n.policy != nil && st.GetConfigVersion() == version && len(n.policy.Phase(Delivered).Actions) > 0 {
-		state, step = Releasing, finishDelivery
-	}
 	e.mu.Lock()
 	if r := e.nodeRecord(name); r != nil {
-		r.State, r.Step = state, step
-		if state == Pending || state == Releasing {
+		r.State, r.Step = state, ""
+		if state == Pending {
 			r.Trial, r.Expect = nil, nil
 		}
 	}

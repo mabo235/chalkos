@@ -848,8 +848,8 @@ Field types: [Fence](#message-fence).
 
 UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
 urgent revocation. The node keeps the highest list versions and generation it has seen. It
-refuses lists that are not signed by a cluster CA it trusts, and closes connections the lists
-now refuse. It is fenced like every call that changes the node. Available in normal mode to
+refuses lists that are not signed by a cluster CA it trusts, and closes the connections of
+peers it now refuses. It is fenced like every call that changes the node. Available in normal mode to
 admins.
 
 Request: UpdateTrustRequest. Response: UpdateTrustResponse.
@@ -871,7 +871,7 @@ The response of UpdateTrust.
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `state` | TrustState | What the node holds after taking the bundle. For each list, it is the higher version of the one it had and the one it was given. |
-| `closed` | list of string | Connections closed because the lists now refuse their peer, such as "cp2 (2 connections)". |
+| `closed` | list of string | Connections closed because the node now refuses their peer, such as "cp2 (2 connections)". The lists refuse it, or its certificate is from a cluster CA or node issuer that was removed. |
 
 Field types: [TrustState](#message-truststate).
 

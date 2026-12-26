@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 474" role="img">
+  <title>The base of chalkos and its extension points</title>
+  <desc>The base has three parts: the engine in chalkctl and the chalkos controller, chalkd on the node, and the config pipeline inside chalkd. Fifteen extension points surround it. The engine reads three of them from the image: the orchestration descriptor, operations and rotations, and materials. The config pipeline calls five at each delivery, in this order: kinds, rules and facts, outputs, effects and units. chalkd runs five on the node: hooks, the delivery check, boot health, diagnostics and status. Tests and a chalkctl plugin stand below, outside a running node.</desc>
+  <defs>
+    <marker id="extension-points-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-zone" x="10" y="10" width="740" height="88" rx="6"/>
+  <text class="cf-note" x="22" y="27">read by the engine from the image's files</text>
+  <rect class="cf-zone" x="10" y="110" width="215" height="292" rx="6"/>
+  <text class="cf-note" x="22" y="127">called by the pipeline, in this order</text>
+  <rect class="cf-zone" x="509" y="110" width="241" height="292" rx="6"/>
+  <text class="cf-note" x="521" y="127">run by chalkd on the node</text>
+
+  <rect class="cf-machine" x="237" y="136" width="260" height="252" rx="8"/>
+  <text class="cf-title" x="251" y="162">The base</text>
+  <text class="cf-sub" x="483" y="162" text-anchor="end">no flavor's code</text>
+
+  <g data-part="f-read">
+    <path class="cf-flow" d="M345,176 V100" marker-end="url(#extension-points-arrow)"/>
+    <text class="cf-note" x="352" y="122">reads</text>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M367,230 V244" marker-end="url(#extension-points-arrow)"/>
+  </g>
+  <g data-part="f-run">
+    <path class="cf-flow" d="M367,300 V314" marker-end="url(#extension-points-arrow)"/>
+  </g>
+  <g data-part="f-pipeline">
+    <path class="cf-flow" d="M251,343 H227" marker-end="url(#extension-points-arrow)"/>
+  </g>
+  <g data-part="f-hooks">
+    <path class="cf-flow" d="M483,273 H507" marker-end="url(#extension-points-arrow)"/>
+  </g>
+
+  <g data-part="engine">
+    <rect class="cf-box" x="251" y="176" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="263" y="196">engine</text>
+    <text class="cf-sub" x="263" y="211">in chalkctl and the chalkos controller</text>
+    <text class="cf-sub" x="263" y="224">plans a run and takes its steps</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="251" y="246" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="263" y="266">chalkd</text>
+    <text class="cf-sub" x="263" y="281">the node API and the hook service</text>
+    <text class="cf-sub" x="263" y="294">decides whether a boot is healthy</text>
+  </g>
+  <g data-part="pipeline">
+    <rect class="cf-box" x="251" y="316" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="263" y="336">config pipeline</text>
+    <text class="cf-sub" x="263" y="351">inside chalkd</text>
+    <text class="cf-sub" x="263" y="364">checks and applies each delivery</text>
+  </g>
+
+  <g data-part="descriptor">
+    <rect class="cf-box" x="22" y="36" width="232" height="50" rx="5"/>
+    <path class="cf-glyph" transform="translate(222,49)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="57">orchestration descriptor</text>
+    <text class="cf-sub" x="34" y="74" data-label="descriptor-note">roles, waves, phases, health</text>
+  </g>
+  <g data-part="operations">
+    <rect class="cf-box" x="264" y="36" width="232" height="50" rx="5"/>
+    <text class="cf-label" x="276" y="57">operations and rotations</text>
+    <text class="cf-sub" x="276" y="74">what a flavor adds to chalkctl</text>
+  </g>
+  <g data-part="materials">
+    <rect class="cf-box" x="506" y="36" width="232" height="50" rx="5"/>
+    <path class="cf-glyph" transform="translate(706,49)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="518" y="57">materials</text>
+    <text class="cf-sub" x="518" y="74">the CAs and keys of a cluster</text>
+  </g>
+
+  <g data-part="kinds">
+    <rect class="cf-box" x="22" y="136" width="191" height="44" rx="5"/>
+    <path class="cf-glyph" transform="translate(183,146)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="155">kinds</text>
+    <text class="cf-sub" x="34" y="170">a schema for a document</text>
+  </g>
+  <g data-part="rules">
+    <rect class="cf-box" x="22" y="188" width="191" height="44" rx="5"/>
+    <text class="cf-label" x="34" y="207">rules and facts</text>
+    <text class="cf-sub" x="34" y="222">CEL over a change of config</text>
+  </g>
+  <g data-part="outputs">
+    <rect class="cf-box" x="22" y="240" width="191" height="44" rx="5"/>
+    <text class="cf-label" x="34" y="259">outputs</text>
+    <text class="cf-sub" x="34" y="274">renderers, checks, validators</text>
+  </g>
+  <g data-part="effects">
+    <rect class="cf-box" x="22" y="292" width="191" height="44" rx="5"/>
+    <text class="cf-label" x="34" y="311">effects</text>
+    <text class="cf-sub" x="34" y="326">reload, run, restart</text>
+  </g>
+  <g data-part="units">
+    <rect class="cf-box" x="22" y="344" width="191" height="44" rx="5"/>
+    <text class="cf-label" x="34" y="363">units</text>
+    <text class="cf-sub" x="34" y="378">granted kinds and credentials</text>
+  </g>
+
+  <g data-part="hooks">
+    <rect class="cf-box" x="521" y="136" width="217" height="44" rx="5"/>
+    <text class="cf-label" x="533" y="155">hooks</text>
+    <text class="cf-sub" x="533" y="170" data-label="hooks-note">gates, actions, facts, health, plans</text>
+  </g>
+  <g data-part="delivery-check">
+    <rect class="cf-box" x="521" y="188" width="217" height="44" rx="5"/>
+    <text class="cf-label" x="533" y="207">delivery check</text>
+    <text class="cf-sub" x="533" y="222">a hook before every delivery</text>
+  </g>
+  <g data-part="health">
+    <rect class="cf-box" x="521" y="240" width="217" height="44" rx="5"/>
+    <text class="cf-label" x="533" y="259">boot health</text>
+    <text class="cf-sub" x="533" y="274" data-label="health-note">units and node health hooks</text>
+  </g>
+  <g data-part="diagnostics">
+    <rect class="cf-box" x="521" y="292" width="217" height="44" rx="5"/>
+    <text class="cf-label" x="533" y="311">diagnostics</text>
+    <text class="cf-sub" x="533" y="326">read-only commands for clients</text>
+  </g>
+  <g data-part="status">
+    <rect class="cf-box" x="521" y="344" width="217" height="44" rx="5"/>
+    <text class="cf-label" x="533" y="363">status</text>
+    <text class="cf-sub" x="533" y="378">status hooks and certificates</text>
+  </g>
+
+  <g data-part="tests">
+    <rect class="cf-box" x="10" y="414" width="365" height="50" rx="5"/>
+    <path class="cf-glyph" transform="translate(341,427)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="22" y="435">tests</text>
+    <text class="cf-sub" x="22" y="452">config tests and simulations, run by nix flake check</text>
+  </g>
+  <g data-part="plugin">
+    <rect class="cf-box" x="385" y="414" width="365" height="50" rx="5"/>
+    <text class="cf-label" x="397" y="435">chalkctl plugin</text>
+    <text class="cf-sub" x="397" y="452">optional Go code, compiled into a chalkctl of the flavor's own</text>
+  </g>
+</svg>

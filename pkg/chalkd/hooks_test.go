@@ -274,8 +274,26 @@ func TestHookRoles(t *testing.T) {
 	if _, err := runHook(s, asRole(pki.RoleOperator), admin); codeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("an operator's call of an admin hook: %v", err)
 	}
-	if _, err := runHook(s, context.WithValue(context.Background(), consoleKey{}, true), admin); err != nil {
-		t.Errorf("the console's call of an admin hook: %v", err)
+}
+
+// TestHookOnConsole checks that the console may run every read hook, also one of the admin role,
+// and no write hook, whether its actions are on or off.
+func TestHookOnConsole(t *testing.T) {
+	s, r, _ := hookServer(t)
+	console := context.WithValue(context.Background(), consoleKey{}, true)
+	for _, actions := range []bool{true, false} {
+		s.ConsoleActions = actions
+		if _, err := runHook(s, console, &hookv1.RunRequest{Hook: "extra-admin"}); err != nil {
+			t.Errorf("a read hook with actions %t: %v", actions, err)
+		}
+		before := len(r.programs())
+		_, err := runHook(s, console, &hookv1.RunRequest{Hook: "settle", Run: "r1", Step: "s1", Attempt: 2})
+		if codeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "the console may not run write hook settle") {
+			t.Errorf("a write hook with actions %t: %v", actions, err)
+		}
+		if len(r.programs()) != before {
+			t.Errorf("the refused write hook ran with actions %t", actions)
+		}
 	}
 }
 
@@ -565,8 +583,8 @@ func TestWriteHookFenced(t *testing.T) {
 	}
 	console := hookv1connect.NewHookServiceClient(serveConsole(t, s).RPC())
 	settle.Step = "s2"
-	if _, err := console.Run(context.Background(), settle); err != nil {
-		t.Errorf("the console's call without a token: %v", err)
+	if _, err := console.Run(context.Background(), settle); codeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("the console's call: %v, want permission_denied", err)
 	}
 }
 

@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" role="img">
+  <title>A delivery of config through the pipeline of a node</title>
+  <desc>On the workstation, chalkctl reads the node's documents, checks them and delivers them to the node. On the node, the documents pass four checks in a row: the schemas, the change rules, which read the node's facts, the validators and the renderers, which write new files into a staging directory. A refusal in any of them changes nothing. After the checks chalkd changes the node in a fixed order: it writes the config slot on STATE, publishes the documents and the rendered files below /run/chalkos, takes the effects and so restarts the unit hardware-info.service. Two more places hold config: the effects' baseline, which keeps the state from before a delivery that failed part way, and the config slot of a staged image.</desc>
+  <defs>
+    <marker id="delivery-pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="176" height="364" rx="8"/>
+  <text class="cf-title" x="24" y="35">Workstation</text>
+  <rect class="cf-machine" x="200" y="10" width="550" height="364" rx="8"/>
+  <text class="cf-title" x="214" y="35">Node</text>
+
+  <rect class="cf-zone" x="217" y="46" width="256" height="260" rx="6"/>
+  <text class="cf-note" x="229" y="62">checks: a refusal here changes nothing</text>
+  <path class="cf-glyph" transform="translate(441,50) scale(.75)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+  <rect class="cf-zone" x="490" y="46" width="248" height="260" rx="6"/>
+  <text class="cf-note" x="502" y="62">changes, in this order</text>
+
+  <g data-part="chalkctl">
+    <path class="cf-flow" d="M98,140 V114" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="22" y="70" width="152" height="44" rx="5"/>
+    <text class="cf-label" x="34" y="88">chalkctl</text>
+    <text class="cf-sub" x="34" y="104">checks, then delivers</text>
+  </g>
+  <g data-part="documents">
+    <rect class="cf-box" x="22" y="140" width="152" height="56" rx="5"/>
+    <text class="cf-label" x="34" y="162">documents</text>
+    <text class="cf-sub" x="34" y="180">nodes/server1.yaml</text>
+    <path class="cf-glyph" transform="translate(142,146)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+  </g>
+  <g data-part="f-send">
+    <path class="cf-flow" d="M174,92 H229" marker-end="url(#delivery-pipeline-arrow)"/>
+  </g>
+
+  <g data-part="schemas">
+    <rect class="cf-box" x="229" y="70" width="136" height="44" rx="5"/>
+    <text class="cf-label" x="241" y="88">schemas</text>
+    <text class="cf-sub" x="241" y="104">fields and types</text>
+  </g>
+  <g data-part="rules">
+    <path class="cf-flow" d="M297,114 V130" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="229" y="130" width="136" height="44" rx="5"/>
+    <text class="cf-label" x="241" y="148">change rules</text>
+    <text class="cf-sub" x="241" y="164">compare old and new</text>
+  </g>
+  <g data-part="facts">
+    <path class="cf-flow" d="M385,152 H365" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="385" y="130" width="76" height="44" rx="5"/>
+    <text class="cf-label" x="395" y="148">facts</text>
+    <text class="cf-sub" x="395" y="164">node state</text>
+  </g>
+  <g data-part="validators">
+    <path class="cf-flow" d="M297,174 V190" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="229" y="190" width="136" height="44" rx="5"/>
+    <text class="cf-label" x="241" y="208">validators</text>
+    <text class="cf-sub" x="241" y="224">the image's programs</text>
+  </g>
+  <g data-part="render">
+    <path class="cf-flow" d="M297,234 V250" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="229" y="250" width="136" height="44" rx="5"/>
+    <text class="cf-label" x="241" y="268">renderers</text>
+    <text class="cf-sub" x="241" y="284">render, then check</text>
+  </g>
+  <g data-part="staging">
+    <path class="cf-flow" d="M365,272 H385" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="385" y="250" width="76" height="44" rx="5"/>
+    <text class="cf-label cf-mono" x="395" y="268">.staging</text>
+    <text class="cf-sub" x="395" y="284" data-label="staging-note">empty</text>
+  </g>
+
+  <g data-part="slot">
+    <path class="cf-flow" d="M461,272 H481.5 V92 H502" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="502" y="70" width="224" height="44" rx="5"/>
+    <text class="cf-label" x="514" y="88">STATE: config slot</text>
+    <text class="cf-sub" x="514" y="104" data-label="slot-note">the config the node runs</text>
+    <path class="cf-glyph" transform="translate(694,80)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+  </g>
+  <g data-part="live">
+    <path class="cf-flow" d="M614,114 V130" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="502" y="130" width="224" height="44" rx="5"/>
+    <text class="cf-label cf-mono" x="514" y="148">/run/chalkos</text>
+    <text class="cf-sub" x="514" y="164" data-label="live-note">documents and rendered files</text>
+  </g>
+  <g data-part="effects">
+    <path class="cf-flow" d="M614,174 V190" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="502" y="190" width="224" height="44" rx="5"/>
+    <text class="cf-label" x="514" y="208">effects</text>
+    <text class="cf-sub" x="514" y="224" data-label="effects-note">reload, run, restart</text>
+  </g>
+  <g data-part="unit">
+    <path class="cf-flow" d="M614,234 V250" marker-end="url(#delivery-pipeline-arrow)"/>
+    <rect class="cf-box" x="502" y="250" width="224" height="44" rx="5"/>
+    <text class="cf-label cf-mono" x="514" y="268">hardware-info.service</text>
+    <text class="cf-sub" x="514" y="284" data-label="unit-note">reads the rendered hardware.env</text>
+  </g>
+
+  <g data-part="baseline" data-state="empty">
+    <rect class="cf-box" x="229" y="320" width="232" height="42" rx="5"/>
+    <text class="cf-label cf-mono" x="241" y="337">effects-baseline.json</text>
+    <text class="cf-sub" x="241" y="353" data-label="baseline-note">no delivery failed part way</text>
+  </g>
+  <g data-part="staged-slot" data-state="empty">
+    <rect class="cf-box" x="502" y="320" width="224" height="42" rx="5"/>
+    <text class="cf-label" x="514" y="337">STATE: staged image's slot</text>
+    <text class="cf-sub" x="514" y="353" data-label="staged-note">no image is staged</text>
+  </g>
+</svg>

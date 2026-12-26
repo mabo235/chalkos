@@ -1,0 +1,616 @@
+{
+  "start": "running",
+  "states": {
+    "active": {
+      "title": "v2 boots next",
+      "status": "image 81bd02c4a9e1 (v1), booted from chalkos_1.efi\nupgrade to 3fa9c1e2b7d0 (v2) active; it boots next",
+      "lit": [
+        "entry-2"
+      ],
+      "set": {
+        "config-1": "active",
+        "config-2": "written",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "active",
+        "slot-b": "staged"
+      },
+      "text": {
+        "config-1-note": "applied at this boot",
+        "config-2-note": "checked by v2 itself",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1; booted",
+        "entry-2": "chalkos_2+3.efi",
+        "entry-2-note": "boots v2; 3 tries left; boots next",
+        "slot-a": "store of v1",
+        "slot-a-note": "running; read-only on dm-verity",
+        "slot-b": "store of v2",
+        "slot-b-note": "staged; boots next"
+      },
+      "actions": [
+        {
+          "label": "Reboot the node",
+          "to": "counted-2-1",
+          "says": "systemd-boot renamed the entry to count the try, and booted it: 2 tries are left. v2 runs with its own config slot, and chalkos-health.service decides whether this boot is good."
+        }
+      ]
+    },
+    "blessed": {
+      "title": "v2 is blessed",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2.efi\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "blessed",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for a rollback",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2.efi",
+        "entry-2-note": "boots v2; booted",
+        "slot-a": "store of v1",
+        "slot-a-note": "kept; a rollback boots it",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; read-only on dm-verity"
+      },
+      "actions": []
+    },
+    "counted-0-3": {
+      "title": "Counted boot of v2, try 3 of 3",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2+0-3.efi, not found healthy yet\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; booted; 0 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; not found healthy yet"
+      },
+      "actions": [
+        {
+          "label": "The boot becomes healthy",
+          "to": "blessed",
+          "says": "The health check passed, so systemd-bless-boot renamed the entry to a name without a counter. The node keeps v2 from now on. Slot A still holds v1, and chalkctl upgrade --rollback boots it on request."
+        },
+        {
+          "label": "The boot stays unhealthy",
+          "to": "rolled-back-recorded",
+          "says": "The health timeout passed on the last try. chalkd recorded the boot's last journal lines on VAR and rebooted the node. systemd-boot passed over the used-up entry and booted v1, whose slot and UKI the upgrade never touched. v1 runs the config it ran before."
+        },
+        {
+          "label": "The boot hangs",
+          "to": "hung-0-3",
+          "says": "The boot hangs before the health check runs, so nothing decides it and nothing reboots the node. It stays in this boot until someone resets it."
+        }
+      ]
+    },
+    "counted-0-3-recorded": {
+      "title": "Counted boot of v2, try 3 of 3",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2+0-3.efi, not found healthy yet\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "bad",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; booted; 0 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; not found healthy yet"
+      },
+      "actions": [
+        {
+          "label": "The boot becomes healthy",
+          "to": "blessed",
+          "says": "The health check passed, so systemd-bless-boot renamed the entry to a name without a counter. The node keeps v2 from now on. Slot A still holds v1, and chalkctl upgrade --rollback boots it on request."
+        },
+        {
+          "label": "The boot stays unhealthy",
+          "to": "rolled-back-recorded",
+          "says": "The health timeout passed on the last try. chalkd recorded the boot's last journal lines on VAR and rebooted the node. systemd-boot passed over the used-up entry and booted v1, whose slot and UKI the upgrade never touched. v1 runs the config it ran before."
+        },
+        {
+          "label": "The boot hangs",
+          "to": "hung-0-3-recorded",
+          "says": "The boot hangs before the health check runs, so nothing decides it and nothing reboots the node. It stays in this boot until someone resets it."
+        }
+      ]
+    },
+    "counted-1-2": {
+      "title": "Counted boot of v2, try 2 of 3",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2+1-2.efi, not found healthy yet\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+1-2.efi",
+        "entry-2-note": "boots v2; booted; 1 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; not found healthy yet"
+      },
+      "actions": [
+        {
+          "label": "The boot becomes healthy",
+          "to": "blessed",
+          "says": "The health check passed, so systemd-bless-boot renamed the entry to a name without a counter. The node keeps v2 from now on. Slot A still holds v1, and chalkctl upgrade --rollback boots it on request."
+        },
+        {
+          "label": "The boot stays unhealthy",
+          "to": "counted-0-3-recorded",
+          "says": "The health timeout passed. chalkd recorded the boot's last journal lines on VAR and rebooted the node. systemd-boot took the next try: 0 are left."
+        },
+        {
+          "label": "The boot hangs",
+          "to": "hung-1-2",
+          "says": "The boot hangs before the health check runs, so nothing decides it and nothing reboots the node. It stays in this boot until someone resets it."
+        }
+      ]
+    },
+    "counted-1-2-recorded": {
+      "title": "Counted boot of v2, try 2 of 3",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2+1-2.efi, not found healthy yet\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "bad",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+1-2.efi",
+        "entry-2-note": "boots v2; booted; 1 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; not found healthy yet"
+      },
+      "actions": [
+        {
+          "label": "The boot becomes healthy",
+          "to": "blessed",
+          "says": "The health check passed, so systemd-bless-boot renamed the entry to a name without a counter. The node keeps v2 from now on. Slot A still holds v1, and chalkctl upgrade --rollback boots it on request."
+        },
+        {
+          "label": "The boot stays unhealthy",
+          "to": "counted-0-3-recorded",
+          "says": "The health timeout passed. chalkd recorded the boot's last journal lines on VAR and rebooted the node. systemd-boot took the next try: 0 are left."
+        },
+        {
+          "label": "The boot hangs",
+          "to": "hung-1-2-recorded",
+          "says": "The boot hangs before the health check runs, so nothing decides it and nothing reboots the node. It stays in this boot until someone resets it."
+        }
+      ]
+    },
+    "counted-2-1": {
+      "title": "Counted boot of v2, try 1 of 3",
+      "status": "image 3fa9c1e2b7d0 (v2), booted from chalkos_2+2-1.efi, not found healthy yet\nprevious image 81bd02c4a9e1 (v1) (upgrade --rollback boots it)",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "active"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+2-1.efi",
+        "entry-2-note": "boots v2; booted; 2 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "running; not found healthy yet"
+      },
+      "actions": [
+        {
+          "label": "The boot becomes healthy",
+          "to": "blessed",
+          "says": "The health check passed, so systemd-bless-boot renamed the entry to a name without a counter. The node keeps v2 from now on. Slot A still holds v1, and chalkctl upgrade --rollback boots it on request."
+        },
+        {
+          "label": "The boot stays unhealthy",
+          "to": "counted-1-2-recorded",
+          "says": "The health timeout passed. chalkd recorded the boot's last journal lines on VAR and rebooted the node. systemd-boot took the next try: 1 are left."
+        },
+        {
+          "label": "The boot hangs",
+          "to": "hung-2-1",
+          "says": "The boot hangs before the health check runs, so nothing decides it and nothing reboots the node. It stays in this boot until someone resets it."
+        }
+      ]
+    },
+    "hung-0-3": {
+      "title": "Try 3 of 3 hangs",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "trial"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; this boot hangs; 0 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "booting; the boot hangs"
+      },
+      "actions": [
+        {
+          "label": "Reset the machine",
+          "to": "rolled-back",
+          "says": "The reset started a new boot. The entry's tries were used up, so systemd-boot passed over it and booted v1, whose slot and UKI the upgrade never touched. The hung boot left no record, because the health check never ran."
+        }
+      ]
+    },
+    "hung-0-3-recorded": {
+      "title": "Try 3 of 3 hangs",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "bad",
+        "slot-a": "inactive",
+        "slot-b": "trial"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; this boot hangs; 0 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "booting; the boot hangs"
+      },
+      "actions": [
+        {
+          "label": "Reset the machine",
+          "to": "rolled-back-recorded",
+          "says": "The reset started a new boot. The entry's tries were used up, so systemd-boot passed over it and booted v1, whose slot and UKI the upgrade never touched. The hung boot left no record, because the health check never ran."
+        }
+      ]
+    },
+    "hung-1-2": {
+      "title": "Try 2 of 3 hangs",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "trial"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+1-2.efi",
+        "entry-2-note": "boots v2; this boot hangs; 1 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "booting; the boot hangs"
+      },
+      "actions": [
+        {
+          "label": "Reset the machine",
+          "to": "counted-0-3",
+          "says": "The reset started a new boot. systemd-boot took the next try: 0 are left. The hung boot left no record, because the health check never ran."
+        }
+      ]
+    },
+    "hung-1-2-recorded": {
+      "title": "Try 2 of 3 hangs",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "bad",
+        "slot-a": "inactive",
+        "slot-b": "trial"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+1-2.efi",
+        "entry-2-note": "boots v2; this boot hangs; 1 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "booting; the boot hangs"
+      },
+      "actions": [
+        {
+          "label": "Reset the machine",
+          "to": "counted-0-3-recorded",
+          "says": "The reset started a new boot. systemd-boot took the next try: 0 are left. The hung boot left no record, because the health check never ran."
+        }
+      ]
+    },
+    "hung-2-1": {
+      "title": "Try 1 of 3 hangs",
+      "lit": [
+        "entry-2",
+        "slot-b"
+      ],
+      "set": {
+        "config-1": "inactive",
+        "config-2": "active",
+        "entry-1": "blessed",
+        "entry-2": "trial",
+        "record": "absent",
+        "slot-a": "inactive",
+        "slot-b": "trial"
+      },
+      "text": {
+        "config-1-note": "kept for v1",
+        "config-2-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1",
+        "entry-2": "chalkos_2+2-1.efi",
+        "entry-2-note": "boots v2; this boot hangs; 2 tries left",
+        "slot-a": "store of v1",
+        "slot-a-note": "the image before; never written",
+        "slot-b": "store of v2",
+        "slot-b-note": "booting; the boot hangs"
+      },
+      "actions": [
+        {
+          "label": "Reset the machine",
+          "to": "counted-1-2",
+          "says": "The reset started a new boot. systemd-boot took the next try: 1 are left. The hung boot left no record, because the health check never ran."
+        }
+      ]
+    },
+    "rolled-back": {
+      "title": "Rolled back to v1",
+      "status": "image 81bd02c4a9e1 (v1), booted from chalkos_1.efi\nupgrade to 3fa9c1e2b7d0 (v2) failed: rolled back to 81bd02c4a9e1 (v1)",
+      "lit": [
+        "entry-1",
+        "entry-2",
+        "slot-a"
+      ],
+      "set": {
+        "config-1": "active",
+        "config-2": "written",
+        "entry-1": "blessed",
+        "entry-2": "bad",
+        "record": "absent",
+        "slot-a": "active",
+        "slot-b": "bad"
+      },
+      "text": {
+        "config-1-note": "applied at this boot",
+        "config-2-note": "kept until the next upgrade",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1; booted",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; tries used up; passed over",
+        "slot-a": "store of v1",
+        "slot-a-note": "running; read-only on dm-verity",
+        "slot-b": "store of v2",
+        "slot-b-note": "never found healthy"
+      },
+      "actions": []
+    },
+    "rolled-back-recorded": {
+      "title": "Rolled back to v1",
+      "status": "image 81bd02c4a9e1 (v1), booted from chalkos_1.efi\nupgrade to 3fa9c1e2b7d0 (v2) failed: rolled back to 81bd02c4a9e1 (v1)",
+      "lit": [
+        "entry-1",
+        "entry-2",
+        "slot-a",
+        "record"
+      ],
+      "set": {
+        "config-1": "active",
+        "config-2": "written",
+        "entry-1": "blessed",
+        "entry-2": "bad",
+        "record": "bad",
+        "slot-a": "active",
+        "slot-b": "bad"
+      },
+      "text": {
+        "config-1-note": "applied at this boot",
+        "config-2-note": "kept until the next upgrade",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1; booted",
+        "entry-2": "chalkos_2+0-3.efi",
+        "entry-2-note": "boots v2; tries used up; passed over",
+        "slot-a": "store of v1",
+        "slot-a-note": "running; read-only on dm-verity",
+        "slot-b": "store of v2",
+        "slot-b-note": "never found healthy"
+      },
+      "actions": []
+    },
+    "running": {
+      "title": "The node runs v1",
+      "says": "The node runs v1 from slot A. Slot B is empty, and the ESP holds the one entry that boots v1.",
+      "status": "image 81bd02c4a9e1 (v1), booted from chalkos_1.efi",
+      "lit": [],
+      "set": {
+        "config-1": "active",
+        "config-2": "absent",
+        "entry-1": "blessed",
+        "entry-2": "absent",
+        "record": "absent",
+        "slot-a": "active",
+        "slot-b": "empty"
+      },
+      "text": {
+        "config-1-note": "applied at this boot",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1; booted",
+        "slot-a": "store of v1",
+        "slot-a-note": "running; read-only on dm-verity",
+        "slot-b": "empty",
+        "slot-b-note": "the inactive slot"
+      },
+      "actions": [
+        {
+          "label": "Stage v2",
+          "to": "staged",
+          "says": "chalkd retired slot B, wrote the store of v2 into it and verified it against the root hash. Then v2's own checker accepted the node's config, and chalkd kept it as v2's config slot. The UKI of v2 has a name that systemd-boot ignores, so the node still boots v1."
+        }
+      ]
+    },
+    "staged": {
+      "title": "v2 is staged",
+      "status": "image 81bd02c4a9e1 (v1), booted from chalkos_1.efi\nupgrade to 3fa9c1e2b7d0 (v2) staged; node activate makes it boot next",
+      "lit": [
+        "entry-2",
+        "slot-b",
+        "config-2"
+      ],
+      "set": {
+        "config-1": "active",
+        "config-2": "written",
+        "entry-1": "blessed",
+        "entry-2": "staged",
+        "record": "absent",
+        "slot-a": "active",
+        "slot-b": "staged"
+      },
+      "text": {
+        "config-1-note": "applied at this boot",
+        "config-2-note": "checked by v2 itself",
+        "entry-1": "chalkos_1.efi",
+        "entry-1-note": "boots v1; booted",
+        "entry-2": ".staged-chalkos_2.efi",
+        "entry-2-note": "boots v2; systemd-boot ignores this name",
+        "slot-a": "store of v1",
+        "slot-a-note": "running; read-only on dm-verity",
+        "slot-b": "store of v2",
+        "slot-b-note": "staged; verified by its root hash"
+      },
+      "actions": [
+        {
+          "label": "Activate v2",
+          "to": "active",
+          "says": "chalkd checked the staged UKI again and renamed it. The name now carries 3 tries and the highest generation on the ESP, so systemd-boot boots it next."
+        },
+        {
+          "label": "Reboot the node",
+          "to": "staged",
+          "says": "The node booted v1 again. systemd-boot ignores the staged UKI, so v2 stays staged across the reboot."
+        }
+      ]
+    }
+  }
+}

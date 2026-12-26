@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -498,6 +499,79 @@ func TestDeliveryWithPatches(t *testing.T) {
 	})
 }
 
+// TestStagesRunANodesHooksAgain proves that a node's hooks run in each of its stages, and that a
+// later stage does not get the stored results of an earlier one.
+func TestStagesRunANodesHooksAgain(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := bytes.Replace(stagesDescriptor(t, "t"), []byte(`"phases": {`),
+			[]byte(`"phases": {"beforeDelivery": {"actions": [{"hook": "uncordon", "on": "target"}]}, `), 1)
+		stages := patchStage + `, {"name": "final", "select": "true", "image": "running", "config": "desired"}`
+		c, e, out, _ := stagesLab(t, d, stages, stagesNode(t, "cp1", 9, d))
+		e.FrontEnd = &stageFront{e: e}
+		names := c.Cluster().NodeNames()
+		if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		call := "uncordon on cp1 for cp1 (attempt 1): OK"
+		if got := callsOf(c, "uncordon"); !slices.Equal(got, []string{call, call}) {
+			t.Errorf("calls %q\n%s", got, out)
+		}
+	})
+}
+
+// TestResumeInTheRestStageReplaysHooks covers an upgrade that stops after cp1's uncordon answered,
+// and its resume, which stops after w1's. Before each resume the done of the stopped stage comes to
+// hold, so the stage's node moves to the rest stage. There it must get the stored result.
+func TestResumeInTheRestStageReplaysHooks(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		cp1, w1 := stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)
+		c, e, out, req := stagesLab(t, d, patchStage+`,
+			{"name": "coordinators", "select": "role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"},
+			{"name": "workers", "select": "!role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.exists(n, !n.status.acmedb.member)"}`, cp1, w1)
+		e.FrontEnd = &stageFront{e: e}
+		stopAfterUncordon := func(node string) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			c.OnEvent = func(ev simnode.Event) {
+				if ev.Kind == simnode.KindHook && ev.Hook == "uncordon" && ev.Node == node {
+					cancel()
+				}
+			}
+			return ctx
+		}
+		resume := func(ctx context.Context, rec *Record) (*Record, error) {
+			_, next, _ := acmeLab(t, d)
+			next.Nodes, next.Dial, next.Store, next.Say = c, c.Dial, e.Store, out.say
+			next.FrontEnd = &stageFront{e: next}
+			req.Resume = rec
+			return resumeIn(ctx, next, req)
+		}
+		rec, err := runIn(stopAfterUncordon("cp1"), e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		unlock := c.Lock()
+		cp1.Facts = map[string]any{"member": true, "leader": false}
+		unlock()
+		if rec, err = resume(stopAfterUncordon("w1"), rec); err == nil {
+			t.Fatalf("the first resume went through\n%s", out)
+		}
+		unlock = c.Lock()
+		w1.Facts = map[string]any{"member": false, "leader": false}
+		unlock()
+		if _, err := resume(t.Context(), rec); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		want := []string{
+			"uncordon on cp1 for cp1 (attempt 1): OK", "uncordon on w1 for w1 (attempt 1): OK",
+			"uncordon on cp1 (replayed): OK", "uncordon on w1 (replayed): OK",
+		}
+		if got := callsOf(c, "uncordon"); !slices.Equal(got, want) {
+			t.Errorf("calls %q, want %q\n%s", got, want, out)
+		}
+	})
+}
+
 // TestDeliveryStages proves that a delivery plans from the running image of the first coordinator
 // and follows the planned stages.
 func TestDeliveryStages(t *testing.T) {
@@ -912,6 +986,55 @@ func TestStagesRefuseRecoveryAcrossStages(t *testing.T) {
 		req.RecoverFirst = "w1"
 		if _, err := runAll(t, e, req); err == nil || len(reboots(c)) != 0 {
 			t.Fatalf("cross-stage recovery: %v, reboots %q", err, reboots(c))
+		}
+	})
+}
+
+// TestResumeAfterARolledBackTrial covers an upgrade that stopped with cp1's config on trial. The
+// resume cannot confirm the trial and rolls it back. Once the cause is fixed, the next resume
+// delivers the config again.
+func TestResumeAfterARolledBackTrial(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := bytes.Replace(stagesDescriptor(t, "t"), []byte(`"phases": {`),
+			[]byte(`"phases": {"delivered": {"gates": [{"hook": "serves", "on": "target"}]}, `), 1)
+		hooks := simnode.Table(t, "acmedb", readHook[none, acmeFacts]("facts"), readHook[planArgs, planFacts]("plan"),
+			writeHook[none]("uncordon"), readHook[none, none]("serves"))
+		cp1 := stagesNode(t, "cp1", 1, d)
+		cp1.Hooks = hooks
+		setPlan(t, cp1, patchStage+", "+coordinatorsStage)
+		c, e, _ := acmeLab(t, d, cp1)
+		img := simnode.Image{ImageName: "t", Root: root(9), Orchestration: d, Hooks: hooks}
+		c.Images = []simnode.Image{img}
+		req := acmeUpgrade(c, img)
+		e.FrontEnd = &stageFront{e: e}
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindApply {
+				cancel()
+			}
+		}
+		rec, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatal("the first run went through")
+		}
+		c.OnEvent = nil
+		resume := func(serves string) error {
+			unlock := c.Lock()
+			cp1.Script = map[string][]string{"serves": {serves}}
+			unlock()
+			_, e2, out := acmeLab(t, d)
+			e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+			e2.FrontEnd = &stageFront{e: e2}
+			req.Resume = rec
+			rec, err = resumeIn(t.Context(), e2, req)
+			t.Logf("resume while serves answers %s: %v\n%s", serves, err, out)
+			return err
+		}
+		if err := resume("RETRY 5s"); err == nil {
+			t.Fatal("the resume confirmed a trial whose gate did not pass")
+		}
+		if err := resume("OK"); err != nil {
+			t.Errorf("the next resume did not deliver again: %v", err)
 		}
 	})
 }

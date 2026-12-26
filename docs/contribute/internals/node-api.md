@@ -34,10 +34,8 @@ nodev1connect.NodeServiceInfoProcedure:        {Modes: rpc.AnyMode, Role: pki.Ro
 nodev1connect.NodeServiceApplyConfigProcedure: {Modes: rpc.NormalOnly, Role: pki.RoleAdmin, Fenced: true, Unfenced: dryRunRequest},
 ```
 
-A new method needs an entry there, because the authoriser refuses a method without one. For a
-method of a flavor the image lacks, the authoriser answers `UNIMPLEMENTED` before it checks the
-mode. A handler of a flavor's method therefore runs only on a node in normal mode whose image
-carries that flavor. It does not check for a missing flavor itself.
+A new method needs an entry there, because the authoriser refuses a method without one, with
+`UNIMPLEMENTED`.
 
 One check sits outside the tables. `Upgrade` needs the admin role when its header carries config
 or a fallback secret, as `ApplyConfig` does. The table cannot see the header, so `Upgrade` checks

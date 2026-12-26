@@ -1,0 +1,10 @@
+{
+  "hardware": {
+    "inputs": ["Hardware"],
+    "render": ["/render/hardware"],
+    "dir": "/run/chalkos/outputs/hardware",
+    "user": "root",
+    "group": "root",
+    "mode": "0644"
+  }
+}

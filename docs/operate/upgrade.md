@@ -61,7 +61,8 @@ No node of the run may run a config on trial. An upgrade and `upgrade --rollback
 they change any node while one does. Confirm the config with
 `chalkctl config confirm <node>` or roll it back with
 `chalkctl config rollback <node>` first, as
-[Try a config change](change-config.md#try-a-config-change) describes.
+[Try a config change](change-config.md#try-a-config-change) describes. `upgrade --resume` settles a
+trial that the interrupted run itself left open.
 
 Each node stages the new image in its inactive slot, makes it boot next with a number of tries,
 and reboots into it. A boot that passes the health check is blessed, and a node whose tries run

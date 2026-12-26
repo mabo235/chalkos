@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 236" role="img">
+  <title>A fallback from an unhealthy image, cut into the pieces that tests prove</title>
+  <desc>Four pieces in a row, joined by arrows: the health unit, which holds back boot-complete.target and has a timeout; the health check, in which chalkd decides, records and reboots; the boot entries on the ESP, whose tries run out so that the previous image boots; and the run, in which the engine sees the previous image and fails. Below them, one wide box stands for the whole path on a booted node, with real firmware, boot loader, systemd and TPM. Each piece has a line that names the layer of tests that proves it.</desc>
+  <defs>
+    <marker id="testing-fallback-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <text class="cf-note" x="6" y="18">a boot of a new image never becomes healthy</text>
+
+  <g data-part="f-unit">
+    <path class="cf-flow" d="M166,72 H200" marker-end="url(#testing-fallback-arrow)"/>
+  </g>
+  <g data-part="f-check">
+    <path class="cf-flow" d="M362,72 H396" marker-end="url(#testing-fallback-arrow)"/>
+  </g>
+  <g data-part="f-entries">
+    <path class="cf-flow" d="M558,72 H592" marker-end="url(#testing-fallback-arrow)"/>
+  </g>
+
+  <g data-part="unit">
+    <rect class="cf-box" x="6" y="28" width="160" height="88" rx="5"/>
+    <text class="cf-label" x="16" y="48">health unit</text>
+    <text class="cf-sub" x="16" y="64">holds back the blessing,</text>
+    <text class="cf-sub" x="16" y="78">has a timeout</text>
+    <text class="cf-note cf-mono" x="16" y="104" data-label="unit-proof">not proved yet</text>
+  </g>
+  <g data-part="check">
+    <rect class="cf-box" x="202" y="28" width="160" height="88" rx="5"/>
+    <text class="cf-label" x="212" y="48">health check</text>
+    <text class="cf-sub" x="212" y="64">chalkd decides, records</text>
+    <text class="cf-sub" x="212" y="78">and reboots if it helps</text>
+    <text class="cf-note cf-mono" x="212" y="104" data-label="check-proof">not proved yet</text>
+  </g>
+  <g data-part="entries">
+    <rect class="cf-box" x="398" y="28" width="160" height="88" rx="5"/>
+    <text class="cf-label" x="408" y="48">boot entries</text>
+    <text class="cf-sub" x="408" y="64">the tries run out, the</text>
+    <text class="cf-sub" x="408" y="78">previous image boots</text>
+    <text class="cf-note cf-mono" x="408" y="104" data-label="entries-proof">not proved yet</text>
+  </g>
+  <g data-part="run">
+    <rect class="cf-box" x="594" y="28" width="160" height="88" rx="5"/>
+    <text class="cf-label" x="604" y="48">run</text>
+    <text class="cf-sub" x="604" y="64">the engine sees the</text>
+    <text class="cf-sub" x="604" y="78">previous image and fails</text>
+    <text class="cf-note cf-mono" x="604" y="104" data-label="run-proof">not proved yet</text>
+  </g>
+
+  <g data-part="node">
+    <rect class="cf-box" x="6" y="140" width="748" height="64" rx="5"/>
+    <text class="cf-label" x="16" y="162">the whole path on a booted node</text>
+    <text class="cf-sub" x="16" y="178">the real firmware, boot loader, systemd and TPM, between the pieces above</text>
+    <text class="cf-note cf-mono" x="16" y="194" data-label="node-proof">not proved yet</text>
+  </g>
+
+  <text class="cf-note" x="6" y="226">Each piece is proved at the cheapest layer that runs it for real.</text>
+</svg>

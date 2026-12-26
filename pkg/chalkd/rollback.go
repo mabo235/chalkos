@@ -155,8 +155,8 @@ const (
 	storedPlain storedDelivery = iota
 	// storedRollback is a config rollback outside a trial. Like a delivery, it also writes the
 	// config set to the staged image's slot or the pending config. If the staged image refuses the
-	// set, its slot stays as it is and the response has a warning. The running image's rollback
-	// must not depend on the image that boots next.
+	// set, or writing it fails, its slot stays as it is and the response has a warning. The running
+	// image's rollback must not depend on the image that boots next.
 	storedRollback
 	// storedTrialRollback returns to the config from before an open trial, as given in the trial's
 	// record. The image's rules that compare with the config on trial do not run, see
@@ -211,6 +211,7 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 			log.Printf("the rollback leaves the staged image's config slot or the pending config as it is: %v", err)
 			w = secondWrite{warnings: []string{fmt.Sprintf("the staged image's config slot or the pending config keeps the config it holds, not config %s: %v; chalkctl config apply --staged delivers config to it", next.Version, err)}}
 		}
+		w.rollback = true
 	}
 	r, started, err := d.commitWith(ctx, w)
 	if err != nil {

@@ -13,6 +13,7 @@
   ...
 }:
 {
+  # --8<-- [start:kind]
   chalkos.kinds.Hardware = {
     group = "hardware.example.org";
     version = "v1alpha1";
@@ -36,6 +37,7 @@
       };
     };
   };
+  # --8<-- [end:kind]
   # --8<-- [start:output]
   # hardware.env has VENDOR, MODEL and ASSET_TAG. It is empty on a node without a Hardware document.
   chalkos.outputs.hardware = {

@@ -31,8 +31,8 @@ type Upgrade struct {
 	Live    *Front
 	Cluster *Cluster
 	Engine  *engine.Engine
-	// Resume is the upgrade whose live config stage Find may encounter
-	// on trial. Pass the same record as Request.Resume when planning.
+	// Resume is the unfinished upgrade to continue, the same record as the engine's Request.Resume.
+	// Find accepts a config trial that this run left open.
 	Resume *engine.Record
 	// Nodes reaches the cluster's nodes.
 	Nodes  flavor.Nodes
@@ -144,9 +144,6 @@ func (u *Upgrade) Close() {
 // from the start.
 func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes []string, observed map[string]engine.Observation, err error) {
 	c := u.Cluster
-	if u.Resume != nil && (u.Resume.Kind != engine.KindUpgrade || u.Resume.Cluster != c.Name()) {
-		return nil, nil, errors.New("resume needs an upgrade of this cluster")
-	}
 	if len(candidates) == 0 && c.Partial() {
 		return nil, nil, errors.New("without cluster files, give each node's address with --address NODE=ADDR")
 	}
@@ -209,8 +206,8 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 			groups[g.key] = g
 		}
 		g = groups[g.key]
-		// A staged upgrade may have sent config before its reboot stage.
-		// Resume settles that trial before any image can be changed.
+		// The node refuses an upgrade while a config is on trial. A resume settles the trial that
+		// its own run left open in a config stage before any node gets an image.
 		if err := u.Resume.CheckTrial(name, st); err != nil {
 			return nil, nil, err
 		}

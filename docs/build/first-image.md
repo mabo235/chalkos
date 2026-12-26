@@ -29,7 +29,7 @@ The flake builds the node image and the installer:
 {
   description = "The images of a chalkos cluster";
 
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.39.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.40.3";
 
   outputs =
     { self, chalkos, ... }:
@@ -171,7 +171,6 @@ Build the package and link the result where the cluster files looks for it:
 $ nix build .#node-metal -o images/node-metal
 $ ls images/node-metal
 chalkos.raw
-facts
 metadata.json
 repart.d
 repart-output.json
@@ -209,7 +208,7 @@ link, so the cluster files name the newest image without an edit.
 
 ## The image directory holds the disk image and its contract
 
-The build writes six entries:
+The build writes five entries:
 
 - `chalkos.raw` is the raw disk image. Its slot A carries labels named after its root hash, which
   the build sets once systemd-repart has computed the hash.
@@ -218,13 +217,12 @@ The build writes six entries:
 - `repart.d` holds the partition definitions of the system region, which the installer lays out
   on a target disk.
 - `metadata.json` names the image's root hash, name and platform, the revision and tag it was
-  built from, its Bootstrap CA if it has one, and the kinds it accepts.
+  built from, its flavor if it has one and its Bootstrap CA if it has one.
 - `schemas` holds the JSON Schema of each kind the image accepts.
-- `facts` holds `<flavor>.json` when the image's flavor declares facts, what the image fixes for
-  the flavor's tools to read, such as the release of a database it runs. On a plain image, `facts`
-  is empty.
 
-chalkctl reads `metadata.json`, `schemas` and `facts` when it validates, installs or upgrades
+The image of a flavor adds the flavor's files, such as `hooks.json` and `orchestration.json`.
+
+chalkctl reads `metadata.json` and `schemas` when it validates, installs or upgrades
 a node whose image in the cluster files is this directory.
 [Image and partition layout](../reference/image-layout.md#outputs-of-an-image-build) lists the
 files in detail.

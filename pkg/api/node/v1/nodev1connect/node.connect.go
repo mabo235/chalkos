@@ -493,8 +493,8 @@ type NodeServiceClient interface {
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
 	// UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
 	// urgent revocation. The node keeps the highest list versions and generation it has seen. It
-	// refuses lists that are not signed by a cluster CA it trusts, and closes connections the lists
-	// now refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// refuses lists that are not signed by a cluster CA it trusts, and closes the connections of
+	// peers it now refuses. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 	// IssueNodeCertificate signs a node certificate for the key in the request, with the node issuer
@@ -856,8 +856,8 @@ type NodeServiceHandler interface {
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
 	// UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
 	// urgent revocation. The node keeps the highest list versions and generation it has seen. It
-	// refuses lists that are not signed by a cluster CA it trusts, and closes connections the lists
-	// now refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// refuses lists that are not signed by a cluster CA it trusts, and closes the connections of
+	// peers it now refuses. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 	// IssueNodeCertificate signs a node certificate for the key in the request, with the node issuer

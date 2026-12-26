@@ -30,6 +30,8 @@ A node keeps everything it writes on partitions that are encrypted by default an
 the TPM without a password. The image fixes the partitions that hold the system itself. The
 node's config declares the rest in its `SystemDisk` and `Volume` documents: how large VAR is, and
 which further volumes exist, on which disks, encrypted or not.
+[Disks, volumes and matching](../course/disks-volumes-and-matching.md), a deep dive of the
+course, follows one node from its documents to its mounted volumes.
 
 ## The system region comes first and VAR fills the rest
 

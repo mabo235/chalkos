@@ -536,6 +536,61 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 	})
 }
 
+// TestRollbackConfigWarnsOfASecondWriteThatFails checks a rollback whose write of the staged image's
+// slot or of the pending config fails. The running image is rolled back, so the rollback succeeds
+// with a warning. A failed one would be tried again, and that would undo it. The next delivery
+// writes the rest.
+func TestRollbackConfigWarnsOfASecondWriteThatFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server func(t *testing.T) *Server
+		// dir is the slot that cannot be written.
+		dir  func(s *Server) string
+		want string
+	}{
+		"staged image": {
+			func(t *testing.T) *Server { s, _ := stagedServer(t, fixtureSchemas(t)); return s },
+			func(s *Server) string { return slot.Dir(s.Loader.Slots, stagedImage) },
+			"but writing the config slot of the image 333333333333 staged in the inactive slot failed, so it keeps config ",
+		},
+		"pending config": {
+			func(t *testing.T) *Server { s, _ := configServer(t); sendPending(t, s, nextConfig); return s },
+			func(s *Server) string { return slot.Pending(s.Loader.Slots) },
+			"but replacing the pending config " + hashOf(t, nextConfig) + " with it failed, so it stays: ",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := tc.server(t)
+			if _, err := sendConfig(s, nextConfig); err != nil {
+				t.Fatal(err)
+			}
+			blocker := slot.Previous(tc.dir(s))
+			write(t, blocker, "")
+			resp, err := sendRollback(s, hashOf(t, baseConfig))
+			if err != nil {
+				t.Fatalf("err = %v, want a warning", err)
+			}
+			if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], tc.want) || !strings.HasSuffix(resp.Warnings[0], "; the next chalkctl config apply writes its config there too") {
+				t.Errorf("warnings = %q, want %q", resp.Warnings, tc.want)
+			}
+			if _, v, err := s.runningVersion(); err != nil || v != hashOf(t, baseConfig) {
+				t.Errorf("running version = %q, %v; want the config rolled back to", v, err)
+			}
+			if v, err := slot.Version(tc.dir(s)); err != nil || v != hashOf(t, nextConfig) {
+				t.Errorf("the other slot's version = %q, %v; want it kept", v, err)
+			}
+			if err := os.Remove(blocker); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sendConfig(s, baseConfig); err != nil {
+				t.Fatal(err)
+			}
+			if v, err := slot.Version(tc.dir(s)); err != nil || v != hashOf(t, baseConfig) {
+				t.Errorf("the other slot's version after the next delivery = %q, %v; want its config", v, err)
+			}
+		})
+	}
+}
+
 // TestRollbackConfigNamesARefusalWhenAnEffectFails checks that the error of a rollback with a
 // failed effect includes the staged image's refusal. There is no response in that case to carry the
 // warning.
@@ -554,6 +609,22 @@ func TestRollbackConfigNamesARefusalWhenAnEffectFails(t *testing.T) {
 	}
 	if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
 		t.Errorf("staged version = %q, want it kept", v)
+	}
+}
+
+// TestRollbackConfigNamesAFailedSecondWriteWhenAnEffectFails checks that the error of a rollback with
+// a failed effect also has the whole error of a second write that failed.
+func TestRollbackConfigNamesAFailedSecondWriteWhenAnEffectFails(t *testing.T) {
+	s, r := stagedServer(t, fixtureSchemas(t))
+	if _, err := sendConfig(s, nextConfig); err != nil {
+		t.Fatal(err)
+	}
+	write(t, slot.Previous(slot.Dir(s.Loader.Slots, stagedImage)), "")
+	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")}}, r.Rules...)
+	_, err := sendRollback(s, hashOf(t, baseConfig))
+	if err == nil || !strings.Contains(err.Error(), "the delivery is applied") ||
+		!strings.Contains(err.Error(), "but writing the config slot of the image 333333333333 staged in the inactive slot failed") || !strings.HasSuffix(err.Error(), "; deliver the config again to write it") {
+		t.Errorf("err = %v, want the failed restart and the failed write", err)
 	}
 }
 

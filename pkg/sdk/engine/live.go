@@ -108,29 +108,51 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 	return nil
 }
 
-const finishDelivery = "finish-delivery"
+// deliveryActions runs the node's delivered actions if a delivery of the run still needs them. It
+// does nothing while the config is on trial.
+//
+// Once they ended, with success or not, the record's Releases increases. The next attempt or
+// delivery then gets no stored results. After a stop it does not increase, so a resume gets the
+// results of the actions that ran.
+func (e *Engine) deliveryActions(ctx context.Context, n *node) error {
+	e.mu.Lock()
+	r := e.nodeRecord(n.name)
+	due := r != nil && r.Unreleased && r.State != Trial
+	e.mu.Unlock()
+	if !due {
+		return nil
+	}
+	err := e.phaseActions(ctx, n, Delivered, Releasing, "finish-delivery")
+	e.mu.Lock()
+	r.Unreleased = err != nil
+	if ctx.Err() == nil {
+		r.Releases++
+	}
+	e.mu.Unlock()
+	return err
+}
 
-// deliveryActions releases resources acquired before a live delivery only
-// after its gates and any trial confirmation. A resume may find the config
-// already running after a lost response or an interrupted release.
-func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) error {
-	if n.policy == nil {
-		return nil
-	}
-	spec := n.policy.Phase(Delivered)
-	if len(spec.Actions) == 0 {
-		return nil
-	}
-	if !changed {
-		if e.req.Resume == nil {
-			return nil
+// finishDeliveries passes the delivered phase of the nodes that still need its actions. A resume
+// calls it for a stage whose done holds by now and which it therefore skips.
+func (e *Engine) finishDeliveries(ctx context.Context, names []string) error {
+	for _, name := range names {
+		n := e.nodes[name]
+		if !e.nodeRecord(name).Unreleased {
+			continue
 		}
-		old := resumedNode(e.req.Resume, n.name)
-		if old == nil || old.State == Done || (old.Step != finishDelivery && runTrial(old) == "") {
-			return nil
+		err := e.waitDelivered(ctx, name, e.deliveredUntil(n), nil)
+		if err == nil {
+			err = e.deliveryActions(ctx, n)
+		}
+		if err != nil {
+			e.markFailed(ctx, n, err)
+			return err
+		}
+		if err := e.mark(ctx, n, Done, ""); err != nil {
+			return err
 		}
 	}
-	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
+	return nil
 }
 
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This

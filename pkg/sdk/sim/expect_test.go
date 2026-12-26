@@ -86,3 +86,32 @@ func TestExpectAndGolden(t *testing.T) {
 		t.Errorf("one run's trails are not its trail:\n%s", r.Trails())
 	}
 }
+
+// A run whose plan is refused ends without a record. An expectation about records then fails with
+// what it found, and the expectations after it are still checked.
+func TestExpectationsOfARunWithoutRecord(t *testing.T) {
+	sc := lab(t)
+	sc.Clusters[0].Nodes[0].Facts = map[string]any{"leader": false}
+	r := Simulate(t, sc)
+	if rec := r.Record("upgrade"); rec != nil || !strings.Contains(r.Trail("upgrade"), "plan refused: ") {
+		t.Fatalf("the plan was not refused: record %+v\n%s", rec, r.Trail("upgrade"))
+	}
+	for _, c := range []struct {
+		x    Expectation
+		want string
+	}{
+		{Released("db-1"), "[] were released"},
+		{Waves("upgrade", [][]string{{"db-1"}}), "run upgrade has no record"},
+		{RunEnds("upgrade", engine.Succeeded), "run upgrade has no record: it never started, or its plan was refused"},
+		{Record("upgrade", "plan[0].nodes.db-1.state", "Done"), "run upgrade has no record"},
+		{Within("upgrade", time.Minute), "run upgrade never started"},
+	} {
+		err := r.check(c.x)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %s", c.x, err, c.want)
+		}
+	}
+	if err := r.check(Released()); err != nil {
+		t.Errorf("no node was released: %v", err)
+	}
+}

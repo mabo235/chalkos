@@ -16,13 +16,17 @@ comment = "The NVD's entry names 1.0.3 to 1.2.0; nixpkgs ships the fixed 1.2.1"
 cve = ["CVE-2026-27820", "CVE-2023-6992"]
 comment = "Neither is zlib's: CVE-2026-27820 is the Ruby gem zlib's, CVE-2023-6992 Cloudflare's fork's"
 
-["glibc-2.44-57"]
+["glibc-2.44-79"]
 cve = ["CVE-2026-5435", "CVE-2026-6238"]
 comment = "Both lie in ns_printrr, ns_printrrf and fp_nquery, deprecated debugging functions outside the resolver's path (GLIBC-SA-2026-0011); no program of the images calls them, and CVE-2026-6238 ends at 2.43"
 
-["sqlite-3.54.0"]
+["sqlite-3.54.1"]
 cve = ["CVE-2026-119586"]
 comment = "The command injection lies in the sqlite3 command's .recover; the images hold the library only, and no sqlite3 command"
+
+["unbound-1.26.2"]
+cve = ["CVE-2026-129515", "CVE-2026-131913", "CVE-2026-133557", "CVE-2026-133569"]
+comment = "nixpkgs builds Unbound without DNS-over-QUIC, which all but CVE-2026-129515 need. That one crashes a resolver; chalkos's images hold only the library, through gnutls, and resolve nothing with it. An image that runs Unbound needs the patch of CVE-2026-129515 or 1.26.3, as chalkos-router's does"
 
 ["libssh2-1.11.1"]
 cve = [

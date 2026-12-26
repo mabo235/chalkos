@@ -11,13 +11,24 @@ let
   # The example files that the pages include as snippets, by directory.
   snippets = {
     "pkg/sdk" = [ "example_test.go" ];
-    "pkg/sdk/sim/testdata" = [ "blocked.yaml" ];
+    "pkg/sdk/sim/testdata" = [
+      "blocked.yaml"
+      "ready-pause.golden"
+      "upgrade.golden"
+    ];
+    "pkg/sdk/sim/testdata/acmedb" = [ "orchestration.json" ];
+    "pkg/hook/runner" = [ "runner.go" ];
+    "pkg/storage" = [ "disks.go" ];
+    "pkg/trustlists" = [ "trustlists.go" ];
+    "pkg/upgrade" = [ "lab_test.go" ];
+    "nix/testing" = [ "fixtures.nix" ];
     "examples/extensions" = [
       "chalkos.yaml"
       "rack.nix"
       "hardware.nix"
       "hardware.env.tmpl"
       "hardware-examples"
+      "nodes"
       "tests"
     ];
   };
@@ -64,6 +75,8 @@ let
     "docs/reference/builtins.md"
     "docs/reference/api.md"
     "docs/includes/abbreviations.md"
+    "docs/how-it-works/course/figures/slots.json"
+    "docs/how-it-works/course/figures/delivery.json"
     "zensical.toml"
   ]
   ++ map (page: "docs/${page}") indexPages;
@@ -192,6 +205,9 @@ rec {
   # their navigation. The pages cover the commands of chalkctl, chalklab, chalkbuild and chalkcfg,
   # the config kinds, the arguments of mkImages, the image options, the extension API, the built-ins
   # and the node API. The glossary's terms become abbreviations, which are appended to every page.
+  # The states of the course's slot simulator come from the packages a node runs. Those of its
+  # delivery simulator come from the checks a node runs, with the contract, the renderers and the
+  # node file of the examples' extensions.
   reference =
     pkgs.runCommand "chalkos-docs-reference"
       {
@@ -227,6 +243,8 @@ rec {
         (cd proto && buf generate)
         cp proto/docs/reference/api.md $out/docs/reference/api.md
         docgen abbr ${../../docs/reference/glossary.md} $out/docs/includes/abbreviations.md
+        docgen slots $out/docs/how-it-works/course/figures/slots.json
+        docgen pipeline $out/docs/how-it-works/course/figures/delivery.json ${builtinsImage "examples" fixtures.examples-metal.nixos} ${../../examples/extensions/nodes/server1.yaml}
       '';
 
   # Checks that:
@@ -236,7 +254,8 @@ rec {
   # - the config documents on the pages are valid against the schemas of an image, the cluster files
   #   and the lab file,
   # - the Nix files on the pages parse,
-  # - the page of packages and programs has a row for each directory of Go code.
+  # - the page of packages and programs has a row for each directory of Go code,
+  # - the pages of the course name only parts and labels that their figures have.
   check =
     pkgs.runCommand "chalkos-docs-check"
       {
@@ -251,6 +270,7 @@ rec {
         docgen yaml docs ${snippetSchemas}
         docgen nix docs $TMPDIR/nix
         docgen packages docs/contribute/packages.md ${goSources}
+        docgen figures docs .
         status=0
         # A fragment must parse as an expression or, inside braces, as the attributes of a module.
         for f in $TMPDIR/nix/*.nix; do

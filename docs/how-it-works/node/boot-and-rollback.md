@@ -19,6 +19,8 @@ the next. After an upgrade, systemd-boot gives the new image a fixed number of t
 decides whether each try is healthy. A new image that never becomes healthy is replaced by the
 one the node ran before. A bad image therefore leaves a node running its previous image after a
 few reboots.
+[Upgrades, rollback and runs](../course/upgrades-rollback-and-runs.md), a chapter of the course,
+has a simulator of the tries and the fallback.
 
 ## The boot chain checks each part before it starts the next
 

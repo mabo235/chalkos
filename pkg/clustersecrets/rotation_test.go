@@ -1064,3 +1064,34 @@ func TestRefreshedIsRecorded(t *testing.T) {
 		t.Fatalf("refreshed %s in the finish", s.Rotation.Refreshed)
 	}
 }
+
+// The time of the applied accept is recorded and stays until the end of the rotation. A rotation
+// without it, from an older version, is still valid.
+func TestAcceptedIsRecorded(t *testing.T) {
+	s := generate(t)
+	if err := begin(&s, "cas", "lab", now); err != nil {
+		t.Fatal(err)
+	}
+	s.Rotation.Accepted = now
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "an accept time before every node applied the accept") {
+		t.Fatalf("an accept time before the accept is applied: %v", err)
+	}
+	s.Rotation.Accepted = time.Time{}
+	accepted := now.Add(time.Minute)
+	if err := s.RecordApplied(accepted); err != nil {
+		t.Fatal(err)
+	}
+	later := func() error { return s.RecordApplied(now.Add(time.Hour)) }
+	for i, step := range []func() error{s.SwitchRotation, later, s.RefreshRotation, later, s.FinishRotation, later} {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if s = roundTrip(t, s); !s.Rotation.Accepted.Equal(accepted) {
+			t.Fatalf("step %d: accepted %s, want %s", i, s.Rotation.Accepted, accepted)
+		}
+	}
+	s.Rotation.Accepted = time.Time{}
+	if err := s.Validate(); err != nil {
+		t.Errorf("a rotation without the accept's time: %v", err)
+	}
+}

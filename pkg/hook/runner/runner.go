@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package runner
 
 import (
@@ -117,6 +119,7 @@ var Floor = []string{
 
 // argv returns the command line that runs p as the transient unit for at most runFor.
 func (Systemd) argv(p Program, unit string, runFor time.Duration) ([]string, error) {
+	// --8<-- [start:order]
 	// --expand-environment=no stops systemd from expanding $ in the program's arguments, which may
 	// be meant for a shell.
 	args := append([]string{"systemd-run", "--pipe", "--wait", "--quiet", "--collect", "--expand-environment=no", "--unit=" + unit}, command.Hardened...)
@@ -131,6 +134,7 @@ func (Systemd) argv(p Program, unit string, runFor time.Duration) ([]string, err
 		}
 		args = append(args, "--property="+k+"="+v)
 	}
+	// --8<-- [end:order]
 	if p.Materials != "" {
 		args = append(args, "--property=LoadCredential=material:"+p.Materials)
 	}

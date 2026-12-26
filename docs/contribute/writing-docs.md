@@ -23,6 +23,7 @@ The navigation has one section per reader and two that every reader shares:
 | Operate nodes | `operate/` | operator | how-to |
 | Build images | `build/` | image author | how-to |
 | How chalkos works | `how-it-works/node/` | everyone | explanation |
+| How chalkos works, the course and its deep dives | `how-it-works/course/` | learner | lesson |
 | Reference | `reference/` | everyone | reference |
 | Contribute | `contribute/` | contributor | how-to, explanation |
 
@@ -41,7 +42,9 @@ written by hand.
 
 chalkos.dev and the flavors' sites, such as router.chalkos.dev and k8s.chalkos.dev, share one theme,
 `nix/docs/theme`. It sets the logo, font, palette and features, adds `stylesheets/chalkos.css` to
-every page, and puts the switcher between the sites in the header. The flake exposes it as
+every page, and puts the switcher between the sites in the header. It also carries the course's
+figure kit, `stylesheets/course.css`, and script, `javascripts/course.js`, so a flavor's lessons
+use the same markup as chalkos's. The flake exposes it as
 `chalkos.lib.docs`: `mkSite` copies the theme to `chalkos-theme/` beside a site's `zensical.toml`,
 whose `[project.theme]` names it as `custom_dir`, and builds the site strictly. chalkos's site and
 each flavor's build with it, so a flavor takes up a change of the theme when it updates its
@@ -92,6 +95,8 @@ These pages are generated and never edited by hand:
 | the navigation region of `zensical.toml` | the command trees | `docgen cli` |
 | `docs/includes/abbreviations.md` | the first sentence of each entry of `docs/reference/glossary.md` | `docgen abbr` |
 | the regions of cards of the section index pages | the `title` and `description` of the pages each region names | `docgen cards` |
+| `docs/how-it-works/course/figures/slots.json` | every way the boots of a new image can end, with the UKI names of `pkg/esp`, the status lines of `pkg/statusview` and the rollback rule of `pkg/upgrade`, walked in `cmd/docgen/slots.go` | `docgen slots` |
+| `docs/how-it-works/course/figures/delivery.json` | what a delivery to the node `server1` of `examples/extensions` does for each mistake it can carry, run through `pkg/check` and `pkg/effects` with the image's own schemas, rules and renderers, in `cmd/docgen/pipeline.go` | `docgen pipeline` |
 
 To change one, change its source and regenerate all of them:
 
@@ -146,6 +151,150 @@ every term is also in the glossary.
 
 `nix run .#docs-serve` does not regenerate the tooltips. After changing the glossary, run
 `nix run .#docgen`, reload the page, and commit both files.
+
+## Course pages
+
+A chapter of the course is a lesson, which the
+[docs style guide](style.md#lesson) describes, in `docs/how-it-works/course/`. Its figures are in
+`course/figures/`. The theme's script turns four kinds of container into controls over a figure.
+Without JavaScript, the reader sees the whole figure and the container's own list or text.
+
+### Figures
+
+A page includes a figure's SVG inside a `figure` element with the class `course-figure` and an
+`id`. The SVG is included, and not linked as an image, so that the theme colours it and the
+script can change it:
+
+````markdown
+<figure class="course-figure" id="fig-disk">
+;--8<-- "docs/how-it-works/course/figures/disk.svg"
+<figcaption>The system disk of a node that runs the image v1.</figcaption>
+</figure>
+````
+
+Draw a figure with the classes of `nix/docs/theme/stylesheets/course.css`, and give no element a
+`fill`, `stroke` or `style` of its own:
+
+| Class | Draws |
+| --- | --- |
+| `cf-machine` | The frame of a machine or a disk. |
+| `cf-box` | The rectangle of a part. |
+| `cf-title`, `cf-label`, `cf-sub` | A frame's title, a part's name, and the line under the name. |
+| `cf-mono` | A file name or another literal, in the code font. |
+| `cf-flow`, `cf-trust` | An arrow that carries data, and a dashed one that carries trust. |
+| `cf-note` | A word beside an arrow. |
+| `cf-glyph` | A small line drawing inside a part, such as a key. |
+| `cf-zone` | A dotted frame around parts that share a property, such as a sandbox. |
+
+A group with `data-part` is a part that a page lights and gives a state. A `text` with
+`data-label` is a label that a page rewrites. A part's `data-state` chooses its colour:
+
+| State | Means |
+| --- | --- |
+| `active`, `blessed`, `trusted` | In use and found good. |
+| `inactive` | Kept, and not in use. |
+| `empty` | Holds nothing that boots. |
+| `written` | Written, and not yet bootable. |
+| `staged` | Ready, and ignored by systemd-boot. |
+| `trial` | Boots next, or runs, with tries left. |
+| `bad`, `refused` | Failed or was refused. |
+| `absent` | Not there. The part is hidden. |
+
+```xml
+<g data-part="slot-b" data-state="empty">
+  <rect class="cf-box" x="528" y="48" width="210" height="122" rx="5"/>
+  <text class="cf-label" x="540" y="68">Slot B</text>
+  <text class="cf-label" x="540" y="108" data-label="slot-b">empty</text>
+  <text class="cf-sub" x="540" y="126" data-label="slot-b-note">the inactive slot</text>
+</g>
+```
+
+Every figure has a `<title>` and a `<desc>`. A page that shows one figure twice gives each
+`figure` its own `id`.
+
+A `cf-box` is a `rect` or a `path`, so a part can have another outline than a rectangle. The
+kit has six glyphs, each drawn on a grid of 24 by 24. Copy a glyph's `path` from
+`course/figures/glyphs.svg` and place it with `transform="translate(x,y)"`:
+
+<figure class="course-figure" id="fig-glyphs">
+--8<-- "docs/how-it-works/course/figures/glyphs.svg"
+<figcaption>The glyphs of the kit and what each one stands for.</figcaption>
+</figure>
+
+A glyph takes the colour of its part's state. Use one glyph for one meaning across the course: a
+key is always a private key, and a lock is always something encrypted or sealed.
+
+### Steps, entries, trails and simulators
+
+A container is a `div` with one of four classes. All but a trail name their figure in
+`data-figure`.
+
+| Class | Holds | The reader gets |
+| --- | --- | --- |
+| `course-steps` | An ordered list. | One step at a time, with Back and Next. |
+| `course-explore` | A definition list. | A button for each entry. The entry's part in the figure chooses it too. |
+| `course-trail` | A `text` block with the trail of a run. | The trail line by line, with a row for the run and one for each node. |
+| `course-sim` | A JSON script of states and actions. | A state's text, and a button for each action that leads on. |
+
+An attribute line under a step, or after an entry's term, says what it shows in the figure:
+
+````markdown
+<div class="course-steps" data-figure="fig-disk" markdown>
+
+1. chalkd stages the image. systemd-boot ignores the UKI's name.
+   { data-lit="slot-a" data-set="slot-b=staged entry-2=staged" data-text="entry-2=.staged-chalkos_2.efi" }
+
+</div>
+
+<div class="course-explore" data-figure="fig-map" markdown>
+
+chalkd { data-part="chalkd" data-lit="f-api" }
+:   The node's agent and the only way in.
+
+</div>
+````
+
+| Attribute | On | Holds |
+| --- | --- | --- |
+| `data-lit` | A step or a term. | The parts to light, separated by spaces. |
+| `data-set` | A step. | Pairs of `part=state`. They hold from this step on. |
+| `data-text` | A step. | Pairs of `label=text`, the text in single quotes when it has a space. They hold from this step on. |
+| `data-part` | A term. | The part the entry describes. |
+
+A step lights what it names in `data-lit`, the parts it sets and the parts whose labels it
+rewrites. The other parts are dimmed.
+
+A trail is the golden file of a simulation, included as a snippet, so it is what the engine
+printed. A line that starts with a node's name goes to the node's row. A trail of an upgrade or a
+reboot also marks, for each node, the steps the node has passed.
+
+A simulator reads its states from a JSON file, included as a snippet inside
+`<script type="application/json">`. Each state has a `title`, the `status` lines a node
+in it prints, the `set`, `text` and `lit` of its view, and its `actions`, each with a `label`,
+the state it leads `to` and what it `says`.
+Generate such a file from the code it shows, as `docgen slots` and `docgen pipeline` do, and never write one by
+hand. Put a paragraph for readers without JavaScript before the script.
+
+### Excerpts
+
+A lesson includes code from the file itself with `pymdownx.snippets`, so an excerpt cannot drift.
+`nix/docs/default.nix` lists the files a page may include, in `snippets`: add a file there
+before a page includes it. Prefer an example, a test or a scenario to the middle of an
+implementation, and keep an excerpt under about 25 lines.
+
+`docgen figures` reports a page that names a part or label its figure lacks, a container that
+names no figure of its page, and a figure without a title, a description or with a colour of its
+own:
+
+```text
+docgen: docs/how-it-works/course/the-model.md:131: figure fig-path has no part "f-sing"
+```
+
+To run the check alone, from the repository's root:
+
+```sh
+nix develop -c go run ./cmd/docgen figures docs .
+```
 
 ## Code blocks
 
@@ -205,7 +354,7 @@ Two flake checks guard the documentation:
 
 | Check | Fails when |
 | --- | --- |
-| `docs` | The navigation names a page that does not exist; the strict build finds a broken link or anchor; `docgen check` finds a command that does not exist; `docgen yaml` finds a config document the schemas refuse; a Nix block a page shows does not parse; or `docgen packages` finds a directory of Go code in `cmd/` or `pkg/` without a row in `contribute/packages.md`, or a row there for a directory without Go code. |
+| `docs` | The navigation names a page that does not exist; the strict build finds a broken link or anchor; `docgen check` finds a command that does not exist; `docgen yaml` finds a config document the schemas refuse; a Nix block a page shows does not parse; `docgen packages` finds a directory of Go code in `cmd/` or `pkg/` without a row in `contribute/packages.md`, or a row there for a directory without Go code; or `docgen figures` finds a lesson that names a part or label its figure lacks. |
 | `docs-generated` | The generated pages in the repository differ from what the code generates. It names `nix run .#docgen` as the fix. |
 
 Run both before handing in a change:

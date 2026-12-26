@@ -168,7 +168,7 @@ func TestDeclaredRotationFinishGuards(t *testing.T) {
 		"finishGuards": {
 			"current": {"hook": "current", "on": {"each": "role.coordinator"}, "expectWithin": "1ns"},
 			"drained": {"hook": "drained", "on": {"anyOf": "role.coordinator"}, "refreshOnRetry": true, "overridable": false},
-			"ready": {"hook": "ready", "on": {"anyOf": "role.coordinator"}, "when": "rotation.refreshed > rotation.switched"}}}`)
+			"ready": {"hook": "ready", "on": {"anyOf": "role.coordinator"}, "when": "rotation.refreshed > rotation.switched && rotation.switched > rotation.accepted && rotation.accepted > timestamp('2020-01-01T00:00:00Z')"}}}`)
 	c, store, d, nodes, req := newDeclared(t, b, "a", "b", "c")
 	script(c.Nodes["a"], "reencrypt", "RETRY 1s 3 of 5 objects", "OK")
 	script(c.Nodes["a"], "current", "OK", "DENIED recreate 1 Secret holds a token of the old key", "OK")

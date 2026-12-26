@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 394" role="img">
+  <title>Who holds and trusts which cluster CA during a rotation</title>
+  <desc>Three columns. On the workstation, chalkctl rotate works from the secrets file, which holds the cluster CA, the node issuer and the record of the rotation, and keeps the previous version of the file beside it. In the middle, the two nodes node1 and node2 each hold a trust bundle, with the cluster CAs and the cross certificate, and a node certificate with the chain the node serves. On the right are two client files: one issued before the rotation, which trusts the old cluster CA alone, and one issued during the rotation, which trusts both. chalkctl delivers to each node, and each client file calls the nodes.</desc>
+  <defs>
+    <marker id="rotation-trust-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="216" height="372" rx="8"/>
+  <text class="cf-title" x="22" y="35">Workstation</text>
+  <rect class="cf-zone" x="253" y="4" width="280" height="384" rx="10"/>
+  <rect class="cf-machine" x="262" y="10" width="262" height="180" rx="8"/>
+  <text class="cf-title" x="274" y="35">node1</text>
+  <rect class="cf-machine" x="262" y="202" width="262" height="180" rx="8"/>
+  <text class="cf-title" x="274" y="227">node2</text>
+  <rect class="cf-machine" x="560" y="10" width="190" height="372" rx="8"/>
+  <text class="cf-title" x="572" y="35">Client files</text>
+
+  <rect class="cf-box" x="22" y="98" width="192" height="192" rx="5"/>
+  <text class="cf-label" x="34" y="116">secrets file</text>
+  <path class="cf-glyph" transform="translate(184,99)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+
+  <g data-part="f-n1">
+    <path class="cf-flow" d="M214,68 H272" marker-end="url(#rotation-trust-arrow)"/>
+  </g>
+  <g data-part="f-n2">
+    <path class="cf-flow" d="M214,80 H240 V268 H272" marker-end="url(#rotation-trust-arrow)"/>
+  </g>
+  <g data-part="f-old">
+    <path class="cf-flow" d="M572,84 H535" marker-end="url(#rotation-trust-arrow)"/>
+  </g>
+  <g data-part="f-new" data-state="absent">
+    <path class="cf-flow" d="M572,276 H535" marker-end="url(#rotation-trust-arrow)"/>
+  </g>
+
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="22" y="46" width="192" height="44" rx="4"/>
+    <text class="cf-label" x="34" y="63">chalkctl rotate</text>
+    <text class="cf-sub" x="34" y="79" data-label="ctl-phase">no rotation runs</text>
+  </g>
+  <g data-part="s-ca">
+    <rect class="cf-box" x="30" y="124" width="176" height="58" rx="4"/>
+    <path class="cf-glyph" transform="translate(176,126)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="40" y="141">cluster CA</text>
+    <text class="cf-sub" x="40" y="157" data-label="s-ca-issues">issues: old CA</text>
+    <text class="cf-sub" x="40" y="171" data-label="s-ca-also">accepts: nothing else</text>
+  </g>
+  <g data-part="s-issuer">
+    <rect class="cf-box" x="30" y="188" width="176" height="44" rx="4"/>
+    <path class="cf-glyph" transform="translate(176,190)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="40" y="205">node issuer</text>
+    <text class="cf-sub" x="40" y="221" data-label="s-issuer-note">signed by the old CA</text>
+  </g>
+  <g data-part="s-record" data-state="empty">
+    <rect class="cf-box" x="30" y="238" width="176" height="44" rx="4"/>
+    <text class="cf-label" x="40" y="255">rotation record</text>
+    <text class="cf-sub" x="40" y="271" data-label="s-record-note">none</text>
+  </g>
+  <g data-part="prev" data-state="absent">
+    <rect class="cf-box" x="22" y="300" width="192" height="44" rx="4"/>
+    <path class="cf-glyph" transform="translate(184,302)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="34" y="317">previous version</text>
+    <text class="cf-sub" x="34" y="333">still holds the old CA key</text>
+  </g>
+
+  <g data-part="n1-trust">
+    <rect class="cf-box" x="274" y="46" width="238" height="60" rx="4"/>
+    <text class="cf-label" x="286" y="63">trust bundle</text>
+    <text class="cf-sub" x="286" y="79" data-label="n1-cas">cluster CAs: old</text>
+    <text class="cf-sub" x="286" y="93" data-label="n1-cross">cross certificate: none</text>
+  </g>
+  <g data-part="n1-cert">
+    <rect class="cf-box" x="274" y="114" width="238" height="62" rx="4"/>
+    <path class="cf-glyph" transform="translate(482,116)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="286" y="131">node certificate</text>
+    <text class="cf-sub" x="286" y="147" data-label="n1-chain">node issuer signed by the old CA</text>
+    <text class="cf-sub" x="286" y="161" data-label="n1-serves">serves: certificate, issuer</text>
+  </g>
+  <g data-part="n2-trust">
+    <rect class="cf-box" x="274" y="238" width="238" height="60" rx="4"/>
+    <text class="cf-label" x="286" y="255">trust bundle</text>
+    <text class="cf-sub" x="286" y="271" data-label="n2-cas">cluster CAs: old</text>
+    <text class="cf-sub" x="286" y="285" data-label="n2-cross">cross certificate: none</text>
+  </g>
+  <g data-part="n2-cert">
+    <rect class="cf-box" x="274" y="306" width="238" height="62" rx="4"/>
+    <path class="cf-glyph" transform="translate(482,308)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="286" y="323">node certificate</text>
+    <text class="cf-sub" x="286" y="339" data-label="n2-chain">node issuer signed by the old CA</text>
+    <text class="cf-sub" x="286" y="353" data-label="n2-serves">serves: certificate, issuer</text>
+  </g>
+
+  <g data-part="old-client">
+    <rect class="cf-box" x="572" y="46" width="166" height="76" rx="4"/>
+    <path class="cf-glyph" transform="translate(708,48)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="584" y="63">issued before</text>
+    <text class="cf-sub" x="584" y="79">trusts: old CA</text>
+    <text class="cf-sub" x="584" y="93">certificate: old CA</text>
+    <text class="cf-sub" x="584" y="109" data-label="old-reach">reaches every node</text>
+  </g>
+  <g data-part="new-client" data-state="absent">
+    <rect class="cf-box" x="572" y="238" width="166" height="76" rx="4"/>
+    <path class="cf-glyph" transform="translate(708,240)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="584" y="255">issued during</text>
+    <text class="cf-sub" x="584" y="271">trusts: old and new CA</text>
+    <text class="cf-sub" x="584" y="285">certificate: new CA</text>
+    <text class="cf-sub" x="584" y="301">reaches every node</text>
+  </g>
+</svg>

@@ -12,23 +12,26 @@ descriptions, schemas and the proto files. How to build, check and generate the 
 
 ## Audiences
 
-Each page is written for one of three readers. Write for that reader's task.
+Each page is written for one of four readers. Write for that reader's task.
 
 | Reader | Works with | Reads |
 | --- | --- | --- |
 | Operator | chalkctl, YAML files and signed images | Get started, Guides, Operate nodes |
 | Image author | Nix, NixOS modules and `chalkos.lib.mkImages` | Guides, Build images |
 | Contributor | the chalkos repository | Contribute |
+| Learner | a checkout of the repository | the course in How chalkos works, in order |
 
-All three read How chalkos works and Reference. Assume a working engineer who knows Linux and
+The first three read How chalkos works and Reference. Assume a working engineer who knows Linux and
 some Nix but has not met chalkos. An operator does not need Nix, so operator pages show no Nix.
+A learner is a new contributor, or an engineer who wants depth, and has written NixOS modules.
 
 ## Voice
 
 - Keep to one idea per sentence. Most sentences stay under 25 words.
 - Lead with the point. The first sentence of a page or section says what it is about.
 - Address the reader as "you" on task pages: tutorials and how-tos. Explanation and reference
-  pages describe chalkos and never the reader.
+  pages describe chalkos and never the reader. A lesson says "you" only where it asks the reader
+  to act: at a figure's controls, in its questions and in its homework.
 - Write steps in the imperative: "Run `chalkctl install`."
 - Use the present tense, also for what happens next: "the node reboots".
 - Use the active voice: "chalkd writes the inactive slot".
@@ -132,6 +135,23 @@ stateDiagram-v2
     Counted --> RolledBack: no tries left
 ```
 
+## Figures
+
+A lesson draws its mechanism as a figure: an SVG that the page includes and that the reader steps
+through or explores. Use a figure where the reader must watch state change in place, such as a
+disk through an upgrade. Use a Mermaid diagram everywhere else.
+
+- A figure shows one mechanism in at most about 15 parts, with the glossary's terms as labels.
+- Its `<title>` and `<desc>` say what it shows, and the steps beside it tell the same story in
+  text. A screen reader, and a reader without JavaScript, get only those.
+- It sets no colours. The theme's classes colour it in both schemes, and a part's state, such as
+  `staged` or `blessed`, chooses the colour. A label changes with the state, so colour never
+  carries a fact alone.
+- Every fact it shows comes from the code or from a page the lesson assigns. States that code
+  can compute are generated, as the slot simulator's are.
+
+[Writing documentation](writing-docs.md#course-pages) describes the markup.
+
 ## Nodes before flavors
 
 A chalkos node needs no flavor. Say how a node behaves with chalkos's base first, then what a flavor
@@ -170,8 +190,11 @@ behaviour, rather than restating it.
 | `note` | Context the reader can skip without harm. |
 | `warning` | A mistake that costs time or recoverable data. |
 | `danger` | A mistake that cannot be undone: lost keys or data, a node that no longer boots. |
+| `question`, collapsed | A question of a lesson, with its answer inside. |
+| `success`, collapsed | The result of a lesson's exercise, for the reader to compare with. |
 
 Give each one a title that states the point. Use at most one per screen, and never two in a row.
+A lesson's collapsed questions are the exception: they stand in a row.
 
 ## Front matter and file names
 
@@ -191,12 +214,13 @@ description: "Roll a new image through the nodes with chalkctl upgrade, and act 
 
 ## Page templates
 
-Each page is one of four kinds. A section index is not one of them: it holds a sentence on its
+Each page is one of five kinds. A section index is not one of them: it holds a sentence on its
 readers, a numbered reading path of three to six links and, for each section of the navigation, a
 sentence and a grid of cards. Name the grid's pages in a line `<!-- docgen cards: install.md ... -->`
 followed by `<!-- end docgen cards -->`; `nix run .#docgen` writes the cards between them from
 the pages' `title` and `description`. The `docs-generated` check fails on a card that differs
-from its page, and on a grid of cards written by hand.
+from its page, and on a grid of cards written by hand. The index of How chalkos works also
+introduces the course: its reader, its parts and its chapters in order.
 
 ### Tutorial
 
@@ -225,6 +249,36 @@ as a status line or a file. Then explain how it works, with the diagram the page
 A topic keeps one list of limits, on its explanation page, since a limit belongs with its
 mechanism. The task page of the topic links that list from a short "Limits" section, and states
 there, or in the step it affects, only the limits that change what an operator writes.
+
+### Lesson
+
+For a learner who reads the course in order. A lesson teaches one mechanism and assigns the
+explanation pages as reading. It repeats none of their detail, so every fact keeps one home.
+
+1. One line with the chapter's number, a link to the course, and the minutes the page and its
+   readings take.
+2. "The problem": what goes wrong without the mechanism.
+3. "The picture": the few ideas that carry the mechanism, and a figure of it that the reader
+   steps through, explores or drives. Every lesson has one.
+4. "Read": a numbered list of sections of explanation pages, each with its minutes and what to
+   look for.
+5. "In the code": a table from each part of the mechanism to its package or file. Add an excerpt
+   where a few lines say more than prose, included from the repository and never copied.
+6. "Check yourself": three to five questions, each a collapsed `question` block with its answer.
+   Ask for a consequence, such as what a node boots after a power loss, and never for a
+   definition.
+7. "Homework": an exercise to observe, one to read and, where the mechanism allows, one to
+   change. Each names its time and what it needs, asks for a prediction first, and gives the
+   result in a collapsed `success` block.
+8. "Next": the next chapter, and the pages that go deeper.
+
+A lesson reads in about 15 minutes. Its running text, without the figure's steps and entries and
+without its collapsed blocks, stays under about 1,400 words. Its file is named after its title,
+without the chapter's number.
+
+A deep dive is a lesson outside the numbered chapters. Its first line names the chapter to read
+before it, and its description starts "A deep dive of the course". It goes one level below its
+chapter and repeats none of it.
 
 ### Reference
 

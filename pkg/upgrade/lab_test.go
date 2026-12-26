@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package upgrade
 
 import (
@@ -360,6 +362,8 @@ func idRun(s string) (run, rest string) {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
+// --8<-- [start:loader]
+
 // attempt boots like systemd-boot: it uses up one try of the entry it selects, and returns that
 // entry.
 func (l *lab) attempt() esp.Entry {
@@ -385,6 +389,8 @@ func (l *lab) bless(e esp.Entry) {
 		l.t.Fatal(err)
 	}
 }
+
+// --8<-- [end:loader]
 
 // bootsRunningOr checks that the disk boots the running image, or img with all its tries.
 func (l *lab) bootsRunningOr(img image, tries int) {

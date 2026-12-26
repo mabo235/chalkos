@@ -20,6 +20,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
@@ -174,8 +176,7 @@ func TestApplyConfigRecordsNodeIssuerWithoutRestarts(t *testing.T) {
 	}
 }
 
-// Delivering the same materials again changes no file that a unit reads. Nothing restarts and no
-// flavor action runs.
+// Delivering the same materials again changes no file that a unit reads, so nothing restarts.
 func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	s, r := materialsServer(t, true)
 	ms := labMaterials(t, false, "n1")
@@ -328,6 +329,33 @@ func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
 	if !demoRestarted(r) {
 		t.Errorf("ran %v, want demo.service try-restarted", r.Calls)
 	}
+}
+
+// If the effects run out of time, the granted units are still restarted, on a context that has not
+// ended. The error has the reason if that restart fails too.
+func TestDeliveryRestartsGrantedUnitsWhenItsEffectsTimeOut(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		s, r := materialsServer(t, true)
+		writeContract(t, s, contract.EffectsFile, `{"waiting": {"when": "true", "restart": ["other.service"],
+		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
+		r.Rules = append([]tooltest.Rule{
+			{Prefix: "/nix/store/demo/bin/check-route", Err: &tool.Error{Code: 75}},
+			{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")},
+		}, r.Rules...)
+		r.Calls, r.Ended = nil, nil
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := s.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Materials: labMaterials(t, false, "n1")})
+		if err == nil || !strings.Contains(err.Error(), "effects did not finish within 10s") || !strings.Contains(err.Error(), "restart the units that do not run with their granted materials, demo.service: ") {
+			t.Fatalf("err = %v, want the effects' timeout and the failed restart", err)
+		}
+		if !demoRestarted(r) {
+			t.Errorf("ran %v, want demo.service try-restarted", r.Calls)
+		}
+		if slices.ContainsFunc(r.Ended, func(c string) bool { return strings.HasPrefix(c, "systemctl") }) {
+			t.Errorf("ran %v on an ended context", r.Ended)
+		}
+	})
 }
 
 // grantedDemo returns a node whose image grants the client certificate to demo.service. The node

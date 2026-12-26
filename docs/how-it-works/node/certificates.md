@@ -26,6 +26,8 @@ cluster CA and the node issuer below it.
 page explains what each one issues, how the certificates are renewed, how a CA is replaced, and
 why a node's clock decides what it accepts. [Certificates](../../reference/certificates.md) in the
 reference lists every CA and certificate with its lifetime and renewal point.
+[Rotation and revocation](../course/rotation-and-revocation.md), a deep dive of the course,
+steps through the replacement of a CA.
 
 ## The cluster CA issues clients and the cluster's node issuer
 
@@ -211,11 +213,11 @@ certificates issued before stay valid under the new root. It runs in four phases
 confirms a phase in its status before the next one starts, so no node ever presents a certificate
 that another node does not trust yet:
 
-1. Accept: every node trusts the new cluster CA besides the old one, and the old cluster CA's cross
-   certificate of the new one.
+1. Accept: every node trusts the new cluster CA besides the old one. It also holds the old
+   cluster CA's cross certificate of the new one, and serves it after its chain from then on.
 2. Switch: the new cluster CA and the node issuer it signed issue.
-3. Refresh: every node gets a node certificate chained to the new cluster CA, and serves the cross
-   certificate after it.
+3. Refresh: every node gets a node certificate chained to the new cluster CA. The cross
+   certificate it serves completes that chain for a client that trusts the old cluster CA alone.
 4. Finish: the old cluster CA and the cross certificate are removed, and whatever the old cluster
    CA issued is refused from then on.
 
@@ -308,7 +310,9 @@ rotation's finish accepts node peers of the new node issuer alone.
 ## Material CAs can be cross-signed too
 
 A flavor's `x509-ca` material rotates in the same four phases, and its holders serve certificates of
-the new CA from the switch. A client that trusts the old CA alone, such as a kubeconfig issued before
+the new CA from the switch. A node that receives a leaf of the CA but not the CA itself, such as a
+client of the service, gets a leaf of the new CA in the refresh. The holders accept its old one until
+the finish. A client that trusts the old CA alone, such as a kubeconfig issued before
 the rotation, would stop verifying them until it is refreshed. A material whose declaration sets
 `crossSign` closes that gap as the cluster CA does: from the begin to the finish, the secrets file
 records the new CA cross-signed by the old one in `rotation.crossSigned`, under the material's name,
@@ -331,11 +335,12 @@ records no cross certificate and warns, and the next one cross-signs the new CA 
 ## A rotation leaves client files behind
 
 A client file holds the cluster CA certificates it verifies the nodes with, and a rotation cannot
-reach it. Client files from before a cluster CA rotation stop verifying the nodes at the switch and
-are refused at the finish. Files issued after the accept phase carry both cluster CAs. Images and
-installer media whose Bootstrap CA is the cluster CA carry it too, so after the rotation the images
-you install from are built again from the new `lab.pub.json`, and older ones fail to install.
-Images with a Bootstrap CA of their own, from `chalkbuild bootstrap-ca new`, are not affected.
+reach it. Client files from before a cluster CA rotation keep verifying the nodes through the cross
+certificate, and are refused at the finish. Files issued after the accept phase carry both cluster
+CAs. Images and installer media whose Bootstrap CA is the cluster CA carry it too, so after the
+rotation the images you install from are built again from the new `lab.pub.json`, and older ones
+fail to install. Images with a Bootstrap CA of their own, from `chalkbuild bootstrap-ca new`, are
+not affected.
 
 Files issued during a rotation still trust the old cluster CA when they verify the nodes after the
 finish, so whoever holds the old CA's key could pose as a node to them until they are issued

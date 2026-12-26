@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" role="img">
+  <title>The system disk of a node</title>
+  <desc>The system disk holds five partitions. The ESP holds one UKI for each image the node can boot, here chalkos_1.efi. Slot A holds the store of the running image and slot B is empty. STATE holds one config slot for each image. VAR holds what the node writes.</desc>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="280" rx="8"/>
+  <text class="cf-title" x="24" y="35">System disk</text>
+
+  <g data-part="esp">
+    <rect class="cf-box" x="24" y="48" width="270" height="122" rx="5"/>
+    <text class="cf-label" x="36" y="68">ESP</text>
+    <text class="cf-sub" x="282" y="68" text-anchor="end">systemd-boot reads /EFI/Linux</text>
+  </g>
+  <g data-part="entry-2" data-state="absent">
+    <rect class="cf-box" x="36" y="78" width="246" height="38" rx="4"/>
+    <text class="cf-label cf-mono" x="46" y="95" data-label="entry-2">chalkos_2.efi</text>
+    <text class="cf-sub" x="46" y="109" data-label="entry-2-note">boots v2</text>
+  </g>
+  <g data-part="entry-1" data-state="blessed">
+    <rect class="cf-box" x="36" y="122" width="246" height="38" rx="4"/>
+    <text class="cf-label cf-mono" x="46" y="139" data-label="entry-1">chalkos_1.efi</text>
+    <text class="cf-sub" x="46" y="153" data-label="entry-1-note">boots v1; booted</text>
+  </g>
+
+  <g data-part="slot-a" data-state="active">
+    <rect class="cf-box" x="306" y="48" width="210" height="122" rx="5"/>
+    <text class="cf-label" x="318" y="68">Slot A</text>
+    <text class="cf-label" x="318" y="108" data-label="slot-a">store of v1</text>
+    <text class="cf-sub" x="318" y="126" data-label="slot-a-note">running; read-only on dm-verity</text>
+  </g>
+  <g data-part="slot-b" data-state="empty">
+    <rect class="cf-box" x="528" y="48" width="210" height="122" rx="5"/>
+    <text class="cf-label" x="540" y="68">Slot B</text>
+    <text class="cf-label" x="540" y="108" data-label="slot-b">empty</text>
+    <text class="cf-sub" x="540" y="126" data-label="slot-b-note">the inactive slot</text>
+  </g>
+
+  <g data-part="state">
+    <rect class="cf-box" x="24" y="182" width="420" height="96" rx="5"/>
+    <text class="cf-label" x="36" y="202">STATE</text>
+    <text class="cf-sub" x="432" y="202" text-anchor="end">encrypted; one config slot for each image</text>
+  </g>
+  <g data-part="config-1" data-state="active">
+    <rect class="cf-box" x="36" y="212" width="196" height="54" rx="4"/>
+    <text class="cf-label" x="46" y="234">config slot of v1</text>
+    <text class="cf-sub" x="46" y="250" data-label="config-1-note">applied at this boot</text>
+  </g>
+  <g data-part="config-2" data-state="absent">
+    <rect class="cf-box" x="240" y="212" width="192" height="54" rx="4"/>
+    <text class="cf-label" x="250" y="234">config slot of v2</text>
+    <text class="cf-sub" x="250" y="250" data-label="config-2-note">checked by v2 itself</text>
+  </g>
+
+  <g data-part="var">
+    <rect class="cf-box" x="456" y="182" width="282" height="96" rx="5"/>
+    <text class="cf-label" x="468" y="202">VAR</text>
+    <text class="cf-sub" x="726" y="202" text-anchor="end">encrypted; what the node writes</text>
+  </g>
+  <g data-part="record" data-state="absent">
+    <rect class="cf-box" x="468" y="212" width="258" height="54" rx="4"/>
+    <text class="cf-label" x="478" y="234">failed-boot record</text>
+    <text class="cf-sub" x="478" y="250">the last journal lines of the failed boot</text>
+  </g>
+</svg>

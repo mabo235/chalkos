@@ -15,12 +15,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// conns tracks the API server's open connections with their peer certificates. When a new trust
+// conns tracks the API server's open connections with the certificates their peers presented. When a new trust
 // refuses a peer, chalkd uses it to close the peer's streams and idle connections. The checks made
 // on each request would not catch those.
 type conns struct {
 	mu sync.Mutex
-	m  map[net.Conn]*x509.Certificate
+	m  map[net.Conn][]*x509.Certificate
 }
 
 // state is the http.Server's ConnState callback. It records a connection when a request arrives,
@@ -37,9 +37,9 @@ func (c *conns) state(conn net.Conn, s http.ConnState) {
 		}
 		if peers := tc.ConnectionState().PeerCertificates; len(peers) > 0 {
 			if c.m == nil {
-				c.m = map[net.Conn]*x509.Certificate{}
+				c.m = map[net.Conn][]*x509.Certificate{}
 			}
-			c.m[conn] = peers[0]
+			c.m[conn] = peers
 		}
 	case http.StateClosed, http.StateHijacked:
 		delete(c.m, conn)
@@ -49,7 +49,7 @@ func (c *conns) state(conn net.Conn, s http.ConnState) {
 // closeRefused closes every tracked connection whose peer check refuses, and logs the reason for
 // each peer. It returns the peers with their number of closed connections, such as "cp2 (2
 // connections)".
-func (c *conns) closeRefused(check func(*x509.Certificate) error) []string {
+func (c *conns) closeRefused(check func(presented []*x509.Certificate) error) []string {
 	type refused struct {
 		n   int
 		err error
@@ -57,13 +57,13 @@ func (c *conns) closeRefused(check func(*x509.Certificate) error) []string {
 	c.mu.Lock()
 	var closing []net.Conn
 	peers := map[string]*refused{}
-	for conn, cert := range c.m {
-		err := check(cert)
+	for conn, presented := range c.m {
+		err := check(presented)
 		if err == nil {
 			continue
 		}
 		closing = append(closing, conn)
-		name := cert.Subject.CommonName
+		name := presented[0].Subject.CommonName
 		peers[name] = cmp.Or(peers[name], &refused{err: err})
 		peers[name].n++
 		delete(c.m, conn)

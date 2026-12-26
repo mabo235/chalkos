@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 404" role="img">
+  <title>The sandboxes on a node</title>
+  <desc>A node, framed by an outer ring: programs run from the store alone, the image has no shell, and kernel modules load from the image alone. On the left, systemd builds every sandbox, chalkd.service runs as root in the host's namespaces and runs effect commands itself, and the image's own units carry the sandbox their module gives them. In the middle, a dotted frame groups the five kinds of transient unit that share one sandbox: renderers, validators and checks; command facts; hooks; diagnostics; and the image checker. On the right are the things a unit may reach: the store, the staged store, /run/chalkos, STATE and VAR, and the network.</desc>
+  <defs>
+    <marker id="sandbox-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="384" rx="8"/>
+  <text class="cf-title" x="24" y="35">Node</text>
+
+  <g data-part="ring">
+    <rect class="cf-zone" x="20" y="46" width="720" height="338" rx="6"/>
+    <text class="cf-note" x="32" y="63">outer ring: programs run from the store alone, no shell, kernel modules from the image alone</text>
+  </g>
+
+  <g data-part="shared">
+    <rect class="cf-zone" x="252" y="76" width="260" height="296" rx="6"/>
+    <text class="cf-note" x="264" y="93">transient units in the shared sandbox</text>
+  </g>
+  <text class="cf-note" x="542" y="93">what a unit may reach</text>
+
+  <g data-part="f-start">
+    <path class="cf-flow" d="M127,156 V120" marker-end="url(#sandbox-map-arrow)"/>
+    <path class="cf-flow" d="M222,98 H252" marker-end="url(#sandbox-map-arrow)"/>
+  </g>
+
+  <g data-part="systemd">
+    <rect class="cf-box" x="32" y="76" width="190" height="44" rx="4"/>
+    <text class="cf-label" x="44" y="94">systemd</text>
+    <text class="cf-sub" x="44" y="109">builds every sandbox</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="32" y="156" width="190" height="98" rx="5"/>
+    <text class="cf-label" x="44" y="175">chalkd.service</text>
+    <text class="cf-sub" x="44" y="190">root, the host's own mounts</text>
+  </g>
+  <g data-part="effect">
+    <rect class="cf-box" x="44" y="202" width="166" height="40" rx="4"/>
+    <text class="cf-label" x="56" y="219">effect commands</text>
+    <text class="cf-sub" x="56" y="233">run by chalkd itself</text>
+  </g>
+  <g data-part="units">
+    <rect class="cf-box" x="32" y="318" width="190" height="44" rx="4"/>
+    <text class="cf-label" x="44" y="336">the image's units</text>
+    <text class="cf-sub" x="44" y="351">sandboxed by their module</text>
+  </g>
+
+  <g data-part="render">
+    <rect class="cf-box" x="264" y="102" width="236" height="44" rx="4"/>
+    <text class="cf-label" x="276" y="120">renderer, validator, check</text>
+    <text class="cf-sub" x="276" y="135">user chalkos-render, no network</text>
+  </g>
+  <g data-part="facts">
+    <rect class="cf-box" x="264" y="156" width="236" height="44" rx="4"/>
+    <text class="cf-label" x="276" y="174">command fact</text>
+    <text class="cf-sub" x="276" y="189">root without capabilities, no network</text>
+  </g>
+  <g data-part="hook">
+    <rect class="cf-box" x="264" y="210" width="236" height="44" rx="4"/>
+    <text class="cf-label" x="276" y="228">hook</text>
+    <text class="cf-sub" x="276" y="243">root, the floor and its own sandbox</text>
+  </g>
+  <g data-part="diag">
+    <rect class="cf-box" x="264" y="264" width="236" height="44" rx="4"/>
+    <text class="cf-label" x="276" y="282">diagnostic</text>
+    <text class="cf-sub" x="276" y="297">dynamic user, named capabilities</text>
+  </g>
+  <g data-part="check">
+    <rect class="cf-box" x="264" y="318" width="236" height="44" rx="4"/>
+    <text class="cf-label" x="276" y="336">image checker</text>
+    <text class="cf-sub" x="276" y="351">dynamic user, the staged store</text>
+  </g>
+
+  <g data-part="store">
+    <rect class="cf-box" x="542" y="102" width="186" height="44" rx="4"/>
+    <text class="cf-label" x="554" y="120">store</text>
+    <text class="cf-sub" x="554" y="135">the running image, read-only</text>
+  </g>
+  <g data-part="staged">
+    <rect class="cf-box" x="542" y="156" width="186" height="44" rx="4"/>
+    <text class="cf-label" x="554" y="174">staged store</text>
+    <text class="cf-sub" x="554" y="189">the inactive slot, read-only</text>
+  </g>
+  <g data-part="run">
+    <rect class="cf-box" x="542" y="210" width="186" height="44" rx="4"/>
+    <text class="cf-label cf-mono" x="554" y="228">/run/chalkos</text>
+    <text class="cf-sub" x="554" y="243">config, credentials, keys</text>
+  </g>
+  <g data-part="state">
+    <rect class="cf-box" x="542" y="264" width="186" height="44" rx="4"/>
+    <path class="cf-glyph" transform="translate(696,274)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="554" y="282">STATE and VAR</text>
+    <text class="cf-sub" x="554" y="297">encrypted partitions</text>
+  </g>
+  <g data-part="net">
+    <rect class="cf-box" x="542" y="318" width="186" height="44" rx="4"/>
+    <text class="cf-label" x="554" y="336">network</text>
+    <text class="cf-sub" x="554" y="351">the node's interfaces</text>
+  </g>
+</svg>

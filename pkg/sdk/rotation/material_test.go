@@ -2,6 +2,7 @@ package rotation_test
 
 import (
 	"bytes"
+	"crypto/x509"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -357,4 +359,83 @@ func TestStepPassesADueLeaf(t *testing.T) {
 		}
 		return p.Finished != nil
 	})
+}
+
+// A node may hold only a leaf of a rotating CA. The refresh gives it one of the new CA, so that it
+// still has a valid leaf after the finish. A node that also holds the CA got its new leaf at the
+// switch, and the refresh sends it nothing.
+func TestStepRenewsLeavesOfARotatedCA(t *testing.T) {
+	decl := &materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Materials:  map[string]materials.Material{"storeCA": {Type: materials.X509CA, Subject: &materials.Subject{CommonName: "store"}, Algorithm: "ecdsa-p256", Lifetime: "10y"}},
+		Leaves:     map[string]materials.LeafSpec{"storeClient": {From: "storeCA", Subject: materials.Subject{CommonName: "node.name"}, Usages: []string{"client"}, Lifetime: "1y"}},
+		Shares: []materials.Share{
+			{To: "node.name == 'server'", Key: []string{"storeCA"}},
+			{To: "node.name == 'both'", Trust: []string{"storeCA"}, Leaves: []string{"storeClient"}},
+			{To: "node.name == 'worker'", Leaves: []string{"storeClient"}},
+		},
+	}
+	now := time.Now()
+	s, err := clustersecrets.Generate("db-a", "", now.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sync(decl, now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"server", "both", "worker"}
+	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "server"}, {Name: "both"}, {Name: "worker"}})
+	nodes := c.RotationNodes(names...)
+	for i := range nodes {
+		nodes[i].Declarations = decl
+		if c.Nodes[names[i]].Materials, err = sdkmaterials.Cut(s, decl, sdkmaterials.Node{Name: names[i]}, now.Add(-24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leaf := func(name string) string {
+		n := c.Nodes[name]
+		n.Mu.Lock()
+		defer n.Mu.Unlock()
+		for _, m := range n.Materials.GetMaterials() {
+			if m.Name == "storeClient" {
+				return string(m.Leaf)
+			}
+		}
+		t.Fatalf("%s holds no storeClient", name)
+		return ""
+	}
+	old := leaf("worker")
+	store, d := rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "storeCA"}, Declarations: decl, Begin: true}
+	var switched, refreshed string
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		switch r := p.Rotation; {
+		case r == nil || !r.Applied:
+		case r.Phase == clustersecrets.PhaseSwitch:
+			switched = leaf("both")
+			if leaf("worker") != old {
+				t.Error("worker got a leaf before the refresh")
+			}
+		case r.Phase == clustersecrets.PhaseRefresh:
+			refreshed = leaf("worker")
+			if leaf("both") != switched {
+				t.Error("the refresh sent both another leaf")
+			}
+		}
+		return p.Finished != nil
+	})
+	if refreshed == old || leaf("worker") != refreshed {
+		t.Error("worker did not get its leaf once, in the refresh")
+	}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(store.Secrets().Materials["storeCA"].Current.Certificate))
+	for _, name := range []string{"both", "worker"} {
+		cert, err := pki.FirstCertificate([]byte(leaf(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+			t.Errorf("the leaf of %s after the rotation: %v", name, err)
+		}
+	}
 }

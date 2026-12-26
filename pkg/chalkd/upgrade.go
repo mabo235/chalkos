@@ -199,6 +199,9 @@ func (s *Server) stageConfig(ctx context.Context, st imageStore, system, platfor
 		return imageConfig{}, err
 	}
 	warnings, err := s.writeSlot(ctx, st, system, platform, rootHash, c.docs, secret)
+	if _, ok := errors.AsType[*supersededError](err); ok {
+		return imageConfig{}, err
+	}
 	if err != nil {
 		return imageConfig{}, c.refused(err, s.nodeName())
 	}
@@ -274,10 +277,16 @@ func (s *Server) planSlot(ctx context.Context, st imageStore, system, platform s
 // Storage changes such as a new volume are made now and recorded in storage.json. Every boot sets
 // up what storage.json records, so the running image mounts the volume too. The running slot only
 // takes the volume out again when it is next written. The caller holds s.mu.
+//
+// The image's check can take long. If the node accepted a newer fencing token during it, writeSlot
+// changes nothing and returns a supersededError.
 func (s *Server) writeSlot(ctx context.Context, st imageStore, system, platform string, rootHash []byte, docs []config.Document, secret string) ([]string, error) {
 	w, err := s.planSlot(ctx, st, system, platform, rootHash, docs, secret, nil)
 	if err != nil {
 		return nil, err
+	}
+	if err := rpc.FenceStill(ctx); err != nil {
+		return nil, &supersededError{err}
 	}
 	if err := s.applyMachine(ctx, w.machine, secret); err != nil {
 		return nil, err
@@ -288,6 +297,13 @@ func (s *Server) writeSlot(ctx context.Context, st imageStore, system, platform 
 	log.Printf("the config %s of %x is stored", w.next.Version, rootHash)
 	return w.warnings, nil
 }
+
+// supersededError is the refusal of a call whose fencing token is no longer the newest. It says
+// nothing about the config or the image, so an image that is already staged stays.
+type supersededError struct{ err error }
+
+func (e *supersededError) Error() string { return e.err.Error() }
+func (e *supersededError) Unwrap() error { return e.err }
 
 // imageHeader converts the image in an install or upgrade header.
 func imageHeader(h *nodev1.ImageHeader) upgrade.Header {

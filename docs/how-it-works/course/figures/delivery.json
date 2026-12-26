@@ -1,0 +1,193 @@
+{
+  "start": "running",
+  "states": {
+    "applied": {
+      "title": "Applied",
+      "status": "restarted hardware-info.service",
+      "lit": [
+        "slot",
+        "live",
+        "effects",
+        "unit"
+      ],
+      "set": {
+        "effects": "trusted",
+        "live": "active",
+        "render": "trusted",
+        "rules": "trusted",
+        "schemas": "trusted",
+        "slot": "active",
+        "unit": "active",
+        "validators": "trusted"
+      },
+      "text": {
+        "effects-note": "hardware-info (output hardware)",
+        "live-note": "the files of config 6fa74e4ad3be",
+        "slot-note": "config 6fa74e4ad3be, written",
+        "staging-note": "swapped in",
+        "unit-note": "restarted with config 6fa74e4ad3be"
+      },
+      "actions": []
+    },
+    "misspelled": {
+      "title": "Refused by the schemas",
+      "status": "Hardware \"hardware\": - at '/spec': additional properties 'modle' not allowed\n- at '/spec': missing property 'model'",
+      "lit": [
+        "schemas",
+        "chalkctl",
+        "documents"
+      ],
+      "set": {
+        "schemas": "refused"
+      },
+      "text": {
+        "live-note": "the files of config d14461224250",
+        "slot-note": "config d14461224250",
+        "unit-note": "started with config d14461224250"
+      },
+      "actions": []
+    },
+    "moved": {
+      "title": "Refused by a change rule",
+      "status": "the config is refused: Rack/rack: spec.location: the survey found the node at rack-a/u12, not at rack-b/u03; fix the location, or survey the node again",
+      "lit": [
+        "rules",
+        "facts"
+      ],
+      "set": {
+        "rules": "refused",
+        "schemas": "trusted"
+      },
+      "text": {
+        "live-note": "the files of config d14461224250",
+        "slot-note": "config d14461224250",
+        "unit-note": "started with config d14461224250"
+      },
+      "actions": []
+    },
+    "renderer": {
+      "title": "Refused by an output",
+      "status": "output hardware: its renderer failed (exit 1); see the node's journal",
+      "lit": [
+        "render",
+        "staging"
+      ],
+      "set": {
+        "render": "refused",
+        "rules": "trusted",
+        "schemas": "trusted",
+        "validators": "trusted"
+      },
+      "text": {
+        "live-note": "the files of config d14461224250",
+        "slot-note": "config d14461224250",
+        "staging-note": "discarded",
+        "unit-note": "started with config d14461224250"
+      },
+      "actions": []
+    },
+    "restart": {
+      "title": "Applied, and an effect failed",
+      "status": "try-restart hardware-info.service: systemctl try-restart hardware-info.service exited with status 1: Job for hardware-info.service failed because the control process exited with error code.; the delivery is applied, so restart hardware-info.service by hand once that is fixed, or deliver it again",
+      "lit": [
+        "slot",
+        "live",
+        "effects",
+        "unit",
+        "baseline"
+      ],
+      "set": {
+        "baseline": "written",
+        "effects": "refused",
+        "live": "active",
+        "render": "trusted",
+        "rules": "trusted",
+        "schemas": "trusted",
+        "slot": "active",
+        "unit": "bad",
+        "validators": "trusted"
+      },
+      "text": {
+        "baseline-note": "the state of config d14461224250",
+        "effects-note": "hardware-info (output hardware)",
+        "live-note": "the files of config 6fa74e4ad3be",
+        "slot-note": "config 6fa74e4ad3be, written",
+        "staging-note": "swapped in",
+        "unit-note": "failed to restart"
+      },
+      "actions": [
+        {
+          "label": "Deliver the same files again",
+          "to": "restart-again",
+          "says": "chalkctl finds that the node runs this config and that its activation did not finish, so it delivers the set again. The slot already holds the config, and the rendered files are the same. The effects compare with the baseline, the state from before the delivery that failed, so the effect is due again. This time the restart succeeds, and chalkd removes the baseline."
+        }
+      ]
+    },
+    "restart-again": {
+      "title": "Delivered again",
+      "status": "restarted hardware-info.service",
+      "lit": [
+        "slot",
+        "live",
+        "effects",
+        "unit"
+      ],
+      "set": {
+        "effects": "trusted",
+        "live": "active",
+        "render": "trusted",
+        "rules": "trusted",
+        "schemas": "trusted",
+        "slot": "active",
+        "unit": "active",
+        "validators": "trusted"
+      },
+      "text": {
+        "effects-note": "hardware-info (output hardware)",
+        "live-note": "the files of config 6fa74e4ad3be",
+        "slot-note": "config 6fa74e4ad3be, written",
+        "staging-note": "swapped in",
+        "unit-note": "restarted with config 6fa74e4ad3be"
+      },
+      "actions": []
+    },
+    "running": {
+      "title": "The node runs its config",
+      "says": "server1 runs config d14461224250, the documents of its file. The rack survey found the node at rack-a/u12. Choose what the next chalkctl config apply carries.",
+      "lit": [],
+      "set": {},
+      "text": {
+        "live-note": "the files of config d14461224250",
+        "slot-note": "config d14461224250",
+        "unit-note": "started with config d14461224250"
+      },
+      "actions": [
+        {
+          "label": "Change the asset tag",
+          "to": "applied",
+          "says": "Every check passed. chalkd wrote config 6fa74e4ad3be to the slot in one rename, published the documents and swapped in the rendered files. The files of the output hardware changed, so its effect restarted the unit that reads them."
+        },
+        {
+          "label": "Misspell a field",
+          "to": "misspelled",
+          "says": "The image's schemas know no field of that name. chalkctl checks the documents against the schemas of the node's image before it sends anything, so this delivery never leaves the workstation. chalkd makes the same check when a set arrives. The node keeps config d14461224250, its rendered files and its running units."
+        },
+        {
+          "label": "Move the rack",
+          "to": "moved",
+          "says": "The rule of the Rack's location reads the fact rackSurvey, which only the node has. chalkctl cannot evaluate it and sends the delivery. chalkd evaluates every rule before it changes anything, and this one refuses. The node keeps config d14461224250, its rendered files and its running units."
+        },
+        {
+          "label": "A renderer fails",
+          "to": "renderer",
+          "says": "The documents passed the schemas, the rules and the validators. chalkd rendered every output into the staging directory, and the renderer of the output hardware failed. chalkd discards the staged files of every output. The node keeps config d14461224250, its rendered files and its running units."
+        },
+        {
+          "label": "A restart fails",
+          "to": "restart",
+          "says": "Every check passed, so chalkd wrote config 6fa74e4ad3be to the slot, published the documents and the rendered files and took the effects. The restart failed. The delivery is applied all the same: a reboot boots the new config, and the error names what is left to do. chalkd keeps the baseline, the state from before this delivery."
+        }
+      ]
+    }
+  }
+}

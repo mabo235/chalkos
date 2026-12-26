@@ -2,18 +2,20 @@ package chalkd
 
 import (
 	"context"
+	"crypto/x509"
 	"log"
 
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // UpdateTrust gives the node a newer trust bundle without a config delivery, for example for an
 // urgent revocation. The bundle is handled like the trust in a delivery: the node keeps the newer
-// version of each list and the higher generation. It then closes the connections that the lists now
-// refuse.
+// version of each list and the higher generation. It then closes the connections of
+// peers that the node now refuses.
 //
 // The node issuer in the node's materials must be in the bundle, as in a delivery of only trust. An
 // older bundle stores nothing new. The response has the trust state the node ends up with.
@@ -42,10 +44,18 @@ func (s *Server) UpdateTrust(ctx context.Context, req *nodev1.UpdateTrustRequest
 	return &nodev1.UpdateTrustResponse{State: st, Closed: s.closeRefused()}, nil
 }
 
-// closeRefused closes the connections of peers that the node's lists now refuse.
+// closeRefused closes the connections of peers that the node now refuses. It makes the checks of a
+// request: the cluster CAs, the node issuers and the node's lists.
 func (s *Server) closeRefused() []string {
 	if s.CloseRefused == nil || s.Certificate == nil {
 		return nil
 	}
-	return s.CloseRefused(s.Certificate.CheckRevoked)
+	return s.CloseRefused(func(presented []*x509.Certificate) error {
+		chains, err := s.verifyClient(presented)
+		if err != nil {
+			return err
+		}
+		role, _ := pki.ClientRole(chains)
+		return s.checkPeer(role, chains[0])
+	})
 }

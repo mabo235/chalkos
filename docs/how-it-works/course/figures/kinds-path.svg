@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 406" role="img">
+  <title>The path of a config kind from its declaration to a node's config slot</title>
+  <desc>On the build host, a NixOS module declares the kind Hardware, and the image build converts its options into a JSON Schema. The image directory holds the schema twice: in its directory schemas, and inside the raw disk image at /etc/chalkos/schemas. On the operator's workstation, the cluster files name the files whose config documents form a node's set, and chalkctl checks the set against the directory schemas. chalkctl delivers the set over the node API. On the node, chalkd checks the set again, against /etc/chalkos/schemas of its image, and keeps it in the config slot on STATE.</desc>
+  <defs>
+    <marker id="kinds-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="106" rx="8"/>
+  <text class="cf-title" x="24" y="34">Build host</text>
+  <rect class="cf-machine" x="10" y="150" width="740" height="106" rx="8"/>
+  <text class="cf-title" x="24" y="174">Operator's workstation</text>
+  <rect class="cf-machine" x="10" y="290" width="740" height="106" rx="8"/>
+  <text class="cf-title" x="24" y="314">Node</text>
+
+  <rect class="cf-zone" x="396" y="40" width="348" height="58" rx="6"/>
+  <text class="cf-note" x="404" y="33">image directory</text>
+
+  <g data-part="f-declare">
+    <path class="cf-flow" d="M194,69 H210" marker-end="url(#kinds-path-arrow)"/>
+  </g>
+  <g data-part="f-build">
+    <path class="cf-flow" d="M378,69 H396" marker-end="url(#kinds-path-arrow)"/>
+  </g>
+  <g data-part="f-schemas">
+    <path class="cf-flow" d="M476,92 V186" marker-end="url(#kinds-path-arrow)"/>
+    <text class="cf-note" x="484" y="137">read by chalkctl</text>
+  </g>
+  <g data-part="f-image">
+    <path class="cf-flow" d="M652,92 V326" marker-end="url(#kinds-path-arrow)"/>
+    <text class="cf-note" x="642" y="205" text-anchor="end">reaches the node</text>
+    <text class="cf-note" x="642" y="219" text-anchor="end">at install</text>
+  </g>
+  <g data-part="f-files">
+    <path class="cf-flow" d="M194,209 H210" marker-end="url(#kinds-path-arrow)"/>
+    <path class="cf-flow" d="M378,209 H404" marker-end="url(#kinds-path-arrow)"/>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M476,232 V326" marker-end="url(#kinds-path-arrow)"/>
+    <text class="cf-note" x="484" y="277">node API</text>
+  </g>
+  <g data-part="f-node-check">
+    <path class="cf-flow" d="M568,349 H548" marker-end="url(#kinds-path-arrow)"/>
+  </g>
+  <g data-part="f-keep">
+    <path class="cf-flow" d="M404,349 H378" marker-end="url(#kinds-path-arrow)"/>
+  </g>
+
+  <g data-part="declaration">
+    <rect class="cf-box" x="24" y="46" width="170" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(166,49)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="36" y="66">kind declaration</text>
+    <text class="cf-sub cf-mono" x="36" y="82">chalkos.kinds.Hardware</text>
+  </g>
+  <g data-part="build">
+    <rect class="cf-box" x="210" y="46" width="168" height="46" rx="5"/>
+    <text class="cf-label" x="222" y="66">image build</text>
+    <text class="cf-sub" x="222" y="82">options to JSON Schema</text>
+  </g>
+  <g data-part="dir-schemas">
+    <rect class="cf-box" x="404" y="46" width="144" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="416" y="66">schemas/</text>
+    <text class="cf-sub" x="416" y="82">one file for each kind</text>
+  </g>
+  <g data-part="image">
+    <rect class="cf-box" x="568" y="46" width="168" height="46" rx="5"/>
+    <text class="cf-label" x="580" y="66">raw disk image</text>
+    <text class="cf-sub" x="580" y="82">holds the same schemas</text>
+  </g>
+
+  <g data-part="cluster-files">
+    <rect class="cf-box" x="24" y="186" width="170" height="46" rx="5"/>
+    <text class="cf-label" x="36" y="206">cluster files</text>
+    <text class="cf-sub" x="36" y="222">each node's files and image</text>
+  </g>
+  <g data-part="documents">
+    <rect class="cf-box" x="210" y="186" width="168" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(350,189)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="222" y="206">server1's set</text>
+    <text class="cf-sub" x="222" y="222" data-label="documents-note">SystemDisk, Rack, Hardware</text>
+  </g>
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="404" y="186" width="144" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(520,189)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="416" y="206">chalkctl</text>
+    <text class="cf-sub" x="416" y="222" data-label="chalkctl-note">checks each node's set</text>
+  </g>
+
+  <g data-part="slot">
+    <rect class="cf-box" x="24" y="326" width="354" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(350,329)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="36" y="346">config slot</text>
+    <text class="cf-sub" x="36" y="362" data-label="slot-note">on STATE; one for each image the node can boot</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="404" y="326" width="144" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(520,329)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="416" y="346">chalkd</text>
+    <text class="cf-sub" x="416" y="362" data-label="chalkd-note">checks the set again</text>
+  </g>
+  <g data-part="node-schemas">
+    <rect class="cf-box" x="568" y="326" width="168" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="580" y="346">/etc/chalkos/schemas</text>
+    <text class="cf-sub" x="580" y="362">of the image the node runs</text>
+  </g>
+</svg>

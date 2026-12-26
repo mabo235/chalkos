@@ -17,6 +17,9 @@ the API through which a node is installed and operated. Secure Boot and dm-verit
 the TPM covers the disks, and mutual TLS with the cluster's own certificate authority covers the
 API. [Chain of trust](trust.md) follows the three from the firmware to the API in one picture, and
 compares bare metal with virtual machines.
+Two pages of the course go one level below this one:
+[The node API](../course/the-node-api.md) follows one request through chalkd's checks, and
+[Sandboxes on a node](../course/sandboxes-on-a-node.md) compares the sandboxes side by side.
 
 ## A node trusts three anchors
 
@@ -351,7 +354,9 @@ privileged access, as access to a BMC is.
 Through chalkd's console socket, the console reads what a reader reads: the node's information,
 status, disks and journal, and the status of the image's flavor. chalkd also lets it run the
 diagnostics of readers, those of operators while its actions are on, and none of admins. The
-console runs the ones its tabs show, which need the operator role through chalkctl.
+console runs the ones its tabs show, which need the operator role through chalkctl. Of the image's
+hooks, chalkd lets it run those that only read, such as the flavor's status, and refuses those that
+change the node.
 
 Its actions reboot and shut down the node, roll back its image and its config, and clear its
 fence. Through chalkctl, the first three need the operator role and the config rollback the admin

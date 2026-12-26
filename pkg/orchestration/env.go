@@ -212,7 +212,7 @@ func newEnvs(b *Bundle) (*envs, error) {
 		}),
 		"rotation": obj(typeRotation, map[string]*types.Type{
 			"target": types.StringType, "phase": types.StringType, "materials": types.NewListType(types.StringType),
-			"switched": types.TimestampType, "refreshed": types.TimestampType,
+			"accepted": types.TimestampType, "switched": types.TimestampType, "refreshed": types.TimestampType,
 		}),
 	}
 	e.operationVars(obj)

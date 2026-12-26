@@ -95,9 +95,9 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 		return resp.Body
 	}
 	cp2a, cp2b, cp1 := stream("cp2"), stream("cp2"), stream("cp1")
-	refuse := func(name string) func(*x509.Certificate) error {
-		return func(cert *x509.Certificate) error {
-			if cert.Subject.CommonName == name {
+	refuse := func(name string) func([]*x509.Certificate) error {
+		return func(presented []*x509.Certificate) error {
+			if presented[0].Subject.CommonName == name {
 				return errors.New("revoked")
 			}
 			return nil
@@ -120,6 +120,112 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	}
 }
 
+// serveNode serves the API of an installed node with the trust and the node certificate, and returns
+// its address. The node's journal returns one line, then follows until the call ends.
+func serveNode(t *testing.T, trust *nodev1.TrustBundle, node pki.CertKey) string {
+	t.Helper()
+	paths := chalkd.PathsUnder(t.TempDir())
+	dir := filepath.Join(paths.StateDir, "chalkd")
+	file, err := installstate.TrustJSON(trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), node.Certificate+node.Key)
+	writeFile(t, filepath.Join(dir, installstate.CAFile), string(trust.ClusterCa))
+	writeFile(t, filepath.Join(dir, installstate.TrustFile), string(file))
+	n, err := chalkd.LoadNodeCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := func(ctx context.Context, _ *nodev1.LogsRequest) (io.ReadCloser, error) {
+		r, w := io.Pipe()
+		go func() {
+			w.Write([]byte("started\n"))
+			<-ctx.Done()
+			w.CloseWithError(ctx.Err())
+		}()
+		return r, nil
+	}
+	srv := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, Certificate: n, Paths: paths, Journal: journal}
+	return listen(t, apiServer(srv, chalkd.TLSConfig(n.GetCertificate, n.ClientCAs)))
+}
+
+// TestUpdateTrustClosesConnectionsOfADroppedCA checks that an open Logs stream ends when an
+// UpdateTrust drops the cluster CA of its client, as the finish of a rotation does. The connections
+// of the CA that stays go on, also the caller's.
+func TestUpdateTrustClosesConnectionsOfADroppedCA(t *testing.T) {
+	now := time.Now()
+	oldCA, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCA, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeIssuer, err := pki.NewNodeIssuer(newCA, "lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := &nodev1.TrustBundle{ClusterCa: []byte(newCA.Certificate + oldCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeIssuer.Certificate)}
+	addr := serveNode(t, trust, node)
+	dialAs := func(ca pki.CertKey, name string, role pki.Role) *client.Conn {
+		t.Helper()
+		ck, err := pki.IssueClient(ca, name, role, time.Hour, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := client.Dial(addr, client.Options{Verify: client.AnyCertificate(), Certificate: pairOf(t, ck)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		return c
+	}
+	follow := func(ca pki.CertKey, name string) (next func() error) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		s, err := dialAs(ca, name, pki.RoleReader).Logs(ctx, &nodev1.LogsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Receive(); err != nil {
+			t.Fatalf("%s's stream: %v", name, err)
+		}
+		return func() error { _, err := s.Receive(); return err }
+	}
+	dropped, kept := follow(oldCA, "old-reader"), follow(newCA, "new-reader")
+	trust.ClusterCa, trust.Generation = []byte(newCA.Certificate), 2
+	resp, err := dialAs(newCA, "chalkctl", pki.RoleAdmin).UpdateTrust(context.Background(), &nodev1.UpdateTrustRequest{Trust: trust})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(resp.Closed, []string{"old-reader (1 connection)"}) {
+		t.Errorf("closed %v, want old-reader's connection only", resp.Closed)
+	}
+	ended := func(next func() error, wait time.Duration) bool {
+		done := make(chan struct{})
+		go func() { _ = next(); close(done) }()
+		select {
+		case <-done:
+			return true
+		case <-time.After(wait):
+			return false
+		}
+	}
+	if !ended(dropped, 10*time.Second) {
+		t.Error("the stream of the dropped CA's client goes on")
+	}
+	if ended(kept, 200*time.Millisecond) {
+		t.Error("the stream of the kept CA's client ended")
+	}
+}
+
 // TestUpdateTrustClosesRevokedConnections checks that a client's open Logs streams end when an
 // UpdateTrust revokes the client, and that chalkd reports it.
 func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
@@ -136,32 +242,8 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := chalkd.PathsUnder(t.TempDir())
-	dir := filepath.Join(paths.StateDir, "chalkd")
 	trust := &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeIssuer.Certificate)}
-	file, err := installstate.TrustJSON(trust)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), node.Certificate+node.Key)
-	writeFile(t, filepath.Join(dir, installstate.CAFile), clusterCA.Certificate)
-	writeFile(t, filepath.Join(dir, installstate.TrustFile), string(file))
-	n, err := chalkd.LoadNodeCertificate(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The journal returns one line, then follows until the call ends.
-	journal := func(ctx context.Context, _ *nodev1.LogsRequest) (io.ReadCloser, error) {
-		r, w := io.Pipe()
-		go func() {
-			w.Write([]byte("started\n"))
-			<-ctx.Done()
-			w.CloseWithError(ctx.Err())
-		}()
-		return r, nil
-	}
-	srv := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, Certificate: n, Paths: paths, Journal: journal}
-	addr := listen(t, apiServer(srv, chalkd.TLSConfig(n.GetCertificate, n.ClientCAs)))
+	addr := serveNode(t, trust, node)
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })

@@ -1,0 +1,564 @@
+/* The figures and interactive parts of the course, on every chalkos site. A figure is an inline
+   SVG that uses the classes below and sets no colour of its own, so it follows both schemes.
+   javascripts/course.js adds the controls; docs/contribute/writing-docs.md describes the markup. */
+
+/* Figures */
+.md-typeset .course-figure {
+  display: block;
+  width: 100%;
+  margin: 1.2em 0 .6em;
+  overflow-x: auto;
+  text-align: left;
+}
+
+.course-figure svg {
+  display: block;
+  width: 100%;
+  min-width: 30rem;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: inherit;
+}
+
+.md-typeset .course-figure figcaption {
+  max-width: none;
+  margin: .5em 0 0;
+  color: var(--md-default-fg-color--light);
+  font-size: .7rem;
+  font-style: normal;
+}
+
+/* The kit: a machine holds parts, a box is one part's shape, a flow carries data between two
+   parts and a trust edge says who trusts whom. */
+.course-figure .cf-machine {
+  fill: var(--chalkos-panel-background);
+  stroke: var(--chalkos-panel-border);
+  stroke-width: 1.5;
+}
+
+.course-figure .cf-box {
+  fill: var(--md-default-bg-color);
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-width: 1.25;
+  transition: fill 150ms, stroke 150ms, stroke-width 150ms;
+}
+
+.course-figure .cf-title {
+  fill: var(--md-default-fg-color);
+  font-family: var(--chalkos-font-display);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.course-figure .cf-label {
+  fill: var(--md-default-fg-color);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.course-figure .cf-sub {
+  fill: var(--md-default-fg-color--light);
+  font-size: 11px;
+}
+
+.course-figure .cf-mono {
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+/* Text with cf-mono alone takes the colour of a label. :where() keeps the rule below cf-label,
+   cf-sub and cf-note, so a second class still decides. */
+.course-figure :where(.cf-mono) {
+  fill: var(--md-default-fg-color);
+}
+
+.course-figure .cf-middle {
+  text-anchor: middle;
+}
+
+.course-figure .cf-flow,
+.course-figure .cf-trust {
+  fill: none;
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-width: 1.5;
+  transition: stroke 150ms, stroke-width 150ms;
+}
+
+.course-figure .cf-trust {
+  stroke-dasharray: 5 4;
+}
+
+.course-figure .cf-arrow {
+  fill: var(--md-default-fg-color--lighter);
+  fill: context-stroke;
+}
+
+.course-figure .cf-note {
+  fill: var(--md-default-fg-color--light);
+  font-size: 10.5px;
+}
+
+/* A glyph is a small line drawing inside a part, such as a key or a lock. A zone frames parts
+   that share a property, such as a sandbox or an encrypted partition. */
+.course-figure .cf-glyph {
+  fill: none;
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 150ms;
+}
+
+.course-figure .cf-zone {
+  fill: none;
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 4;
+}
+
+/* The states of a part. */
+.course-figure [data-state="active"] > .cf-box,
+.course-figure [data-state="blessed"] > .cf-box,
+.course-figure [data-state="trusted"] > .cf-box {
+  fill: color-mix(in srgb, var(--chalkos-ribbon-green) 24%, var(--md-default-bg-color));
+  stroke: var(--chalkos-ribbon-green);
+}
+
+.course-figure [data-state="active"] > .cf-box {
+  stroke-width: 2.5;
+}
+
+.course-figure [data-state="inactive"] > .cf-box {
+  fill: color-mix(in srgb, var(--md-default-fg-color--lightest) 45%, var(--md-default-bg-color));
+}
+
+.course-figure [data-state="empty"] > .cf-box {
+  fill: none;
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-dasharray: 4 4;
+}
+
+.course-figure [data-state="empty"] > :is(.cf-label, .cf-sub) {
+  fill: var(--md-default-fg-color--light);
+}
+
+.course-figure [data-state="written"] > .cf-box {
+  fill: color-mix(in srgb, var(--chalkos-ribbon-blue) 24%, var(--md-default-bg-color));
+  stroke: var(--chalkos-ribbon-blue);
+}
+
+.course-figure [data-state="staged"] > .cf-box {
+  fill: color-mix(in srgb, var(--chalkos-ribbon-yellow) 30%, var(--md-default-bg-color));
+  stroke: var(--chalkos-ribbon-yellow);
+}
+
+.course-figure [data-state="trial"] > .cf-box {
+  fill: color-mix(in srgb, var(--chalkos-ribbon-orange) 28%, var(--md-default-bg-color));
+  stroke: var(--chalkos-ribbon-orange);
+}
+
+.course-figure [data-state="bad"] > .cf-box,
+.course-figure [data-state="refused"] > .cf-box {
+  fill: color-mix(in srgb, var(--chalkos-ribbon-pink) 24%, var(--md-default-bg-color));
+  stroke: var(--chalkos-ribbon-pink);
+}
+
+.course-figure [data-state="absent"] {
+  visibility: hidden;
+}
+
+.course-figure [data-state="active"] > :is(.cf-flow, .cf-trust),
+.course-figure [data-state="trusted"] > :is(.cf-flow, .cf-trust) {
+  stroke: var(--chalkos-ribbon-green);
+}
+
+.course-figure :is([data-state="active"], [data-state="blessed"], [data-state="trusted"]) > .cf-glyph {
+  stroke: var(--chalkos-ribbon-green);
+}
+
+.course-figure :is([data-state="bad"], [data-state="refused"]) > .cf-glyph {
+  stroke: var(--chalkos-ribbon-pink);
+}
+
+/* What a step lights, and the rest while a step is shown. */
+.course-figure [data-part] {
+  transition: opacity 150ms;
+}
+
+.course-figure.is-stepping [data-part]:not(.is-lit) {
+  opacity: .6;
+}
+
+.course-figure .is-lit > .cf-box {
+  stroke: var(--md-accent-fg-color);
+  stroke-width: 3;
+}
+
+.course-figure .is-lit > :is(.cf-flow, .cf-trust) {
+  stroke: var(--md-accent-fg-color);
+  stroke-width: 2.75;
+}
+
+.course-figure .is-lit > :is(.cf-glyph, .cf-zone) {
+  stroke: var(--md-accent-fg-color);
+}
+
+.course-figure .is-changed {
+  fill: var(--md-accent-fg-color);
+  font-weight: 700;
+}
+
+.course-figure .is-choice {
+  cursor: pointer;
+}
+
+.course-figure .is-choice:hover > .cf-box {
+  stroke: var(--md-accent-fg-color);
+}
+
+.course-figure .is-choice:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 2px;
+}
+
+/* The containers, once the script has added their controls. */
+.md-typeset :is(.course-steps, .course-explore, .course-trail, .course-sim).is-enhanced {
+  margin: .6em 0 1.4em;
+  padding: .6rem .8rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: var(--chalkos-radius);
+  background: var(--chalkos-panel-background);
+}
+
+.course-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.md-typeset .course-btn,
+.md-typeset .course-chip,
+.md-typeset .course-dot {
+  padding: .25rem .7rem;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: var(--chalkos-radius);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font: inherit;
+  font-size: .7rem;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 125ms, border-color 125ms, color 125ms;
+}
+
+.md-typeset :is(.course-btn, .course-chip, .course-dot):is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--md-accent-fg-color);
+  background: var(--md-accent-fg-color--transparent);
+}
+
+.md-typeset .course-btn:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+.md-typeset .course-btn--primary:not(:disabled) {
+  border-color: var(--chalkos-hero-button-background);
+  background: var(--chalkos-hero-button-background);
+  color: var(--chalkos-hero-button-text);
+}
+
+.md-typeset .course-btn--primary:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--chalkos-hero-button-background);
+  background: color-mix(in srgb, var(--chalkos-hero-button-background) 82%, var(--md-default-fg-color));
+  color: var(--chalkos-hero-button-text);
+}
+
+.course-count {
+  color: var(--md-default-fg-color--light);
+  font-size: .7rem;
+}
+
+/* Steps */
+.course-dots {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem;
+}
+
+.md-typeset .course-dot {
+  min-width: 1.5rem;
+  padding: .15rem .3rem;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.md-typeset .course-dot.is-done {
+  border-color: var(--chalkos-ribbon-green);
+}
+
+.md-typeset .course-dot.is-current {
+  border-color: var(--md-default-fg-color);
+  background: var(--md-default-fg-color);
+  color: var(--md-default-bg-color);
+  font-weight: 700;
+}
+
+.md-typeset .course-steps.is-enhanced > ol {
+  min-height: 4.5em;
+  margin: .6rem 0 0;
+}
+
+.md-typeset .course-steps.is-enhanced > ol > li {
+  margin-bottom: 0;
+}
+
+/* Explore */
+.course-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+}
+
+.md-typeset .course-chip[aria-pressed="true"] {
+  border-color: var(--md-default-fg-color);
+  background: var(--md-default-fg-color);
+  color: var(--md-default-bg-color);
+}
+
+.course-panel {
+  min-height: 4.5em;
+  margin-top: .6rem;
+}
+
+.md-typeset .course-panel__title {
+  margin: 0 0 .2em;
+  font-weight: 700;
+}
+
+.md-typeset .course-panel__body > :first-child {
+  margin-top: 0;
+}
+
+.md-typeset .course-panel__body > :last-child {
+  margin-bottom: 0;
+}
+
+.md-typeset .course-hint {
+  margin: 0;
+  color: var(--md-default-fg-color--light);
+}
+
+/* Trail */
+.course-tiles {
+  display: grid;
+  gap: .4rem;
+  margin-bottom: .6rem;
+}
+
+.course-tile {
+  display: grid;
+  grid-template-columns: 3.4rem 1fr;
+  align-items: baseline;
+  gap: .2rem .5rem;
+  padding: .35rem .5rem;
+  border: 1.5px solid var(--md-default-fg-color--lightest);
+  border-radius: var(--chalkos-radius);
+  background: var(--md-default-bg-color);
+  font-size: .65rem;
+  line-height: 1.35;
+  transition: border-color 150ms, background-color 150ms;
+}
+
+.course-tile__name {
+  font-family: var(--chalkos-font-display);
+  font-size: .85rem;
+  font-weight: 800;
+}
+
+.course-tile__line {
+  grid-column: 2;
+  color: var(--md-default-fg-color--light);
+  overflow-wrap: anywhere;
+}
+
+.md-typeset ol.course-pips:not([hidden]) {
+  display: flex;
+  gap: .2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-typeset .course-pips .course-pip {
+  flex: 1;
+  margin: 0;
+  padding-top: .1rem;
+  border-top: 3px solid var(--md-default-fg-color--lightest);
+  color: var(--md-default-fg-color--lighter);
+  font-size: .6rem;
+  transition: border-color .2s, color .2s;
+}
+
+.md-typeset .course-pips .course-pip.is-done {
+  border-top-color: var(--chalkos-ribbon-green);
+  color: var(--md-default-fg-color);
+}
+
+.course-tile[data-state="written"] {
+  border-color: var(--chalkos-ribbon-blue);
+  background: color-mix(in srgb, var(--chalkos-ribbon-blue) 14%, var(--md-default-bg-color));
+}
+
+.course-tile[data-state="staged"] {
+  border-color: var(--chalkos-ribbon-yellow);
+  background: color-mix(in srgb, var(--chalkos-ribbon-yellow) 18%, var(--md-default-bg-color));
+}
+
+.course-tile[data-state="trial"] {
+  border-color: var(--chalkos-ribbon-orange);
+  background: color-mix(in srgb, var(--chalkos-ribbon-orange) 16%, var(--md-default-bg-color));
+}
+
+.course-tile[data-state="blessed"] {
+  border-color: var(--chalkos-ribbon-green);
+  background: color-mix(in srgb, var(--chalkos-ribbon-green) 16%, var(--md-default-bg-color));
+}
+
+.course-tile[data-state="bad"] {
+  border-color: var(--chalkos-ribbon-pink);
+  background: color-mix(in srgb, var(--chalkos-ribbon-pink) 16%, var(--md-default-bg-color));
+}
+
+.course-tile.is-lit {
+  box-shadow: 0 0 0 2px var(--md-accent-fg-color);
+}
+
+.course-tile.is-asked {
+  box-shadow: 0 0 0 2px var(--md-default-fg-color--lighter);
+}
+
+.course-tile.is-asked .course-tile__name::after {
+  content: " answers a hook";
+  color: var(--md-default-fg-color--light);
+  font-family: var(--md-text-font-family, inherit);
+  font-size: .6rem;
+  font-weight: 400;
+}
+
+.md-typeset .course-log {
+  max-height: 14rem;
+  margin: .6rem 0 0;
+  padding: .4rem .5rem;
+  overflow-y: auto;
+  border-radius: var(--chalkos-radius);
+  background: var(--md-code-bg-color);
+  font-family: var(--md-code-font-family, monospace);
+  font-size: .65rem;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.md-typeset .course-log:empty::before {
+  content: "Next shows the run's first line.";
+  color: var(--md-default-fg-color--light);
+  font-family: var(--md-text-font-family, inherit);
+}
+
+.md-typeset .course-log .course-log__line {
+  display: flex;
+  gap: .5rem;
+  margin: 0;
+  padding: 0 .2rem;
+  border-radius: 2px;
+}
+
+.course-log__lane {
+  flex: 0 0 3.2rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.course-log__text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.course-log__line.is-new {
+  background: var(--md-accent-fg-color--transparent);
+}
+
+.course-log__line[data-answer="retry"] .course-log__text {
+  color: var(--chalkos-ribbon-orange);
+}
+
+.course-log__line:is([data-answer="denied"], [data-answer="failed"]) .course-log__text {
+  color: var(--chalkos-ribbon-pink);
+  font-weight: 700;
+}
+
+/* Sim */
+.course-sim__state {
+  min-height: 7.5em;
+}
+
+.md-typeset .course-sim__title {
+  margin: 0 0 .2em;
+  font-family: var(--chalkos-font-display);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.md-typeset .course-sim__says {
+  margin: 0 0 .5em;
+}
+
+.md-typeset .course-sim__status {
+  margin: 0 0 .5em;
+  padding: .4rem .5rem;
+  border-radius: var(--chalkos-radius);
+  background: var(--md-code-bg-color);
+  font-size: .65rem;
+  white-space: pre-wrap;
+}
+
+.course-sim__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-bottom: .6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .course-figure *,
+  .course-tile,
+  .md-typeset .course-pips .course-pip,
+  .md-typeset :is(.course-btn, .course-chip, .course-dot) {
+    transition: none;
+  }
+}
+
+/* On paper a container shows what its source holds: every step, every entry, the whole trail. */
+@media print {
+  .course-bar,
+  .course-chips,
+  .course-panel,
+  .course-tiles,
+  .course-sim__actions,
+  .md-typeset .course-trail ol.course-log {
+    display: none;
+  }
+
+  .md-typeset .course-steps.is-enhanced > ol > li[hidden] {
+    display: list-item;
+  }
+
+  .md-typeset .course-explore.is-enhanced > dl[hidden],
+  .md-typeset .course-trail.is-enhanced > [hidden] {
+    display: block;
+  }
+}
